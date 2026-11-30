@@ -1,0 +1,104 @@
+# CLAUDE.md — paroles
+
+Open, collaborative platform that indexes **real, sourced public statements** of public figures (France first, international later) and lets users test a
+*hypothesis* ("X supports Y") against them. Retrieval + stance classification, results shown side by side with context.
+Project codename: `paroles` (final name TBD).
+
+## Non-negotiable principles (read before every task)
+
+1. **Facts only.** Only verbatim words of the person, always linked to an original source (+ timestamp for audio/video).
+   A journalist's paraphrase is NEVER a quote. `statement.is_direct_quote` is always true.
+2. **The platform never concludes.** No sentence like "X supports Y" is ever generated, stored as a fact about a person, or displayed.
+   The user's claim is "Votre hypothèse". "Va dans ce sens" and "Va contre" columns are ALWAYS rendered side by side, even when empty.
+   No verdict, no score, no ratio, no aggregated "position" of a person, no LLM prose about a person — labels + evidence spans only.
+3. **Neutrality.** Balanced coverage (see `data/registry/persons.yaml` balance grid), public methodology, open source. UI wording must
+   pass the neutrality check (subagent `neutrality-reviewer` + `tests/unit/test_neutral_wording.py`).
+4. **Full traceability.** Every statement → source URL, archive, contributor (bot or human), revision history with reasons.
+   Every ML output stores `engine`, `engine_version`, `prompt_version`.
+5. **Two data layers** (ADR-0009): `curated` (our bulk imports) and `community` (user contributions). Same pipeline, same schema.
+   Community content is published with its verification label and contributor (`@handle`). Content whose automatic check
+   **contradicts** it (quote absent from a readable source, ASR mismatch) is NEVER public. `unverifiable` content is hidden from
+   default search. No source URL, uploaded files or private individuals → rejected. Every read route filters on `is_searchable`.
+6. **Multilingual by design**: quotes are always shown in their original language (`statement.language`); machine translations
+   are labeled and never used as quotes.
+
+## Dev environment (maintainer)
+
+Native **Windows 11**, VS Code, **Git Bash** as shell (no WSL), Docker Desktop. Postgres runs in Docker (`make db`);
+API (`make api`) and web (`make web`) run natively for fast reload; `make up-full` runs everything in Docker (CI/prod-like).
+All scripts and Makefile recipes must work in Git Bash on Windows AND on Linux CI: forward slashes, LF line endings
+(`.gitattributes`), venv python at `backend/.venv/Scripts/python.exe` on Windows. Phase 0 prompts: `docs/prompts/phase-0.md`.
+
+## Stack (versions pinned by `backend/uv.lock` and `frontend/pnpm-lock.yaml`)
+
+- Python 3.13, uv, FastAPI, Pydantic v2, SQLAlchemy 2 (async) + Alembic, psycopg 3, Procrastinate (Postgres task queue), Typer CLI, structlog
+- PostgreSQL 18 + pgvector (halfvec 1024, HNSW) + French FTS (`paroles_fr` config, unaccent)
+- ML (behind ports): Voxtral (ASR + diarization, Mistral API), Qwen3-Embedding-0.6B / BGE-M3, bge-reranker-v2-m3,
+  Mistral Small (stance, structured output), NLI baseline
+- Frontend: Next.js 16 (App Router), React 19, TypeScript strict, Tailwind, shadcn/ui, client generated from OpenAPI
+- Ops: Docker Compose, Caddy, GitHub Actions → GHCR, EU VPS, Langfuse (EU), GlitchTip
+
+## Repository map
+
+```
+backend/src/paroles/{domain,ports,application,adapters/{db,ml,sources,archive,queue},pipelines,api,worker,cli,community}
+backend/tests/{unit,integration,contract,fixtures,cassettes}   backend/migrations/
+frontend/src/{app,components,lib/api (GENERATED),i18n/fr.ts}
+data/registry/{persons,publishers,topics}.yaml   data/demo/   scripts/ (setup, checks)
+docs/prompts/phase-0.md (session prompts)
+evals/{datasets,annotation,configs,results}       docs/ (architecture, roadmap, adr/ …)
+```
+Details: `docs/03-architecture.md` (data model §3.4, API §3.5), `docs/04-quality.md`.
+
+## Commands
+
+| Task | Command |
+|---|---|
+| Install | `cd backend && uv sync --all-groups` · `cd frontend && pnpm install` |
+| Run stack | `make db` then `make api` (:8000) and `make web` (:3000) in separate terminals · `make up-full` (all in Docker) · `make demo` (later) |
+| Tests (fast) | `make test` (= `uv run pytest -m "not slow and not integration and not ml and not live"`) |
+| Tests (all CI) | `make test-int` · frontend `pnpm test` · e2e `pnpm e2e` |
+| Lint/type | `make lint` (ruff check, ruff format --check, mypy --strict, lint-imports, eslint, tsc) · `make fmt` |
+| DB | `make migrate` · new migration: `uv run alembic revision --autogenerate -m "..."` (always review the diff) |
+| API client | `make gen-api` (export OpenAPI → regenerate `frontend/src/lib/api`) |
+| Eval | `uv run paroles eval smoke --cassettes` · `uv run paroles eval stance --config evals/configs/<x>.yaml --split dev` |
+| Ingest | `uv run paroles ingest vie-publique --since 2017-01-01 --limit 100 --dry-run` |
+
+## Code conventions
+
+- Code, identifiers, comments, docstrings, commit messages: **English**. UI strings, methodology, `docs/`: **French**.
+- Hexagonal: `domain` imports nothing internal; `application` uses `ports` only; `api` never imports `adapters.ml` (enforced by import-linter).
+- mypy `--strict` must pass; no bare `# type: ignore` (always `[code]` + reason). TS `strict` + `noUncheckedIndexedAccess`.
+- Config only via `paroles.settings.Settings`; never read `os.environ` elsewhere. Secrets are `SecretStr`, never logged.
+- Errors: domain exceptions in `paroles.domain.errors`; adapters translate third-party exceptions.
+- Every write to a versioned entity goes through its repository (writes a `revision` in the same transaction).
+- New ML engine = new adapter + contract test + eval run + ADR. Prompts live in `adapters/ml/prompts/*.md`, versioned.
+- Conventional Commits (`feat(search): …`). Small, atomic commits.
+
+## Working rules
+
+1. **Plan first** for any non-trivial task: list files, tests, risks; wait for approval when asked.
+2. **Tests before "done"**: a task is finished only when `make lint` and `make test` pass (and `make test-int` if DB code changed).
+   Write/extend tests with the change; bug fix = failing test first.
+3. **No new dependency without justification** (in the plan and commit message; ADR if structural). Prefer stdlib or existing deps.
+4. **Update docs**: relevant `docs/*.md`, an ADR (`/adr`) for decisions, tick the step in `docs/05-roadmap.md`.
+5. **Never put secrets in code, tests, fixtures or logs.** Use `.env` (gitignored) and `.env.example` with placeholders.
+6. **Never generate conclusions about a person** — in UI text, prompts, test fixtures, README or commit messages.
+7. Tests never call real external APIs (use fakes or cassettes; real calls only under `@pytest.mark.live`).
+8. When uncertain about a library version, API or legal point: say so and check docs; do not guess.
+
+## Do NOT
+
+- Do not modify `evals/datasets/*/test.jsonl` (locked) or tune prompts/thresholds on the test split.
+- Do not download media from YouTube on the server, nor store audio/video files (temp only, deleted after transcription).
+- Do not store full press articles publicly; only the person's direct quote + link (+ private snapshot in V2).
+- Do not bypass the Contribution pipeline to insert statements (bulk imports are bot contributions).
+- Do not add verdict/score/ratio UI, "X thinks/supports…" wording, or SEO-indexable claim pages (`noindex`, neutral titles).
+- Do not edit `frontend/src/lib/api/` by hand, nor applied Alembic migrations (create a new one).
+- Do not introduce microservices, Kubernetes, Redis or a second datastore without an accepted ADR.
+
+## Useful project tooling (.claude/)
+
+- Hooks: auto-format + lint on edited Python/TS files; fast checks on Stop; edits to `.env*` and locked test sets are blocked.
+- Subagents: `neutrality-reviewer` (UI/prompt wording), `ml-evaluator` (run evals, compare to baseline), `schema-reviewer` (migrations, traceability).
+- Skills: `/step S07` (run a roadmap step with the standard protocol), `/adr "title"`, `/eval stance dev`.

@@ -1,0 +1,13 @@
+# Index des ADR
+
+| N° | Titre | Statut | Date |
+|---|---|---|---|
+| 0001 | [Monolithe modulaire hexagonal (Python) + frontend Next.js](0001-monolithe-modulaire-hexagonal.md) | proposed | 2026-11-25 |
+| 0002 | [PostgreSQL 18 comme unique datastore (données, vecteurs, plein texte, file de tâches)](0002-postgresql-source-unique.md) | proposed | 2026-11-25 |
+| 0003 | [ASR et diarisation via Voxtral Mini Transcribe V2 (API), WhisperX en adaptateur de secours](0003-asr-voxtral-api.md) | proposed | 2026-11-25 |
+| 0004 | [Choix de l'embedder et du reranker (à compléter avec les résultats S09)](0004-embedder-reranker.md) | proposed | 2026-11-25 |
+| 0005 | [Classification de position par LLM (Mistral Small, sortie structurée) avec baselines NLI](0005-stance-llm-mistral.md) | proposed | 2026-11-25 |
+| 0006 | [File de tâches Procrastinate (PostgreSQL)](0006-procrastinate-file-taches.md) | proposed | 2026-11-25 |
+| 0007 | [Frontend Next.js 16 auto-hébergé, client API généré](0007-frontend-nextjs.md) | proposed | 2026-11-25 |
+| 0008 | [Licences : AGPL-3.0 (code), ODbL 1.0 + DbCL (base), CC BY-SA 4.0 (docs, annotations)](0008-licences.md) | proposed | 2026-11-25 |
+| 0009 | [Deux couches de données (collectées et communautaires) et politique de publication](0009-deux-couches-de-donnees.md) | proposed | 2026-11-26 |

@@ -1,0 +1,29 @@
+# secrets
+.env
+.env.*
+!.env.example
+# python
+__pycache__/
+*.py[cod]
+.venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
+# node
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+# data & caches
+data/cache/
+data/raw/
+*.parquet
+# OS / editors
+.DS_Store
+Thumbs.db
+desktop.ini
+# claude code local settings
+.claude/settings.local.json

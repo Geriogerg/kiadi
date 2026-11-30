@@ -1,0 +1,525 @@
+# 3. Architecture
+
+## 3.1 Vue d'ensemble
+
+```mermaid
+flowchart LR
+    subgraph Sources["Sources externes"]
+        VP["vie-publique.fr<br/>JSON DILA"]
+        AN["Assemblée nationale<br/>XML comptes rendus"]
+        POD["Podcasts RSS / YouTube"]
+        WD["Wikidata"]
+        CONTRIB["Contributeurs (V2)"]
+    end
+
+    subgraph Local["Poste du mainteneur"]
+        FETCH["paroles media fetch<br/>(yt-dlp, IP résidentielle)"]
+    end
+
+    subgraph VPS["VPS UE - Docker Compose"]
+        CADDY["Caddy<br/>TLS + reverse proxy"]
+        WEB["web<br/>Next.js 16 SSR"]
+        API["api<br/>FastAPI"]
+        WORKER["worker<br/>Procrastinate"]
+        PG[("PostgreSQL 18<br/>pgvector + FTS<br/>+ file de tâches")]
+    end
+
+    subgraph External["Services externes (UE)"]
+        MISTRAL["Mistral API<br/>Voxtral ASR + LLM"]
+        WAYBACK["Wayback Machine<br/>SPN2"]
+        S3[("Stockage objet<br/>sauvegardes + instantanés privés")]
+        LANGFUSE["Langfuse Cloud UE"]
+    end
+
+    VP --> WORKER
+    AN --> WORKER
+    WD --> WORKER
+    POD --> FETCH
+    FETCH -->|audio| MISTRAL
+    FETCH -->|transcription| API
+    CONTRIB --> WEB
+
+    CADDY --> WEB
+    CADDY --> API
+    WEB -->|HTTP JSON / SSE| API
+    API --> PG
+    WORKER --> PG
+    API -->|enfile| PG
+    WORKER -->|ASR, position| MISTRAL
+    API -->|position à la volée| MISTRAL
+    WORKER --> WAYBACK
+    WORKER --> S3
+    API -. traces .-> LANGFUSE
+    WORKER -. traces .-> LANGFUSE
+```
+
+Trois processus applicatifs (`web`, `api`, `worker`) et une seule base. `api` et `worker` partagent **le même paquet Python** (`paroles`) : seul le point d'entrée change.
+
+## 3.2 Composants et responsabilités (architecture hexagonale)
+
+```
+paroles/
+├── domain/        # Entités, objets valeur, règles métier pures, énumérations. AUCUN import d'infra.
+├── ports/         # Protocoles (typing.Protocol) : Transcriber, Embedder, Reranker, StanceClassifier,
+│                  # TopicAssigner, LexicalIndex, VectorIndex, Archiver, Fetcher, TaskQueue, Clock, Repositories…
+├── application/   # Cas d'usage (services) : SearchClaim, IngestSource, SubmitContribution, VerifyContribution…
+│                  # Orchestration du domaine via les ports. Pas de SQL, pas de HTTP.
+├── adapters/      # Implémentations concrètes des ports
+│   ├── db/        #   SQLAlchemy (modèles ORM, dépôts), requêtes de recherche hybride
+│   ├── ml/        #   voxtral.py, whisperx.py, qwen3_embedder.py, bge_reranker.py, mistral_stance.py, nli_stance.py
+│   ├── sources/   #   vie_publique.py, assemblee_nationale.py, rss_podcast.py, wikidata.py
+│   ├── archive/   #   wayback.py, internal_snapshot.py
+│   └── queue/     #   procrastinate_queue.py
+├── pipelines/     # Étapes idempotentes : fetch → parse → segment → attribute → embed → index → classify_topics
+├── api/           # FastAPI : routeurs, schémas Pydantic (DTO), dépendances, gestion d'erreurs
+├── worker/        # Point d'entrée Procrastinate, déclaration des tâches (fines enveloppes autour d'application/)
+├── community/     # (V3) bridging.py, reputation.py
+├── cli/           # Typer : `paroles ingest …`, `paroles media fetch …`, `paroles eval …`, `paroles admin …`
+└── settings.py    # pydantic-settings, toute la configuration par variables d'environnement
+```
+
+**Règles de dépendance** (vérifiées par `import-linter` en CI) :
+- `domain` n'importe rien du projet.
+- `ports` → `domain` seulement.
+- `application` → `domain`, `ports`.
+- `adapters`, `pipelines` → `domain`, `ports`, `application`.
+- `api`, `worker`, `cli` → tout le reste, mais `api` n'importe **jamais** un adaptateur ML directement : il passe par l'injection de dépendances (`api/deps.py`).
+
+Conséquence : changer de transcripteur, d'embedder ou de LLM se fait par une ligne de configuration (`STANCE_ENGINE=mistral|nli|openweights`) et un adaptateur, sans toucher au métier.
+
+| Composant | Responsabilité | Ne fait pas |
+|---|---|---|
+| `web` (Next.js) | Rendu, accessibilité, SEO des profils, interface de recherche et de contribution | Aucun accès à la base, aucune logique métier |
+| `api` (FastAPI) | Lecture, recherche hybride, orchestration de la classification de position à la volée (avec cache), réception des signalements, contributions et droits de réponse | Pas d'ingestion lourde ni d'ASR |
+| `worker` | Ingestion, segmentation, embeddings, thèmes, archivage, vérifications automatiques, scoring communautaire (nocturne) | Pas de rendu |
+| PostgreSQL | Source de vérité unique : données, versions, index plein texte et vectoriel, file de tâches | — |
+| CLI | Opérations du mainteneur : imports, récupération locale des médias, évaluation, administration | — |
+
+## 3.3 Flux de données
+
+### 3.3.1 Ingestion (texte : vie-publique, AN)
+
+```mermaid
+sequenceDiagram
+    participant CLI as CLI / Cron
+    participant Q as File (Procrastinate)
+    participant W as Worker
+    participant DB as PostgreSQL
+    CLI->>Q: defer ingest_batch(source=vie_publique, since=…)
+    Q->>W: ingest_batch
+    W->>W: fetch (HTTP, ETag/If-Modified-Since) + checksum
+    W->>DB: INSERT ingestion_run, raw_document (hash, url, license)
+    W->>W: parse → turns (locuteur, texte) / filtre persons.yaml
+    W->>DB: Contribution(bot) → auto-checks → Source + Statement (niveau "official")
+    W->>Q: defer segment(statement_ids)
+    Q->>W: segment → Passages (+ ordinal, prev/next)
+    W->>Q: defer embed(passage_ids) / defer assign_topics(passage_ids)
+```
+
+Points clés :
+- **Idempotence** : clé naturelle `(source_kind, external_id)` ; on relance sans doublon ; `content_hash` détecte les modifications à la source (et crée une nouvelle `revision`).
+- **Tours de parole** : un « discours » vie-publique de type *entretien* contient les questions du journaliste. Le parseur produit des **tours** (`Turn(speaker_raw, text)`), et seuls les tours de la personne deviennent des `Statement`. Les questions sont conservées comme **contexte** (`context_role = "interviewer"`).
+
+### 3.3.2 Transcription (audio)
+
+```mermaid
+sequenceDiagram
+    participant L as Poste local (CLI)
+    participant ASR as Voxtral API
+    participant A as API
+    participant W as Worker
+    participant Adm as Admin (interface)
+    L->>L: fetch audio (RSS ou yt-dlp) → fichier temporaire
+    L->>ASR: transcribe(diarize=true, timestamps=word)
+    ASR-->>L: segments (speaker_label, start_ms, end_ms, words)
+    L->>A: POST /admin/transcripts (source_url, published_at, segments, engine_version)
+    L->>L: supprime l'audio
+    A->>W: defer attribute_speakers(transcript_id)
+    W->>W: indices textuels (LLM) + empreintes vocales (option) + invités annoncés
+    W->>A: SpeakerAttribution(label→person, confidence, evidence) statut=proposed
+    Adm->>A: valide / corrige (1 décision par locuteur et par épisode)
+    A->>W: defer materialize_statements(transcript_id) → Statements + segmentation
+```
+
+### 3.3.3 Segmentation
+
+- Unité de recherche = **`Passage`** : 2 à 5 phrases (~60 à 180 mots), découpé sur des frontières de phrases (segmenteur spaCy FR ou `pysbd` ⚠️), **sans chevauchement de texte** : on reconstitue le contexte via `prev_passage_id` / `next_passage_id`, et non par duplication.
+- Le **contexte affiché** = N passages avant et après dans la même prise de parole, plus, pour un entretien ou un débat, le dernier tour de l'interlocuteur (la question posée).
+- Chaque passage garde ses **positions de caractères** dans la prise de parole (texte) ou ses **millisecondes** (audio) : l'horodatage du lien source se calcule de là (`?t=1234`).
+
+### 3.3.4 Indexation
+
+- `passage.tsv` : `to_tsvector('paroles_fr', unaccent(text))` (configuration FTS française personnalisée), avec un index GIN.
+- `passage.embedding` : `halfvec(1024)`, index HNSW (`m=16`, `ef_construction=64`), cosinus.
+- `passage.embedding_model` : nom du modèle et révision. Une ré-indexation = une nouvelle colonne ou une nouvelle table selon l'ADR, **jamais** un mélange de modèles dans un même index.
+
+### 3.3.5 Recherche par affirmation
+
+```mermaid
+sequenceDiagram
+    participant U as Navigateur
+    participant A as API
+    participant DB as PostgreSQL
+    participant LLM as Mistral
+    U->>A: POST /v1/claims/search {person_id, hypothesis, filters}
+    A->>A: normalise l'hypothèse, hash / vérifie le cache (claim_query)
+    A->>DB: lexical top 100 (FTS, filtré person_id) ∥ vecteur top 100 (HNSW, iterative_scan)
+    A->>A: fusion RRF → top 50 → reranker (CPU) → top 20
+    A-->>U: 202 {query_id} + flux SSE
+    loop par lot de 5 passages
+        A->>DB: stance_judgment en cache ?
+        A->>LLM: classify(hypothesis, passage, context) [sinon]
+        A->>DB: INSERT stance_judgment
+        A-->>U: SSE event: passage + label + span + confiance
+    end
+    A-->>U: SSE done {method_version, coverage_stats}
+```
+
+- Les passages `off_topic` sont écartés de l'affichage, mais comptés dans les statistiques de transparence (« 20 passages examinés, 7 jugés hors sujet »).
+- `method_version` = `{retrieval: "hybrid-rrf@1", embedder: "qwen3-0.6b@<rev>", reranker: "bge-v2-m3@<rev>", stance: "mistral-small@<date>/prompt@3"}`, affiché en pied de page et lié à la méthodologie.
+
+### 3.3.6 Classification des thèmes
+
+Tâche nocturne et incrémentale : similarité entre l'embedding du passage et les centroïdes des thèmes (définitions rédigées, plus 10 à 30 exemples annotés par thème). Les cas proches du seuil sont arbitrés par le LLM (étiquette uniquement). Résultat : `passage_topic(passage_id, topic_id, score, method_version)`.
+
+## 3.4 Modèle de données
+
+> Notation : PK = clé primaire, FK = clé étrangère. Identifiants en `uuid` v7 (triables dans le temps). Tous les horodatages en `timestamptz` UTC. Les tables marquées 🕓 sont **versionnées** (voir §3.4.9).
+
+### 3.4.1 Personnes et éditeurs
+
+```sql
+person 🕓 (
+  id uuid PK,
+  wikidata_qid text UNIQUE NOT NULL,      -- ex. Q12345 ; source d'autorité
+  display_name text NOT NULL,
+  aliases text[] NOT NULL DEFAULT '{}',   -- graphies, noms d'usage
+  an_actor_ref text UNIQUE,               -- identifiant AN « PAxxxx »
+  senat_ref text UNIQUE,
+  kind person_kind NOT NULL,              -- politician | scientist | intellectual | other
+  is_in_mvp_scope boolean NOT NULL DEFAULT false,
+  created_at, updated_at
+)
+person_affiliation (                     -- partis, groupes, fonctions, bornés dans le temps (depuis Wikidata)
+  id uuid PK, person_id FK, org_wikidata_qid text, org_label text,
+  role text,                              -- member | president | minister_of_x …
+  start_date date, end_date date, source text DEFAULT 'wikidata'
+)
+publisher 🕓 (                           -- éditeur ou diffuseur d'une source
+  id uuid PK, name text, domain text UNIQUE, wikidata_qid text,
+  kind publisher_kind,                    -- official | parliament | media | podcast | social_platform | other
+  trust_tier trust_tier NOT NULL,         -- official | identified_media | unverified
+  allowlisted_for_av boolean DEFAULT false
+)
+```
+
+### 3.4.2 Sources, archives et transcriptions
+
+```sql
+source 🕓 (
+  id uuid PK,
+  kind source_kind NOT NULL,              -- speech_text | parliament_record | audio | video | press_article | social_post
+  canonical_url text NOT NULL,
+  external_id text,                       -- id vie-publique, id de séance AN, guid RSS…
+  publisher_id FK publisher,
+  title text, published_at timestamptz, language text DEFAULT 'fr',
+  license text,                           -- 'etalab-2.0', 'unknown', 'all-rights-reserved'…
+  content_hash text,                      -- sha256 du contenu normalisé récupéré
+  retrieved_at timestamptz,
+  origin origin_kind NOT NULL,            -- bulk_import | contribution
+  UNIQUE (kind, external_id)
+)
+source_archive (
+  id uuid PK, source_id FK,
+  provider archive_provider,              -- wayback | internal_snapshot
+  archive_url text,                       -- public pour wayback, NULL pour l'interne
+  storage_key text,                       -- clé du stockage objet privé (interne)
+  sha256 text, captured_at timestamptz, status archive_status   -- pending | ok | failed
+)
+transcript (
+  id uuid PK, source_id FK, engine text, engine_version text,
+  diarization_engine text, created_at, raw jsonb -- réponse brute (traçabilité)
+)
+transcript_segment (
+  id uuid PK, transcript_id FK, ordinal int, speaker_label text,
+  start_ms int, end_ms int, text text
+)
+speaker_attribution 🕓 (
+  id uuid PK, transcript_id FK, speaker_label text, person_id FK NULL,
+  role speaker_role,                      -- subject | interviewer | other_guest | unknown
+  method text,                            -- text_cues | voiceprint | metadata | manual
+  confidence real, evidence jsonb,
+  status attribution_status,              -- proposed | validated | rejected
+  validated_by FK app_user NULL, validated_at
+)
+```
+
+### 3.4.3 Prises de parole, passages et contexte
+
+```sql
+statement 🕓 (                           -- « prise de parole » : intervention continue d'UNE personne dans UNE source
+  id uuid PK, source_id FK, person_id FK,
+  text text NOT NULL,                     -- verbatim (citation directe uniquement)
+  char_start int, char_end int,           -- position dans le texte source (texte)
+  start_ms int, end_ms int,               -- position dans le média (audio/vidéo)
+  spoken_at timestamptz,                  -- date de la prise de parole (≠ date de publication)
+  is_direct_quote boolean NOT NULL DEFAULT true,  -- CHECK (is_direct_quote) au MVP
+  attribution_confidence real,
+  verification_level verification_level NOT NULL, -- official | auto_verified | human_verified | pending | rejected
+  visibility visibility NOT NULL,         -- public | hidden_pending | hidden_moderated | removed_legal
+  contribution_id FK contribution,        -- d'où elle vient (y compris l'import par robot)
+  current_revision int NOT NULL DEFAULT 1
+)
+context_turn (                            -- tours d'autres locuteurs (questions, interruptions) qui donnent le contexte
+  id uuid PK, source_id FK, ordinal int, speaker_raw text, person_id FK NULL,
+  role speaker_role, text text, char_start int, char_end int, start_ms int, end_ms int
+)
+passage (
+  id uuid PK, statement_id FK, ordinal int,
+  text text NOT NULL, char_start int, char_end int, start_ms int, end_ms int,
+  prev_passage_id uuid, next_passage_id uuid,
+  tsv tsvector,                           -- GIN
+  embedding halfvec(1024),                -- HNSW
+  embedding_model text,
+  person_id uuid NOT NULL, spoken_at timestamptz,  -- dénormalisés pour filtrer la recherche
+  is_searchable boolean NOT NULL          -- = statement.visibility = 'public'
+)
+topic (id uuid PK, slug text UNIQUE, label_fr text, definition_fr text, parent_id uuid NULL, taxonomy_version text)
+passage_topic (passage_id FK, topic_id FK, score real, method_version text, PRIMARY KEY (passage_id, topic_id))
+```
+
+### 3.4.4 Recherche et classification (cache, traçabilité)
+
+```sql
+claim_query (
+  id uuid PK, person_id FK, hypothesis_raw text, hypothesis_norm text,
+  hypothesis_hash text, method_version jsonb, created_at,
+  client_fingerprint_hash text            -- anti-abus (haché, salé, conservé 30 jours)
+)
+stance_judgment (
+  id uuid PK, passage_id FK, hypothesis_hash text,
+  label stance_label,                     -- supports | contradicts | nuanced | off_topic
+  flags text[],                           -- reported_speech, irony_suspected, conditional, question, negation_scope
+  confidence real, evidence_char_start int, evidence_char_end int,
+  engine text, engine_version text, prompt_version text, created_at,
+  UNIQUE (passage_id, hypothesis_hash, engine, engine_version, prompt_version)
+)
+stance_feedback (                         -- « Ce classement me semble faux »
+  id uuid PK, stance_judgment_id FK, suggested_label stance_label, comment text, created_at, user_id NULL
+)
+```
+
+### 3.4.5 Contributions et vérifications (créées dès le MVP, utilisées par le robot d'import)
+
+```sql
+contribution (
+  id uuid PK, contributor_id FK app_user,  -- le robot d'import est un app_user de kind=bot
+  kind contribution_kind,                 -- add_source | add_statement | correct_statement | fix_attribution | add_context
+  payload jsonb NOT NULL,                 -- validé par un schéma Pydantic versionné (payload_schema_version)
+  payload_schema_version int,
+  status contribution_status,             -- voir la machine à états §3.6
+  target_type text, target_id uuid,       -- pour les corrections
+  created_at, decided_at, decision_reason text
+)
+verification_check (
+  id uuid PK, contribution_id FK,
+  kind check_kind,                        -- url_reachable | text_match | asr_match | archive_created
+                                          -- | duplicate | publisher_allowlist | speaker_identity | schema_valid
+  result check_result,                    -- pass | fail | needs_review | error
+  score real, details jsonb, engine text, engine_version text, created_at
+)
+```
+
+### 3.4.6 Utilisateurs, votes et réputation (V2/V3 ; tables créées au MVP)
+
+```sql
+app_user (
+  id uuid PK, kind user_kind,             -- human | bot | admin
+  handle text UNIQUE, email_hash text, email_encrypted bytea,  -- e-mail chiffré (pgcrypto ou clé applicative)
+  created_at, deleted_at, roles text[]
+)
+review_vote (
+  id uuid PK, contribution_id FK, voter_id FK app_user,
+  helpful boolean, reasons text[], created_at,
+  UNIQUE (contribution_id, voter_id)
+)
+rater_factor (user_id FK, model_run_id FK, intercept real, factor real)     -- sorties de la factorisation (V3)
+contribution_score (contribution_id FK, model_run_id FK, intercept real, factor real, status_proposed text)
+scoring_run (id uuid PK, algo_version text, params jsonb, started_at, finished_at, stats jsonb)
+reputation (user_id PK FK, contributor_score real, rater_helpfulness real, privileges text[], updated_at)
+```
+
+### 3.4.7 Signalements, modération et droit de réponse
+
+```sql
+report (                                  -- notification de contenu (DSA art. 16) ou signalement simple
+  id uuid PK, target_type text, target_id uuid,
+  category report_category,               -- defamation | wrong_attribution | out_of_context | not_a_quote
+                                          -- | privacy | copyright | other_illegal | other
+  explanation text NOT NULL,
+  reporter_name text, reporter_email_encrypted bytea,   -- requis pour certaines catégories (DSA art. 16.2)
+  good_faith_declared boolean,
+  status report_status,                   -- received | acknowledged | in_review | actioned | rejected
+  created_at, acknowledged_at, decided_at
+)
+moderation_action (                        -- exposé des motifs (DSA art. 17)
+  id uuid PK, report_id FK NULL, target_type, target_id,
+  action moderation_action_kind,          -- hide | restore | remove_legal | relabel | correct_attribution
+  facts_and_circumstances text, legal_or_policy_ground text,
+  automated boolean, decided_by FK app_user, created_at,
+  notified_at timestamptz                 -- notification au contributeur concerné
+)
+right_of_reply (
+  id uuid PK, person_id FK, target_type text, target_id uuid NULL,
+  requester_name text, requester_capacity text,  -- la personne ou son représentant mandaté
+  identity_check jsonb,                   -- moyen de vérification (e-mail officiel, courrier signé…)
+  text text NOT NULL, status reply_status,   -- received | verified | published | refused
+  received_at, published_at, refusal_reason text
+)
+```
+
+### 3.4.8 Ingestion et exploitation
+
+```sql
+ingestion_run (id uuid PK, source_kind text, params jsonb, code_version text, started_at, finished_at, stats jsonb, status)
+raw_document (id uuid PK, ingestion_run_id FK, url text, external_id text, content_hash text, fetched_at, storage_key text)
+pipeline_step (id uuid PK, entity_type text, entity_id uuid, step text, status text, attempts int, last_error text, updated_at)
+```
+
+### 3.4.9 Historique des versions et audit
+
+- **`revision`** (en ajout seul) : `(entity_type, entity_id, revision, data jsonb, author_id, contribution_id NULL, reason text, created_at)`, avec `PRIMARY KEY (entity_type, entity_id, revision)`. Chaque écriture sur une table 🕓 passe par le dépôt applicatif, qui écrit l'instantané **dans la même transaction**. Pourquoi pas des déclencheurs SQL : on garde l'auteur et le motif, et on teste plus facilement en Python.
+- **`audit_event`** (en ajout seul) : actions sensibles (connexions d'administrateur, modération, changements de configuration ML, exports).
+- Droits SQL : le rôle applicatif n'a **pas** `UPDATE` ni `DELETE` sur `revision` et `audit_event`.
+- Suppression pour raison légale (`removed_legal`) : on retire le texte des instantanés publics, mais on garde une trace minimale (identifiant, motif, date) pour justifier la décision.
+
+## 3.5 API principales (`/v1`, JSON, OpenAPI généré)
+
+| Méthode et chemin | Rôle | Phase |
+|---|---|---|
+| `GET /v1/persons?q=&kind=&party=` | Recherche de personnes (nom, alias) | MVP |
+| `GET /v1/persons/{id}` | Fiche : identité Wikidata, affiliations datées, statistiques de couverture | MVP |
+| `GET /v1/persons/{id}/topics` | Thèmes et nombre de passages par thème | MVP |
+| `GET /v1/persons/{id}/timeline?topic=&from=&to=&cursor=` | Frise des prises de parole | MVP |
+| `POST /v1/claims/search` | `{person_id, hypothesis, filters{from,to,source_kinds,topics}}` → `202 {query_id}` | MVP |
+| `GET /v1/claims/{query_id}/stream` | SSE : `passage_classified`, `progress`, `done` | MVP |
+| `GET /v1/claims/{query_id}` | Résultat complet mis en cache (pour un partage par lien opaque) | MVP |
+| `GET /v1/statements/{id}` | Prise de parole + contexte + source + archives + niveau de vérification | MVP |
+| `GET /v1/statements/{id}/revisions` | Historique des versions | MVP |
+| `GET /v1/sources/{id}` | Métadonnées de la source, archives, prises de parole liées | MVP |
+| `POST /v1/stance-feedback` | Signaler un classement erroné | MVP |
+| `POST /v1/reports` | Notification DSA (formulaire structuré) | MVP |
+| `POST /v1/replies` | Demande de droit de réponse | MVP (traitement manuel) |
+| `GET /v1/methodology` | Versions des modèles et prompts, métriques publiées, couverture par famille politique | MVP |
+| `POST /v1/contributions` | Soumettre une contribution (source, prise de parole, correction) | V2 |
+| `GET /v1/contributions/{id}` | État, vérifications, historique | V2 |
+| `GET /v1/review/queue` | File de relecture (filtrée par privilèges) | V3 |
+| `POST /v1/contributions/{id}/votes` | Vote utile / pas utile, avec motifs | V3 |
+| `/admin/*` | Transcriptions, validation des attributions, modération, annotation | MVP (admin) |
+
+Conventions : pagination par curseur, erreurs au format `application/problem+json` (RFC 9457), limitation de débit par IP sur `POST /v1/claims/search`, en-tête `X-Method-Version` sur toutes les réponses de recherche.
+
+## 3.6 Comment le MVP accueille la plateforme collaborative sans réécriture
+
+1. **Même chemin d'entrée pour tout le monde.** Chaque prise de parole naît d'une `Contribution`. Au MVP, le contributeur est un `app_user(kind=bot)` (`bot:vie-publique`, `bot:an`, `bot:podcast`). Ses contributions passent par la **même machine à états** et les **mêmes vérifications** (schéma valide, doublon, éditeur de confiance). Les règles de publication diffèrent selon le `trust_tier` (« officiel » → publication automatique).
+2. **Machine à états unique** (dans `domain/contribution.py`, testée de façon exhaustive) :
+
+```mermaid
+stateDiagram-v2
+    [*] --> submitted
+    submitted --> auto_checking
+    auto_checking --> auto_rejected: échec bloquant (pas de source, texte absent…)
+    auto_checking --> published: trust_tier=official ET toutes les vérifications passent
+    auto_checking --> awaiting_review: sinon
+    awaiting_review --> published: décision humaine (V2) / algorithme de pont (V3)
+    awaiting_review --> rejected
+    published --> under_dispute: signalement recevable
+    under_dispute --> published
+    under_dispute --> hidden_moderated
+    submitted --> withdrawn
+    auto_rejected --> [*]
+    rejected --> [*]
+```
+
+3. **Les vérifications sont des plugins** (`ports.VerificationCheck`) : la V2 ajoute `text_match` et `asr_match` sans modifier le flux.
+4. **Les tables `app_user`, `review_vote`, `reputation`, `report`, `right_of_reply` et `revision` existent dès le MVP** (migrations initiales). La V2/V3 ajoute des routes et de l'interface, pas un nouveau schéma.
+5. **Le niveau de confiance et la visibilité sont des champs de premier ordre** de `statement`, déjà filtrés par toutes les requêtes de lecture du MVP (`is_searchable`). Ajouter des contributions « en attente » ne change aucune requête.
+6. **L'API est versionnée (`/v1`)** et le front n'en connaît que le contrat OpenAPI : l'interface de contribution est un nouvel écran sur des routes existantes.
+
+## 3.7 Deux couches de données : collectées et communautaires (ADR-0009)
+
+### 3.7.1 Principe
+
+```mermaid
+flowchart TB
+    subgraph CUR["Couche collectée (layer = curated)"]
+        A1["Importeurs par pays<br/>FR : vie-publique, AN<br/>plus tard : ParlaMint, Parlement européen, Hansard…"]
+    end
+    subgraph COM["Couche communautaire (layer = community)"]
+        B1["Utilisateurs<br/>personnalités + prises de parole + URL source"]
+    end
+    A1 --> P["Même pipeline : Contribution → vérifications automatiques → décision de publication"]
+    B1 --> P
+    P --> D{"Résultat"}
+    D -->|"official / trouvée"| PUB["Publié<br/>étiquette selon la vérification"]
+    D -->|"non vérifiable"| HID["Publié, masqué par défaut<br/>« Non vérifiée, ajoutée par @pseudo »"]
+    D -->|"contradiction"| REV["Non publié<br/>file de revue"]
+    D -->|"pas de source / personne privée"| REJ["Refusé"]
+```
+
+Les deux couches partagent **le même schéma, le même pipeline et la même recherche**. Ce qui change : la politique de publication, l'étiquette affichée et le filtre par défaut. Rien n'est à réécrire par rapport au §3.6 : la couche communautaire est la V2 telle qu'elle était prévue, avec une décision de publication moins stricte.
+
+### 3.7.2 Changements dans le modèle de données (à intégrer dès S01)
+
+```sql
+-- sur person, source, statement
+layer data_layer NOT NULL                -- curated | community
+
+-- person : ouverture internationale et ajout par les utilisateurs
+person.country_codes text[]              -- ISO 3166-1 (depuis Wikidata P27), ex. {FR}
+person.languages text[]                  -- langues de prise de parole attendues
+person.created_by uuid FK app_user       -- bot ou utilisateur
+person.status person_status              -- active | proposed | rejected (proposed = sans QID, en revue)
+person.public_figure_basis text          -- motif de notoriété : 'wikidata', 'elected_office', 'moderator_decision'
+
+-- statement / passage : multilingue
+statement.language text NOT NULL         -- BCP-47 (détection automatique + correction)
+passage.language text NOT NULL           -- détermine la configuration FTS utilisée
+
+-- niveau de vérification étendu
+verification_level : official | auto_verified | quote_found_unrated_source
+                   | unverifiable | human_verified | pending | rejected
+
+-- responsabilité du contributeur
+app_user.public_profile boolean DEFAULT true
+user_stats (user_id PK, contributions_total, published, contested, removed, updated_at)   -- vue matérialisée
+```
+
+Recherche multilingue :
+- Les embeddings retenus (Qwen3-Embedding, BGE-M3) sont **multilingues** : une hypothèse en français retrouve un passage en anglais. On garde un seul index vectoriel.
+- Plein texte : la configuration FTS est choisie par langue (`french`, `english`, `german`…, et `simple` en repli). La colonne `tsv` est calculée avec la configuration de `passage.language`.
+- Classification de position : le prompt reste rédigé dans une seule langue, et **la langue du passage et celle de l'hypothèse sont passées explicitement**. Le jeu d'évaluation devra ajouter un sous-ensemble multilingue avant l'ouverture internationale.
+- Affichage : citation **toujours dans sa langue d'origine**. Une traduction automatique peut être proposée, mais elle est clairement marquée « traduction automatique, non contractuelle » et n'est jamais utilisée comme citation.
+
+### 3.7.3 Sources collectées par pays (adaptateurs `adapters/sources/<pays>/`)
+
+| Pays ou zone | Source candidate | Remarques |
+|---|---|---|
+| France (MVP) | vie-publique (DILA), Assemblée nationale, (Sénat) | Licence Ouverte |
+| 29 parlements européens | **ParlaMint** (CLARIN, TEI, métadonnées des orateurs) | ⚠️ couverture et dates à vérifier par pays ; utile pour l'historique |
+| Union européenne | Comptes rendus in extenso du Parlement européen | ⚠️ conditions de réutilisation à vérifier |
+| Royaume-Uni | Hansard (API officielle) | ⚠️ licence (Open Parliament Licence) à vérifier |
+| États-Unis | Congressional Record (govinfo) | Domaine public fédéral ⚠️ |
+| Autres | Sites officiels des gouvernements | Adaptateur par source, ajouté via un ADR |
+
+Chaque nouveau pays = un adaptateur, des fixtures et un test de parseur, plus une entrée dans `publishers.yaml` avec son `trust_tier` et sa licence. **Le cœur (pipeline, recherche, interface) ne change pas.**
+
+### 3.7.4 Responsabilité et profils publics
+
+- `GET /v1/users/{handle}` : pseudonyme, date d'inscription, statistiques (publiées, contestées, retirées), liste paginée de toutes les contributions avec leur statut.
+- Chaque carte de prise de parole communautaire affiche « Ajoutée par @pseudo », le niveau de vérification et la date.
+- **Limites assumées** : un profil public responsabilise un contributeur de bonne foi, pas un compte jetable. D'où les garde-fous suivants :
+  - quotas croissants avec l'ancienneté et le taux de contributions non contestées ;
+  - les contributions non vérifiables d'un compte de moins de N jours ou sans historique restent en `pending` ;
+  - retrait en masse possible de toutes les contributions d'un compte identifié comme malveillant (journalisé, motivé).
+- Le profil public ne montre jamais l'e-mail ni l'adresse IP. Le pseudonymat est permis, mais l'identité reste connue de l'éditeur pour répondre à une réquisition (⚠️ à valider : obligations de conservation des données d'identification des hébergeurs en France).

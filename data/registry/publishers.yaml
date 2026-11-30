@@ -1,0 +1,14 @@
+# Publishers / broadcasters. trust_tier: official | identified_media | unverified
+publishers:
+  - domain: vie-publique.fr
+    name: vie-publique.fr (DILA)
+    kind: official
+    trust_tier: official
+    allowlisted_for_av: false
+    license: etalab-2.0
+  - domain: assemblee-nationale.fr
+    name: Assemblée nationale
+    kind: parliament
+    trust_tier: official
+    allowlisted_for_av: true
+    license: etalab-2.0

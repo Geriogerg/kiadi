@@ -1,0 +1,11 @@
+# Registry of public figures in MVP scope. Source of truth for who is imported (layer = curated).
+# qid: Wikidata ID (find it on https://www.wikidata.org, the "Q..." next to the name).
+# family: radical_left | left_green | center | right | far_right | non_partisan
+# Balance rule (docs/07-evaluation.md, test_balance_grid): >= 4 persons per family when the list is complete (~30).
+# Start with ~5 entries for session 0.8, then grow to 30.
+persons:
+  - qid: Q00000          # TODO replace with a real QID
+    display_name: Prénom Nom
+    family: center
+    in_mvp_scope: true
+    country_codes: [FR]

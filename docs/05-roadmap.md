@@ -1,0 +1,667 @@
+# 5. Feuille de route
+
+## 5.0 Mode d'emploi
+
+- **Capacité** : ~15 h/semaine. Les estimations incluent les tests et la relecture, mais pas les imprévus. Compte **+30 % de marge**.
+- **Une étape = une branche = une PR** (même seul : la PR déclenche la CI et garde un historique lisible).
+- **Protocole pour chaque étape avec Claude Code** (repris par la skill `/step`) :
+  1. Lance Claude Code en **mode plan** (`Shift+Tab` ×2) et colle le prompt de l'étape.
+  2. Relis le plan : périmètre, fichiers, tests. Corrige-le avant d'accepter.
+  3. Laisse Claude implémenter par petits commits ; les hooks lancent le lint, le typage et les tests.
+  4. Vérifie toi-même les **critères d'acceptation** (ils sont formulés pour être vérifiables).
+  5. Fais mettre à jour par Claude : `docs/` concerné, ADR si nécessaire, case cochée dans `docs/05-roadmap.md`.
+- Les prompts supposent que `CLAUDE.md` et `docs/` sont présents à la racine (Claude les lit). Ils restent volontairement précis sur le **quoi** et les **contraintes**, et laissent Claude proposer le **comment** en mode plan.
+
+### Vue d'ensemble et calendrier indicatif
+
+| Phase | Étapes | Effort | Semaines (15 h/sem.) |
+|---|---|---|---|
+| 0. Fondations | S00 à S02 | ~18 h | 1 à 2 |
+| 1. Ingestion | S03 à S06 | ~40 h | 3 à 5 |
+| 2. Recherche et ML | S07 à S11 | ~50 h (dont ~15 h d'annotation) | 6 à 9 |
+| 3. Interface | S12 à S14 | ~28 h | 10 à 11 |
+| 4. Mise en ligne du MVP | S15 à S18 | ~20 h | 12 à 13 (+ marge → **démo vers la semaine 16**) |
+| V2. Contribution et vérification automatique | S19 à S25 | ~60 h | +4 à 5 |
+| V3. Validation communautaire | S26 à S29 | ~45 h | +3 à 4 |
+
+```mermaid
+gantt
+    dateFormat  YYYY-MM-DD
+    axisFormat  S%W
+    section Fondations
+    S00-S02 :a1, 2026-12-01, 14d
+    section Ingestion
+    S03-S06 :a2, after a1, 21d
+    section Recherche & ML
+    S07-S11 :a3, after a2, 28d
+    section Interface
+    S12-S14 :a4, after a3, 14d
+    section Mise en ligne
+    S15-S18 + marge :a5, after a4, 28d
+```
+
+---
+
+## Phase 0 : fondations
+
+### S00 · Amorçage du dépôt et de l'outillage
+
+- **Objectif** : un dépôt vide mais « professionnel », où `make up`, `make test` et `make lint` fonctionnent et la CI est verte.
+- **Prérequis** : Docker, uv, pnpm, Node 22, un dépôt GitHub créé. `CLAUDE.md` et `docs/` de ce dossier copiés à la racine.
+- **Tâches** : arborescence du §4.1 ; `backend/pyproject.toml` (configuration du §4.3) ; `src/paroles/` avec les sous-paquets vides et un `__init__.py` ; `settings.py` ; FastAPI minimal avec `/healthz` ; `docker-compose.yml` (db `pgvector/pgvector:pg18`, api, worker factice, web) ; Next.js 16 vide en TypeScript strict ; `Makefile` ; pre-commit ; `ci.yml` ; `.env.example` ; `LICENSE` (AGPL-3.0) ; ADR 0001 à 0008 recopiés ; `.claude/` (settings, hooks, agents, skills) recopié et testé.
+- **Fichiers** : `Makefile`, `docker-compose.yml`, `backend/pyproject.toml`, `backend/src/paroles/{settings.py,api/app.py}`, `frontend/*`, `.github/workflows/ci.yml`, `.pre-commit-config.yaml`, `.claude/**`.
+- **Critères d'acceptation** :
+  - `make up` démarre les 4 services ; `curl localhost:8000/healthz` renvoie `{"status":"ok","db":"ok"}`.
+  - `make lint` (ruff, mypy strict, lint-imports, eslint, tsc) passe sans erreur.
+  - `make test` passe (au moins 1 test unitaire et 1 test d'intégration qui démarre Postgres via testcontainers).
+  - La CI GitHub est verte sur `main`.
+  - Modifier un `.py` via Claude Code déclenche le hook de formatage (visible dans le transcript).
+- **Tests** : `test_settings_loads_from_env`, `test_healthz_reports_db_status` (intégration).
+- **Risques** : versions incompatibles (torch et Python 3.13) → isoler `ml` en extra optionnel ; temps passé sur Docker Desktop.
+- **Durée** : 6 h.
+
+**Prompt Claude Code :**
+```
+Read CLAUDE.md and docs/04-quality.md (sections 4.1 to 4.5) first.
+Goal: bootstrap the monorepo skeleton exactly as described in docs/04-quality.md §4.1, with working tooling.
+Constraints:
+- Backend: single uv project in backend/, package src/paroles with empty subpackages
+  domain, ports, application, adapters/{db,ml,sources,archive,queue}, pipelines, api, worker, cli.
+  Use the pyproject config from docs/04-quality.md §4.3 (ruff, mypy strict, pytest markers, import-linter contracts).
+  Dependencies: add only what S00 needs (fastapi, uvicorn, pydantic-settings, sqlalchemy[asyncio], psycopg, structlog, typer;
+  dev: pytest, pytest-asyncio, testcontainers[postgres], mypy, ruff, import-linter, pre-commit). Do NOT add ML deps yet.
+- settings.py: pydantic-settings Settings class, all config via env vars, SecretStr for secrets. Write .env.example.
+- FastAPI app factory with GET /healthz returning {"status":"ok","db":"ok|error"} (real SELECT 1).
+- docker-compose.yml: db (pgvector/pgvector:pg18, healthcheck), api (uvicorn --reload, mounts backend), worker (placeholder loop),
+  web (Next.js 16 dev). Makefile targets: up, down, logs, test, test-int, lint, fmt, typecheck, gen-api.
+- frontend/: Next.js 16 App Router, TypeScript strict (noUncheckedIndexedAccess, exactOptionalPropertyTypes), ESLint, Prettier, Vitest.
+- .pre-commit-config.yaml and .github/workflows/ci.yml per docs/04-quality.md §4.5 (skip e2e job for now).
+- Verify .claude/settings.json hooks run (they call scripts in .claude/hooks/); make scripts executable.
+First produce a plan listing every file you will create. Then implement in small commits (Conventional Commits).
+Done when: make up works, make lint and make test pass, and you have shown me the output of each.
+```
+
+### S01 · Modèle de domaine, schéma et historique des versions
+
+- **Objectif** : toutes les tables de `03-architecture.md` §3.4 (y compris celles de la V2/V3), des migrations Alembic propres et le mécanisme `revision`.
+- **Prérequis** : S00.
+- **Tâches** : énumérations et entités du domaine (`domain/`), **y compris `layer`, `language`, `country_codes` et les niveaux de vérification de l'ADR-0009** ; modèles ORM SQLAlchemy (`adapters/db/models.py`) ; migration initiale (extensions `vector`, `unaccent`, `pg_trgm`, configuration FTS `paroles_fr`) ; dépôts génériques avec écriture de `revision` dans la même transaction ; rôle SQL applicatif sans `UPDATE`/`DELETE` sur `revision` et `audit_event` ; machine à états `Contribution` (domaine pur) ; utilisateurs robots par défaut (données d'amorçage).
+- **Fichiers** : `domain/{enums.py,entities.py,contribution.py,errors.py}`, `ports/repositories.py`, `adapters/db/{models.py,repositories.py,session.py}`, `migrations/versions/0001_initial.py`.
+- **Critères d'acceptation** :
+  - `alembic upgrade head` puis `downgrade base` puis `upgrade head` passent sur une base vide (test d'intégration).
+  - Modifier un `Statement` via le dépôt crée `revision` n° 2 avec l'auteur et le motif ; une tentative d'`UPDATE revision` avec le rôle applicatif échoue.
+  - Toutes les transitions interdites de la machine à états lèvent `InvalidTransition` (test exhaustif généré avec hypothesis).
+  - `CHECK (is_direct_quote)` est actif sur `statement`.
+- **Tests** : `test_contribution_state_machine` (property-based), `test_migrations_roundtrip`, `test_revision_written_on_update`, `test_app_role_cannot_mutate_revisions`.
+- **Risques** : un schéma trop ambitieux qui ralentit le reste → les tables V2/V3 sont créées mais restent minimales (pas de logique).
+- **Durée** : 8 h.
+
+**Prompt Claude Code :**
+```
+Read CLAUDE.md, docs/03-architecture.md §3.4 and §3.6.
+Goal: implement the full data model and versioning mechanism.
+1) domain/: enums (all enum types in §3.4), frozen dataclasses for core entities, typed IDs (NewType over UUID),
+   and a pure Contribution state machine matching the mermaid diagram in §3.6 (raise InvalidTransition otherwise).
+2) adapters/db/: SQLAlchemy 2 typed ORM models for EVERY table in §3.4 (including V2/V3 tables), uuid v7 PKs,
+   timestamptz, halfvec(1024) via pgvector, tsvector column, GIN + HNSW indexes (HNSW can be created later, add a TODO in the migration).
+3) Alembic initial migration: CREATE EXTENSION vector, unaccent, pg_trgm; custom FTS config `paroles_fr` (french + unaccent);
+   an application role `paroles_app` without UPDATE/DELETE on revision and audit_event.
+4) Generic repository base that, for versioned entities (marked 🕓), writes a `revision` row (full JSON snapshot, author_id, reason)
+   in the same transaction as the change.
+5) Seed bot users: bot:vie-publique, bot:an, bot:podcast.
+Tests (write them first for the state machine): property-based transitions with hypothesis, migration roundtrip, revision on update,
+app role cannot UPDATE revision. Keep domain/ free of SQLAlchemy imports (import-linter must pass).
+Plan first, then implement in small commits. Update docs/03-architecture.md if you had to deviate, and explain why.
+```
+
+### S02 · Registre des personnes et import Wikidata
+
+- **Objectif** : 30 personnalités chargées avec leurs QID, alias, affiliations datées et identifiants AN.
+- **Prérequis** : S01 ; **toi** : établir `persons.yaml` (liste et grille d'équilibre) avant la session.
+- **Tâches** : schéma Pydantic de `persons.yaml` ; adaptateur Wikidata (SPARQL, avec cache disque) : libellés, alias, partis P102 avec qualificatifs de début et de fin, fonctions P39, identifiant AN (⚠️ vérifier la propriété Wikidata de l'identifiant de député AN) ; commande `paroles registry sync` idempotente ; test de la grille d'équilibre (nombre de personnes par famille ≥ seuil).
+- **Fichiers** : `data/registry/persons.yaml`, `adapters/sources/wikidata.py`, `application/registry.py`, `cli/registry.py`.
+- **Critères d'acceptation** : `paroles registry sync` crée 30 `person` ; relancé, il crée 0 doublon et une révision seulement en cas de changement ; chaque personne a au moins une affiliation datée ; `test_balance_grid` échoue si une famille a moins de 4 personnes.
+- **Tests** : parseur SPARQL sur une réponse JSON enregistrée (fixture), idempotence (intégration), grille d'équilibre.
+- **Risques** : Wikidata incomplet sur les dates de parti → complément manuel dans le YAML (champ `overrides`).
+- **Durée** : 4 h.
+
+**Prompt Claude Code :**
+```
+Read CLAUDE.md and docs/03-architecture.md §3.4.1.
+Goal: a person registry synced from data/registry/persons.yaml + Wikidata.
+- Define a Pydantic schema for persons.yaml (qid, display_name, family [one of: radical_left, left_green, center, right, far_right, non_partisan],
+  in_mvp_scope, overrides{aliases, affiliations}). Validate the file at load time.
+- Wikidata adapter (port: PersonDirectory): one SPARQL query per batch of QIDs returning labels (fr), aliases (fr),
+  P102 party memberships with P580/P582 qualifiers, P39 positions with dates, and the French National Assembly deputy ID
+  (find and document the right property; do not guess — if unsure, leave a TODO and make the field optional).
+  Cache raw responses on disk (data/cache/wikidata/, gitignored) and use tenacity with backoff; set a descriptive User-Agent.
+- CLI: `paroles registry sync [--dry-run]`, idempotent, writes revisions only on actual changes.
+- Test: balance grid (each family >= 4 persons) as a unit test on persons.yaml.
+Use a recorded SPARQL JSON fixture in tests; no live network in tests (mark any live test with @pytest.mark.live).
+```
+
+---
+
+## Phase 1 : ingestion
+
+### S03 · Importeur vie-publique.fr (avec segmentation en tours de parole)
+
+- **Objectif** : importer les discours des 30 personnalités depuis 2017, avec **uniquement leurs propres mots** comme `Statement`.
+- **Prérequis** : S02. Lire la spécification DILA (`Specifications-datagouv-referentiel-discours_V1_*.pdf`) et inspecter 20 entrées réelles (déclarations, entretiens, conférences de presse).
+- **Tâches** : téléchargement de `vp_discours.json` (ETag, checksum) ; modèle Pydantic d'une entrée ; **correspondance des intervenants** (champ d'intervenants ⚠️ ou titre « Déclaration de M. X… »), puis résolution vers `person` par alias ; **segmentation des entretiens en tours** (heuristiques sur les marqueurs de question des journalistes, noms en capitales, « Q - » ⚠️ à confirmer sur les données) ; création `Contribution(bot)` → vérifications → `Source` + `Statement` + `ContextTurn` ; rapport d'import (compteurs, cas non résolus en CSV pour revue).
+- **Fichiers** : `adapters/sources/vie_publique.py`, `pipelines/ingest_text.py`, `domain/turns.py`, `cli/ingest.py`, `tests/fixtures/vie_publique/*.json`.
+- **Critères d'acceptation** :
+  - Sur 30 entrées de test annotées à la main (fixtures), la segmentation des tours atteint **≥ 95 %** de tours correctement attribués (personne ou intervieweur).
+  - **0** question de journaliste stockée comme `Statement` sur les fixtures.
+  - Un réimport ne crée aucun doublon ; une entrée modifiée à la source crée une révision.
+  - Le rapport liste les discours à plusieurs intervenants non résolus.
+- **Tests** : parseur (unitaire, paramétré par fixture), idempotence (intégration), propriété : la concaténation des tours égale le texte source normalisé (aucune perte de texte).
+- **Risques** : **le plus gros risque de qualité de données du MVP**. Format des entretiens hétérogène → règles plus file « à revoir » ; ne jamais deviner.
+- **Durée** : 10 h.
+
+**Prompt Claude Code :**
+```
+Read CLAUDE.md (non-negotiable principles!), docs/03-architecture.md §3.3.1.
+Goal: import vie-publique.fr public speeches for in-scope persons since 2017, storing ONLY the person's own words as Statements.
+Step 1 (do this before coding the parser): download a sample of the DILA JSON (or use tests/fixtures/vie_publique/ if I already put files there),
+print the schema, and show me 5 interview-type entries so we agree on turn-segmentation heuristics. STOP and wait for my confirmation.
+Step 2: implement
+- adapters/sources/vie_publique.py: download with ETag/If-Modified-Since, sha256, Pydantic model of an entry.
+- domain/turns.py: pure function segment_turns(text, speakers) -> list[Turn(speaker_raw, role, text, char_start, char_end)].
+  Never guess: ambiguous segments get role=unknown and are excluded from Statements but kept as context.
+- pipelines/ingest_text.py: for each entry, create a bot Contribution -> run checks (schema_valid, duplicate, publisher_allowlist)
+  -> Source(kind=speech_text, license='etalab-2.0') + Statements (person's turns only, verification_level=official) + ContextTurns.
+- CLI: `paroles ingest vie-publique --since 2017-01-01 [--limit N] [--dry-run]` producing a report (counts + unresolved CSV).
+Tests: parametrized fixtures with hand-labeled expected turns (I will label ~30; create the fixture format and 5 examples),
+property test: concatenation of turns == normalized source text; idempotency integration test.
+Acceptance: >=95% correct turns on fixtures, zero interviewer questions stored as Statement.
+```
+
+### S04 · Importeur des comptes rendus de l'Assemblée nationale
+
+- **Objectif** : interventions en séance publique des personnalités qui sont députés (ou ministres qui répondent).
+- **Prérequis** : S02, S03 (réutilise le pipeline texte).
+- **Tâches** : téléchargement des comptes rendus XML (data.assemblee-nationale.fr, format Syceron ⚠️ ; sinon le XML de la DILA) ; parseur (orateurs `acteurRef`, interruptions, mentions du type « Applaudissements » exclues du texte de la personne mais gardées en contexte) ; correspondance `acteurRef` → `person.an_actor_ref` ; date de séance et ancre URL vers le compte rendu.
+- **Fichiers** : `adapters/sources/assemblee_nationale.py`, `tests/fixtures/an/*.xml`.
+- **Critères d'acceptation** : sur 3 séances de fixture, 100 % des interventions des personnes concernées sont importées, sans aucune didascalie dans `Statement.text` ; chaque `Statement` a une URL qui ouvre le compte rendu au bon endroit (ancre) quand elle existe.
+- **Tests** : parseur sur fixtures ; comparaison facultative avec ParlaMint-FR sur une séance commune (test `slow`).
+- **Risques** : changements de format entre législatures → parseurs versionnés par législature.
+- **Durée** : 8 h.
+
+**Prompt Claude Code :**
+```
+Read CLAUDE.md and docs/03-architecture.md. Reuse pipelines/ingest_text.py from S03.
+Goal: import French National Assembly plenary records (comptes rendus) for in-scope persons, 17th legislature first, then 16th and 15th.
+- First, inspect the official open-data XML (data.assemblee-nationale.fr; fall back to DILA's echanges.dila.gouv.fr XML + XSD)
+  using a fixture I place in tests/fixtures/an/. Show me the structure of one speech element before writing the parser.
+- Parser: speakers via actor reference (PAxxxx), map to person.an_actor_ref; strip stage directions (applause, interruptions)
+  from the person's text but store them as ContextTurn(role=other); keep sitting date and a deep-link URL/anchor.
+- Version parsers per legislature if formats differ (strategy pattern).
+Tests: fixtures for 3 sittings with expected speech counts per person; no stage direction text inside Statement.text.
+```
+
+### S05 · Pipeline audio : récupération locale, Voxtral, attribution des locuteurs, validation
+
+- **Objectif** : transcrire ~150 épisodes et obtenir des `Statement` attribués **et validés par un humain**.
+- **Prérequis** : S01, S02 ; clé API Mistral ; choix des 2 ou 3 émissions (**podcasts de préférence**) dans `publishers.yaml`.
+- **Tâches** : port `Transcriber` et adaptateur Voxtral (diarisation, horodatage au mot, découpage si > 3 h) ; adaptateur factice pour les tests ; CLI locale `paroles media fetch --feed <rss> --since …` (+ `--youtube <url>` via yt-dlp, **en local seulement**) qui transcrit puis envoie à `POST /admin/transcripts` ; suppression de l'audio ; tâche `attribute_speakers` (indices LLM + métadonnées ; empreinte vocale en option derrière un drapeau) ; page d'administration minimale (FastAPI + HTMX, ou une page Next.js protégée) pour valider ; `materialize_statements` après validation.
+- **Fichiers** : `ports/transcriber.py`, `adapters/ml/voxtral.py`, `adapters/sources/rss_podcast.py`, `cli/media.py`, `application/speaker_attribution.py`, `api/routes/admin_transcripts.py`.
+- **Critères d'acceptation** :
+  - Un épisode de test passe de bout en bout : audio → transcription stockée (`raw` conservé) → attributions proposées → validées → `Statement` avec `start_ms` et `end_ms`.
+  - Aucun `Statement` n'est publié tant qu'une attribution n'est pas `validated`.
+  - Le lien source généré ouvre le média au bon horodatage (±2 s).
+  - Le coût est journalisé par épisode (minutes × tarif) dans `ingestion_run.stats`.
+- **Tests** : contrat `Transcriber` (adaptateurs factice et Voxtral sur cassette) ; attribution sur une transcription enregistrée ; règle « pas de publication sans validation ».
+- **Risques** : chevauchements dans les débats ; blocage YouTube (d'où l'exécution locale) ; coût ASR → `--max-minutes` et confirmation interactive.
+- **Durée** : 14 h.
+
+**Prompt Claude Code :**
+```
+Read CLAUDE.md, docs/02-tech-study.md §2.1 and docs/03-architecture.md §3.3.2.
+Goal: audio pipeline producing human-validated, speaker-attributed Statements. The server must NEVER download from YouTube.
+1) ports/transcriber.py: Transcriber protocol -> Transcript(segments with speaker_label, start_ms, end_ms, words[]).
+   adapters/ml/voxtral.py (Mistral API, diarization + word timestamps; split files > 3h; record engine/version/raw JSON)
+   and adapters/ml/fake_transcriber.py. Contract test suite both must pass (Voxtral via recorded cassette).
+2) cli/media.py: `paroles media fetch --feed URL --since DATE [--max-minutes N] [--youtube URL]` runs on my LOCAL machine:
+   downloads audio to a temp dir (feed enclosure; yt-dlp only for --youtube), transcribes, POSTs to /admin/transcripts
+   with source metadata, deletes audio. Ask for confirmation showing estimated cost before transcribing.
+3) application/speaker_attribution.py: propose SpeakerAttribution per speaker label using (a) LLM text cues with structured output
+   returning evidence spans that MUST exist verbatim in the transcript (reject otherwise), (b) episode guest metadata.
+   Voiceprint matching behind a feature flag only (stub interface, not implemented now).
+4) Admin UI (protected, minimal): list transcripts, show each speaker's 3 longest segments + proposed person + evidence,
+   buttons validate / change person / mark interviewer / unknown. On validation -> materialize Statements (+ ContextTurns for others).
+Rule to test: no Statement from a transcript is public until all its subject speakers are validated.
+```
+
+### S06 · Segmentation en passages et contexte
+
+- **Objectif** : découper toutes les `Statement` en `Passage` recherchables, avec un contexte reconstituable.
+- **Prérequis** : S03 à S05.
+- **Tâches** : segmenteur de phrases FR (spaCy `fr_core_news_sm` ou pysbd ⚠️ à comparer sur 50 exemples) ; regroupement en passages de 60 à 180 mots, sans couper les phrases ; chaînage précédent/suivant ; dénormalisation de `person_id` et `spoken_at` ; correspondance caractère → milliseconde pour l'audio (via les horodatages des mots) ; endpoint `GET /v1/statements/{id}` avec le contexte.
+- **Critères d'acceptation** : couverture de 100 % du texte de chaque `Statement` (propriété : la concaténation des passages redonne le texte) ; aucun passage de plus de 250 mots ; pour l'audio, `start_ms` de chaque passage à ±1 s du premier mot.
+- **Tests** : propriétés (hypothesis) sur des textes générés ; fixtures audio.
+- **Durée** : 6 h.
+
+**Prompt Claude Code :**
+```
+Read CLAUDE.md and docs/03-architecture.md §3.3.3.
+Goal: deterministic segmentation of Statements into Passages (60–180 words, sentence-aligned, no overlap, prev/next links).
+- Compare spaCy fr_core_news_sm sentencizer vs pysbd on tests/fixtures/sentences_fr.txt (50 tricky sentences I provide:
+  abbreviations like "M.", "art. 49.3", quotes, ellipses). Pick one, record the comparison in an ADR via /adr.
+- Pure function in domain or pipelines (no DB) + pipeline step + task. For audio statements, map passage char offsets to ms using word timestamps.
+- GET /v1/statements/{id}: statement, passages, previous/next context (N=2 passages), the last interviewer turn before it, source, archives.
+Property tests: concat(passages) == statement.text (normalized whitespace); max length; offsets monotonic.
+```
+
+---
+
+## Phase 2 : recherche et ML
+
+### S07 · Embeddings et recherche hybride
+
+- **Objectif** : `search_passages(person_id, query, k)` hybride (FTS + vecteurs, fusion RRF), mesurable.
+- **Prérequis** : S06. Pour l'indexation initiale : un GPU loué (procédure documentée) ou une nuit de CPU.
+- **Tâches** : ports `Embedder` et `LexicalIndex`/`VectorIndex` ; adaptateur Qwen3-Embedding-0.6B (instruction de requête, `halfvec`) et adaptateur BGE-M3 ; commande d'indexation par lots reprenable (`paroles index embed --model … --batch 64`) ; script `scripts/gpu_batch.md` (procédure de location de GPU dans l'UE, export et import des vecteurs en Parquet) ; index HNSW ; requête SQL hybride avec RRF (`k=60`) et `hnsw.iterative_scan` ; filtres par date, type de source et thème.
+- **Critères d'acceptation** : sur le jeu de démo, une requête prend moins de 300 ms côté base (EXPLAIN ANALYZE joint) ; l'embedding de requête prend moins de 400 ms sur CPU ; réindexer ne mélange jamais deux modèles (contrainte et test).
+- **Tests** : contrat `Embedder` ; RRF (unitaire) ; recherche sur un mini-corpus en intégration (les attendus vont dans le top 5).
+- **Risques** : RAM du VPS → modèle chargé une seule fois par processus et `halfvec`.
+- **Durée** : 8 h.
+
+**Prompt Claude Code :**
+```
+Read CLAUDE.md, docs/02-tech-study.md §2.3–2.4, docs/03-architecture.md §3.3.4–3.3.5.
+Goal: hybrid retrieval for passages of one person.
+- ports: Embedder (embed_documents, embed_query, dim, model_id), LexicalIndex, VectorIndex.
+- adapters/ml: qwen3_embedder.py (Qwen3-Embedding-0.6B, query instruction prompt, normalize, pinned HF revision from settings),
+  bge_m3_embedder.py. Add the `ml` extra deps only now, and justify in the commit message.
+- Resumable batch job `paroles index embed --model X --batch 64 [--export-parquet path] [--import-parquet path]`
+  so I can compute vectors on a rented GPU and import them on the VPS. Document the GPU procedure in docs/ops/gpu-batch.md.
+- SQL: HNSW on halfvec cosine; FTS on tsv with `paroles_fr`; hybrid query = top100 lexical ∪ top100 vector (iterative_scan=relaxed_order,
+  filtered by person_id and is_searchable) fused with RRF(k=60). Keep the SQL in one well-tested module.
+- Guarantee: one index = one embedding_model (DB constraint or partial index + test).
+Tests: Embedder contract suite (use a tiny deterministic fake embedder in CI; real models marked @pytest.mark.ml),
+RRF unit tests, integration test on a 200-passage fixture corpus.
+Show EXPLAIN ANALYZE of the hybrid query on the demo dataset.
+```
+
+### S08 · Jeu d'évaluation v1 : outil, protocole et annotation
+
+- **Objectif** : ~300 triplets (hypothèse, passage, position) et des jugements de pertinence pour la recherche, annotés selon `07-evaluation.md`.
+- **Prérequis** : S07 (pour constituer le *pool* de candidats). **Toi** : rédiger 70 à 80 hypothèses équilibrées (voir `07-evaluation.md` §7.1).
+- **Tâches** : `paroles eval build-pool` (pour chaque hypothèse, union des top 10 BM25, dense et hybride → candidats dédupliqués) ; export vers l'outil d'annotation (**Label Studio** ⚠️ ou une page d'administration maison) ; schéma JSONL ; import ; calcul de l'accord inter-annotateurs (alpha de Krippendorff) ; split dev/test **verrouillé** ; `DATASHEET.md`.
+- **Critères d'acceptation** : au moins 300 triplets de position, 30 % doublement annotés, α ≥ 0,67 (sinon révision du guide et nouvelle passe) ; split test verrouillé (hook) ; datasheet complète.
+- **Tests** : validation du schéma JSONL ; calcul de l'α sur des cas connus.
+- **Risques** : **temps d'annotation sous-estimé** (compter ~15 h) ; biais de l'annotateur unique → second annotateur d'une autre sensibilité sur 30 %.
+- **Durée** : 6 h de dev + 15 h d'annotation.
+
+**Prompt Claude Code :**
+```
+Read CLAUDE.md and docs/07-evaluation.md entirely.
+Goal: tooling for the v1 evaluation set (I do the annotation myself).
+- evals/datasets/schema.py: Pydantic models for hypotheses.jsonl, stance items (hypothesis_id, passage_id, passage_text snapshot,
+  context snapshot, label, flags, annotator, timestamp) and retrieval qrels (graded 0/1/2).
+- `paroles eval build-pool --hypotheses evals/datasets/hypotheses_v1.jsonl --k 10`: pool = union of top-k from lexical, dense and hybrid
+  (dedup), shuffled, system origin hidden from annotators.
+- Export/import for Label Studio (provide the labeling config XML implementing the guide's labels + flags) — if you think a minimal
+  admin page is simpler, propose it in the plan with pros/cons and let me choose.
+- `paroles eval agreement`: Krippendorff's alpha (nominal) + confusion matrix between annotators.
+- `paroles eval split --seed 42 --test-ratio 0.6` stratified by label and political family; write test.jsonl and mark it locked
+  (a pre-commit/Claude hook must block edits to evals/datasets/*/test.jsonl).
+- DATASHEET.md template filled with what we know.
+```
+
+### S09 · Reranker et harnais d'évaluation de la recherche
+
+- **Objectif** : comparer BM25 seul, dense seul, hybride, puis hybride + reranker, avec des métriques publiées.
+- **Prérequis** : S08 (qrels).
+- **Tâches** : port `Reranker` ; adaptateurs bge-reranker-v2-m3 et Qwen3-Reranker-0.6B ; `paroles eval retrieval --config evals/configs/*.yaml` → Recall@k, P@k, nDCG@10, MRR, latence p50/p95 ; génération de `LEADERBOARD.md` ; ADR-0004 (choix de l'embedder et du reranker) basé sur les chiffres.
+- **Critères d'acceptation** : résultats de 6 configurations dans `evals/results/` ; ADR rédigé avec les chiffres ; reranker activé seulement s'il améliore le nDCG@10 d'au moins 2 points **et** reste sous 3 s p95 sur CPU.
+- **Tests** : métriques IR sur des cas calculés à la main ; contrat `Reranker`.
+- **Durée** : 6 h.
+
+**Prompt Claude Code :**
+```
+Read CLAUDE.md and docs/07-evaluation.md §7.2–7.4.
+Goal: retrieval evaluation harness + reranker.
+- ports/reranker.py + adapters bge_reranker.py and qwen3_reranker.py (CPU-friendly, batch, max_length 512, pinned revisions).
+- evals runner: config YAML (retriever: lexical|dense|hybrid, embedder, reranker|none, k values) -> metrics Recall@{5,10,20,50},
+  P@{5,10}, nDCG@10, MRR, latency p50/p95, all with bootstrap 95% CIs. Implement metrics yourself (small, tested) — no heavy deps.
+- Results to evals/results/<date>_<sha>_<config>.json and regenerate evals/results/LEADERBOARD.md.
+- Run the 6 configs listed in docs/07-evaluation.md §7.3 on the dev split only. Then draft ADR-0004 with numbers via /adr.
+Tests: metric functions on hand-computed examples; reranker contract.
+```
+
+### S10 · Classification de la position (LLM et baselines) et évaluation
+
+- **Objectif** : un `StanceClassifier` de production évalué contre des baselines, avec des sorties traçables.
+- **Prérequis** : S08, S09 ; clé Mistral ; compte Langfuse UE.
+- **Tâches** : port `StanceClassifier` ; prompt versionné (`prompts/stance_v1.md`) : hypothèse **de l'utilisateur**, passage, contexte, définitions des étiquettes et drapeaux, sortie JSON validée par Pydantic, **span justificatif obligatoirement présent dans le passage** ; adaptateurs Mistral (sortie structurée, température 0, nouvelles tentatives, plafond budgétaire) et NLI (baseline) ; cache `stance_judgment` ; traces Langfuse ; `paroles eval stance` → F1 macro, F1 par classe, matrice de confusion, **taux d'inversion critique** (`supports↔contradicts`), F1 par famille politique ; itération de prompt **sur le split dev uniquement** ; évaluation finale sur test ; ADR-0005.
+- **Critères d'acceptation** : F1 macro sur test publié avec un intervalle de confiance ; inversion critique ≤ 3 % (sinon réglage du seuil et repli `nuanced`) ; écart de F1 entre familles politiques ≤ 0,08 (sinon analyse documentée) ; coût moyen par recherche mesuré ; aucune prose affichée (seulement étiquette, span et confiance).
+- **Tests** : validation du JSON (sortie invalide → nouvelle tentative, puis `error`) ; span hors du passage → rejet ; cassettes pour le *smoke eval* de la CI.
+- **Risques** : surapprentissage du prompt sur dev ; dérive du modèle d'API (version datée épinglée, réévaluation à chaque changement).
+- **Durée** : 10 h.
+
+**Prompt Claude Code :**
+```
+Read CLAUDE.md (principle: the platform never concludes), docs/02-tech-study.md §2.5, docs/07-evaluation.md.
+Goal: stance classification with a strict, auditable contract.
+- ports/stance.py: StanceClassifier.classify(hypothesis, passage, context) -> StanceResult(label in {supports, contradicts, nuanced, off_topic},
+  flags subset of {reported_speech, irony_suspected, conditional, question, negation_scope}, confidence 0..1, evidence_char_start/end).
+  The evidence span MUST lie inside the passage; otherwise the result is rejected (retry once, then label=error).
+- Prompt file adapters/ml/prompts/stance_v1.md (French): the claim is "l'hypothèse formulée par un utilisateur", we judge only the relation
+  between THIS passage and the hypothesis, reported speech of opponents must be flagged, never infer beyond the text. Few-shot examples
+  taken ONLY from the dev split. prompt_version = filename + short hash.
+- adapters: mistral_stance.py (structured JSON output, temperature 0, tenacity retries, cost accounting, monthly budget guard from settings,
+  Langfuse tracing), nli_stance.py (zero-shot NLI baseline mapping entailment/contradiction/neutral + relevance threshold).
+- Cache in stance_judgment keyed by (passage_id, hypothesis_hash, engine, engine_version, prompt_version).
+- `paroles eval stance --config ...`: macro-F1, per-class F1, confusion matrix, critical flip rate (supports<->contradicts),
+  per-political-family F1 and max gap, cost/query, latency; bootstrap CIs. Record cassettes for a 30-item smoke subset used in CI.
+Iterate on dev only. When I say "final", run once on test and write ADR-0005 with results and error analysis (10 worst errors, categorized).
+```
+
+### S11 · API de recherche par affirmation (SSE) et cache
+
+- **Objectif** : `POST /v1/claims/search` + flux SSE, robustes et économes.
+- **Prérequis** : S07, S09, S10.
+- **Tâches** : cas d'usage `SearchClaim` (normalisation, hash, cache, recherche → reranker → classification par lots de 5, en parallèle borné) ; SSE ; limitation de débit par IP ; `method_version` ; statistiques de transparence (examinés, hors sujet, non classés pour cause de budget) ; `noindex` dans les en-têtes ; partage par identifiant opaque.
+- **Critères d'acceptation** : premier résultat en moins de 4 s, tout en moins de 15 s sur le VPS cible (mesuré) ; un second appel identique sort du cache en moins de 500 ms sans appel au LLM ; budget dépassé → résultats « non classés » affichables, pas d'erreur 500.
+- **Tests** : intégration avec un classifieur factice ; test SSE (httpx) ; limitation de débit ; garde budgétaire.
+- **Durée** : 6 h.
+
+**Prompt Claude Code :**
+```
+Read CLAUDE.md and docs/03-architecture.md §3.3.5 and §3.5.
+Goal: claim search use case + API.
+- application/search_claim.py: normalize hypothesis (NFKC, lowercase, whitespace, French quotes), hash, check cache,
+  hybrid retrieve top50 -> rerank top20 -> classify in batches of 5 with bounded concurrency (asyncio.Semaphore from settings).
+- POST /v1/claims/search -> 202 {query_id}; GET /v1/claims/{id}/stream (SSE events: passage_classified, progress, done);
+  GET /v1/claims/{id} (cached full result). Responses carry X-Method-Version and X-Robots-Tag: noindex.
+- done event includes transparency stats: examined, off_topic, unclassified_budget, coverage per source kind.
+- Rate limit per IP (in-DB token bucket or slowapi — justify), budget guard fallback (results with label=unclassified).
+Tests: integration with fake classifier, SSE ordering, cache hit path makes zero classifier calls, budget exhaustion path.
+```
+
+---
+
+## Phase 3 : interface
+
+### S12 · Frontend : base et page de recherche
+
+- **Objectif** : choisir une personne, saisir une hypothèse, voir les colonnes **« Va dans ce sens » | « Va contre »** côte à côte, plus « Nuancé » en dessous ou en troisième colonne.
+- **Prérequis** : S11.
+- **Tâches** : client API généré ; mise en page, accessibilité (RGAA/WCAG AA) ; sélecteur de personne (autocomplétion) ; formulaire avec le libellé **« Votre hypothèse »** ; consommation du SSE ; carte de passage (extrait, span surligné, date, média, niveau de confiance, lien source horodaté, « voir le contexte ») ; bandeau méthodologique permanent ; **aucun compteur sous forme de ratio ni de verdict** ; boutons « Ce classement me semble faux » et « Signaler ».
+- **Critères d'acceptation** : les deux colonnes sont toujours rendues, même vides (« Aucun passage trouvé dans les sources couvertes »), avec la même largeur ; test E2E Playwright du parcours ; Lighthouse accessibilité ≥ 95 ; le test de neutralité des chaînes passe ; le sous-agent `neutrality-reviewer` a relu les textes.
+- **Tests** : composants (colonnes vides, ordre stable), E2E.
+- **Durée** : 10 h.
+
+**Prompt Claude Code :**
+```
+Read CLAUDE.md (UI rules), docs/03-architecture.md §3.5. Use the generated API client only.
+Goal: the claim search page in Next.js 16 (App Router, server components by default, Tailwind + shadcn/ui).
+- Route /recherche: person combobox (GET /v1/persons?q=), textarea labeled "Votre hypothèse", submit -> POST then EventSource stream.
+- Layout: two equal columns "Va dans ce sens" | "Va contre", always rendered (empty state text from i18n), "Nuancé" section below.
+  NO totals ratio, NO verdict sentence, NO color implying good/bad (use neutral palette; distinguish columns by icons + headings).
+- PassageCard: excerpt with evidence span highlighted, date, publisher, verification badge, source link with timestamp,
+  "Voir le contexte" (expands prev/next + interviewer question), "Ce classement me semble faux", "Signaler".
+- Permanent method banner linking /methodologie, showing method_version and transparency stats.
+- All strings in src/i18n/fr.ts. Page metadata: robots noindex; title must NOT contain the hypothesis.
+Tests: Vitest for empty columns & card; Playwright e2e against the docker stack with the fake classifier.
+After implementing, ask the neutrality-reviewer subagent to review src/i18n/fr.ts and the page, and apply its fixes.
+```
+
+### S13 · Page d'une prise de parole et page méthodologie
+
+- **Objectif** : la traçabilité totale (principe n°4) est visible.
+- **Tâches** : `/parole/[id]` : texte, contexte, source, archives (lien Wayback), niveau de vérification expliqué, **historique des versions** (diff), contributeur (robot ou humain), bouton de droit de réponse ; `/methodologie` générée depuis `docs/methodology.md` plus les métriques et versions servies par `/v1/methodology` ; `/couverture` : nombre de sources et de passages par personne et par famille politique.
+- **Critères d'acceptation** : depuis n'importe quel passage, on remonte en 2 clics au minimum à la source d'origine **et** à l'archive ; l'historique affiche chaque révision avec son motif.
+- **Durée** : 6 h.
+
+**Prompt Claude Code :**
+```
+Read CLAUDE.md and docs/03-architecture.md §3.4.9.
+Goal: traceability pages.
+- /parole/[id]: statement text, context, source metadata, archive links, verification level with plain-French explanation,
+  contributor (bot or user handle), revisions timeline with text diff and reason, buttons "Droit de réponse" and "Signaler".
+- /methodologie: render docs/methodology.md (MDX or remark) + live data from GET /v1/methodology (model/prompt versions, published metrics, date).
+- /couverture: table of sources/passages per person and per political family, with a caveat paragraph.
+Backend: add GET /v1/methodology and GET /v1/coverage if missing. E2E test: from a search result, reach source + archive in ≤2 clicks.
+```
+
+### S14 · Thèmes et page profil
+
+- **Objectif** : profil = identité, thèmes, frise chronologique ; **aucune « position » calculée**.
+- **Tâches** : `topics.yaml` (~25 thèmes, définitions neutres relues) ; `TopicAssigner` (similarité aux centroïdes + arbitrage LLM, étiquette uniquement) ; évaluation sur 200 passages annotés (F1 micro) ; notebook BERTopic d'exploration ; page `/personne/[id]` : affiliations datées (Wikidata), thèmes (nombre de passages, pas de pourcentage d'opinion), frise filtrable par thème et par période, lien « Interroger cette personne sur une hypothèse ».
+- **Critères d'acceptation** : F1 micro des thèmes ≥ 0,75 sur l'échantillon annoté ; la page profil ne contient aucune formulation de position (test de neutralité) ; temps de rendu serveur < 1 s.
+- **Durée** : 12 h.
+
+**Prompt Claude Code :**
+```
+Read CLAUDE.md, docs/02-tech-study.md §2.6, docs/01-hypotheses.md §1.3 (point 1: no computed positions).
+Goal: topics + profile page.
+- data/registry/topics.yaml schema (slug, label_fr, definition_fr, examples[]), loader + validation; I will write the content.
+- ports/topics.py TopicAssigner; adapter: cosine similarity between passage embedding and topic centroids (definition + examples),
+  multi-label with threshold; LLM arbitration only for passages within a margin (label output only). Nightly incremental task.
+- `paroles eval topics` on evals/datasets/topics_v1 (I annotate 200 passages): micro/macro F1.
+- notebooks/bertopic_exploration.ipynb (BERTopic on a sample) — exploration only, not imported by src.
+- /personne/[id]: Wikidata identity + dated affiliations, topics with passage counts, timeline (cursor-paginated, filters topic/date/source kind),
+  CTA to search with this person preselected. No stance aggregation anywhere.
+```
+
+---
+
+## Phase 4 : mise en ligne du MVP
+
+### S15 · Signalements, droit de réponse et pages légales (minimum avant la mise en ligne)
+
+- **Tâches** : formulaire de notification DSA (catégories, explication motivée, nom et e-mail si requis, déclaration de bonne foi) ; accusé de réception par e-mail ; file d'administration ; `moderation_action` avec exposé des motifs ; masquage conservatoire en un clic ; formulaire de droit de réponse ; pages Mentions légales, Confidentialité, CGU, Point de contact (DSA), Méthodologie ; journal d'audit.
+- **Critères d'acceptation** : un signalement crée `report` + accusé de réception + entrée d'audit ; une action de modération exige un motif ; le contenu masqué disparaît de la recherche immédiatement (test).
+- **Durée** : 5 h. **Faire relire les textes par un juriste** (voir `08-legal-checklist.md`).
+
+**Prompt Claude Code :**
+```
+Read CLAUDE.md and docs/08-legal-checklist.md (items marked MVP).
+Goal: notice-and-action, moderation log, right of reply, legal pages.
+- POST /v1/reports with DSA art.16-style fields; acknowledgment email (SMTP via settings; console backend in dev).
+- Admin queue: list/filter reports, actions hide/restore/relabel/correct_attribution/remove_legal, each REQUIRING a statement of reasons
+  (facts, ground), writing moderation_action + audit_event; hidden content leaves search instantly (is_searchable trigger in the repository).
+- POST /v1/replies + admin handling; published replies are shown next to the targeted statement.
+- Frontend pages (placeholders with TODO for lawyer review): /mentions-legales, /confidentialite, /cgu, /contact-dsa, /signaler.
+Tests: report lifecycle, moderation requires reasons, hidden statement not returned by hybrid search.
+```
+
+### S16 · Observabilité, maîtrise des coûts et sécurité
+
+- **Tâches** : structlog JSON + identifiant de corrélation ; GlitchTip/Sentry ; Langfuse ; `/metrics` ; tableau de bord des coûts (requête SQL sur les coûts journalisés) ; alertes e-mail sur le budget à 80 % ; en-têtes de sécurité (CSP, HSTS via Caddy) ; CORS strict ; dépendances auditées ; utilisateur non root dans les images.
+- **Critères d'acceptation** : une erreur volontaire apparaît dans GlitchTip avec l'identifiant de requête ; le budget LLM simulé à 80 % déclenche l'alerte ; Mozilla Observatory ≥ B+.
+- **Durée** : 4 h.
+
+**Prompt Claude Code :**
+```
+Read CLAUDE.md and docs/02-tech-study.md §2.11.
+Goal: production-grade observability and guards.
+- structlog JSON with request_id/correlation_id propagated api->worker; secret-redaction processor with a unit test.
+- Sentry SDK pointed at GlitchTip via SENTRY_DSN (no-op if unset); Langfuse tracing for every LLM/ASR call (no-op if unset).
+- Cost ledger table or reuse of existing cost fields + `paroles ops costs --month` + alert email at 80% of LLM_MONTHLY_BUDGET_EUR.
+- Security headers (Caddyfile snippet in deploy/), strict CORS, non-root Docker users, pip-audit/pnpm audit in CI (non-blocking).
+```
+
+### S17 · Déploiement et démarrage local en une commande
+
+- **Tâches** : Dockerfiles multi-étapes ; `docker-compose.prod.yml` + Caddyfile ; service `migrate` ; sauvegardes `pg_dump` chiffrées (age) vers le stockage objet, avec rotation et **test de restauration** ; `deploy.yml` ; **`make demo`** : télécharge le dump de démo (3 personnes, vecteurs précalculés) depuis une release GitHub et lance tout, sans clé API (classifieur rejoué depuis des cassettes ou classifieur NLI).
+- **Critères d'acceptation** : sur une machine vierge, `git clone && make demo` mène à une recherche fonctionnelle en moins de 10 min ; un tag `v0.1.0` déploie sur le VPS ; la restauration d'une sauvegarde est testée et documentée (`docs/ops/restore.md`).
+- **Durée** : 6 h.
+
+**Prompt Claude Code :**
+```
+Read CLAUDE.md and docs/02-tech-study.md §2.11 and docs/04-quality.md §4.5.
+Goal: deployment + one-command local demo.
+- Multi-stage Dockerfiles for api, worker (with ml extra, CPU torch wheels), web (Next standalone); non-root; healthchecks.
+- docker-compose.prod.yml + deploy/Caddyfile (TLS, security headers, /api reverse proxy), migrate one-shot service.
+- Backups: nightly pg_dump | age-encrypt | upload to S3-compatible bucket, 7 daily + 4 weekly retention; scripts/restore.sh and docs/ops/restore.md;
+  a CI job that restores the latest demo dump into a fresh container and runs smoke queries.
+- .github/workflows/deploy.yml on tags v*: build+push to GHCR, SSH deploy, run migrate, check /healthz, rollback on failure.
+- `make demo`: fetch demo dump from GitHub release assets, start stack with STANCE_ENGINE=nli (or replay cassettes), print URL.
+```
+
+### S18 · Publication des évaluations et README « portfolio »
+
+- **Tâches** : `README.md` (problème, principes, démo GIF, architecture, résultats chiffrés, limites connues) ; `docs/methodology.md` finalisée ; `LEADERBOARD.md` ; billet technique (optionnel) ; analyse des erreurs publiée ; licences en place.
+- **Critères d'acceptation** : un lecteur externe comprend en 2 minutes ce que fait la plateforme, ce qu'elle ne fait pas, et à quel point elle se trompe.
+- **Durée** : 4 h.
+
+**Prompt Claude Code :**
+```
+Read CLAUDE.md, docs/07-evaluation.md, evals/results/LEADERBOARD.md.
+Goal: publication-quality README.md (French, with an English summary) and docs/methodology.md.
+Include: problem, non-negotiable principles, what the platform does NOT do, architecture diagram (mermaid), data sources and licenses,
+evaluation results with CIs and error analysis, known limitations and biases (coverage imbalance, ASR errors, LLM drift), how to run (make demo),
+how to contribute (V2 roadmap), licenses. Keep claims strictly supported by results files. Ask the neutrality-reviewer to review.
+```
+
+---
+
+## V2 : couche communautaire (contribution + vérification automatique qui étiquette)
+
+> Politique de publication : ADR-0009 et `03-architecture.md` §3.7. La vérification **étiquette** (auto_verified, quote_found_unrated_source, unverifiable) et **ne bloque que les contradictions**. Ajouter à S20 : `POST /v1/persons` (ajout par QID Wikidata, statut `proposed` sans QID), profil public `GET /v1/users/{handle}`, interrupteur « Inclure les contributions non vérifiées » dans la recherche (S24).
+
+> Avant de démarrer : **ouvrir l'ADR d'authentification** et **faire valider le parcours de contribution par un juriste** (statut d'hébergeur, modération a priori des contenus en attente).
+
+### S19 · Comptes et authentification
+
+- **Objectif** : comptes contributeurs (e-mail avec lien magique + OAuth GitHub), rôles, suppression de compte RGPD.
+- **Tâches** : ADR auth (FastAPI Users ou autre, à réévaluer) ; port `AuthService` ; sessions par cookie `HttpOnly` et `SameSite=Lax` ; vérification de l'e-mail ; e-mail chiffré ; export et suppression de compte ; CGU acceptées et versionnées ; anti-abus à l'inscription (limitation de débit, captcha respectueux de la vie privée ⚠️ type ALTCHA ou Friendly Captcha).
+- **Critères d'acceptation** : inscription, connexion et déconnexion testées en E2E ; suppression de compte = anonymisation du contributeur (les contributions restent sous `deleted-user-xxxx`, conformément aux CGU) ; aucun e-mail en clair en base.
+- **Durée** : 8 h.
+
+**Prompt Claude Code :**
+```
+Read CLAUDE.md, docs/adr (auth ADR), docs/08-legal-checklist.md (RGPD items).
+Goal: contributor accounts. Implement behind ports/auth.py so the provider can change.
+Magic-link email + GitHub OAuth, HttpOnly SameSite=Lax session cookies, CSRF protection for state-changing routes,
+email stored encrypted + hashed for lookup, ToS version acceptance stored, account export (JSON) and deletion (anonymize to deleted-user-<id>,
+keep contributions per ToS), rate-limited signup with privacy-friendly captcha (propose options). E2E tests for the full flow.
+```
+
+### S20 · API de contribution et machine à états
+
+- **Tâches** : `POST /v1/contributions` (types `add_source` et `add_statement` en premier) ; schémas de payload versionnés ; **URL obligatoire**, horodatage obligatoire pour l'audio et la vidéo, **aucun fichier téléversé** ; quotas par niveau de réputation ; état visible par le contributeur ; contenus en attente **jamais** publics.
+- **Critères d'acceptation** : une soumission sans URL ou avec un fichier est rejetée (422) ; une contribution en attente n'apparaît dans aucune route publique (test sur toutes les routes de lecture) ; les transitions respectent la machine à états du domaine (réutilisée).
+- **Durée** : 8 h.
+
+**Prompt Claude Code :**
+```
+Read CLAUDE.md, docs/03-architecture.md §3.4.5 and §3.6.
+Goal: contribution submission API reusing the domain state machine and the bot pipeline.
+- Versioned Pydantic payload schemas: add_source{url, kind, published_at?}, add_statement{source_url, person_id, quote_text,
+  char_hint? | start_ts, end_ts for AV}. URL mandatory, timestamps mandatory for AV, NO file upload field anywhere.
+- Quotas per reputation tier (settings). Contributor can see status + check results of own contributions.
+- Enqueue verification tasks on submit. Test: a parametrized test hitting EVERY public read route asserting pending items never leak.
+```
+
+### S21 · Vérification automatique des textes et archivage
+
+- **Tâches** : `Fetcher` (httpx, respect de robots.txt, limitation par domaine, User-Agent explicite) ; extraction trafilatura ; normalisation ; RapidFuzz avec seuils 95 / 85 ; contrôle de liste blanche des éditeurs ; détection de doublon (empreinte de la citation normalisée + trigrammes) ; archive Wayback (SPN2, file d'attente, ralentissement progressif) ; instantané interne privé (HTML gzip + SHA-256) ; jeu d'évaluation de vérification (100 cas : vrais, altérés, paraphrases, hors page) ; seuils calibrés et ADR.
+- **Critères d'acceptation** : sur le jeu de vérification, faux positifs (citation altérée vérifiée) ≤ 1 %, rappel des vraies citations ≥ 90 % ; une erreur 429 du Wayback ne bloque pas la vérification (archive `pending`, nouvelle tentative).
+- **Durée** : 10 h.
+
+**Prompt Claude Code :**
+```
+Read CLAUDE.md, docs/02-tech-study.md §2.9.
+Goal: automatic verification of text contributions + archiving.
+- adapters/archive: wayback.py (SPN2 authenticated API, job polling, exponential backoff on 429, non-blocking), internal_snapshot.py
+  (gzip HTML + sha256 to private S3 bucket; never publicly served).
+- Fetcher: httpx, robots.txt respected, per-domain rate limit, explicit User-Agent with contact URL, size/time limits, content-type checks.
+- Checks (plugins implementing ports.VerificationCheck): url_reachable, publisher_allowlist, text_match (trafilatura extract -> normalize
+  [quotes, apostrophes, NBSP, case, ligatures, hyphenation] -> rapidfuzz partial_ratio, thresholds from settings), duplicate, archive_created.
+- evals/datasets/verification_v1: build 100 cases (genuine, altered word, negation inserted, truncated, paraphrase, absent) from real pages
+  (store snapshots as fixtures). `paroles eval verification` -> FPR/recall per category; tune thresholds; ADR.
+```
+
+### S22 · Vérification automatique de l'audio et de la vidéo
+
+- **Tâches** : récupération du segment [début − 20 s ; fin + 20 s] (côté **poste local ou worker selon la source** : les podcasts passent par le serveur, YouTube reste en local ou en file manuelle) ; transcription Voxtral ; alignement de la citation soumise sur la transcription (WER sur la meilleure fenêtre glissante) ; contrôle de liste blanche AV ; seuils ; affichage du diff au relecteur.
+- **Critères d'acceptation** : sur 40 cas (vrais, altérés, mauvais horodatage), WER de seuil calibré, faux positifs ≤ 2 % ; une source YouTube non récupérable côté serveur passe en `needs_review` avec un motif explicite, sans erreur.
+- **Durée** : 8 h.
+
+### S23 · Assistant d'extraction des citations dans un article
+
+- **Tâches** : candidats par règles (« », verbes introducteurs) + attribution par LLM (sortie structurée) + **présence exacte obligatoire** + **citations directes uniquement** ; évaluation sur FRACAS (si l'accès est obtenu) ou sur 50 articles annotés ; l'interface propose, le contributeur choisit et confirme.
+- **Critères d'acceptation** : précision ≥ 90 % sur les citations directes proposées ; aucune citation indirecte proposée comme citation.
+- **Durée** : 8 h.
+
+### S24 · Interface de contribution
+
+- **Tâches** : assistant en 3 étapes (URL → passage ou horodatage → personne et contexte) ; affichage en direct des vérifications ; page « Mes contributions » ; règles de contribution en langage clair.
+- **Critères d'acceptation** : test E2E de contribution valide jusqu'à `awaiting_review` ; messages d'échec compréhensibles (test des textes).
+- **Durée** : 10 h.
+
+### S25 · File de modération (administrateurs et modérateurs de confiance)
+
+- **Tâches** : file unifiée (contributions en attente, signalements, retours de classement) ; décisions motivées ; notification au contributeur (exposé des motifs) ; recours interne (contestation simple).
+- **Critères d'acceptation** : chaque décision produit une `moderation_action` complète et une notification ; un recours rouvre l'élément.
+- **Durée** : 8 h.
+
+*(Prompts S22 à S25 : même structure que les précédents. Génère-les avec la skill `/step S22` qui lit cette fiche et produit le prompt détaillé ; ou adapte le modèle de S21.)*
+
+---
+
+## V3 : validation communautaire
+
+### S26 · Votes de relecture et algorithme de pont
+
+- **Tâches** : `POST /v1/contributions/{id}/votes` (utile / pas utile + motifs) ; tâche nocturne `scoring_run` ; implémentation du noyau de factorisation (`r̂ = μ + i_u + i_n + f_u·f_n`, régularisation des ordonnées plus forte que celle des facteurs, comme dans la documentation de X) ; seuils de statut ; **test « golden »** contre le scorer open source de X sur un jeu synthétique ; démarrage à froid (relecteurs fondateurs, N minimum de votes).
+- **Critères d'acceptation** : sur un jeu synthétique à deux camps, une contribution approuvée par un seul camp n'est **pas** validée, et une contribution approuvée par les deux l'est ; corrélation de Spearman ≥ 0,9 avec le scorer de référence sur le jeu synthétique.
+- **Durée** : 14 h.
+
+**Prompt Claude Code :**
+```
+Read CLAUDE.md, docs/02-tech-study.md §2.10 and the Community Notes ranking documentation
+(https://communitynotes.x.com/guide/en/under-the-hood/ranking-notes — fetch it).
+Goal: bridging-based validation of contributions.
+- community/bridging.py: 1-D matrix factorization r_hat = mu + i_u + i_n + f_u*f_n trained by full-batch gradient descent (PyTorch, CPU),
+  with intercept regularization stronger than factor regularization (cite the doc values; make them settings), deterministic seeds.
+  Status rules from intercept thresholds; minimum ratings per contribution before the algorithm can decide; founders' bootstrap mode.
+- Synthetic data generator: two polarized rater camps + neutral raters, contributions of types {bridging, camp-A-only, camp-B-only, bad}.
+- Golden test: compare our intercepts to the reference scorer from github.com/twitter/communitynotes run on the same synthetic data
+  (script in scripts/golden_cn.py, run manually, store expected output as fixture); Spearman >= 0.9.
+- Nightly scoring_run task writing rater_factor/contribution_score; contributions move to published/rejected accordingly.
+```
+
+### S27 · Réputation et privilèges
+
+- **Tâches** : score des contributeurs (acceptées et rejetées, pondérées par l'impact), *helpfulness* des évaluateurs (accord avec le statut final, comme dans CN), privilèges par palier (contribuer, relire, signaler en priorité, modérer) ; décroissance ; transparence (« pourquoi j'ai ce niveau »).
+- **Critères d'acceptation** : la simulation de 1 000 utilisateurs synthétiques montre qu'un groupe coordonné ne peut pas atteindre le palier « modérer » en moins de X jours sans votes approuvés transversalement.
+- **Durée** : 8 h.
+
+### S28 · Anti-abus et campagnes coordonnées
+
+- **Tâches** : signaux (comptes créés en rafale, votes corrélés, même ASN/empreinte, temps de vote trop court) ; quarantaine des votes suspects (exclus du scoring, pas de bannissement automatique) ; tableau de bord ; limitation de débit adaptative.
+- **Critères d'acceptation** : la simulation d'une campagne de 50 faux comptes ne change le statut d'aucune contribution.
+- **Durée** : 10 h.
+
+### S29 · Droit de réponse complet et vérification d'identité
+
+- **Tâches** : parcours pour les personnes concernées ou leurs équipes (vérification via un e-mail institutionnel, un courrier signé ou un compte officiel) ; publication de la réponse à côté du contenu ; délais suivis ; journal.
+- **Durée** : 6 h.
+
+*(Prompts S27 à S29 : générer avec `/step`.)*
+
+---
+
+## V2.5 · Ouverture internationale (après la V2)
+
+### S30 · Premier pays supplémentaire et sous-ensemble d'évaluation multilingue
+- **Objectif** : prouver que l'ajout d'un pays ne touche que des adaptateurs.
+- **Tâches** : adaptateur ParlaMint (TEI) ou Hansard ; FTS par langue ; détection de langue ; 60 triplets d'évaluation dans la nouvelle langue (dont 20 « hypothèse en français, passage dans l'autre langue ») ; affichage en langue d'origine + traduction marquée.
+- **Critères d'acceptation** : aucun fichier modifié hors `adapters/sources/<pays>/`, `publishers.yaml`, la config FTS et les évals ; F1 de position dans la nouvelle langue à moins de 0,05 du français, sinon analyse documentée.
+- **Durée** : 12 h.
+
+## Suivi
+
+- [ ] S00 · [ ] S01 · [ ] S02 · [ ] S03 · [ ] S04 · [ ] S05 · [ ] S06
+- [ ] S07 · [ ] S08 · [ ] S09 · [ ] S10 · [ ] S11
+- [ ] S12 · [ ] S13 · [ ] S14
+- [ ] S15 · [ ] S16 · [ ] S17 · [ ] S18 → **Démo MVP**
+- [ ] S19 … S25 → **V2**
+- [ ] S26 … S29 → **V3**
+- [ ] S30 → **international**

@@ -1,0 +1,102 @@
+# 7. Plan d'évaluation ML
+
+Trois choses sont évaluées séparément, parce qu'elles échouent séparément :
+1. **Recherche** : trouve-t-on les passages pertinents pour une hypothèse ?
+2. **Position** : classe-t-on correctement la relation entre le passage et l'hypothèse ?
+3. **Briques d'ingestion** : segmentation des tours, attribution des locuteurs, thèmes et (en V2) vérification et extraction des citations.
+
+## 7.1 Construction du jeu annoté
+
+### Hypothèses (requêtes)
+
+- **70 à 80 hypothèses** rédigées par toi, puis relues par une seconde personne d'une autre sensibilité politique.
+- **Équilibre par construction** :
+  - chaque **famille politique** (6 familles de `persons.yaml`) apparaît dans au moins 10 hypothèses ;
+  - **gabarits symétriques** : pour un thème, on formule l'hypothèse dans les deux sens et pour plusieurs bords (« X est favorable à la hausse du SMIC » et « X est opposé à la hausse du SMIC », appliqués à des personnes de familles différentes) ;
+  - au moins 20 % d'hypothèses **sensibles** (violence, immigration, sécurité, laïcité, Europe, retraites…), parce que c'est là que l'erreur coûte le plus ;
+  - au moins 15 % d'hypothèses **hors corpus probable** (pour mesurer la capacité à répondre « rien trouvé »).
+- Formulations variées : affirmatives, négatives, avec modalité (« X souhaiterait… »).
+
+### Candidats (pooling)
+
+Pour éviter de favoriser un système : **pool = union des top 10** de BM25, du dense et de l'hybride (et du reranker quand il existe), dédupliquée et mélangée ; l'annotateur ne voit pas quel système a proposé quoi. Les passages jamais remontés sont supposés non pertinents (limite connue et documentée).
+
+### Étiquettes
+
+| Tâche | Étiquettes |
+|---|---|
+| Pertinence (recherche) | `2` = traite directement le sujet de l'hypothèse ; `1` = en rapport mais périphérique ; `0` = hors sujet |
+| Position (uniquement si la pertinence vaut 1 ou 2) | `supports` (va dans le sens de l'hypothèse) ; `contradicts` (va contre) ; `nuanced` (les deux, conditions, réserves, position intermédiaire) ; `off_topic` |
+| Drapeaux (multi) | `reported_speech` (cite ou résume un adversaire) ; `irony_suspected` ; `conditional` (« si… alors ») ; `question` (question rhétorique) ; `negation_scope` (négation qui inverse le sens) ; `needs_context` (inclassable sans le contexte) |
+
+### Guide d'annotation (résumé, version complète dans `evals/annotation/GUIDE.md`)
+
+1. On juge **uniquement le passage et son contexte affiché**, jamais ce qu'on sait de la personne par ailleurs.
+2. L'hypothèse est celle **d'un utilisateur** ; elle peut être fausse, caricaturale ou mal posée. Si elle est trop vague pour être jugée, on étiquette `off_topic` avec une note.
+3. **Discours rapporté** : « Mes adversaires disent qu'il faut tout privatiser » ne va pas dans le sens de « X veut tout privatiser ». On étiquette selon la position **de la personne**, sinon `nuanced` + `reported_speech` si c'est indécidable.
+4. **Ironie** : on étiquette selon le sens voulu **seulement si l'ironie est manifeste dans le texte** (marqueurs, contexte) ; sinon `nuanced` + `irony_suspected`.
+5. **Condition et négation** : « Je ne suis pas opposé à… sous réserve que… » → `nuanced`.
+6. **Doute** → `nuanced` plutôt qu'une étiquette forte. Une fausse étiquette forte est l'erreur la plus grave.
+7. Chaque cas difficile est consigné dans `GUIDE.md` (jurisprudence d'annotation, avec exemples), ce qui fait vivre le guide.
+
+### Accord inter-annotateurs
+
+- **30 % des items doublement annotés** (et 100 % des hypothèses sensibles), dont une partie par un annotateur **d'une autre sensibilité politique**.
+- **Alpha de Krippendorff (nominal)** sur la position ; **kappa de Cohen pondéré** sur la pertinence graduée.
+- Cible : α ≥ 0,67 pour publier (seuil classique pour des conclusions « provisoires ») ; α ≥ 0,80 visé en v2 du jeu. En dessous : on analyse la matrice de confusion entre annotateurs, on révise le guide et on réannote.
+- Les désaccords sont **arbitrés** par discussion ; on garde les deux étiquettes d'origine dans le fichier (`annotations[]`) et l'étiquette arbitrée dans `gold`.
+
+### Splits et hygiène
+
+- `dev` (40 %) : itération sur les prompts, les seuils, le choix des modèles. `test` (60 %) : **verrouillé**, évalué **une seule fois** par version de système majeure.
+- Stratification par étiquette, par famille politique et par type de source. **Pas de fuite** : une même hypothèse ne se trouve que dans un seul split.
+- Les exemples *few-shot* des prompts viennent **exclusivement** de `dev`.
+- `DATASHEET.md` : motivation, composition, processus de collecte, annotateurs (profil, sans identité), limites, licence (CC BY-SA 4.0 pour les annotations ; les textes sont des extraits sous leur licence d'origine).
+
+### Jeux auxiliaires
+
+| Jeu | Taille | Usage |
+|---|---|---|
+| `turns_v1` | 30 entretiens vie-publique | Segmentation des tours (S03) |
+| `speakers_v1` | 20 épisodes | Attribution des locuteurs (S05) |
+| `topics_v1` | 200 passages | Thèmes (S14) |
+| `verification_v1` | 100 cas texte + 40 cas audio | Vérification (V2) |
+| `quotes_v1` | 50 articles (+ FRACAS si accès) | Extraction des citations (V2) |
+
+## 7.2 Métriques
+
+**Recherche** (par hypothèse, moyennées, avec IC à 95 % par bootstrap) :
+- **Recall@20** (métrique principale : ce que le classifieur verra ; un passage pertinent manqué est invisible pour l'utilisateur) ;
+- nDCG@10, P@5, MRR ;
+- taux de « rien trouvé » correct sur les hypothèses hors corpus ;
+- latence p50/p95.
+
+**Position** :
+- **F1 macro** sur `{supports, contradicts, nuanced}` (+ `off_topic` rapporté séparément) ;
+- **taux d'inversion critique** = proportion de `supports` prédits `contradicts` ou l'inverse (**métrique de sécurité n°1**, seuil ≤ 3 %) ;
+- précision par classe forte (`supports`, `contradicts`) : on préfère sous-classer en `nuanced` que se tromper fortement ;
+- **équité** : F1 macro par famille politique et **écart max** (seuil ≤ 0,08), taux d'inversion critique par famille ;
+- calibration (ECE) de la confiance, si elle est affichée ;
+- performance par drapeau (`reported_speech`, `irony_suspected`…) : c'est là que se trouvent les erreurs intéressantes ;
+- coût moyen par recherche et latence.
+
+**Bout en bout** (sur 30 hypothèses de test) : proportion de passages affichés dans la bonne colonne parmi ceux affichés (précision affichée) et rappel des passages *gold* pertinents.
+
+## 7.3 Baselines
+
+| Tâche | Systèmes comparés |
+|---|---|
+| Recherche | (1) BM25/FTS seul ; (2) dense Qwen3-0.6B ; (3) dense BGE-M3 ; (4) hybride RRF (meilleur dense) ; (5) hybride + bge-reranker-v2-m3 ; (6) hybride + Qwen3-Reranker-0.6B |
+| Position | (a) classe majoritaire ; (b) NLI zéro-shot multilingue ; (c) LLM petit zéro-shot (Ministral ou Mistral Small) ; (d) LLM petit *few-shot* + drapeaux ; (e) LLM plus grand (Mistral Medium ou Large) pour mesurer le plafond ; (f) option recherche : modèle ouvert fine-tuné sur X-Stance (CC BY-NC, **évaluation seulement**) |
+| Segmentation des tours | Règles v1 vs règles + LLM pour les cas ambigus |
+| Thèmes | Similarité aux centroïdes seule vs centroïdes + arbitrage LLM |
+
+## 7.4 Suivi des résultats dans le temps
+
+- `paroles eval <task> --config evals/configs/<name>.yaml --split dev|test` → `evals/results/<YYYY-MM-DD>_<git-sha>_<config>.json` (métriques, IC, versions exactes des modèles et prompts, hash du jeu, coût).
+- `LEADERBOARD.md` régénéré automatiquement (tableau par tâche, meilleure configuration en gras, lien vers le JSON).
+- **CI** : `eval smoke` à chaque PR (30 items, cassettes, déterministe) ; échec si la régression dépasse les seuils de `evals/thresholds.yaml`.
+- **Hebdomadaire** (workflow manuel ou cron) : eval complète sur dev avec les vraies API, pour détecter la **dérive du fournisseur** (même version annoncée, comportement différent).
+- **Chaque changement de modèle ou de prompt en production** exige un résultat sur `test` et un ADR (ou une mise à jour de l'ADR-0005).
+- La page `/methodologie` affiche les **métriques de la version en production**, avec leur date.
+- **Boucle de retour** : les retours « Ce classement me semble faux » sont relus chaque mois. Les cas confirmés alimentent `dev` (jamais `test`) et la jurisprudence du guide.

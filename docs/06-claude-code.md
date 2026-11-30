@@ -1,0 +1,46 @@
+# 6. Fichier CLAUDE.md et configuration Claude Code
+
+Le fichier **`CLAUDE.md`** prêt à copier est à la racine de ce dossier (il est reproduit en annexe A du document maître). Il est rédigé **en anglais** (langue du code) et reprend les principes en tête : Claude le relit au début de chaque session, c'est la meilleure place pour des règles qui ne doivent jamais être oubliées. Il reste court (~100 lignes) et renvoie vers `docs/` pour le détail.
+
+## 6.1 Ce qui est livré dans `.claude/`
+
+| Fichier | Type | Rôle |
+|---|---|---|
+| `.claude/settings.json` | Paramètres projet (versionnés) | Permissions (autorise `make`, `uv run`, `pnpm`, `docker compose`, git en lecture et commit ; **interdit** de lire `.env*`, `rm -rf`, `push --force`) et déclaration des hooks |
+| `.claude/hooks/protect-files.sh` | Hook `PreToolUse` (Edit\|Write) | **Bloque** (code de sortie 2) l'écriture dans `.env*`, dans les splits de test verrouillés, dans le client API généré et dans les migrations déjà commitées. Le message d'erreur est renvoyé à Claude, qui s'ajuste |
+| `.claude/hooks/format-and-lint.sh` | Hook `PostToolUse` (Edit\|Write) | Formate (ruff format / prettier) et corrige (ruff --fix / eslint --fix) le fichier modifié, puis renvoie les erreurs restantes à Claude |
+| `.claude/hooks/stop-checks.sh` | Hook `Stop` | Avant que Claude ne déclare avoir fini : mypy, import-linter, tests rapides et tsc **si du code a changé**. En cas d'échec, Claude doit continuer. Protégé contre les boucles infinies par `stop_hook_active` |
+| `.claude/agents/neutrality-reviewer.md` | Sous-agent (lecture seule) | Relit les formulations d'interface, les prompts, le README et la méthodologie selon les principes 2 et 3 |
+| `.claude/agents/ml-evaluator.md` | Sous-agent | Lance les évals (dev ou cassettes uniquement), compare aux résultats précédents, analyse les erreurs |
+| `.claude/agents/schema-reviewer.md` | Sous-agent | Vérifie les migrations : réversibilité, révisions, filtres de visibilité, index, données personnelles |
+| `.claude/skills/step/SKILL.md` | Commande `/step S07` | Exécute une étape de la roadmap avec le protocole standard (plan → tests → commits → critères → docs) |
+| `.claude/skills/adr/SKILL.md` | Commande `/adr "titre"` | Crée un ADR à partir du gabarit et met à jour l'index |
+| `.claude/skills/eval/SKILL.md` | Commande `/eval stance dev` | Lance une éval, refuse le split test sans « final test » explicite, délègue l'analyse au sous-agent |
+
+Formats conformes à la documentation actuelle de Claude Code : les sous-agents de projet sont des fichiers Markdown avec un en-tête YAML dans `.claude/agents/` ; les skills de projet vivent dans `.claude/skills/<nom>/SKILL.md` (l'ancien format `.claude/commands/<nom>.md` fonctionne toujours) ; les hooks sont déclarés dans `.claude/settings.json`, reçoivent le JSON de l'événement sur l'entrée standard, et un code de sortie 2 bloque l'action en renvoyant stderr à Claude. Sources : https://code.claude.com/docs/en/hooks-guide · https://code.claude.com/docs/en/sub-agents · https://code.claude.com/docs/en/skills · https://code.claude.com/docs/en/memory
+
+## 6.2 Installation
+
+```bash
+# depuis la racine du dépôt
+chmod +x .claude/hooks/*.sh
+# prérequis des hooks : jq, uv, pnpm
+jq --version && uv --version && pnpm --version
+```
+
+Dans VS Code : ouvre le dépôt, lance Claude Code (extension ou terminal intégré), puis tape `/hooks` pour vérifier que les 3 hooks sont chargés et `/agents` pour les sous-agents.
+
+## 6.3 Façon de travailler recommandée
+
+1. **Une session par étape** : `/step S03`. En cas de dérive, `/clear` puis relance avec le prompt de l'étape.
+2. **Mode plan** systématique pour les étapes ; tu valides le plan, c'est là que tu as le plus d'effet sur la qualité.
+3. Les étapes qui ont une étape « STOP » (S03, S04) : tu fournis les fixtures ou validations demandées. C'est voulu : ce sont les points où une erreur d'interprétation des données coûte le plus cher.
+4. Fin d'étape : PR GitHub, CI verte, merge. Ne commence pas l'étape suivante sur une CI rouge.
+5. Mémoire : si tu corriges Claude sur une convention récurrente, ajoute une ligne dans `CLAUDE.md`, section *Working rules* ou *Do NOT* (garde-le court : moins de 150 lignes).
+
+## 6.4 Points d'attention
+
+- Le hook `Stop` lance des tests : garde le marqueur `slow` pour tout test de plus de 2 s, sinon chaque fin de tour devient lente.
+- Les hooks utilisent `jq` : installe-le (`brew install jq` / `apt install jq` / `winget install jqlang.jq`). Sous Windows, utilise WSL2.
+- `allowed-tools` d'une skill ne vaut que pour le tour où elle est invoquée.
+- Avant de lancer une éval « live », le sous-agent `ml-evaluator` demande une confirmation, parce que ça coûte de l'argent.
