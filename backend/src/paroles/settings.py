@@ -35,8 +35,8 @@ class Settings(BaseSettings):
     api_cors_origins: list[str] = []
     # Folder of persons.yaml and publishers.yaml, relative to the current directory (backend/).
     registry_dir: Path = Path("../data/registry")
-    # TODO(S02): raise to 4 once the registry holds its ~30 persons (docs/01-hypotheses.md).
-    registry_min_persons_per_family: int = Field(default=1, ge=0)
+    # Minimum number of persons per partisan family in persons.yaml (docs/01-hypotheses.md).
+    registry_min_persons_per_family: int = Field(default=4, ge=0)
     # Raw responses of external services (Wikidata), relative to the current directory.
     cache_dir: Path = Path("../data/cache")
     # Public page where an external service can reach the maintainers; sent in the User-Agent

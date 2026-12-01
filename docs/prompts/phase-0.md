@@ -181,7 +181,7 @@ Phase 0, sub-step 0.8 (roadmap S02 part 1). New branch phase0/registry. Plan fir
   Loader with clear errors (file + entry + field).
 - publishers.yaml already lists vie-publique.fr and assemblee-nationale.fr — validate them.
 - test_balance_grid: fails if a partisan family has fewer than N persons (non_partisan has no minimum); N from settings
-  (target 4, set to 1 for now with a TODO).
+  (default 4; it was 1 until the list reached 30 persons).
 - `paroles registry validate` CLI.
 Done when: validate passes on my file, tests green. Commit.
 ```
