@@ -14,16 +14,17 @@ paroles/
 ├── README.md                      # Présentation (FR) + démarrage rapide
 ├── LICENSE                        # AGPL-3.0 (code)
 ├── DATA_LICENSE.md                # ODbL 1.0 (base) + DbCL (contenus) + exceptions
-├── Makefile                       # make up / test / lint / eval / …
-├── docker-compose.yml             # dev : db, api, worker, web
+├── Makefile                       # make help / db / api / web / up-full / test / test-int / lint / …
+├── docker-compose.yml             # db par défaut ; api, worker, web sous le profil « full » (make up-full)
 ├── docker-compose.prod.yml        # surcharges prod : caddy, images GHCR, pas de montage de code
-├── .env.example                   # TOUTES les variables documentées, aucune valeur secrète
+├── .env.example                   # TOUTES les variables documentées, aucune valeur secrète (copie locale : .env)
 ├── .pre-commit-config.yaml
 ├── .github/workflows/{ci.yml,eval.yml,deploy.yml}
 ├── .claude/                       # settings.json, hooks/, agents/, skills/
 ├── backend/
 │   ├── pyproject.toml
 │   ├── uv.lock
+│   ├── Dockerfile                 # image unique api + worker (uv, utilisateur non root)
 │   ├── alembic.ini
 │   ├── migrations/                # Alembic
 │   ├── src/paroles/               # cf. architecture.md §3.2
@@ -44,7 +45,7 @@ paroles/
 │   │   ├── persons.yaml           # 30 personnalités, QID, grille d'équilibre
 │   │   ├── publishers.yaml        # éditeurs + trust_tier + liste blanche AV
 │   │   └── topics.yaml            # taxonomie contrôlée versionnée
-│   └── demo/                      # petit jeu de démo (3 personnes) pour `make up`
+│   └── demo/                      # petit jeu de démo (3 personnes) pour `make demo`
 ├── evals/
 │   ├── datasets/
 │   │   ├── stance_v1/{dev.jsonl,test.jsonl,DATASHEET.md}
@@ -56,6 +57,7 @@ paroles/
 └── docs/
     ├── 01-hypotheses.md … 10-licensing.md   # ce dossier de cadrage
     ├── methodology.md             # publique (FR), servie par le site
+    ├── ops/windows.md             # pièges du poste Windows (ports, 127.0.0.1, boucle asyncio)
     └── adr/0000-template.md …
 ```
 
@@ -102,7 +104,7 @@ paroles = "paroles.cli.main:app"
 [dependency-groups]
 dev = [
   "pytest", "pytest-asyncio", "pytest-cov", "pytest-recording", "hypothesis",
-  "testcontainers[postgres]", "mypy", "import-linter", "ruff", "pre-commit",
+  "testcontainers[postgres]", "httpx", "mypy", "import-linter", "ruff", "pre-commit",
   "types-pyyaml",
 ]
 
@@ -115,7 +117,7 @@ src = ["src", "tests"]
 select = ["E","W","F","I","B","UP","N","S","C4","SIM","RUF","PL","PT","ASYNC","DTZ","T20","ERA","TRY","ANN","FBT"]
 ignore = ["PLR0913", "TRY003", "ANN401"]
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101", "ANN", "PLR2004"]
+"tests/**" = ["S101", "S105", "S106", "ANN", "PLR2004"]
 "migrations/**" = ["ANN", "ERA"]
 
 [tool.ruff.format]
@@ -127,13 +129,16 @@ strict = true
 python_version = "3.13"
 plugins = ["pydantic.mypy"]
 warn_unreachable = true
-[[tool.mypy.overrides]]
-module = ["procrastinate.*", "trafilatura.*", "jiwer.*", "pgvector.*"]
-ignore_missing_imports = true
+# Ajoutés avec les dépendances correspondantes (pas avant) :
+# [[tool.mypy.overrides]]
+# module = ["procrastinate.*", "trafilatura.*", "jiwer.*", "pgvector.*"]
+# ignore_missing_imports = true
 
 [tool.pytest.ini_options]
+testpaths = ["tests"]
 asyncio_mode = "auto"
-addopts = "-ra --strict-markers --strict-config"
+asyncio_default_fixture_loop_scope = "function"   # sinon avertissement, transformé en erreur
+addopts = "-ra --strict-markers --strict-config --import-mode=importlib"
 markers = [
   "slow: tests > 2 s",
   "integration: nécessite Docker (Postgres)",
@@ -157,7 +162,14 @@ name = "API never imports ML adapters directly"
 type = "forbidden"
 source_modules = ["paroles.api"]
 forbidden_modules = ["paroles.adapters.ml"]
+[[tool.importlinter.contracts]]
+name = "Core layers take configuration and logging by injection"
+type = "forbidden"
+source_modules = ["paroles.domain", "paroles.ports", "paroles.application"]
+forbidden_modules = ["paroles.settings", "paroles.logging"]
 ```
+
+> Sous Windows, les tests asynchrones tournent sur une `SelectorEventLoop` (hook `pytest_asyncio_loop_factories` dans `tests/conftest.py`) : psycopg en mode asynchrone ne fonctionne pas avec la boucle par défaut de Windows.
 
 > ⚠️ Les versions ne sont pas épinglées dans ce document : `uv add` choisit les dernières, et `uv.lock` les fige. Mise à jour mensuelle avec `uv lock --upgrade` et Renovate.
 
@@ -283,7 +295,7 @@ jobs:
 | Modèles tiers (HF) | Révision **épinglée** (hash de commit HF) dans `settings` ; stockée en base avec chaque sortie (`engine_version`) |
 | Prompts | Fichiers versionnés `src/paroles/adapters/ml/prompts/stance_v3.md` ; `prompt_version` = nom du fichier + hash court |
 | Résultats d'évaluation | `evals/results/<date>_<git-sha>_<system>.json` versionnés, avec `LEADERBOARD.md` régénéré |
-| Instantanés de démo | Dump `pg_dump` du jeu de démo publié en release GitHub (pour `make up` sans GPU) |
+| Instantanés de démo | Dump `pg_dump` du jeu de démo publié en release GitHub (pour `make demo` sans GPU) |
 
 DVC ou MLflow ne sont pas nécessaires au MVP. À réévaluer dans un ADR si on entraîne des modèles maison (par exemple un classifieur de position distillé).
 

@@ -58,7 +58,7 @@ Phase 0, sub-step 0.2 (part of roadmap S00). Plan first. Native Windows + Git Ba
 Goal: Postgres in Docker, API running natively, /healthz checking the DB for real.
 - docker-compose.yml at repo root:
   - db: image pgvector/pgvector:pg18 (verify the tag exists; otherwise propose the closest official pgvector image for PG 18),
-    named volume, healthcheck (pg_isready), port 5432, credentials from .env. Runs by default.
+    named volume, healthcheck (pg_isready), port 5432 (POSTGRES_PORT override), credentials from .env. Runs by default.
   - api and worker: build from backend/Dockerfile (uv-based, non-root), under compose profile "full" only (CI / prod-like runs).
 - paroles/adapters/db/session.py: async SQLAlchemy engine + session factory from Settings (no models yet).
 - paroles/api/app.py: create_app() factory, CORS from settings, request logging with request_id,
@@ -70,9 +70,10 @@ Goal: Postgres in Docker, API running natively, /healthz checking the DB for rea
   up-full (compose --profile full up -d), down, logs, test (fast: -m "not slow and not integration and not ml and not live"),
   test-int, lint, fmt, typecheck, psql.
 - .vscode/tasks.json with tasks "db", "api", "web" (web can be a placeholder until 0.3).
-- Add testcontainers[postgres] (dev, justify). tests/integration/test_healthz.py starts pgvector Postgres via testcontainers
+- Add testcontainers[postgres] and httpx (dev, justify). tests/integration/test_healthz.py starts pgvector Postgres via testcontainers
   (works with Docker Desktop on Windows; document any needed env var in docs/ops/windows.md) and checks ok and db-down paths.
-Done when: `make db`, then `make api` in another terminal, `curl -s localhost:8000/healthz` -> ok; stopping db -> 503;
+Done when: `make db`, then `make api` in another terminal, `curl -s localhost:8000/healthz` -> ok; stopping db -> 503
+(if 5432/8000 are taken: POSTGRES_PORT in .env, `make api API_PORT=8001`; see docs/ops/windows.md);
 make lint, make test, make test-int pass. Show outputs. Commit.
 ```
 

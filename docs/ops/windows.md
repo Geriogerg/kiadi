@@ -11,6 +11,17 @@ Toutes les commandes se lancent depuis **Git Bash**, à la racine du dépôt.
 
 `make help` liste toutes les cibles.
 
+## Deux façons de lancer l'API : l'une **ou** l'autre
+
+| Mode | Commandes | L'API tourne | Usage |
+|---|---|---|---|
+| Développement | `make db`, puis `make api` | en natif, rechargée à chaque modification du code | presque toujours |
+| Tout dans Docker | `make up-full`, puis `make down` | dans un conteneur, comme en production | de temps en temps, pour vérifier les images |
+
+Les deux utilisent le même port : arrêter `make api` (Ctrl+C) avant `make up-full`, sinon `ports are not available`.
+Pour faire tourner les deux en même temps, mettre un autre `API_PORT` dans `.env` (utilisé seulement par `make up-full`).
+Le conteneur Postgres est commun aux deux modes.
+
 ## Pièges connus
 
 ### Utiliser `127.0.0.1`, pas `localhost`, dans `PAROLES_DATABASE_URL`
@@ -40,6 +51,14 @@ Si le conteneur auxiliaire de nettoyage (« Ryuk ») ne démarre pas, `TESTCONTA
 (les conteneurs de test sont alors arrêtés par les tests eux-mêmes).
 
 ### Mot de passe de la base
+- Le mot de passe de `POSTGRES_PASSWORD` et celui de `PAROLES_DATABASE_URL` doivent être identiques. Sinon `/healthz`
+  répond `503` et `docker compose logs db` affiche `password authentication failed for user "paroles"`.
+- L'API lit `.env` au démarrage seulement (`--reload` ne surveille que le code) : après une modification de `.env`,
+  arrêter puis relancer `make api`.
 - Le volume Docker garde le mot de passe choisi au premier `make db`. Le changer ensuite dans `.env` ne suffit pas :
   `docker compose down -v` supprime le volume (et les données locales) pour repartir de zéro.
-- Éviter les caractères `@ : / # ?` dans le mot de passe : il est inséré tel quel dans l'URL de connexion.
+- Éviter les caractères `@ : / # ? %` dans le mot de passe : il est inséré tel quel dans l'URL de connexion.
+
+### Shell
+Le projet est prévu pour **Git Bash**. Un autre shell MSYS2 (invite `UCRT64`, `MINGW64`) fonctionne en général, mais
+ce n'est pas l'environnement de référence : en cas de comportement étrange, réessayer dans Git Bash.

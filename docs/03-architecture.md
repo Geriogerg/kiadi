@@ -71,11 +71,13 @@ paroles/
 │   ├── archive/   #   wayback.py, internal_snapshot.py
 │   └── queue/     #   procrastinate_queue.py
 ├── pipelines/     # Étapes idempotentes : fetch → parse → segment → attribute → embed → index → classify_topics
-├── api/           # FastAPI : routeurs, schémas Pydantic (DTO), dépendances, gestion d'erreurs
+├── api/           # FastAPI : routeurs, schémas Pydantic (DTO), dépendances (`deps.py` : seul endroit où l'API
+│                  # branche des adaptateurs), erreurs `application/problem+json` (RFC 9457), journal des requêtes
 ├── worker/        # Point d'entrée Procrastinate, déclaration des tâches (fines enveloppes autour d'application/)
 ├── community/     # (V3) bridging.py, reputation.py
 ├── cli/           # Typer : `paroles ingest …`, `paroles media fetch …`, `paroles eval …`, `paroles admin …`
-└── settings.py    # pydantic-settings, toute la configuration par variables d'environnement
+├── settings.py    # pydantic-settings : toute la configuration, variables préfixées `PAROLES_` (+ fichier `.env`)
+└── logging.py     # structlog en JSON, masquage des champs contenant key/token/password/secret
 ```
 
 **Règles de dépendance** (vérifiées par `import-linter` en CI) :
@@ -84,8 +86,9 @@ paroles/
 - `application` → `domain`, `ports`.
 - `adapters`, `pipelines` → `domain`, `ports`, `application`.
 - `api`, `worker`, `cli` → tout le reste, mais `api` n'importe **jamais** un adaptateur ML directement : il passe par l'injection de dépendances (`api/deps.py`).
+- `domain`, `ports` et `application` n'importent ni `settings` ni `logging` : la configuration leur est passée par injection.
 
-Conséquence : changer de transcripteur, d'embedder ou de LLM se fait par une ligne de configuration (`STANCE_ENGINE=mistral|nli|openweights`) et un adaptateur, sans toucher au métier.
+Conséquence : changer de transcripteur, d'embedder ou de LLM se fait par une ligne de configuration (`PAROLES_STANCE_ENGINE=mistral|nli|openweights`) et un adaptateur, sans toucher au métier.
 
 | Composant | Responsabilité | Ne fait pas |
 |---|---|---|

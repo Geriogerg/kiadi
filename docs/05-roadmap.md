@@ -46,40 +46,21 @@ gantt
 
 ### S00 · Amorçage du dépôt et de l'outillage
 
-- **Objectif** : un dépôt vide mais « professionnel », où `make up`, `make test` et `make lint` fonctionnent et la CI est verte.
+- **Objectif** : un dépôt vide mais « professionnel », où `make db` + `make api`, `make test` et `make lint` fonctionnent et la CI est verte.
 - **Prérequis** : Docker, uv, pnpm, Node 22, un dépôt GitHub créé. `CLAUDE.md` et `docs/` de ce dossier copiés à la racine.
-- **Tâches** : arborescence du §4.1 ; `backend/pyproject.toml` (configuration du §4.3) ; `src/paroles/` avec les sous-paquets vides et un `__init__.py` ; `settings.py` ; FastAPI minimal avec `/healthz` ; `docker-compose.yml` (db `pgvector/pgvector:pg18`, api, worker factice, web) ; Next.js 16 vide en TypeScript strict ; `Makefile` ; pre-commit ; `ci.yml` ; `.env.example` ; `LICENSE` (AGPL-3.0) ; ADR 0001 à 0008 recopiés ; `.claude/` (settings, hooks, agents, skills) recopié et testé.
+- **Tâches** : arborescence du §4.1 ; `backend/pyproject.toml` (configuration du §4.3) ; `src/paroles/` avec les sous-paquets vides et un `__init__.py` ; `settings.py` ; FastAPI minimal avec `/healthz` ; `docker-compose.yml` (db `pgvector/pgvector:pg18` par défaut ; api, worker factice et web sous le profil « full ») ; Next.js 16 vide en TypeScript strict ; `Makefile` ; pre-commit ; `ci.yml` ; `.env.example` ; `LICENSE` (AGPL-3.0) ; ADR 0001 à 0008 recopiés ; `.claude/` (settings, hooks, agents, skills) recopié et testé.
 - **Fichiers** : `Makefile`, `docker-compose.yml`, `backend/pyproject.toml`, `backend/src/paroles/{settings.py,api/app.py}`, `frontend/*`, `.github/workflows/ci.yml`, `.pre-commit-config.yaml`, `.claude/**`.
 - **Critères d'acceptation** :
-  - `make up` démarre les 4 services ; `curl localhost:8000/healthz` renvoie `{"status":"ok","db":"ok"}`.
+  - `make db` puis `make api` (en natif) : `curl localhost:8000/healthz` renvoie `{"status":"ok","db":"ok"}`, et `503` `{"status":"degraded","db":"error"}` quand la base est arrêtée. `make up-full` démarre db, api et worker dans Docker.
   - `make lint` (ruff, mypy strict, lint-imports, eslint, tsc) passe sans erreur.
-  - `make test` passe (au moins 1 test unitaire et 1 test d'intégration qui démarre Postgres via testcontainers).
+  - `make test` (rapide, sans Docker) et `make test-int` (avec au moins 1 test d'intégration qui démarre Postgres via testcontainers) passent.
   - La CI GitHub est verte sur `main`.
   - Modifier un `.py` via Claude Code déclenche le hook de formatage (visible dans le transcript).
 - **Tests** : `test_settings_loads_from_env`, `test_healthz_reports_db_status` (intégration).
 - **Risques** : versions incompatibles (torch et Python 3.13) → isoler `ml` en extra optionnel ; temps passé sur Docker Desktop.
 - **Durée** : 6 h.
 
-**Prompt Claude Code :**
-```
-Read CLAUDE.md and docs/04-quality.md (sections 4.1 to 4.5) first.
-Goal: bootstrap the monorepo skeleton exactly as described in docs/04-quality.md §4.1, with working tooling.
-Constraints:
-- Backend: single uv project in backend/, package src/paroles with empty subpackages
-  domain, ports, application, adapters/{db,ml,sources,archive,queue}, pipelines, api, worker, cli.
-  Use the pyproject config from docs/04-quality.md §4.3 (ruff, mypy strict, pytest markers, import-linter contracts).
-  Dependencies: add only what S00 needs (fastapi, uvicorn, pydantic-settings, sqlalchemy[asyncio], psycopg, structlog, typer;
-  dev: pytest, pytest-asyncio, testcontainers[postgres], mypy, ruff, import-linter, pre-commit). Do NOT add ML deps yet.
-- settings.py: pydantic-settings Settings class, all config via env vars, SecretStr for secrets. Write .env.example.
-- FastAPI app factory with GET /healthz returning {"status":"ok","db":"ok|error"} (real SELECT 1).
-- docker-compose.yml: db (pgvector/pgvector:pg18, healthcheck), api (uvicorn --reload, mounts backend), worker (placeholder loop),
-  web (Next.js 16 dev). Makefile targets: up, down, logs, test, test-int, lint, fmt, typecheck, gen-api.
-- frontend/: Next.js 16 App Router, TypeScript strict (noUncheckedIndexedAccess, exactOptionalPropertyTypes), ESLint, Prettier, Vitest.
-- .pre-commit-config.yaml and .github/workflows/ci.yml per docs/04-quality.md §4.5 (skip e2e job for now).
-- Verify .claude/settings.json hooks run (they call scripts in .claude/hooks/); make scripts executable.
-First produce a plan listing every file you will create. Then implement in small commits (Conventional Commits).
-Done when: make up works, make lint and make test pass, and you have shown me the output of each.
-```
+**Prompt Claude Code :** remplacé par les sessions 0.1 à 0.4 de `docs/prompts/phase-0.md` (développement natif sous Windows : Postgres dans Docker, API et web en natif).
 
 ### S01 · Modèle de domaine, schéma et historique des versions
 
@@ -500,7 +481,7 @@ Goal: deployment + one-command local demo.
 - Backups: nightly pg_dump | age-encrypt | upload to S3-compatible bucket, 7 daily + 4 weekly retention; scripts/restore.sh and docs/ops/restore.md;
   a CI job that restores the latest demo dump into a fresh container and runs smoke queries.
 - .github/workflows/deploy.yml on tags v*: build+push to GHCR, SSH deploy, run migrate, check /healthz, rollback on failure.
-- `make demo`: fetch demo dump from GitHub release assets, start stack with STANCE_ENGINE=nli (or replay cassettes), print URL.
+- `make demo`: fetch demo dump from GitHub release assets, start stack with PAROLES_STANCE_ENGINE=nli (or replay cassettes), print URL.
 ```
 
 ### S18 · Publication des évaluations et README « portfolio »

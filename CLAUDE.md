@@ -35,6 +35,10 @@ Native **Windows 11**, VS Code, **Git Bash** as shell (no WSL), Docker Desktop. 
 API (`make api`) and web (`make web`) run natively for fast reload; `make up-full` runs everything in Docker (CI/prod-like).
 All scripts and Makefile recipes must work in Git Bash on Windows AND on Linux CI: forward slashes, LF line endings
 (`.gitattributes`), venv python at `backend/.venv/Scripts/python.exe` on Windows. Phase 0 prompts: `docs/prompts/phase-0.md`.
+Config lives in `.env` (copy of `.env.example`; app variables prefixed `PAROLES_`). Use `127.0.0.1`, not `localhost`, in
+`PAROLES_DATABASE_URL`. Busy ports: `POSTGRES_PORT` / `API_PORT` in `.env`, `make api API_PORT=8001`. Native API only via
+`make api` (needs `--reload` for the asyncio loop psycopg requires). `make api` and `make up-full` are alternatives, not both
+on the same port. Windows pitfalls: `docs/ops/windows.md`.
 
 ## Stack (versions pinned by `backend/uv.lock` and `frontend/pnpm-lock.yaml`)
 
@@ -53,7 +57,8 @@ backend/tests/{unit,integration,contract,fixtures,cassettes}   backend/migration
 frontend/src/{app,components,lib/api (GENERATED),i18n/fr.ts}
 data/registry/{persons,publishers,topics}.yaml   data/demo/   scripts/ (setup, checks)
 docs/prompts/phase-0.md (session prompts)
-evals/{datasets,annotation,configs,results}       docs/ (architecture, roadmap, adr/ …)
+evals/{datasets,annotation,configs,results}       docs/ (architecture, roadmap, adr/, ops/ …)
+Makefile   docker-compose.yml (db by default; api/worker under profile "full")   backend/Dockerfile
 ```
 Details: `docs/03-architecture.md` (data model §3.4, API §3.5), `docs/04-quality.md`.
 
@@ -62,9 +67,9 @@ Details: `docs/03-architecture.md` (data model §3.4, API §3.5), `docs/04-quali
 | Task | Command |
 |---|---|
 | Install | `cd backend && uv sync --all-groups` · `cd frontend && pnpm install` |
-| Run stack | `make db` then `make api` (:8000) and `make web` (:3000) in separate terminals · `make up-full` (all in Docker) · `make demo` (later) |
+| Run stack | `make db` then `make api` (:8000, `API_PORT=` to change) and `make web` (:3000) in separate terminals · `make up-full` (all in Docker, instead of `make api`) · `make down` · `make help` · `make demo` (later) |
 | Tests (fast) | `make test` (= `uv run pytest -m "not slow and not integration and not ml and not live"`) |
-| Tests (all CI) | `make test-int` · frontend `pnpm test` · e2e `pnpm e2e` |
+| Tests (all CI) | `make test-int` (= all except `ml`/`live`, starts Postgres via testcontainers) · frontend `pnpm test` · e2e `pnpm e2e` |
 | Lint/type | `make lint` (ruff check, ruff format --check, mypy --strict, lint-imports, eslint, tsc) · `make fmt` |
 | DB | `make migrate` · new migration: `uv run alembic revision --autogenerate -m "..."` (always review the diff) |
 | API client | `make gen-api` (export OpenAPI → regenerate `frontend/src/lib/api`) |

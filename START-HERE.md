@@ -56,7 +56,10 @@ Open **`docs/prompts/phase-0.md`**. For each session:
 5. Check the **Done when** list yourself, then commit (Claude commits; you can also run `git log --oneline`).
 
 Tonight: **Session 0.0 → 0.3** (orientation, Python backend, database + API, website).
+Before session 0.2's checks: `cp .env.example .env` and set a password (the same one in `POSTGRES_PASSWORD` and in
+`PAROLES_DATABASE_URL`; letters and digits only).
 Result: `make db`, `make api` and `make web` running; http://localhost:8000/healthz and http://localhost:3000 respond.
+Ports already taken, `503` on `/healthz`, or other Windows surprises: see `docs/ops/windows.md`.
 
 ## Where everything is
 
@@ -77,5 +80,7 @@ Result: `make db`, `make api` and `make web` running; http://localhost:8000/heal
 | `make`, `uv` or `pnpm` not found | Restart VS Code (PATH refresh). Still missing → rerun `setup-windows.ps1` |
 | "Cannot connect to the Docker daemon" | Start Docker Desktop and wait for "Engine running" |
 | Hook error `$'\r': command not found` | `sed -i 's/\r$//' .claude/hooks/*.sh` |
+| `ports are not available` / `WinError 10013` | Port taken (often by a local PostgreSQL or a running `make api`): see `docs/ops/windows.md` |
+| `/healthz` → `503` with the db running | `password authentication failed` in `docker compose logs db`: see `docs/ops/windows.md` |
 | Very slow `pnpm install` or tests | Windows Security → Virus & threat protection → Exclusions → add `C:\code` |
 | Claude drifts or the session gets long | Esc, `/clear`, paste the same prompt with "only do the first N bullets" |
