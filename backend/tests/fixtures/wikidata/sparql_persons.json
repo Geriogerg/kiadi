@@ -1,0 +1,471 @@
+{
+ "head": {
+  "vars": [
+   "person",
+   "kind",
+   "value",
+   "statement",
+   "org",
+   "orgLabelFr",
+   "orgLabelMul",
+   "orgLabelEn",
+   "start",
+   "end"
+  ]
+ },
+ "results": {
+  "bindings": [
+   {
+    "person": {
+     "type": "uri",
+     "value": "http://www.wikidata.org/entity/Q1000001"
+    },
+    "value": {
+     "xml:lang": "fr",
+     "type": "literal",
+     "value": "Personne Exemple"
+    },
+    "kind": {
+     "type": "literal",
+     "value": "label"
+    }
+   },
+   {
+    "person": {
+     "type": "uri",
+     "value": "http://www.wikidata.org/entity/Q1000001"
+    },
+    "value": {
+     "xml:lang": "en",
+     "type": "literal",
+     "value": "Example Person"
+    },
+    "kind": {
+     "type": "literal",
+     "value": "label"
+    }
+   },
+   {
+    "person": {
+     "type": "uri",
+     "value": "http://www.wikidata.org/entity/Q1000001"
+    },
+    "value": {
+     "xml:lang": "mul",
+     "type": "literal",
+     "value": "Personne Exemple"
+    },
+    "kind": {
+     "type": "literal",
+     "value": "label"
+    }
+   },
+   {
+    "person": {
+     "type": "uri",
+     "value": "http://www.wikidata.org/entity/Q1000001"
+    },
+    "value": {
+     "xml:lang": "fr",
+     "type": "literal",
+     "value": "P. Exemple"
+    },
+    "kind": {
+     "type": "literal",
+     "value": "alias"
+    }
+   },
+   {
+    "person": {
+     "type": "uri",
+     "value": "http://www.wikidata.org/entity/Q1000001"
+    },
+    "value": {
+     "xml:lang": "en",
+     "type": "literal",
+     "value": "P. Exemple"
+    },
+    "kind": {
+     "type": "literal",
+     "value": "alias"
+    }
+   },
+   {
+    "person": {
+     "type": "uri",
+     "value": "http://www.wikidata.org/entity/Q1000001"
+    },
+    "value": {
+     "xml:lang": "mul",
+     "type": "literal",
+     "value": "Exemple"
+    },
+    "kind": {
+     "type": "literal",
+     "value": "alias"
+    }
+   },
+   {
+    "person": {
+     "type": "uri",
+     "value": "http://www.wikidata.org/entity/Q1000001"
+    },
+    "value": {
+     "type": "literal",
+     "value": "FR"
+    },
+    "kind": {
+     "type": "literal",
+     "value": "citizenship"
+    }
+   },
+   {
+    "person": {
+     "type": "uri",
+     "value": "http://www.wikidata.org/entity/Q1000001"
+    },
+    "value": {
+     "type": "literal",
+     "value": "BE"
+    },
+    "kind": {
+     "type": "literal",
+     "value": "citizenship"
+    }
+   },
+   {
+    "person": {
+     "type": "uri",
+     "value": "http://www.wikidata.org/entity/Q1000001"
+    },
+    "value": {
+     "type": "literal",
+     "value": "FRA"
+    },
+    "kind": {
+     "type": "literal",
+     "value": "citizenship"
+    }
+   },
+   {
+    "person": {
+     "type": "uri",
+     "value": "http://www.wikidata.org/entity/Q1000001"
+    },
+    "value": {
+     "type": "literal",
+     "value": "12345"
+    },
+    "kind": {
+     "type": "literal",
+     "value": "an_member_id"
+    }
+   },
+   {
+    "org": {
+     "type": "uri",
+     "value": "http://www.wikidata.org/entity/Q2000001"
+    },
+    "orgLabelEn": {
+     "xml:lang": "en",
+     "type": "literal",
+     "value": "Example Party"
+    },
+    "orgLabelFr": {
+     "xml:lang": "fr",
+     "type": "literal",
+     "value": "Parti Exemple"
+    },
+    "person": {
+     "type": "uri",
+     "value": "http://www.wikidata.org/entity/Q1000001"
+    },
+    "statement": {
+     "type": "uri",
+     "value": "http://www.wikidata.org/entity/statement/Q1000001-00000000-0000-4000-8000-000000000001"
+    },
+    "kind": {
+     "type": "literal",
+     "value": "party"
+    },
+    "start": {
+     "datatype": "http://www.w3.org/2001/XMLSchema#dateTime",
+     "type": "literal",
+     "value": "2010-01-01T00:00:00Z"
+    },
+    "end": {
+     "datatype": "http://www.w3.org/2001/XMLSchema#dateTime",
+     "type": "literal",
+     "value": "2015-06-30T00:00:00Z"
+    }
+   },
+   {
+    "org": {
+     "type": "uri",
+     "value": "http://www.wikidata.org/entity/Q2000002"
+    },
+    "orgLabelEn": {
+     "xml:lang": "en",
+     "type": "literal",
+     "value": "Second Party"
+    },
+    "person": {
+     "type": "uri",
+     "value": "http://www.wikidata.org/entity/Q1000001"
+    },
+    "statement": {
+     "type": "uri",
+     "value": "http://www.wikidata.org/entity/statement/Q1000001-00000000-0000-4000-8000-000000000002"
+    },
+    "kind": {
+     "type": "literal",
+     "value": "party"
+    }
+   },
+   {
+    "org": {
+     "type": "uri",
+     "value": "http://www.wikidata.org/entity/Q2000003"
+    },
+    "orgLabelMul": {
+     "xml:lang": "mul",
+     "type": "literal",
+     "value": "Mouvement Exemple"
+    },
+    "orgLabelEn": {
+     "xml:lang": "en",
+     "type": "literal",
+     "value": "Example Movement"
+    },
+    "person": {
+     "type": "uri",
+     "value": "http://www.wikidata.org/entity/Q1000001"
+    },
+    "statement": {
+     "type": "uri",
+     "value": "http://www.wikidata.org/entity/statement/Q1000001-00000000-0000-4000-8000-000000000003"
+    },
+    "kind": {
+     "type": "literal",
+     "value": "party"
+    },
+    "start": {
+     "datatype": "http://www.w3.org/2001/XMLSchema#dateTime",
+     "type": "literal",
+     "value": "2017-01-01T00:00:00Z"
+    }
+   },
+   {
+    "org": {
+     "type": "uri",
+     "value": "http://www.wikidata.org/entity/Q2000003"
+    },
+    "orgLabelMul": {
+     "xml:lang": "mul",
+     "type": "literal",
+     "value": "Mouvement Exemple"
+    },
+    "orgLabelEn": {
+     "xml:lang": "en",
+     "type": "literal",
+     "value": "Example Movement"
+    },
+    "person": {
+     "type": "uri",
+     "value": "http://www.wikidata.org/entity/Q1000001"
+    },
+    "statement": {
+     "type": "uri",
+     "value": "http://www.wikidata.org/entity/statement/Q1000001-00000000-0000-4000-8000-000000000003"
+    },
+    "kind": {
+     "type": "literal",
+     "value": "party"
+    },
+    "start": {
+     "datatype": "http://www.w3.org/2001/XMLSchema#dateTime",
+     "type": "literal",
+     "value": "2016-01-01T00:00:00Z"
+    }
+   },
+   {
+    "org": {
+     "type": "uri",
+     "value": "http://www.wikidata.org/entity/Q2000004"
+    },
+    "person": {
+     "type": "uri",
+     "value": "http://www.wikidata.org/entity/Q1000001"
+    },
+    "statement": {
+     "type": "uri",
+     "value": "http://www.wikidata.org/entity/statement/Q1000001-00000000-0000-4000-8000-000000000004"
+    },
+    "kind": {
+     "type": "literal",
+     "value": "party"
+    }
+   },
+   {
+    "org": {
+     "type": "uri",
+     "value": "http://www.wikidata.org/entity/Q3000001"
+    },
+    "orgLabelEn": {
+     "xml:lang": "en",
+     "type": "literal",
+     "value": "member of the Example Assembly"
+    },
+    "orgLabelFr": {
+     "xml:lang": "fr",
+     "type": "literal",
+     "value": "membre de l'Assemblée Exemple"
+    },
+    "person": {
+     "type": "uri",
+     "value": "http://www.wikidata.org/entity/Q1000001"
+    },
+    "statement": {
+     "type": "uri",
+     "value": "http://www.wikidata.org/entity/statement/Q1000001-00000000-0000-4000-8000-000000000005"
+    },
+    "kind": {
+     "type": "literal",
+     "value": "position"
+    },
+    "start": {
+     "datatype": "http://www.w3.org/2001/XMLSchema#dateTime",
+     "type": "literal",
+     "value": "2017-06-21T00:00:00Z"
+    },
+    "end": {
+     "datatype": "http://www.w3.org/2001/XMLSchema#dateTime",
+     "type": "literal",
+     "value": "2022-06-21T00:00:00Z"
+    }
+   },
+   {
+    "org": {
+     "type": "bnode",
+     "value": "t100"
+    },
+    "person": {
+     "type": "uri",
+     "value": "http://www.wikidata.org/entity/Q1000001"
+    },
+    "statement": {
+     "type": "uri",
+     "value": "http://www.wikidata.org/entity/statement/Q1000001-00000000-0000-4000-8000-000000000006"
+    },
+    "kind": {
+     "type": "literal",
+     "value": "position"
+    },
+    "start": {
+     "datatype": "http://www.w3.org/2001/XMLSchema#dateTime",
+     "type": "literal",
+     "value": "2001-01-01T00:00:00Z"
+    }
+   },
+   {
+    "org": {
+     "type": "uri",
+     "value": "http://www.wikidata.org/entity/Q3000002"
+    },
+    "orgLabelFr": {
+     "xml:lang": "fr",
+     "type": "literal",
+     "value": "maire d'Exempleville"
+    },
+    "person": {
+     "type": "uri",
+     "value": "http://www.wikidata.org/entity/Q1000001"
+    },
+    "statement": {
+     "type": "uri",
+     "value": "http://www.wikidata.org/entity/statement/Q1000001-00000000-0000-4000-8000-000000000007"
+    },
+    "kind": {
+     "type": "literal",
+     "value": "position"
+    },
+    "start": {
+     "datatype": "http://www.w3.org/2001/XMLSchema#dateTime",
+     "type": "literal",
+     "value": "2008-03-16T00:00:00Z"
+    },
+    "end": {
+     "type": "bnode",
+     "value": "t101"
+    }
+   },
+   {
+    "person": {
+     "type": "uri",
+     "value": "http://www.wikidata.org/entity/Q1000002"
+    },
+    "value": {
+     "xml:lang": "mul",
+     "type": "literal",
+     "value": "Autre Exemple"
+    },
+    "kind": {
+     "type": "literal",
+     "value": "label"
+    }
+   },
+   {
+    "person": {
+     "type": "uri",
+     "value": "http://www.wikidata.org/entity/Q1000002"
+    },
+    "value": {
+     "type": "literal",
+     "value": "111"
+    },
+    "kind": {
+     "type": "literal",
+     "value": "an_member_id"
+    }
+   },
+   {
+    "person": {
+     "type": "uri",
+     "value": "http://www.wikidata.org/entity/Q1000002"
+    },
+    "value": {
+     "type": "literal",
+     "value": "222"
+    },
+    "kind": {
+     "type": "literal",
+     "value": "an_member_id"
+    }
+   },
+   {
+    "person": {
+     "type": "bnode",
+     "value": "t102"
+    },
+    "value": {
+     "type": "literal",
+     "value": "ignored"
+    },
+    "kind": {
+     "type": "literal",
+     "value": "label"
+    }
+   },
+   {
+    "person": {
+     "type": "uri",
+     "value": "http://www.wikidata.org/entity/Q1000001"
+    },
+    "value": {
+     "type": "literal",
+     "value": "ignored"
+    }
+   }
+  ]
+ }
+}

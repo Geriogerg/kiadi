@@ -1,14 +1,14 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 import json
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from paroles.adapters.db.revisions import snapshot
 from paroles.adapters.db.session import create_engine
-from paroles.domain.entities import Contribution, Person
+from paroles.domain.entities import Contribution, Person, PersonAffiliation
 from paroles.domain.enums import ContributionKind, DataLayer, PersonKind
 from paroles.domain.ids import uuid7
 from paroles.settings import Settings
@@ -90,3 +90,35 @@ def test_snapshot_refuses_a_field_type_it_does_not_know() -> None:
 
     with pytest.raises(TypeError, match="frozenset"):
         snapshot(Odd(tags=frozenset({"a"})))
+
+
+def test_snapshot_holds_the_affiliations_of_a_person() -> None:
+    person = Person(
+        id=uuid7(),
+        display_name="Personne Exemple",
+        kind=PersonKind.POLITICIAN,
+        layer=DataLayer.CURATED,
+        wikidata_qid="Q1234567",
+        affiliations=(
+            PersonAffiliation(
+                org_label="Parti Exemple",
+                org_wikidata_qid="Q2000001",
+                role="member",
+                start_date=date(2010, 1, 1),
+            ),
+        ),
+    )
+
+    data = snapshot(person)
+
+    assert data["affiliations"] == [
+        {
+            "org_label": "Parti Exemple",
+            "org_wikidata_qid": "Q2000001",
+            "role": "member",
+            "start_date": "2010-01-01",
+            "end_date": None,
+            "source": "wikidata",
+        }
+    ]
+    assert json.loads(json.dumps(data)) == data

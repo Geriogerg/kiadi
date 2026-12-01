@@ -22,6 +22,9 @@ def _to_json(value: object) -> Any:
         return str(value)
     if isinstance(value, datetime | date):
         return value.isoformat()
+    if is_dataclass(value) and not isinstance(value, type):
+        # A value object nested in an entity (an affiliation of a person).
+        value = {field.name: getattr(value, field.name) for field in fields(value)}
     if isinstance(value, Mapping):
         return {str(key): _to_json(item) for key, item in value.items()}
     if isinstance(value, tuple | list):
@@ -36,7 +39,8 @@ def snapshot(entity: object) -> dict[str, Any]:
     """Return every field of a domain entity as JSON-compatible data."""
     if not is_dataclass(entity) or isinstance(entity, type):
         raise TypeError(f"cannot snapshot {type(entity).__name__}")
-    return {field.name: _to_json(getattr(entity, field.name)) for field in fields(entity)}
+    data: dict[str, Any] = _to_json(entity)
+    return data
 
 
 async def next_revision_number(session: AsyncSession, entity_type: str, entity_id: UUID) -> int:

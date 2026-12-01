@@ -37,6 +37,14 @@ class Settings(BaseSettings):
     registry_dir: Path = Path("../data/registry")
     # TODO(S02): raise to 4 once the registry holds its ~30 persons (docs/01-hypotheses.md).
     registry_min_persons_per_family: int = Field(default=1, ge=0)
+    # Raw responses of external services (Wikidata), relative to the current directory.
+    cache_dir: Path = Path("../data/cache")
+    # Public page where an external service can reach the maintainers; sent in the User-Agent
+    # of outgoing requests. Never an e-mail address: the repository is public.
+    contact_url: str = "https://github.com/Geriogerg/kiadi"
+    wikidata_endpoint: str = "https://query.wikidata.org/sparql"
+    # A cached Wikidata response is reused for this long; 0 always asks Wikidata.
+    wikidata_cache_ttl_hours: int = Field(default=24, ge=0)
 
 
 @lru_cache(maxsize=1)

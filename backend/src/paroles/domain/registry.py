@@ -13,7 +13,7 @@ from typing import Annotated, Self
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints, model_validator
 
-from paroles.domain.enums import PublisherKind, TrustTier
+from paroles.domain.enums import PersonKind, PublisherKind, TrustTier
 
 
 class PoliticalFamily(StrEnum):
@@ -72,6 +72,7 @@ class RegistryPerson(_Entry):
     display_name: Text
     family: PoliticalFamily
     in_mvp_scope: StrictBool
+    kind: PersonKind = PersonKind.POLITICIAN
     country_codes: tuple[CountryCode, ...] = Field(default=("FR",), min_length=1)
     overrides: PersonOverrides = PersonOverrides()
 

@@ -54,3 +54,7 @@ class RegistryError(DomainError):
     def __init__(self, issues: Sequence[RegistryIssue]) -> None:
         super().__init__("\n".join(str(issue) for issue in issues))
         self.issues = tuple(issues)
+
+
+class DirectoryError(DomainError):
+    """An external directory of persons (Wikidata) could not be read."""

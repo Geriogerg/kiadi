@@ -10,6 +10,7 @@ from paroles.adapters.db.models import (
     AppUserRow,
     ContributionRow,
     PassageRow,
+    PersonAffiliationRow,
     PersonRow,
     PublisherRow,
     SourceRow,
@@ -21,6 +22,7 @@ from paroles.domain.entities import (
     Contribution,
     Passage,
     Person,
+    PersonAffiliation,
     Publisher,
     Source,
     Statement,
@@ -54,10 +56,34 @@ def person_to_domain(row: PersonRow) -> Person:
         is_in_mvp_scope=row.is_in_mvp_scope,
         created_by=None if row.created_by is None else UserId(row.created_by),
         public_figure_basis=row.public_figure_basis,
+        affiliations=tuple(affiliation_to_domain(item) for item in row.affiliations),
+    )
+
+
+def affiliation_to_domain(row: PersonAffiliationRow) -> PersonAffiliation:
+    return PersonAffiliation(
+        org_label=row.org_label,
+        org_wikidata_qid=row.org_wikidata_qid,
+        role=row.role,
+        start_date=row.start_date,
+        end_date=row.end_date,
+        source=row.source,
+    )
+
+
+def affiliation_to_row(affiliation: PersonAffiliation) -> PersonAffiliationRow:
+    return PersonAffiliationRow(
+        org_label=affiliation.org_label,
+        org_wikidata_qid=affiliation.org_wikidata_qid,
+        role=affiliation.role,
+        start_date=affiliation.start_date,
+        end_date=affiliation.end_date,
+        source=affiliation.source,
     )
 
 
 def person_to_row(person: Person) -> PersonRow:
+    """Map the person's own columns; the repository writes the affiliation rows."""
     return PersonRow(
         id=person.id,
         display_name=person.display_name,

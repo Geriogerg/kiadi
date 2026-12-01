@@ -35,7 +35,7 @@ from sqlalchemy import (
     text as sql,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, TSVECTOR
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 from paroles.adapters.db.types import EnumText
 from paroles.domain import enums
@@ -197,6 +197,13 @@ class PersonRow(Base):
     public_figure_basis: Mapped[str | None]
     created_at: Mapped[CreatedAt]
     updated_at: Mapped[UpdatedAt]
+
+    # Loaded with the person (async code cannot load lazily), at the cost of one more query per
+    # load: bulk read queries should select columns or opt out. The rows are a projection of the
+    # person's current revision: replacing the collection deletes the rows it no longer holds.
+    affiliations: Mapped[list["PersonAffiliationRow"]] = relationship(
+        lazy="selectin", cascade="all, delete-orphan"
+    )
 
 
 class PersonAffiliationRow(Base):

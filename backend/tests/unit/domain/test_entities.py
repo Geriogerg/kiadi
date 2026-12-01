@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 from dataclasses import FrozenInstanceError
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
 import pytest
@@ -11,6 +11,7 @@ from paroles.domain.entities import (
     Contribution,
     Passage,
     Person,
+    PersonAffiliation,
     Publisher,
     Source,
     Statement,
@@ -425,3 +426,55 @@ def test_user_handle_format(handle: str) -> None:
 def test_user_timestamps_are_timezone_aware(field_name: str) -> None:
     with pytest.raises(InvariantViolationError, match="timezone-aware"):
         user(**{field_name: NAIVE})
+
+
+# --- Affiliations of a person ---------------------------------------------------------------
+
+
+def affiliation(**overrides: Any) -> PersonAffiliation:
+    values: dict[str, Any] = {"org_label": "Parti Exemple", "role": "member"}
+    return PersonAffiliation(**(values | overrides))
+
+
+def test_affiliation_defaults() -> None:
+    value = affiliation()
+
+    assert value.source == "wikidata"
+    assert (value.org_wikidata_qid, value.start_date, value.end_date) == (None, None, None)
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"org_label": " "}, "org_label"),
+        ({"source": ""}, "source"),
+        ({"org_wikidata_qid": "2000001"}, "org_wikidata_qid"),
+        ({"org_wikidata_qid": "Q0"}, "org_wikidata_qid"),
+    ],
+)
+def test_affiliation_invariants(overrides: dict[str, Any], message: str) -> None:
+    with pytest.raises(InvariantViolationError, match=message):
+        affiliation(**overrides)
+
+
+def test_affiliation_keeps_dates_as_the_directory_gives_them() -> None:
+    value = affiliation(start_date=date(2022, 1, 1), end_date=date(2021, 1, 1))
+
+    assert value.end_date is not None
+    assert value.start_date is not None
+    assert value.end_date < value.start_date
+
+
+def test_person_keeps_its_affiliations_in_one_order() -> None:
+    first = affiliation(org_label="Parti A", start_date=date(2010, 1, 1))
+    second = affiliation(org_label="Parti A", start_date=date(2015, 1, 1))
+    undated = affiliation(org_label="Parti A")
+    manual = affiliation(org_label="Collectif", source="registry")
+    seat = affiliation(org_label="Assemblée Exemple", role="position")
+
+    one = person(affiliations=(seat, second, manual, undated, first))
+    other = person(id=one.id, affiliations=(first, undated, manual, second, seat))
+
+    assert one == other
+    assert one.affiliations == (manual, undated, first, second, seat)
+    assert Person.ordered([second, first]) == (first, second)

@@ -198,5 +198,7 @@ Phase 0, sub-step 0.9 (roadmap S02 part 2). Plan first.
   revisions only on actual change.
 - `paroles registry sync [--dry-run]` printing a diff summary.
 Tests: parser on recorded SPARQL JSON fixture (no network); idempotency integration test; @pytest.mark.live test skipped by default.
+Notes: names are also read under Wikidata's language code "mul"; the sync runs as the bot account bot:registry
+(created by `paroles admin seed`); affiliations are part of the person and of its revisions.
 Done when: real sync creates N persons with affiliations; rerun = 0 changes. Tick S02. Commit, push, PR.
 ```

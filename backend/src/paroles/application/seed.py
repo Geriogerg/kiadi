@@ -11,7 +11,8 @@ from paroles.domain.ids import UserId, uuid7
 from paroles.ports.repositories import UnitOfWork
 
 # Bulk imports are contributions made by these accounts (same pipeline as people).
-BOT_HANDLES = ("bot:vie-publique", "bot:an", "bot:podcast")
+REGISTRY_BOT_HANDLE = "bot:registry"
+BOT_HANDLES = ("bot:vie-publique", "bot:an", "bot:podcast", REGISTRY_BOT_HANDLE)
 
 
 async def seed_bot_users(uow: UnitOfWork, now: Callable[[], datetime]) -> list[str]:

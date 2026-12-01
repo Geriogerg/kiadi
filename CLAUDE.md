@@ -74,7 +74,7 @@ Details: `docs/03-architecture.md` (data model §3.4, API §3.5), `docs/04-quali
 | DB | `make migrate` · `make seed` (bot accounts) · new migration: `cd backend && uv run alembic revision --autogenerate -m "..." --rev-id 000N` (always review the diff; a test fails if models and migrations drift) |
 | API client | `make gen-api` (export OpenAPI → regenerate `frontend/src/lib/api`) |
 | Eval | `uv run paroles eval smoke --cassettes` · `uv run paroles eval stance --config evals/configs/<x>.yaml --split dev` |
-| Registry | `cd backend && uv run paroles registry validate` (checks `data/registry/*.yaml` and the balance grid) |
+| Registry | `cd backend && uv run paroles registry validate` (checks `data/registry/*.yaml` and the balance grid) · `uv run paroles registry sync [--dry-run] [--refresh]` (persons.yaml + Wikidata → database; needs `make migrate` and `make seed`) |
 | Ingest | `uv run paroles ingest vie-publique --since 2017-01-01 --limit 100 --dry-run` |
 
 ## Code conventions

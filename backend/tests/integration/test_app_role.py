@@ -15,7 +15,7 @@ from paroles.adapters.db.models import Base
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.application.seed import BOT_HANDLES, seed_bot_users
 from paroles.cli.main import app as cli
-from paroles.domain.entities import Person
+from paroles.domain.entities import Person, PersonAffiliation
 from paroles.domain.enums import DataLayer, PersonKind
 from paroles.domain.ids import uuid7
 from paroles.ports.repositories import ChangeContext
@@ -155,6 +155,8 @@ def test_app_role_privileges_are_exactly_the_intended_ones(engine: Engine) -> No
     expected = dict.fromkeys(Base.metadata.tables, ordinary)
     expected |= {key: {"SELECT", "INSERT"} for key in ("revision", "audit_event")}
     expected |= dict.fromkeys(("claim_query", "pipeline_step"), ordinary | {"DELETE"})
+    # A projection of the person's current revision, replaced when the affiliations change.
+    expected["person_affiliation"] = ordinary | {"DELETE"}
     expected["alembic_version"] = {"SELECT"}
 
     with engine.connect() as connection:
@@ -190,9 +192,16 @@ async def test_repositories_work_as_the_application_role(
                 kind=PersonKind.POLITICIAN,
                 layer=DataLayer.CURATED,
                 wikidata_qid="Q7654321",
+                affiliations=(PersonAffiliation(org_label="Parti Exemple", role="member"),),
             )
             await uow.persons.add(person, context)
-            await uow.persons.update(replace(person, display_name="Personne Renommée"), context)
+            # Replacing the affiliations deletes rows of person_affiliation (migration 0004).
+            renamed = replace(
+                person,
+                display_name="Personne Renommée",
+                affiliations=(PersonAffiliation(org_label="Autre Parti", role="member"),),
+            )
+            await uow.persons.update(renamed, context)
             await uow.audit.record("person.renamed", actor_id=bot.id, target_id=person.id)
             await uow.commit()
     finally:
@@ -204,3 +213,5 @@ async def test_repositories_work_as_the_application_role(
             {"id": person.id},
         ).scalars()
         assert list(numbers) == [1, 2]
+        labels = connection.execute(text("SELECT org_label FROM person_affiliation")).scalars()
+        assert list(labels) == ["Autre Parti"]

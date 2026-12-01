@@ -210,11 +210,17 @@ person 🕓 (
   is_in_mvp_scope boolean NOT NULL DEFAULT false,
   created_at, updated_at
 )
-person_affiliation (                     -- partis, groupes, fonctions, bornés dans le temps (depuis Wikidata)
+person_affiliation (                     -- partis et fonctions, bornés dans le temps quand les dates sont connues
   id uuid PK, person_id FK, org_wikidata_qid text, org_label text,
-  role text,                              -- member | president | minister_of_x …
-  start_date date, end_date date, source text DEFAULT 'wikidata'
+  role text,                              -- 'member' : org = le parti (Wikidata P102) ; 'position' : org = la fonction (P39)
+  start_date date, end_date date,
+  source text DEFAULT 'wikidata'          -- 'wikidata' | 'registry' (complément manuel, champ `overrides` de persons.yaml)
 )
+-- Les affiliations font partie de la personne : elles figurent dans chaque instantané `revision` de `person`,
+-- et un changement d'affiliation écrit une révision de la personne. Les lignes de `person_affiliation` ne sont
+-- qu'une projection de l'état courant, remplacée quand l'ensemble change (d'où le droit DELETE, migration 0004).
+-- Les dates viennent de Wikidata telles quelles : une date connue à l'année ou au mois près est enregistrée au
+-- premier jour de la période (la précision n'est pas stockée), et l'ordre début/fin n'est pas contrôlé.
 publisher 🕓 (                           -- éditeur ou diffuseur d'une source
   id uuid PK, name text, domain text UNIQUE, wikidata_qid text,
   kind publisher_kind,                    -- official | parliament | media | podcast | social_platform | other
@@ -424,9 +430,10 @@ pipeline_step (id uuid PK, entity_type text, entity_id uuid, step text, status t
 - **`audit_event`** (en ajout seul) : `(id, actor_id NULL, action, target_type, target_id, details jsonb, created_at)` ; actions sensibles (connexions d'administrateur, modération, changements de configuration ML, exports).
 - **Écriture** : un dépôt d'entité versionnée exige un `ChangeContext` (auteur, motif, contribution éventuelle) ; sans auteur ou sans motif, l'écriture est refusée. L'entité et sa révision sont envoyées ensemble dans la transaction de l'unité de travail (`SqlUnitOfWork`), qui n'enregistre rien sans `commit()` explicite. Une mise à jour qui ne change rien n'écrit pas de révision. La ligne est verrouillée et relue avant comparaison : deux mises à jour simultanées reçoivent des numéros consécutifs. Pour une prise de parole, une mise à jour préparée à partir d'une version périmée (`current_revision` différent de celui en base) est refusée ; pour les autres entités, la dernière écriture l'emporte.
 - **Limite assumée** : cette garantie repose sur le passage par les dépôts. La base n'empêche pas une écriture SQL directe sur une table versionnée sans révision ; aucun code applicatif n'écrit ces tables en dehors des dépôts.
-- **Droits SQL** (migration `0002`) : l'API et le worker se connectent avec le rôle `paroles_app` quand `PAROLES_APP_DATABASE_URL` est renseignée ; les migrations et les commandes d'administration gardent l'URL du propriétaire (`PAROLES_DATABASE_URL`). Ce rôle peut lire, insérer et modifier les tables ordinaires ; sur `revision` et `audit_event` il peut seulement **insérer et lire** (ni `UPDATE`, ni `DELETE`, ni `TRUNCATE`) ; il ne supprime que dans `claim_query` et `pipeline_step` (purges prévues) ; il ne peut ni créer ni supprimer de table. Le rôle est créé sans mot de passe et sans droit de connexion : on l'active une fois à la main (`ALTER ROLE paroles_app LOGIN PASSWORD '…'`), hors du dépôt. Toute migration qui crée une table doit lui donner ses droits (un test le vérifie).
+- **Droits SQL** (migration `0002`) : l'API et le worker se connectent avec le rôle `paroles_app` quand `PAROLES_APP_DATABASE_URL` est renseignée ; les migrations et les commandes d'administration gardent l'URL du propriétaire (`PAROLES_DATABASE_URL`). Ce rôle peut lire, insérer et modifier les tables ordinaires ; sur `revision` et `audit_event` il peut seulement **insérer et lire** (ni `UPDATE`, ni `DELETE`, ni `TRUNCATE`) ; il ne supprime que dans `claim_query` et `pipeline_step` (purges prévues) et dans `person_affiliation` (projection de la personne, migration `0004`) ; il ne peut ni créer ni supprimer de table. Le rôle est créé sans mot de passe et sans droit de connexion : on l'active une fois à la main (`ALTER ROLE paroles_app LOGIN PASSWORD '…'`), hors du dépôt. Toute migration qui crée une table doit lui donner ses droits (un test le vérifie).
 - Suppression pour raison légale (`removed_legal`) : on retire le texte des instantanés publics, mais on garde une trace minimale (identifiant, motif, date) pour justifier la décision. Comme l'application ne peut jamais réécrire l'historique, ce caviardage de `revision.data` sera une opération d'administration distincte, exécutée avec le rôle propriétaire et elle-même consignée dans `audit_event` (livrée avec la modération, S15).
-- Comptes robots : `paroles admin seed` crée `bot:vie-publique`, `bot:an` et `bot:podcast` s'ils n'existent pas (commande relançable sans effet).
+- Comptes robots : `paroles admin seed` crée `bot:vie-publique`, `bot:an`, `bot:podcast` et `bot:registry` s'ils n'existent pas (commande relançable sans effet).
+- **Registre → base** (`paroles registry sync`) : pour chaque entrée de `persons.yaml`, le nom affiché, la famille et le périmètre viennent du registre ; Wikidata apporte les autres noms (libellés et alias en français, en anglais et sous le code `mul`), la nationalité (P27 → code ISO), les partis (P102) et fonctions (P39) avec leurs dates (P580, P582), et l'identifiant de député (P4123, d'où `an_actor_ref` = « PA » + valeur, seulement si Wikidata en donne un seul). Chaque personne créée ou modifiée est une contribution `add_person` de `bot:registry`, publiée d'office (entrée du registre validé, avec fiche Wikidata), et référencée par la révision. Il n'y a pas de type distinct pour une mise à jour : une contribution `add_person` **avec une cible** (`target_type = 'person'`) est une mise à jour d'une personne existante par le registre ; son contenu (`origin = registry_sync`, `changed_fields`) permet de la distinguer d'une création. Une personne inchangée n'écrit rien : ni contribution, ni révision. Tout le lot est écrit dans une seule transaction ; `--dry-run` fait le même travail puis l'annule. Les réponses brutes de Wikidata sont gardées 24 h dans `data/cache/wikidata/` (hors dépôt) ; `--refresh` force une nouvelle requête.
 
 ## 3.5 API principales (`/v1`, JSON, OpenAPI généré)
 

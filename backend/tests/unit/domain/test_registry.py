@@ -4,7 +4,7 @@ from datetime import date
 import pytest
 from pydantic import ValidationError
 
-from paroles.domain.enums import PublisherKind, TrustTier
+from paroles.domain.enums import PersonKind, PublisherKind, TrustTier
 from paroles.domain.registry import (
     BALANCED_FAMILIES,
     FamilyShortfall,
@@ -44,6 +44,7 @@ def test_person_defaults() -> None:
     person = _person()
 
     assert person.family is PoliticalFamily.CENTER
+    assert person.kind is PersonKind.POLITICIAN
     assert person.country_codes == ("FR",)
     assert person.overrides.aliases == ()
     assert person.overrides.affiliations == ()

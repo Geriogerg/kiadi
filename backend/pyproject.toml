@@ -7,6 +7,7 @@ requires-python = ">=3.13,<3.14"
 dependencies = [
     "alembic>=1.20.1",
     "fastapi>=0.165.0",
+    "httpx>=0.29.0",
     "pgvector>=0.5.1",
     "psycopg[binary,pool]>=3.3.9",
     "pydantic>=2.14.4",
@@ -14,6 +15,7 @@ dependencies = [
     "pyyaml>=6.0.4",
     "sqlalchemy[asyncio]>=2.1.9",
     "structlog>=26.1.0",
+    "tenacity>=9.2.1",
     "typer>=0.29.3",
     "uvicorn[standard]>=0.55.0",
 ]
@@ -97,7 +99,6 @@ forbidden_modules = ["paroles.settings", "paroles.logging"]
 
 [dependency-groups]
 dev = [
-    "httpx>=0.29.0",
     "hypothesis>=6.170.27",
     "import-linter>=2.17",
     "mypy>=2.4.1",

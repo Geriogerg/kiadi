@@ -6,9 +6,9 @@ columns (full-text vector, embedding) are left to the database adapter.
 """
 
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
-from datetime import datetime
+from datetime import date, datetime
 from types import MappingProxyType
 from urllib.parse import urlsplit
 from uuid import UUID
@@ -92,8 +92,47 @@ def _require_ratio(value: float | None, name: str) -> None:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class PersonAffiliation:
+    """A party membership or a position held, bounded in time when the dates are known.
+
+    For a party, ``org_*`` name the party and ``role`` is ``member``; for a position held,
+    ``org_*`` name the position and ``role`` is ``position``. Dates come from an external
+    directory and are stored as given: they are not checked against each other.
+    """
+
+    org_label: str
+    org_wikidata_qid: str | None = None
+    role: str | None = None
+    start_date: date | None = None
+    end_date: date | None = None
+    source: str = "wikidata"
+
+    def __post_init__(self) -> None:
+        _require_text(self.org_label, "org_label")
+        _require_text(self.source, "source")
+        _require(
+            self.org_wikidata_qid is None or _WIKIDATA_QID.fullmatch(self.org_wikidata_qid),
+            "org_wikidata_qid must look like Q42",
+        )
+
+    def sort_key(self) -> tuple[str, str, str, str, date, date]:
+        return (
+            self.source,
+            self.role or "",
+            self.org_wikidata_qid or "",
+            self.org_label,
+            self.start_date or date.min,
+            self.end_date or date.max,
+        )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class Person:
-    """A public figure. Private individuals are never stored."""
+    """A public figure. Private individuals are never stored.
+
+    Affiliations are part of the person: changing them is a change to the person, recorded in
+    its version history. They are kept in one fixed order, so two equal sets compare equal.
+    """
 
     id: PersonId
     display_name: str
@@ -109,9 +148,11 @@ class Person:
     is_in_mvp_scope: bool = False
     created_by: UserId | None = None
     public_figure_basis: str | None = None
+    affiliations: tuple[PersonAffiliation, ...] = ()
 
     def __post_init__(self) -> None:
         _require_text(self.display_name, "display_name")
+        object.__setattr__(self, "affiliations", self.ordered(self.affiliations))
         if self.wikidata_qid is None:
             _require(
                 self.status is PersonStatus.PROPOSED,
@@ -123,6 +164,11 @@ class Person:
             _require(_COUNTRY_CODE.fullmatch(code), f"country code must be ISO 3166-1: {code!r}")
         for language in self.languages:
             _require_language(language, "languages")
+
+    @staticmethod
+    def ordered(affiliations: Iterable[PersonAffiliation]) -> tuple[PersonAffiliation, ...]:
+        """Return the affiliations in the fixed order a person keeps them in."""
+        return tuple(sorted(affiliations, key=PersonAffiliation.sort_key))
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

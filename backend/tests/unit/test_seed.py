@@ -56,7 +56,7 @@ class FakeUnitOfWork:
         self.committed_events.extend(self.audit.events)
 
 
-async def test_seed_creates_the_three_bots_once() -> None:
+async def test_seed_creates_the_bots_once() -> None:
     uow = FakeUnitOfWork()
 
     first = await seed_bot_users(uow, now=lambda: NOW)  # type: ignore[arg-type]
@@ -66,7 +66,7 @@ async def test_seed_creates_the_three_bots_once() -> None:
     assert second == []
     assert sorted(uow.store) == sorted(BOT_HANDLES)
     assert all(user.handle.startswith("bot:") for user in uow.store.values())
-    assert [action for action, _ in uow.committed_events] == ["app_user.created"] * 3
+    assert [action for action, _ in uow.committed_events] == ["app_user.created"] * len(BOT_HANDLES)
 
 
 async def test_seed_losing_a_race_starts_again_and_creates_nothing_twice() -> None:

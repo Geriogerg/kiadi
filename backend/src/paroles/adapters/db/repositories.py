@@ -87,6 +87,9 @@ class _VersionedRepository[E, R: Base]:
     def _check_base(self, entity: E, current: E) -> None:
         """Hook: refuse an update prepared from an outdated version of the entity."""
 
+    def _write_children(self, row: R, entity: E) -> None:
+        """Hook: bring the rows that belong to the entity in line with it."""
+
     @staticmethod
     def _require(context: ChangeContext) -> None:
         # ChangeContext validates itself; this refuses None passed in spite of the types.
@@ -104,7 +107,9 @@ class _VersionedRepository[E, R: Base]:
     async def _add(self, entity: E, entity_id: UUID, context: ChangeContext) -> E:
         self._require(context)
         stored = self._numbered(entity, 1)
-        self._session.add(self._to_row(stored))
+        row = self._to_row(stored)
+        self._write_children(row, stored)
+        self._session.add(row)
         record_revision(
             self._session,
             entity_type=self._entity_type,
@@ -131,7 +136,7 @@ class _VersionedRepository[E, R: Base]:
         if self._numbered(entity, number - 1) == self._numbered(current, number - 1):
             return current  # nothing changed: no revision
         stored = self._numbered(entity, number)
-        await self._session.merge(self._to_row(stored))
+        self._write_children(await self._session.merge(self._to_row(stored)), stored)
         record_revision(
             self._session,
             entity_type=self._entity_type,
@@ -153,6 +158,13 @@ class SqlPersonRepository(_VersionedRepository[Person, PersonRow]):
             to_domain=mappers.person_to_domain,
             to_row=mappers.person_to_row,
         )
+
+    def _write_children(self, row: PersonRow, entity: Person) -> None:
+        # Replace the affiliation rows only when the set changed; an unchanged set keeps its rows.
+        # A change replaces them all: their ids are not stable and must not be referenced.
+        stored = Person.ordered(mappers.affiliation_to_domain(item) for item in row.affiliations)
+        if stored != entity.affiliations:
+            row.affiliations = [mappers.affiliation_to_row(item) for item in entity.affiliations]
 
     async def get(self, person_id: PersonId) -> Person | None:
         return await self._get(person_id)

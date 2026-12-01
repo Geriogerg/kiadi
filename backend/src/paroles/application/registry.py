@@ -1,0 +1,230 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Bring the persons of the curated registry into the database, completed by a directory.
+
+The registry (``data/registry/persons.yaml``) says who is covered and under which name; the
+directory (Wikidata) adds aliases, citizenship, dated affiliations and the National Assembly
+reference. Each person created or changed is a contribution of the registry bot, so the change
+is traceable like any other. A person whose data did not change is not written at all.
+"""
+
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, fields, replace
+from datetime import datetime
+from enum import StrEnum
+
+from paroles.application.seed import REGISTRY_BOT_HANDLE
+from paroles.domain.contribution import ContributionEvent
+from paroles.domain.entities import AppUser, Contribution, Person, PersonAffiliation
+from paroles.domain.enums import ContributionKind, DataLayer, PersonStatus
+from paroles.domain.errors import NotFoundError
+from paroles.domain.ids import ContributionId, PersonId, uuid7
+from paroles.domain.registry import RegistryPerson
+from paroles.ports.person_directory import DirectoryPerson, PersonDirectory
+from paroles.ports.repositories import ChangeContext, UnitOfWork
+
+SOURCE_WIKIDATA = "wikidata"
+SOURCE_REGISTRY = "registry"
+PUBLIC_FIGURE_BASIS = "wikidata"
+DECISION_REASON = "curated registry entry with a Wikidata item"
+
+
+class SyncAction(StrEnum):
+    CREATED = "created"
+    UPDATED = "updated"
+    UNCHANGED = "unchanged"
+    NOT_FOUND = "not_found"  # the directory has no item for this QID: nothing is written
+
+
+@dataclass(frozen=True, slots=True)
+class PersonSync:
+    """What the sync did, or would do, for one registry entry."""
+
+    qid: str
+    display_name: str
+    action: SyncAction
+    changed_fields: tuple[str, ...] = ()
+    affiliations: int = 0
+    affiliations_added: int = 0
+    affiliations_removed: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class SyncReport:
+    results: tuple[PersonSync, ...]
+    dry_run: bool
+
+    def count(self, action: SyncAction) -> int:
+        return sum(1 for result in self.results if result.action is action)
+
+
+def _names(entry: RegistryPerson, found: DirectoryPerson) -> tuple[str, ...]:
+    """Other names of the person: directory names and aliases, then manual ones."""
+    names = {*found.labels.values(), *found.aliases, *entry.overrides.aliases}
+    names.discard(entry.display_name)
+    return tuple(sorted(names, key=lambda name: (name.casefold(), name)))
+
+
+def _affiliations(entry: RegistryPerson, found: DirectoryPerson) -> tuple[PersonAffiliation, ...]:
+    affiliations = {
+        PersonAffiliation(
+            org_label=item.org_label,
+            org_wikidata_qid=item.org_wikidata_qid,
+            role=item.role,
+            start_date=item.start_date,
+            end_date=item.end_date,
+            source=SOURCE_WIKIDATA,
+        )
+        for item in found.affiliations
+    } | {
+        PersonAffiliation(
+            org_label=item.org_label,
+            org_wikidata_qid=item.org_wikidata_qid,
+            role=item.role,
+            start_date=item.start_date,
+            end_date=item.end_date,
+            source=SOURCE_REGISTRY,
+        )
+        for item in entry.overrides.affiliations
+    }
+    return Person.ordered(affiliations)
+
+
+def _desired(
+    entry: RegistryPerson, found: DirectoryPerson, existing: Person | None, bot: AppUser
+) -> Person:
+    # The Assembly reference is used only when the directory gives exactly one.
+    an_actor_ref = found.an_actor_refs[0] if len(found.an_actor_refs) == 1 else None
+    return Person(
+        id=existing.id if existing else PersonId(uuid7()),
+        display_name=entry.display_name,
+        kind=entry.kind,
+        layer=DataLayer.CURATED,
+        wikidata_qid=entry.qid,
+        status=PersonStatus.ACTIVE,
+        aliases=_names(entry, found),
+        country_codes=tuple(sorted({*entry.country_codes, *found.country_codes})),
+        languages=existing.languages if existing else (),
+        an_actor_ref=an_actor_ref,
+        senat_ref=existing.senat_ref if existing else None,
+        is_in_mvp_scope=entry.in_mvp_scope,
+        created_by=existing.created_by if existing else bot.id,
+        public_figure_basis=PUBLIC_FIGURE_BASIS,
+        affiliations=_affiliations(entry, found),
+    )
+
+
+def _changed_fields(before: Person, after: Person) -> tuple[str, ...]:
+    return tuple(
+        field.name
+        for field in fields(Person)
+        if getattr(before, field.name) != getattr(after, field.name)
+    )
+
+
+async def _record_contribution(
+    uow: UnitOfWork,
+    bot: AppUser,
+    *,
+    person: Person,
+    existing: Person | None,
+    changed: tuple[str, ...],
+    now: Callable[[], datetime],
+) -> ChangeContext:
+    moment = now()
+    # There is no separate kind for an update: `add_person` with a target means "registry
+    # update of an existing person". The payload (origin, changed_fields) tells them apart.
+    contribution = Contribution(
+        id=ContributionId(uuid7()),
+        contributor_id=bot.id,
+        kind=ContributionKind.ADD_PERSON,
+        payload={
+            "origin": "registry_sync",
+            "wikidata_qid": person.wikidata_qid,
+            "display_name": person.display_name,
+            "changed_fields": list(changed),
+        },
+        created_at=moment,
+        target_type="person" if existing else None,
+        target_id=existing.id if existing else None,
+    )
+    contribution = contribution.apply(ContributionEvent.START_AUTO_CHECKS)
+    contribution = contribution.apply(ContributionEvent.AUTO_PUBLISH)
+    contribution = replace(contribution, decided_at=moment, decision_reason=DECISION_REASON)
+    await uow.contributions.add(contribution)
+    reason = (
+        f"registry sync: update ({', '.join(changed)})"
+        if existing
+        else "registry sync: new person from the curated registry"
+    )
+    return ChangeContext(author_id=bot.id, reason=reason, contribution_id=contribution.id)
+
+
+async def _sync_one(
+    entry: RegistryPerson,
+    found: DirectoryPerson | None,
+    uow: UnitOfWork,
+    bot: AppUser,
+    now: Callable[[], datetime],
+) -> PersonSync:
+    if found is None:
+        return PersonSync(entry.qid, entry.display_name, SyncAction.NOT_FOUND)
+    existing = await uow.persons.get_by_wikidata_qid(entry.qid)
+    person = _desired(entry, found, existing, bot)
+    before = set(existing.affiliations) if existing else set()
+    after = set(person.affiliations)
+    changed: tuple[str, ...] = ()
+    if existing is None:
+        action = SyncAction.CREATED
+    elif existing == person:
+        action = SyncAction.UNCHANGED
+    else:
+        action, changed = SyncAction.UPDATED, _changed_fields(existing, person)
+    if action is not SyncAction.UNCHANGED:
+        context = await _record_contribution(
+            uow, bot, person=person, existing=existing, changed=changed, now=now
+        )
+        if existing is None:
+            await uow.persons.add(person, context)
+        else:
+            await uow.persons.update(person, context)
+    return PersonSync(
+        qid=entry.qid,
+        display_name=entry.display_name,
+        action=action,
+        changed_fields=changed,
+        affiliations=len(after),
+        affiliations_added=len(after - before),
+        affiliations_removed=len(before - after),
+    )
+
+
+async def sync_registry(
+    entries: Sequence[RegistryPerson],
+    *,
+    directory: PersonDirectory,
+    uow: UnitOfWork,
+    now: Callable[[], datetime],
+    dry_run: bool = False,
+) -> SyncReport:
+    """Create or update one person per registry entry, in one transaction.
+
+    With ``dry_run``, the same work is done and then rolled back: the report says what a real
+    run would write.
+
+    Raises:
+        DirectoryError: If the directory cannot be read (nothing is written).
+        NotFoundError: If the registry bot account is missing (run ``paroles admin seed``).
+    """
+    found = await directory.fetch([entry.qid for entry in entries])
+    async with uow:
+        bot = await uow.users.get_by_handle(REGISTRY_BOT_HANDLE)
+        if bot is None:
+            raise NotFoundError(
+                f"the account {REGISTRY_BOT_HANDLE} does not exist: run `paroles admin seed`"
+            )
+        results = [await _sync_one(entry, found.get(entry.qid), uow, bot, now) for entry in entries]
+        if dry_run:
+            await uow.rollback()
+        else:
+            await uow.commit()
+    return SyncReport(results=tuple(results), dry_run=dry_run)

@@ -60,6 +60,10 @@ Si le conteneur auxiliaire de nettoyage (« Ryuk ») ne démarre pas, `TESTCONTA
   `docker compose down -v` supprime le volume (et les données locales) pour repartir de zéro.
 - Éviter les caractères `@ : / # ? %` dans le mot de passe : il est inséré tel quel dans l'URL de connexion.
 
+### Accents dans la sortie des commandes
+
+La commande `paroles` écrit toujours en UTF-8, y compris dans Git Bash ou vers un fichier. Sans cela, Python sous Windows utiliserait l'ancienne page de code et les noms accentués s'afficheraient mal.
+
 ### Shell
 Le projet est prévu pour **Git Bash**. Un autre shell MSYS2 (invite `UCRT64`, `MINGW64`) fonctionne en général, mais
 ce n'est pas l'environnement de référence : en cas de comportement étrange, réessayer dans Git Bash.

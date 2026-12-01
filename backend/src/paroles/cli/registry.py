@@ -1,20 +1,28 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Registry commands (`paroles registry ...`)."""
 
+from datetime import UTC, datetime, timedelta
+from importlib.metadata import version as package_version
 from pathlib import Path
 from typing import Annotated
 
+import httpx
 import typer
 
+from paroles import eventloop
+from paroles.adapters.db.session import create_engine, create_session_factory
+from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.adapters.sources.registry_files import (
     PERSONS_FILE,
     PUBLISHERS_FILE,
     load_persons,
     load_publishers,
 )
-from paroles.domain.errors import RegistryError
-from paroles.domain.registry import balance_shortfalls, family_counts
-from paroles.settings import get_settings
+from paroles.adapters.sources.wikidata import WikidataPersonDirectory
+from paroles.application.registry import PersonSync, SyncAction, SyncReport, sync_registry
+from paroles.domain.errors import DomainError, RegistryError
+from paroles.domain.registry import RegistryPerson, balance_shortfalls, family_counts
+from paroles.settings import Settings, get_settings
 
 registry_app = typer.Typer(no_args_is_help=True, help="Registry of persons and publishers.")
 
@@ -66,3 +74,81 @@ def validate(
         typer.echo(f"{len(problems)} problem(s) found.", err=True)
         raise typer.Exit(code=1)
     typer.echo("The registry is valid.")
+
+
+async def _sync(
+    settings: Settings, persons: tuple[RegistryPerson, ...], *, dry_run: bool, refresh: bool
+) -> SyncReport:
+    # A maintainer command: it connects as the database owner, like the other admin commands.
+    engine = create_engine(settings, privileged=True)
+    user_agent = f"paroles/{package_version('paroles')} (+{settings.contact_url})"
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(60.0)) as client:
+            directory = WikidataPersonDirectory(
+                client,
+                user_agent=user_agent,
+                endpoint=settings.wikidata_endpoint,
+                cache_dir=settings.cache_dir / "wikidata",
+                cache_ttl=timedelta(hours=0 if refresh else settings.wikidata_cache_ttl_hours),
+            )
+            return await sync_registry(
+                persons,
+                directory=directory,
+                uow=SqlUnitOfWork(create_session_factory(engine)),
+                now=lambda: datetime.now(UTC),
+                dry_run=dry_run,
+            )
+    finally:
+        await engine.dispose()
+
+
+def _line(result: PersonSync) -> str:
+    text = f"{result.action.value:<10} {result.qid:<10} {result.display_name}"
+    if result.action is SyncAction.CREATED:
+        return f"{text} ({result.affiliations} affiliations)"
+    if result.action is SyncAction.UPDATED:
+        text = f"{text}: {', '.join(result.changed_fields)}"
+        if "affiliations" in result.changed_fields:
+            text += f" (+{result.affiliations_added} -{result.affiliations_removed})"
+    return text
+
+
+@registry_app.command()
+def sync(
+    directory: Annotated[
+        Path | None,
+        typer.Option("--dir", help="Folder of the registry files (default: from settings)."),
+    ] = None,
+    *,
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="Show what would change; write nothing.")
+    ] = False,
+    refresh: Annotated[
+        bool, typer.Option("--refresh", help="Ask Wikidata again instead of using the cache.")
+    ] = False,
+) -> None:
+    """Create or update the persons of persons.yaml, completed with Wikidata."""
+    settings = get_settings()
+    folder = directory or settings.registry_dir
+    try:
+        persons = load_persons(folder / PERSONS_FILE)
+        report = eventloop.run(_sync(settings, persons, dry_run=dry_run, refresh=refresh))
+    except RegistryError as exc:
+        for issue in exc.issues:
+            typer.echo(str(issue), err=True)
+        raise typer.Exit(code=1) from None
+    except DomainError as exc:
+        typer.echo(f"Sync failed, nothing was written: {exc}", err=True)
+        raise typer.Exit(code=1) from None
+
+    if report.dry_run:
+        typer.echo("Dry run: nothing is written.")
+    for result in report.results:
+        if result.action is not SyncAction.UNCHANGED:
+            typer.echo(_line(result))
+    typer.echo(
+        "Summary: " + ", ".join(f"{report.count(action)} {action.value}" for action in SyncAction)
+    )
+    if report.count(SyncAction.NOT_FOUND):
+        typer.echo("Some QIDs have no Wikidata item: check them in persons.yaml.", err=True)
+        raise typer.Exit(code=1)

@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Root Typer application (`paroles ...`)."""
 
+import io
+import sys
 import time
 from datetime import UTC, datetime
 from importlib.metadata import version as package_version
@@ -26,6 +28,11 @@ app.add_typer(registry_app, name="registry")
 @app.callback()
 def main() -> None:
     """Maintainer command-line interface for paroles."""
+    # Names carry accents. Outside a real console (Git Bash, a pipe), Python on Windows would
+    # write them in the legacy code page; always write UTF-8 instead.
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(encoding="utf-8")
 
 
 @app.command()
