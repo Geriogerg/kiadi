@@ -7,7 +7,7 @@ Toutes les commandes se lancent depuis **Git Bash**, à la racine du dépôt.
 
 1. Docker Desktop doit être lancé.
 2. Copier `.env.example` vers `.env` et choisir un mot de passe (`POSTGRES_PASSWORD`, repris dans `PAROLES_DATABASE_URL`).
-3. `make db`, puis `make api` dans un autre terminal, puis `curl -s localhost:8000/healthz`.
+3. `make db`, puis `make migrate` (crée ou met à jour les tables), puis `make api` dans un autre terminal, puis `curl -s localhost:8000/healthz`.
 
 `make help` liste toutes les cibles.
 

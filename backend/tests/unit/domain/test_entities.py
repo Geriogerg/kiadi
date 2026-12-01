@@ -101,7 +101,7 @@ def passage(**overrides: Any) -> Passage:
         "language": "fr",
         "layer": DataLayer.CURATED,
         "verification_level": VerificationLevel.OFFICIAL,
-        "is_searchable": True,
+        "visibility": Visibility.PUBLIC,
     }
     return Passage(**(values | overrides))
 
@@ -236,7 +236,10 @@ def test_passage_of_pending_or_rejected_statement_is_not_searchable(
 ) -> None:
     with pytest.raises(InvariantViolationError, match="never searchable"):
         passage(verification_level=level)
-    assert passage(verification_level=level, is_searchable=False).is_searchable is False
+    assert (
+        passage(verification_level=level, visibility=Visibility.HIDDEN_PENDING).is_searchable
+        is False
+    )
 
 
 def test_unverifiable_passage_is_out_of_default_search_only() -> None:
@@ -247,7 +250,7 @@ def test_unverifiable_passage_is_out_of_default_search_only() -> None:
     assert unverifiable.is_searchable is True
     assert unverifiable.in_default_search is False
     assert passage().in_default_search is True
-    assert passage(is_searchable=False).in_default_search is False
+    assert passage(visibility=Visibility.HIDDEN_MODERATED).in_default_search is False
 
 
 @pytest.mark.parametrize(

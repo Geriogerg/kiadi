@@ -5,7 +5,9 @@ description = "Index of sourced public statements; test a hypothesis against ver
 license = "AGPL-3.0-or-later"
 requires-python = ">=3.13,<3.14"
 dependencies = [
+    "alembic>=1.20.1",
     "fastapi>=0.165.0",
+    "pgvector>=0.5.1",
     "psycopg[binary,pool]>=3.3.9",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.3",
@@ -33,7 +35,7 @@ ignore = ["PLR0913", "TRY003", "ANN401"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "S105", "S106", "ANN", "PLR2004"]
-"migrations/**" = ["ANN", "ERA"]
+"migrations/**" = ["ANN", "ERA", "E501", "PLR0915"]  # generated DDL: long lines, long functions
 
 [tool.ruff.format]
 quote-style = "double"

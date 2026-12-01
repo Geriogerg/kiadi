@@ -230,7 +230,7 @@ class Passage:
     language: str
     layer: DataLayer
     verification_level: VerificationLevel
-    is_searchable: bool
+    visibility: Visibility
     char_start: int | None = None
     char_end: int | None = None
     start_ms: int | None = None
@@ -247,9 +247,15 @@ class Passage:
         _require_span(self.start_ms, self.end_ms, "ms")
         _require_aware(self.spoken_at, "spoken_at")
         _require(
-            not self.is_searchable or self.verification_level not in _NOT_PUBLISHABLE,
+            self.visibility is not Visibility.PUBLIC
+            or self.verification_level not in _NOT_PUBLISHABLE,
             "a passage of a pending or rejected statement is never searchable",
         )
+
+    @property
+    def is_searchable(self) -> bool:
+        """Every read route filters on this: only passages of public statements are returned."""
+        return self.visibility is Visibility.PUBLIC
 
     @property
     def in_default_search(self) -> bool:

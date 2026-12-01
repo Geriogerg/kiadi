@@ -152,7 +152,7 @@ sequenceDiagram
 
 ### 3.3.4 Indexation
 
-- `passage.tsv` : `to_tsvector('paroles_fr', unaccent(text))` (configuration FTS française personnalisée), avec un index GIN.
+- `passage.tsv` : colonne générée, `to_tsvector('paroles_fr', text)` pour le français (la configuration `paroles_fr` applique `unaccent` puis la racinisation française : « elysee » trouve « Élysée »), avec un index GIN.
 - `passage.embedding` : `halfvec(1024)`, index HNSW (`m=16`, `ef_construction=64`), cosinus.
 - `passage.embedding_model` : nom du modèle et révision. Une ré-indexation = une nouvelle colonne ou une nouvelle table selon l'ADR, **jamais** un mélange de modèles dans un même index.
 
@@ -188,6 +188,8 @@ Tâche nocturne et incrémentale : similarité entre l'embedding du passage et l
 ## 3.4 Modèle de données
 
 > Notation : PK = clé primaire, FK = clé étrangère. Identifiants en `uuid` v7 (triables dans le temps). Tous les horodatages en `timestamptz` UTC. Les tables marquées 🕓 sont **versionnées** (voir §3.4.9).
+>
+> **Ce schéma est indicatif ; le fichier `backend/src/paroles/adapters/db/models.py` fait foi.** Écarts de détail avec les extraits ci-dessous : les nombres notés `real` sont stockés en `double precision` (une valeur relue est égale à la valeur écrite) ; les invariants du domaine sont repris en contraintes `CHECK` (texte non vide, ratios entre 0 et 1, URL `http(s)` pour une source, préfixe `bot:` réservé aux robots, cible obligatoire pour une correction…) ; chaque clé étrangère a un index ; rien n'est supprimé en cascade.
 >
 > **Identifiants** : valeur par défaut `uuidv7()` de PostgreSQL 18 sur les colonnes PK ; `domain/ids.py` fournit un petit générateur testé pour les identifiants créés avant l'insertion (Python 3.13 n'a pas `uuid.uuid7()`, arrivé en 3.14). Pas de dépendance supplémentaire.
 >
@@ -246,7 +248,8 @@ source_archive (
 )
 transcript (
   id uuid PK, source_id FK, engine text, engine_version text,
-  diarization_engine text, created_at, raw jsonb -- réponse brute (traçabilité)
+  diarization_engine text, diarization_engine_version text,
+  created_at, raw jsonb                   -- réponse brute (traçabilité)
 )
 transcript_segment (
   id uuid PK, transcript_id FK, ordinal int, speaker_label text,
@@ -256,6 +259,8 @@ speaker_attribution 🕓 (
   id uuid PK, transcript_id FK, speaker_label text, person_id FK NULL,
   role speaker_role,                      -- subject | interviewer | other_guest | unknown
   method text,                            -- text_cues | voiceprint | metadata | manual
+  engine text, engine_version text, prompt_version text,  -- obligatoires quand la méthode est un modèle
+                                          -- (text_cues, voiceprint)
   confidence real, evidence jsonb,
   status attribution_status,              -- proposed | validated | rejected
   validated_by FK app_user NULL, validated_at
@@ -288,16 +293,25 @@ passage (
   id uuid PK, statement_id FK, ordinal int,
   text text NOT NULL, char_start int, char_end int, start_ms int, end_ms int,
   prev_passage_id uuid, next_passage_id uuid,
-  tsv tsvector,                           -- GIN
+  tsv tsvector,                           -- GIN ; colonne générée : configuration `paroles_fr` si language = 'fr'
+                                          -- ou 'fr-…', `simple` sinon (en attendant les autres langues)
   embedding halfvec(1024),                -- HNSW
   embedding_model text,
-  person_id uuid NOT NULL, spoken_at timestamptz,  -- dénormalisés pour filtrer la recherche
-  is_searchable boolean NOT NULL,         -- = statement.visibility = 'public' ; filtre de TOUTES les routes de lecture
-  verification_level verification_level NOT NULL,  -- dénormalisé depuis statement : la recherche par défaut ajoute
-                                          -- verification_level <> 'unverifiable' (levé par l'option « Inclure les non vérifiées »)
-  layer data_layer NOT NULL               -- dénormalisé depuis statement (curated | community)
-                                          -- Les copies dénormalisées sont tenues à jour par le dépôt de statement,
-                                          -- dans la même transaction (pas de déclencheur SQL).
+  -- Copies des valeurs de la prise de parole, pour filtrer la recherche sans jointure :
+  person_id uuid NOT NULL,
+  layer data_layer NOT NULL,              -- curated | community
+  verification_level verification_level NOT NULL,  -- la recherche par défaut ajoute verification_level <> 'unverifiable'
+                                          -- (levé par l'option « Inclure les non vérifiées »)
+  visibility visibility NOT NULL,
+  is_searchable boolean,                  -- colonne générée : visibility = 'public' ; filtre de TOUTES les routes de lecture
+  spoken_at timestamptz,                  -- copie tenue à jour par le dépôt de statement
+  FOREIGN KEY (statement_id, person_id, layer, verification_level, visibility)
+    REFERENCES statement (id, person_id, layer, verification_level, visibility) ON UPDATE CASCADE,
+                                          -- PostgreSQL propage toute modification de la prise de parole à ses passages
+                                          -- et refuse une copie divergente : masquer une prise de parole masque ses
+                                          -- passages dans la même instruction (clé étrangère, pas un déclencheur).
+  UNIQUE (statement_id, ordinal),
+  CHECK ((embedding IS NULL) = (embedding_model IS NULL))  -- un vecteur nomme toujours son modèle
 )
 topic (id uuid PK, slug text UNIQUE, label_fr text, definition_fr text, parent_id uuid NULL, taxonomy_version text)
 passage_topic (passage_id FK, topic_id FK, score real, method_version text, PRIMARY KEY (passage_id, topic_id))
@@ -360,8 +374,8 @@ review_vote (
   helpful boolean, reasons text[], created_at,
   UNIQUE (contribution_id, voter_id)
 )
-rater_factor (user_id FK, model_run_id FK, intercept real, factor real)     -- sorties de la factorisation (V3)
-contribution_score (contribution_id FK, model_run_id FK, intercept real, factor real, status_proposed text)
+rater_factor (user_id FK, scoring_run_id FK, intercept real, factor real)   -- sorties de la factorisation (V3)
+contribution_score (contribution_id FK, scoring_run_id FK, intercept real, factor real, status_proposed text)
 scoring_run (id uuid PK, algo_version text, params jsonb, started_at, finished_at, stats jsonb)
 reputation (user_id PK FK, contributor_score real, rater_helpfulness real, privileges text[], updated_at)
 ```
@@ -407,7 +421,7 @@ pipeline_step (id uuid PK, entity_type text, entity_id uuid, step text, status t
 ### 3.4.9 Historique des versions et audit
 
 - **`revision`** (en ajout seul) : `(entity_type, entity_id, revision, data jsonb, author_id, contribution_id NULL, reason text, created_at)`, avec `PRIMARY KEY (entity_type, entity_id, revision)`. Chaque écriture sur une table 🕓 passe par le dépôt applicatif, qui écrit l'instantané **dans la même transaction**. Pourquoi pas des déclencheurs SQL : on garde l'auteur et le motif, et on teste plus facilement en Python.
-- **`audit_event`** (en ajout seul) : actions sensibles (connexions d'administrateur, modération, changements de configuration ML, exports).
+- **`audit_event`** (en ajout seul) : `(id, actor_id NULL, action, target_type, target_id, details jsonb, created_at)` ; actions sensibles (connexions d'administrateur, modération, changements de configuration ML, exports).
 - Droits SQL : le rôle applicatif n'a **pas** `UPDATE` ni `DELETE` sur `revision` et `audit_event`.
 - Suppression pour raison légale (`removed_legal`) : on retire le texte des instantanés publics, mais on garde une trace minimale (identifiant, motif, date) pour justifier la décision.
 
