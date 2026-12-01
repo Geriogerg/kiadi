@@ -2,7 +2,7 @@
 
 - Statut : proposed | accepted | superseded by NNNN
 - Date : AAAA-MM-JJ
-- Décideur(s) : 
+- Décideur(s) :
 
 ## Contexte
 Quel problème ? Quelles contraintes (principes non négociables, budget, exploitation par une personne seule) ? Liens vers les preuves (résultats d'éval, benchmarks, docs).

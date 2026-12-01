@@ -2616,7 +2616,7 @@ Run evaluation with arguments: $ARGUMENTS (format: task [split] [config]; defaul
 
 - Statut : proposed | accepted | superseded by NNNN
 - Date : AAAA-MM-JJ
-- Décideur(s) : 
+- Décideur(s) :
 
 ### Contexte
 Quel problème ? Quelles contraintes (principes non négociables, budget, exploitation par une personne seule) ? Liens vers les preuves (résultats d'éval, benchmarks, docs).
@@ -2844,4 +2844,3 @@ La question posée : faut-il vérifier les contributions, ou les publier telles 
 - Positives : l'ouverture et la rapidité voulues, sans publier de citations démontrablement fausses. La vérification automatique devient une **étiquette d'information** plutôt qu'un barrage, ce qui reste léger à exploiter seul. La couche collectée garde une réputation « propre » mesurable séparément.
 - Négatives : des contenus non vérifiables sont visibles (sur option), ce qui expose à un risque résiduel de faux. Il faut donc un traitement rapide des signalements et une catégorie « faux / deepfake » prioritaire.
 - Suivi : réviser si plus de 2 % des contenus non vérifiés publiés sont retirés après signalement, ou sur avis juridique.
-

@@ -188,93 +188,22 @@ forbidden_modules = ["paroles.settings", "paroles.logging"]
 
 ## 4.5 CI/CD (GitHub Actions) et pre-commit
 
-`.pre-commit-config.yaml` :
+`.pre-commit-config.yaml` : voir le fichier à la racine du dépôt (il fait foi). Il contient :
 
-```yaml
-repos:
-  - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.16.1            # ⚠️ mettre la dernière ; `pre-commit autoupdate`
-    hooks:
-      - id: ruff-check
-        args: [--fix]
-      - id: ruff-format
-  - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v5.0.0
-    hooks:
-      - id: check-yaml
-      - id: check-toml
-      - id: end-of-file-fixer
-      - id: trailing-whitespace
-      - id: check-added-large-files
-        args: [--maxkb=1024]
-      - id: detect-private-key
-  - repo: https://github.com/gitleaks/gitleaks
-    rev: v8.24.0            # ⚠️ vérifier
-    hooks:
-      - id: gitleaks
-  - repo: local
-    hooks:
-      - id: mypy
-        name: mypy (strict)
-        entry: bash -c 'cd backend && uv run mypy src'
-        language: system
-        pass_filenames: false
-        files: ^backend/src/.*\.py$
-      - id: lint-imports
-        name: import-linter
-        entry: bash -c 'cd backend && uv run lint-imports'
-        language: system
-        pass_filenames: false
-        files: ^backend/src/.*\.py$
-      - id: frontend-lint
-        name: eslint + tsc
-        entry: bash -c 'cd frontend && pnpm lint && pnpm typecheck'
-        language: system
-        pass_filenames: false
-        files: ^frontend/.*\.(ts|tsx)$
-```
+- `ruff-check --fix` et `ruff-format` ;
+- les vérifications standard (`check-yaml`, `check-toml`, fin de fichier, espaces en fin de ligne, fichiers de plus de 1 Mo, clés privées) ;
+- `gitleaks` (détection de secrets) ;
+- des hooks locaux, lancés seulement quand les fichiers concernés changent : `mypy --strict`, `import-linter`, `eslint`, `tsc`.
 
-`.github/workflows/ci.yml` (squelette) :
+Les hooks locaux appellent `uv run --directory backend …` et `pnpm --dir frontend …` directement, sans `bash -c` : sous Windows, `bash` peut désigner le lanceur WSL plutôt que Git Bash. Installation : `cd backend && uv run pre-commit install`. Mise à jour des versions : `uv run pre-commit autoupdate`.
 
-```yaml
-name: ci
-on: [push, pull_request]
-concurrency: { group: ci-${{ github.ref }}, cancel-in-progress: true }
-jobs:
-  backend:
-    runs-on: ubuntu-latest
-    defaults: { run: { working-directory: backend } }
-    steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6        # ⚠️ dernière version majeure
-        with: { enable-cache: true }
-      - run: uv sync --locked --all-groups
-      - run: uv run ruff check . && uv run ruff format --check .
-      - run: uv run mypy src
-      - run: uv run lint-imports
-      - run: uv run pytest -m "not live and not ml" --cov=paroles --cov-report=xml
-      - run: uv run paroles eval smoke --cassettes   # régression ML déterministe
-      - run: uv run python -m paroles.api.export_openapi > ../frontend/openapi.json
-      - run: git diff --exit-code ../frontend/openapi.json   # le contrat a-t-il été régénéré ?
-  frontend:
-    runs-on: ubuntu-latest
-    defaults: { run: { working-directory: frontend } }
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: pnpm, cache-dependency-path: frontend/pnpm-lock.yaml }
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm gen:api && git diff --exit-code src/lib/api
-      - run: pnpm lint && pnpm typecheck && pnpm test
-  e2e:
-    needs: [backend, frontend]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: docker compose -f docker-compose.yml -f docker-compose.ci.yml up -d --wait
-      - run: cd frontend && pnpm install --frozen-lockfile && pnpm exec playwright install --with-deps && pnpm e2e
-```
+`.github/workflows/ci.yml` : voir le fichier (il fait foi). Trois tâches, sur chaque `push` et chaque *pull request*, avec annulation des exécutions devenues obsolètes :
+
+- **backend** : `uv sync --locked`, ruff, mypy, import-linter, puis `pytest -m "not ml and not live"` avec couverture (les tests d'intégration démarrent Postgres via testcontainers) ;
+- **frontend** : `pnpm install --frozen-lockfile`, eslint, tsc, prettier, tests, build ;
+- **gitleaks** : recherche de secrets sur tout l'historique.
+
+À ajouter aux étapes correspondantes de la feuille de route : la régression ML (`paroles eval smoke --cassettes`), la vérification que le client OpenAPI est régénéré (`make gen-api`) et la tâche e2e (Playwright).
 
 `deploy.yml` : déclenché sur un tag `v*` → construit les images `api`, `worker` et `web` (multi-étapes, utilisateur non root), les pousse sur GHCR, puis se connecte en SSH au VPS : `docker compose pull && docker compose run --rm migrate && docker compose up -d`, et vérifie que `/healthz` répond.
 
