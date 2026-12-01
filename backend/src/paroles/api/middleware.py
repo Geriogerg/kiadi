@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Request logging with a request id propagated to logs and to the response."""
 
 import re

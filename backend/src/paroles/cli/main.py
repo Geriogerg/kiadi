@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Root Typer application (`paroles ...`)."""
 
 import time

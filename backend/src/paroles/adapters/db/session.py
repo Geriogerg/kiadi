@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Async SQLAlchemy engine and session factory."""
 
 from sqlalchemy.ext.asyncio import (

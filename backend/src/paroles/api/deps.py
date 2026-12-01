@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """FastAPI dependencies: the only place where the API wires concrete adapters."""
 
 from collections.abc import Awaitable, Callable

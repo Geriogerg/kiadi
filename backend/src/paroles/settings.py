@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Application configuration, the only place where environment variables are read."""
 
 from functools import lru_cache
