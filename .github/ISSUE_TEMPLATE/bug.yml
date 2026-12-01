@@ -1,0 +1,36 @@
+name: Bug
+description: Quelque chose ne fonctionne pas comme prévu
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Ne mettez ni secret ni donnée personnelle dans cette issue (elle est publique).
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: Ce qui se passe
+      description: Le comportement observé, avec le message d'erreur exact s'il y en a un.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Ce qui était attendu
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Étapes pour reproduire
+      placeholder: |
+        1. make db
+        2. make api
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environnement
+      description: Système, shell, et commit concerné (`git rev-parse --short HEAD`).
+      placeholder: Windows 11, Git Bash, commit abc1234

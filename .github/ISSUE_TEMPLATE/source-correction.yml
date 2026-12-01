@@ -1,0 +1,41 @@
+name: Correction d'une source
+description: Une prise de parole, une attribution ou un lien source semble erroné
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Cette issue est publique : n'y mettez aucune donnée personnelle.
+        Décrivez le problème par des faits vérifiables (liens, horodatages), sans interprétation des propos.
+  - type: input
+    id: record
+    attributes:
+      label: Enregistrement concerné
+      description: Adresse de la page ou identifiant de la prise de parole (disponible une fois la plateforme en ligne).
+    validations:
+      required: true
+  - type: dropdown
+    id: problem
+    attributes:
+      label: Nature du problème
+      options:
+        - Le texte ne correspond pas à la source
+        - Les propos sont attribués à la mauvaise personne
+        - Ce n'est pas une citation directe (paraphrase, propos rapportés)
+        - Le lien source ou l'archive ne fonctionne pas
+        - La date ou l'horodatage est faux
+        - Le contexte affiché est incomplet
+        - Autre
+    validations:
+      required: true
+  - type: input
+    id: source
+    attributes:
+      label: Source d'origine
+      description: Lien vers la source qui permet de vérifier (avec l'horodatage pour un audio ou une vidéo).
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Précisions
+      description: Ce qui est affiché, et ce que montre la source.
