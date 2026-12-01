@@ -22,6 +22,13 @@ Project codename: `paroles` (final name TBD).
 6. **Multilingual by design**: quotes are always shown in their original language (`statement.language`); machine translations
    are labeled and never used as quotes.
 
+## Public repository
+
+- The GitHub repository is PUBLIC from day one: everything committed is public forever (including history).
+  Never commit secrets, API keys, personal data, real e-mails/IPs, raw corpora, audio/video, full broadcast transcripts
+  or full press articles. Test fixtures use short excerpts of Etalab-licensed texts or synthetic data only.
+- Never put personal information about contributors or annotators in the repo (use pseudonyms in DATASHEET.md).
+
 ## Dev environment (maintainer)
 
 Native **Windows 11**, VS Code, **Git Bash** as shell (no WSL), Docker Desktop. Postgres runs in Docker (`make db`);
