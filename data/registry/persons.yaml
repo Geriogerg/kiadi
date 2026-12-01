@@ -3,9 +3,69 @@
 # family: radical_left | left_green | center | right | far_right | non_partisan
 # Balance rule (docs/07-evaluation.md, test_balance_grid): >= 4 persons per family when the list is complete (~30).
 # Start with ~5 entries for session 0.8, then grow to 30.
+#
+# First batch (2026-12-01): people who have announced a candidacy for the 2027 presidential election,
+# two per partisan family, listed in grid order then alphabetically. `family` follows the party the
+# person runs for, as mapped in docs/01-hypotheses.md; it is a coverage bucket, not a description of
+# the person. Being listed here says nothing about who will be on the official ballot.
+# non_partisan has no entry yet.
 persons:
-  - qid: Q00000          # TODO replace with a real QID
-    display_name: Prénom Nom
+  # radical_left
+  - qid: Q5829
+    display_name: Jean-Luc Mélenchon # La France insoumise
+    family: radical_left
+    in_mvp_scope: true
+    country_codes: [FR]
+  - qid: Q30388733
+    display_name: Fabien Roussel # Parti communiste français
+    family: radical_left
+    in_mvp_scope: true
+    country_codes: [FR]
+
+  # left_green
+  - qid: Q556149
+    display_name: Raphaël Glucksmann # Place publique
+    family: left_green
+    in_mvp_scope: true
+    country_codes: [FR]
+  - qid: Q29917987
+    display_name: Marine Tondelier # Les Écologistes
+    family: left_green
+    in_mvp_scope: true
+    country_codes: [FR]
+
+  # center
+  - qid: Q30339350
+    display_name: Gabriel Attal # Renaissance
     family: center
+    in_mvp_scope: true
+    country_codes: [FR]
+  - qid: Q3579995
+    display_name: Édouard Philippe # Horizons
+    family: center
+    in_mvp_scope: true
+    country_codes: [FR]
+
+  # right
+  - qid: Q3018298
+    display_name: David Lisnard # Nouvelle Énergie
+    family: right
+    in_mvp_scope: true
+    country_codes: [FR]
+  - qid: Q2926942
+    display_name: Bruno Retailleau # Les Républicains
+    family: right
+    in_mvp_scope: true
+    country_codes: [FR]
+
+  # far_right
+  - qid: Q12927
+    display_name: Marine Le Pen # Rassemblement national
+    family: far_right
+    in_mvp_scope: true
+    country_codes: [FR]
+  - qid: Q288477
+    display_name: Éric Zemmour # Reconquête
+    family: far_right
     in_mvp_scope: true
     country_codes: [FR]
