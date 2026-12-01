@@ -1,5 +1,5 @@
 # Dev: `make db` starts only Postgres; the API and the web app run natively.
-# `make up-full` (profile "full") also runs api and worker in containers (CI / prod-like).
+# `make up-full` (profile "full") also runs api, worker and web in containers (CI / prod-like).
 # Credentials come from .env at the repository root (see .env.example).
 name: paroles
 
@@ -51,6 +51,22 @@ services:
   worker:
     <<: *backend
     command: ["paroles", "worker-placeholder"]
+
+  web:
+    build:
+      context: ./frontend
+    profiles: ["full"]
+    ports:
+      - "127.0.0.1:${WEB_PORT:-3000}:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    restart: unless-stopped
 
 volumes:
   pgdata:

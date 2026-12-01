@@ -35,6 +35,7 @@ Symptôme : `ports are not available` ou `WinError 10013`. Pour voir qui écoute
 - Base : mettre `POSTGRES_PORT=55432` dans `.env` et le même port dans `PAROLES_DATABASE_URL`.
 - API en natif : `make api API_PORT=8001`.
 - API dans Docker (`make up-full`) : mettre `API_PORT=8001` dans `.env`.
+- Site web : `make web WEB_PORT=3001` en natif ; `WEB_PORT=3001` dans `.env` pour `make up-full`.
 
 ### Boucle d'événements asyncio et psycopg
 psycopg en mode asynchrone ne fonctionne pas avec la boucle par défaut de Windows (`ProactorEventLoop`).

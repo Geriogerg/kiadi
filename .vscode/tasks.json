@@ -18,7 +18,8 @@
     {
       "label": "web",
       "type": "shell",
-      "command": "echo 'The frontend arrives in session 0.3 (make web).'",
+      "command": "make web",
+      "isBackground": true,
       "problemMatcher": [],
       "presentation": { "panel": "dedicated", "group": "dev" }
     }

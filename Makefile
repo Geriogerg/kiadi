@@ -6,8 +6,9 @@ FAST_TESTS := not slow and not integration and not ml and not live
 CI_TESTS := not ml and not live
 # Override when 8000 is taken on your machine: make api API_PORT=8001
 API_PORT ?= 8000
+WEB_PORT ?= 3000
 
-.PHONY: help db db-down api worker up-full down logs psql test test-int lint fmt typecheck
+.PHONY: help db db-down api web worker up-full down logs psql test test-int lint fmt typecheck
 
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  %-10s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -20,6 +21,9 @@ db-down: ## Stop Postgres (data is kept)
 
 api: ## Run the API natively with reload (http://localhost:8000, or API_PORT=...)
 	cd backend && uv run uvicorn paroles.api.app:create_app --factory --reload --port $(API_PORT)
+
+web: ## Run the web app natively with reload (http://localhost:3000, or WEB_PORT=...)
+	cd frontend && NEXT_TELEMETRY_DISABLED=1 pnpm dev --port $(WEB_PORT)
 
 worker: ## Run the placeholder worker natively
 	cd backend && uv run paroles worker-placeholder
@@ -42,11 +46,14 @@ test: ## Fast tests (no Docker, no network)
 test-int: ## All CI tests, including integration (needs Docker running)
 	cd backend && uv run pytest -m "$(CI_TESTS)"
 
-lint: ## ruff check, ruff format --check, mypy --strict, import-linter
+lint: ## Backend: ruff, mypy --strict, import-linter. Frontend: eslint, tsc, prettier --check
 	cd backend && uv run ruff check . && uv run ruff format --check . && uv run mypy src && uv run lint-imports
+	cd frontend && pnpm lint && pnpm typecheck && pnpm format:check
 
 fmt: ## Format and autofix
 	cd backend && uv run ruff format . && uv run ruff check --fix .
+	cd frontend && pnpm format && pnpm lint --fix
 
-typecheck: ## mypy --strict
+typecheck: ## mypy --strict and tsc
 	cd backend && uv run mypy src
+	cd frontend && pnpm typecheck
