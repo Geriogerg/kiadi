@@ -185,13 +185,18 @@ Tâche nocturne et incrémentale : similarité entre l'embedding du passage et l
 ## 3.4 Modèle de données
 
 > Notation : PK = clé primaire, FK = clé étrangère. Identifiants en `uuid` v7 (triables dans le temps). Tous les horodatages en `timestamptz` UTC. Les tables marquées 🕓 sont **versionnées** (voir §3.4.9).
+>
+> **Identifiants** : valeur par défaut `uuidv7()` de PostgreSQL 18 sur les colonnes PK ; `domain/ids.py` fournit un petit générateur testé pour les identifiants créés avant l'insertion (Python 3.13 n'a pas `uuid.uuid7()`, arrivé en 3.14). Pas de dépendance supplémentaire.
+>
+> **Énumérations** : les types notés `xxx_kind`, `xxx_status`, etc. sont des colonnes `text` avec une contrainte `CHECK`, générée à partir des `StrEnum` du domaine. Pas de type `ENUM` natif PostgreSQL : on ne peut pas en retirer une valeur, et une valeur ajoutée n'est pas utilisable dans la même transaction, alors que ce vocabulaire évolue encore.
 
 ### 3.4.1 Personnes et éditeurs
 
 ```sql
 person 🕓 (
   id uuid PK,
-  wikidata_qid text UNIQUE NOT NULL,      -- ex. Q12345 ; source d'autorité
+  wikidata_qid text UNIQUE,               -- ex. Q12345 ; source d'autorité. NULL seulement si status = 'proposed' (§3.7.2) :
+                                          -- CHECK (wikidata_qid IS NOT NULL OR status = 'proposed')
   display_name text NOT NULL,
   aliases text[] NOT NULL DEFAULT '{}',   -- graphies, noms d'usage
   an_actor_ref text UNIQUE,               -- identifiant AN « PAxxxx »
@@ -282,7 +287,12 @@ passage (
   embedding halfvec(1024),                -- HNSW
   embedding_model text,
   person_id uuid NOT NULL, spoken_at timestamptz,  -- dénormalisés pour filtrer la recherche
-  is_searchable boolean NOT NULL          -- = statement.visibility = 'public'
+  is_searchable boolean NOT NULL,         -- = statement.visibility = 'public' ; filtre de TOUTES les routes de lecture
+  verification_level verification_level NOT NULL,  -- dénormalisé depuis statement : la recherche par défaut ajoute
+                                          -- verification_level <> 'unverifiable' (levé par l'option « Inclure les non vérifiées »)
+  layer data_layer NOT NULL               -- dénormalisé depuis statement (curated | community)
+                                          -- Les copies dénormalisées sont tenues à jour par le dépôt de statement,
+                                          -- dans la même transaction (pas de déclencheur SQL).
 )
 topic (id uuid PK, slug text UNIQUE, label_fr text, definition_fr text, parent_id uuid NULL, taxonomy_version text)
 passage_topic (passage_id FK, topic_id FK, score real, method_version text, PRIMARY KEY (passage_id, topic_id))
@@ -314,7 +324,8 @@ stance_feedback (                         -- « Ce classement me semble faux »
 ```sql
 contribution (
   id uuid PK, contributor_id FK app_user,  -- le robot d'import est un app_user de kind=bot
-  kind contribution_kind,                 -- add_source | add_statement | correct_statement | fix_attribution | add_context
+  kind contribution_kind,                 -- add_person | add_source | add_statement | correct_statement | fix_attribution | add_context
+                                          -- add_person : aussi utilisé par `registry sync` (contribution du robot)
   payload jsonb NOT NULL,                 -- validé par un schéma Pydantic versionné (payload_schema_version)
   payload_schema_version int,
   status contribution_status,             -- voir la machine à états §3.6

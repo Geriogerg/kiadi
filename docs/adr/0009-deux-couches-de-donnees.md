@@ -1,7 +1,7 @@
 # 0009. Deux couches de données (collectées et communautaires) et politique de publication
 
-- Statut : proposed
-- Date : 2026-11-26
+- Statut : accepted
+- Date : 2026-11-26 (accepté le 2026-12-01)
 - Décideur(s) : mainteneur
 
 ## Contexte
@@ -38,4 +38,5 @@ La question posée : faut-il vérifier les contributions, ou les publier telles 
 ## Conséquences
 - Positives : l'ouverture et la rapidité voulues, sans publier de citations démontrablement fausses. La vérification automatique devient une **étiquette d'information** plutôt qu'un barrage, ce qui reste léger à exploiter seul. La couche collectée garde une réputation « propre » mesurable séparément.
 - Négatives : des contenus non vérifiables sont visibles (sur option), ce qui expose à un risque résiduel de faux. Il faut donc un traitement rapide des signalements et une catégorie « faux / deepfake » prioritaire.
+- Schéma (précisions du 2026-12-01, détaillées dans `03-architecture.md` §3.4) : `person.wikidata_qid` devient facultatif pour les personnes `proposed` ; `verification_level` et `layer` sont dénormalisés sur `passage` pour que la recherche par défaut écarte les contenus `unverifiable` ; l'ajout d'une personnalité est une contribution de type `add_person`, y compris pour le robot du registre.
 - Suivi : réviser si plus de 2 % des contenus non vérifiés publiés sont retirés après signalement, ou sur avis juridique.

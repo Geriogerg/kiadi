@@ -110,6 +110,11 @@ Phase 0, sub-step 0.4 (end of roadmap S00). Plan first.
 - Verify Claude Code hooks: editing a .py triggers formatting; writing to .env is blocked (attempt it, show the block, don't bypass).
 - Tick S00 in docs/05-roadmap.md "Suivi".
 Done when: `pre-commit run --all-files` is clean; CI green after I push. Commit.
+- The repo is public: add CONTRIBUTING.md (French; DCO sign-off `git commit -s`, Conventional Commits, how to run checks),
+  CODE_OF_CONDUCT.md (Contributor Covenant), SECURITY.md (report via GitHub private vulnerability reporting, no public issues
+  for security), .github/ISSUE_TEMPLATE/ (bug, feature, source-correction) and a pull request template with the checklist
+  "tests pass / docs updated / ADR if structural / neutrality-reviewer run if UI or prompts changed".
+- CI: add a gitleaks job on every push and PR.
 ```
 
 ## Session 0.5: domain model (S01, part 1)
@@ -117,7 +122,8 @@ Done when: `pre-commit run --all-files` is clean; CI green after I push. Commit.
 ```
 Phase 0, sub-step 0.5 (roadmap S01 part 1). New branch phase0/domain. Plan first; tests FIRST for the state machine.
 Goal: pure domain layer — no SQLAlchemy, no I/O. Read docs/03-architecture.md §3.4, §3.6, §3.7 and ADR-0009.
-- domain/ids.py: typed IDs (NewType over UUID) + uuid7 generator (stdlib if available in 3.13, else tiny tested impl or justified dep).
+- domain/ids.py: typed IDs (NewType over UUID) + small tested uuid7 generator
+  (Python 3.13 has no uuid.uuid7(); no new dependency; DB default is PG 18 uuidv7(), see docs/03-architecture.md §3.4).
 - domain/enums.py: StrEnum for every enum in §3.4 and §3.7, incl. data_layer (curated|community), verification_level
   (official, auto_verified, quote_found_unrated_source, unverifiable, human_verified, pending, rejected), visibility, source_kind,
   publisher_kind, trust_tier, stance_label, contribution_kind, contribution_status, check_kind, check_result,
@@ -138,7 +144,8 @@ Phase 0, sub-step 0.6 (roadmap S01 part 2). Plan first.
 - Add alembic + pgvector (python) deps (justify). backend/alembic.ini + migrations/ using the async engine from Settings.
 - adapters/db/models.py: SQLAlchemy 2 typed ORM for EVERY table in docs/03-architecture.md §3.4 + §3.7 additions
   (layer, language, country_codes, person.status, created_by; user_stats as TODO view). uuid PKs, timestamptz, JSONB, text[],
-  halfvec(1024) passage.embedding, tsvector passage.tsv, Postgres ENUMs mirroring domain enums.
+  halfvec(1024) passage.embedding, tsvector passage.tsv, enum columns as text + CHECK
+  constraints generated from the domain StrEnums (no native Postgres ENUM types, see docs/03-architecture.md §3.4).
 - Migration 0001_initial: extensions vector, unaccent, pg_trgm; FTS config `paroles_fr` (french + unaccent); all tables, FK indexes,
   GIN on passage.tsv, btree (person_id, spoken_at); HNSW deferred to S07 (TODO comment).
 - adapters/db/mappers.py: ORM <-> domain (domain stays ORM-free; import-linter passes).
