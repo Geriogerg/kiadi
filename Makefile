@@ -8,7 +8,7 @@ CI_TESTS := not ml and not live
 API_PORT ?= 8000
 WEB_PORT ?= 3000
 
-.PHONY: help db db-down migrate api web worker up-full down logs psql test test-int lint fmt typecheck
+.PHONY: help db db-down migrate seed api web worker up-full down logs psql test test-int lint fmt typecheck
 
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  %-10s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -21,6 +21,9 @@ db-down: ## Stop Postgres (data is kept)
 
 migrate: ## Apply database migrations (alembic upgrade head)
 	cd backend && uv run alembic upgrade head
+
+seed: ## Create the import bot accounts (safe to run again)
+	cd backend && uv run paroles admin seed
 
 api: ## Run the API natively with reload (http://localhost:8000, or API_PORT=...)
 	cd backend && uv run uvicorn paroles.api.app:create_app --factory --reload --port $(API_PORT)

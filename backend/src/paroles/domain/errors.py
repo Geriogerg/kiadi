@@ -19,3 +19,15 @@ class InvalidTransition(DomainError):  # noqa: N818 (name used throughout the do
         super().__init__(f"event {event.value!r} is not allowed in status {status.value!r}")
         self.status = status
         self.event = event
+
+
+class ChangeContextError(DomainError):
+    """A versioned entity was written without saying who changes it or why."""
+
+
+class NotFoundError(DomainError):
+    """The entity to change does not exist."""
+
+
+class ConflictError(DomainError):
+    """The write contradicts what is already stored (duplicate key, broken reference)."""

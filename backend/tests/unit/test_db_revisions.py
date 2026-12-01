@@ -1,0 +1,92 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+import json
+from dataclasses import dataclass
+from datetime import UTC, datetime
+
+import pytest
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from paroles.adapters.db.revisions import snapshot
+from paroles.adapters.db.session import create_engine
+from paroles.domain.entities import Contribution, Person
+from paroles.domain.enums import ContributionKind, DataLayer, PersonKind
+from paroles.domain.ids import uuid7
+from paroles.settings import Settings
+
+NOW = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
+OWNER_URL = "postgresql+psycopg://owner:unused@127.0.0.1:1/db"
+APP_URL = "postgresql+psycopg://paroles_app:unused@127.0.0.1:1/db"
+
+
+def test_snapshot_holds_every_field_as_json_data() -> None:
+    person = Person(
+        id=uuid7(),
+        display_name="Personne Exemple",
+        kind=PersonKind.POLITICIAN,
+        layer=DataLayer.CURATED,
+        wikidata_qid="Q1234567",
+        aliases=("P. Exemple",),
+        created_by=uuid7(),
+    )
+
+    data = snapshot(person)
+
+    assert set(data) == set(Person.__dataclass_fields__)
+    assert data["id"] == str(person.id)
+    assert data["created_by"] == str(person.created_by)
+    assert data["kind"] == "politician"
+    assert data["aliases"] == ["P. Exemple"]
+    assert json.loads(json.dumps(data)) == data
+
+
+def test_snapshot_converts_dates_and_nested_data() -> None:
+    contribution = Contribution(
+        id=uuid7(),
+        contributor_id=uuid7(),
+        kind=ContributionKind.ADD_SOURCE,
+        payload={"url": "https://exemple.example/a", "tags": ("a", "b"), "nested": {"n": 1}},
+        created_at=NOW,
+    )
+
+    data = snapshot(contribution)
+
+    assert data["created_at"] == "2026-12-01T12:00:00+00:00"
+    assert data["payload"] == {
+        "url": "https://exemple.example/a",
+        "tags": ["a", "b"],
+        "nested": {"n": 1},
+    }
+    assert json.loads(json.dumps(data)) == data
+
+
+@pytest.mark.parametrize("value", ["text", 3, Person])
+def test_snapshot_refuses_what_is_not_an_entity(value: object) -> None:
+    with pytest.raises(TypeError, match="cannot snapshot"):
+        snapshot(value)
+
+
+def _user(engine: AsyncEngine) -> str | None:
+    return engine.url.username
+
+
+def test_engine_uses_the_restricted_role_when_configured() -> None:
+    settings = Settings(_env_file=None, database_url=OWNER_URL, app_database_url=APP_URL)
+
+    assert _user(create_engine(settings)) == "paroles_app"
+    assert _user(create_engine(settings, privileged=True)) == "owner"
+
+
+def test_engine_falls_back_to_the_owner_url() -> None:
+    settings = Settings(_env_file=None, database_url=OWNER_URL)
+
+    assert _user(create_engine(settings)) == "owner"
+    assert "unused" not in repr(settings)
+
+
+def test_snapshot_refuses_a_field_type_it_does_not_know() -> None:
+    @dataclass(frozen=True)
+    class Odd:
+        tags: frozenset[str]
+
+    with pytest.raises(TypeError, match="frozenset"):
+        snapshot(Odd(tags=frozenset({"a"})))

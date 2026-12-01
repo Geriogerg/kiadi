@@ -2,16 +2,23 @@
 """Root Typer application (`paroles ...`)."""
 
 import time
+from datetime import UTC, datetime
 from importlib.metadata import version as package_version
 from typing import Annotated
 
 import structlog
 import typer
 
+from paroles import eventloop
+from paroles.adapters.db.session import create_engine, create_session_factory
+from paroles.adapters.db.unit_of_work import SqlUnitOfWork
+from paroles.application.seed import seed_bot_users
 from paroles.logging import configure_logging
 from paroles.settings import get_settings
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
+admin_app = typer.Typer(no_args_is_help=True, help="Administration commands.")
+app.add_typer(admin_app, name="admin")
 
 
 @app.callback()
@@ -43,3 +50,23 @@ def worker_placeholder(
             time.sleep(interval)
     except KeyboardInterrupt:
         logger.info("worker stopped")
+
+
+async def _seed() -> list[str]:
+    # Admin commands connect as the database owner.
+    engine = create_engine(get_settings(), privileged=True)
+    try:
+        uow = SqlUnitOfWork(create_session_factory(engine))
+        return await seed_bot_users(uow, now=lambda: datetime.now(UTC))
+    finally:
+        await engine.dispose()
+
+
+@admin_app.command()
+def seed() -> None:
+    """Create the import bot accounts if they are missing. Safe to run again."""
+    created = eventloop.run(_seed())
+    if created:
+        typer.echo(f"Created: {', '.join(created)}")
+    else:
+        typer.echo("Nothing to do: all bot accounts already exist.")

@@ -389,7 +389,12 @@ class StatementRow(Base):
         # Target of the composite foreign key that keeps the copies held by `passage` in sync.
         UniqueConstraint("id", "person_id", "layer", "verification_level", "visibility"),
         # Timeline of a person, most recent first, with keyset pagination on (spoken_at, id).
-        Index("ix_statement_person_id_spoken_at", "person_id", sql("spoken_at DESC"), "id"),
+        Index(
+            "ix_statement_person_id_spoken_at",
+            "person_id",
+            sql("spoken_at DESC NULLS LAST"),
+            sql("id DESC"),
+        ),
     )
 
     id: Mapped[UuidPk]

@@ -1,0 +1,341 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""SQLAlchemy implementations of the persistence ports.
+
+Repositories never commit: the unit of work owns the transaction. For versioned entities, the
+entity and its revision are flushed together, so they are kept or lost together.
+"""
+
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from paroles.adapters.db import mappers
+from paroles.adapters.db.models import (
+    AppUserRow,
+    AuditEventRow,
+    Base,
+    ContributionRow,
+    PassageRow,
+    PersonRow,
+    PublisherRow,
+    SourceRow,
+    StatementRow,
+)
+from paroles.adapters.db.revisions import next_revision_number, record_revision, snapshot
+from paroles.domain.entities import (
+    AppUser,
+    Contribution,
+    Person,
+    Publisher,
+    Source,
+    Statement,
+)
+from paroles.domain.enums import SourceKind, VerificationLevel, Visibility
+from paroles.domain.errors import ChangeContextError, ConflictError, NotFoundError
+from paroles.domain.ids import (
+    ContributionId,
+    PersonId,
+    PublisherId,
+    SourceId,
+    StatementId,
+    UserId,
+)
+from paroles.ports.repositories import ChangeContext
+
+MAX_PAGE_SIZE = 200
+
+
+async def _flush(session: AsyncSession) -> None:
+    """Send pending writes; translate constraint violations into a domain error."""
+    try:
+        await session.flush()
+    except IntegrityError as exc:
+        # Name the constraint only: the database's detail message can quote stored values.
+        constraint = getattr(getattr(exc.orig, "diag", None), "constraint_name", None)
+        raise ConflictError(
+            f"the write violates constraint {constraint}" if constraint else "the write conflicts"
+        ) from exc
+
+
+class _VersionedRepository[E, R: Base]:
+    """Create and update for an entity whose every write is recorded in ``revision``."""
+
+    def __init__(
+        self,
+        session: AsyncSession,
+        *,
+        entity_type: str,
+        row_cls: type[R],
+        to_domain: Callable[[R], E],
+        to_row: Callable[[E], R],
+    ) -> None:
+        self._session = session
+        self._entity_type = entity_type
+        self._row_cls = row_cls
+        self._to_domain = to_domain
+        self._to_row = to_row
+
+    def _numbered(self, entity: E, number: int) -> E:
+        """Hook for entities that carry their own revision number."""
+        return entity
+
+    def _check_base(self, entity: E, current: E) -> None:
+        """Hook: refuse an update prepared from an outdated version of the entity."""
+
+    @staticmethod
+    def _require(context: ChangeContext) -> None:
+        # ChangeContext validates itself; this refuses None passed in spite of the types.
+        if not isinstance(context, ChangeContext):
+            raise ChangeContextError("a change to a versioned entity needs an author and a reason")
+
+    async def _get(self, entity_id: UUID) -> E | None:
+        row = await self._session.get(self._row_cls, entity_id)
+        return None if row is None else self._to_domain(row)
+
+    async def _one(self, *criteria: Any) -> E | None:
+        row = await self._session.scalar(select(self._row_cls).where(*criteria))
+        return None if row is None else self._to_domain(row)
+
+    async def _add(self, entity: E, entity_id: UUID, context: ChangeContext) -> E:
+        self._require(context)
+        stored = self._numbered(entity, 1)
+        self._session.add(self._to_row(stored))
+        record_revision(
+            self._session,
+            entity_type=self._entity_type,
+            entity_id=entity_id,
+            number=1,
+            data=snapshot(stored),
+            context=context,
+        )
+        await _flush(self._session)
+        return stored
+
+    async def _update(self, entity: E, entity_id: UUID, context: ChangeContext) -> E:
+        self._require(context)
+        # Lock the row: two concurrent updates get consecutive revision numbers. Reload it
+        # even if this session already holds it, so the comparison uses the stored state.
+        row = await self._session.get(
+            self._row_cls, entity_id, with_for_update=True, populate_existing=True
+        )
+        if row is None:
+            raise NotFoundError(f"{self._entity_type} {entity_id} does not exist")
+        current = self._to_domain(row)
+        self._check_base(entity, current)
+        number = await next_revision_number(self._session, self._entity_type, entity_id)
+        if self._numbered(entity, number - 1) == self._numbered(current, number - 1):
+            return current  # nothing changed: no revision
+        stored = self._numbered(entity, number)
+        await self._session.merge(self._to_row(stored))
+        record_revision(
+            self._session,
+            entity_type=self._entity_type,
+            entity_id=entity_id,
+            number=number,
+            data=snapshot(stored),
+            context=context,
+        )
+        await _flush(self._session)
+        return stored
+
+
+class SqlPersonRepository(_VersionedRepository[Person, PersonRow]):
+    def __init__(self, session: AsyncSession) -> None:
+        super().__init__(
+            session,
+            entity_type="person",
+            row_cls=PersonRow,
+            to_domain=mappers.person_to_domain,
+            to_row=mappers.person_to_row,
+        )
+
+    async def get(self, person_id: PersonId) -> Person | None:
+        return await self._get(person_id)
+
+    async def get_by_wikidata_qid(self, qid: str) -> Person | None:
+        return await self._one(PersonRow.wikidata_qid == qid)
+
+    async def add(self, person: Person, context: ChangeContext) -> Person:
+        return await self._add(person, person.id, context)
+
+    async def update(self, person: Person, context: ChangeContext) -> Person:
+        return await self._update(person, person.id, context)
+
+
+class SqlPublisherRepository(_VersionedRepository[Publisher, PublisherRow]):
+    def __init__(self, session: AsyncSession) -> None:
+        super().__init__(
+            session,
+            entity_type="publisher",
+            row_cls=PublisherRow,
+            to_domain=mappers.publisher_to_domain,
+            to_row=mappers.publisher_to_row,
+        )
+
+    async def get(self, publisher_id: PublisherId) -> Publisher | None:
+        return await self._get(publisher_id)
+
+    async def get_by_domain(self, domain: str) -> Publisher | None:
+        return await self._one(PublisherRow.domain == domain)
+
+    async def add(self, publisher: Publisher, context: ChangeContext) -> Publisher:
+        return await self._add(publisher, publisher.id, context)
+
+    async def update(self, publisher: Publisher, context: ChangeContext) -> Publisher:
+        return await self._update(publisher, publisher.id, context)
+
+
+class SqlSourceRepository(_VersionedRepository[Source, SourceRow]):
+    def __init__(self, session: AsyncSession) -> None:
+        super().__init__(
+            session,
+            entity_type="source",
+            row_cls=SourceRow,
+            to_domain=mappers.source_to_domain,
+            to_row=mappers.source_to_row,
+        )
+
+    async def get(self, source_id: SourceId) -> Source | None:
+        return await self._get(source_id)
+
+    async def get_by_external_id(self, kind: SourceKind, external_id: str) -> Source | None:
+        return await self._one(SourceRow.kind == kind, SourceRow.external_id == external_id)
+
+    async def add(self, source: Source, context: ChangeContext) -> Source:
+        return await self._add(source, source.id, context)
+
+    async def update(self, source: Source, context: ChangeContext) -> Source:
+        return await self._update(source, source.id, context)
+
+
+class SqlStatementRepository(_VersionedRepository[Statement, StatementRow]):
+    def __init__(self, session: AsyncSession) -> None:
+        super().__init__(
+            session,
+            entity_type="statement",
+            row_cls=StatementRow,
+            to_domain=mappers.statement_to_domain,
+            to_row=mappers.statement_to_row,
+        )
+
+    def _numbered(self, entity: Statement, number: int) -> Statement:
+        return replace(entity, current_revision=number)
+
+    def _check_base(self, entity: Statement, current: Statement) -> None:
+        if entity.current_revision != current.current_revision:
+            raise ConflictError(
+                f"statement {entity.id} was changed meanwhile: revision "
+                f"{current.current_revision} is stored, the update starts from "
+                f"{entity.current_revision}"
+            )
+
+    async def get(self, statement_id: StatementId) -> Statement | None:
+        return await self._get(statement_id)
+
+    async def get_public(self, statement_id: StatementId) -> Statement | None:
+        # A direct link also shows unverifiable content, with its label: ADR-0009 hides it from
+        # default search and lists, not from its own page.
+        return await self._one(
+            StatementRow.id == statement_id, StatementRow.visibility == Visibility.PUBLIC
+        )
+
+    async def list_public_for_person(
+        self, person_id: PersonId, *, include_unverifiable: bool = False, limit: int = 50
+    ) -> Sequence[Statement]:
+        query = select(StatementRow).where(
+            StatementRow.person_id == person_id, StatementRow.visibility == Visibility.PUBLIC
+        )
+        if not include_unverifiable:
+            query = query.where(StatementRow.verification_level != VerificationLevel.UNVERIFIABLE)
+        # Same order as the index ix_statement_person_id_spoken_at.
+        query = query.order_by(
+            StatementRow.spoken_at.desc().nulls_last(), StatementRow.id.desc()
+        ).limit(max(1, min(limit, MAX_PAGE_SIZE)))
+        rows = await self._session.scalars(query)
+        return [mappers.statement_to_domain(row) for row in rows]
+
+    async def add(self, statement: Statement, context: ChangeContext) -> Statement:
+        return await self._add(statement, statement.id, context)
+
+    async def update(self, statement: Statement, context: ChangeContext) -> Statement:
+        stored = await self._update(statement, statement.id, context)
+        # The other copies held by passages follow through the composite foreign key; the date
+        # can be NULL, which a foreign key does not propagate, so it is copied here.
+        await self._session.execute(
+            update(PassageRow)
+            .where(
+                PassageRow.statement_id == statement.id,
+                PassageRow.spoken_at.is_distinct_from(stored.spoken_at),
+            )
+            .values(spoken_at=stored.spoken_at)
+        )
+        return stored
+
+
+class SqlContributionRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def get(self, contribution_id: ContributionId) -> Contribution | None:
+        row = await self._session.get(ContributionRow, contribution_id)
+        return None if row is None else mappers.contribution_to_domain(row)
+
+    async def add(self, contribution: Contribution) -> Contribution:
+        self._session.add(mappers.contribution_to_row(contribution))
+        await _flush(self._session)
+        return contribution
+
+    async def update(self, contribution: Contribution) -> Contribution:
+        if await self._session.get(ContributionRow, contribution.id) is None:
+            raise NotFoundError(f"contribution {contribution.id} does not exist")
+        await self._session.merge(mappers.contribution_to_row(contribution))
+        await _flush(self._session)
+        return contribution
+
+
+class SqlUserRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def get(self, user_id: UserId) -> AppUser | None:
+        row = await self._session.get(AppUserRow, user_id)
+        return None if row is None else mappers.app_user_to_domain(row)
+
+    async def get_by_handle(self, handle: str) -> AppUser | None:
+        row = await self._session.scalar(select(AppUserRow).where(AppUserRow.handle == handle))
+        return None if row is None else mappers.app_user_to_domain(row)
+
+    async def add(self, user: AppUser) -> AppUser:
+        self._session.add(mappers.app_user_to_row(user))
+        await _flush(self._session)
+        return user
+
+
+class SqlAuditLog:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def record(
+        self,
+        action: str,
+        *,
+        actor_id: UserId | None = None,
+        target_type: str | None = None,
+        target_id: UUID | None = None,
+        details: Mapping[str, object] | None = None,
+    ) -> None:
+        self._session.add(
+            AuditEventRow(
+                actor_id=actor_id,
+                action=action,
+                target_type=target_type,
+                target_id=target_id,
+                details=dict(details or {}),
+            )
+        )
+        await _flush(self._session)

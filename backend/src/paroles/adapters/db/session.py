@@ -13,10 +13,19 @@ from paroles.settings import Settings
 _CONNECT_TIMEOUT_S = 5
 
 
-def create_engine(settings: Settings) -> AsyncEngine:
-    """Build the async engine. No connection is opened until first use."""
+def create_engine(settings: Settings, *, privileged: bool = False) -> AsyncEngine:
+    """Build the async engine. No connection is opened until first use.
+
+    Args:
+        settings: Application settings.
+        privileged: Connect as the database owner (migrations, admin commands). By
+            default the restricted application role is used when it is configured.
+    """
+    url = settings.database_url
+    if not privileged and settings.app_database_url is not None:
+        url = settings.app_database_url
     return create_async_engine(
-        settings.database_url.get_secret_value(),
+        url.get_secret_value(),
         pool_pre_ping=True,
         connect_args={"connect_timeout": _CONNECT_TIMEOUT_S},
     )

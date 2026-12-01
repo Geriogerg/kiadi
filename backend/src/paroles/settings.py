@@ -27,6 +27,9 @@ class Settings(BaseSettings):
 
     env: Environment = "dev"
     database_url: SecretStr
+    # Optional connection as the restricted `paroles_app` role, used by the API and the
+    # worker. Migrations and admin commands always use `database_url` (the owner).
+    app_database_url: SecretStr | None = None
     log_level: LogLevel = "INFO"
     api_cors_origins: list[str] = []
 

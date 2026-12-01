@@ -1,0 +1,149 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Persistence ports: what the application needs from storage, without saying how.
+
+Writes to versioned entities (person, publisher, source, statement, speaker attribution) always
+carry a ``ChangeContext``: the implementation records a revision in the same transaction.
+"""
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from types import TracebackType
+from typing import Protocol, Self
+from uuid import UUID
+
+from paroles.domain.entities import (
+    AppUser,
+    Contribution,
+    Person,
+    Publisher,
+    Source,
+    Statement,
+)
+from paroles.domain.enums import SourceKind
+from paroles.domain.errors import ChangeContextError
+from paroles.domain.ids import (
+    ContributionId,
+    PersonId,
+    PublisherId,
+    SourceId,
+    StatementId,
+    UserId,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class ChangeContext:
+    """Who changes a versioned entity, and why. Stored with every revision."""
+
+    author_id: UserId
+    reason: str
+    contribution_id: ContributionId | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.author_id, UUID):
+            raise ChangeContextError("a change to a versioned entity needs an author")
+        if not self.reason.strip():
+            raise ChangeContextError("a change to a versioned entity needs a reason")
+
+
+class PersonRepository(Protocol):
+    async def get(self, person_id: PersonId) -> Person | None: ...
+    async def get_by_wikidata_qid(self, qid: str) -> Person | None: ...
+    async def add(self, person: Person, context: ChangeContext) -> Person: ...
+    async def update(self, person: Person, context: ChangeContext) -> Person:
+        """Store the new state; writes a revision only if something changed.
+
+        The last write wins: read the entity inside the same unit of work before changing it.
+        """
+        ...
+
+
+class PublisherRepository(Protocol):
+    async def get(self, publisher_id: PublisherId) -> Publisher | None: ...
+    async def get_by_domain(self, domain: str) -> Publisher | None: ...
+    async def add(self, publisher: Publisher, context: ChangeContext) -> Publisher: ...
+    async def update(self, publisher: Publisher, context: ChangeContext) -> Publisher: ...
+
+
+class SourceRepository(Protocol):
+    async def get(self, source_id: SourceId) -> Source | None: ...
+    async def get_by_external_id(self, kind: SourceKind, external_id: str) -> Source | None: ...
+    async def add(self, source: Source, context: ChangeContext) -> Source: ...
+    async def update(self, source: Source, context: ChangeContext) -> Source: ...
+
+
+class StatementRepository(Protocol):
+    async def get(self, statement_id: StatementId) -> Statement | None:
+        """Internal read: returns the statement whatever its visibility."""
+        ...
+
+    async def get_public(self, statement_id: StatementId) -> Statement | None:
+        """Read for the public: None unless the statement is public."""
+        ...
+
+    async def list_public_for_person(
+        self, person_id: PersonId, *, include_unverifiable: bool = False, limit: int = 50
+    ) -> Sequence[Statement]:
+        """Public statements of a person, most recent first.
+
+        Unverifiable content is left out unless the caller opts in (ADR-0009).
+        """
+        ...
+
+    async def add(self, statement: Statement, context: ChangeContext) -> Statement: ...
+    async def update(self, statement: Statement, context: ChangeContext) -> Statement:
+        """Store the new state and return it with its new ``current_revision``.
+
+        Raises:
+            ConflictError: If the statement changed since the given version was read
+                (its ``current_revision`` is no longer the stored one).
+        """
+        ...
+
+
+class ContributionRepository(Protocol):
+    async def get(self, contribution_id: ContributionId) -> Contribution | None: ...
+    async def add(self, contribution: Contribution) -> Contribution: ...
+    async def update(self, contribution: Contribution) -> Contribution: ...
+
+
+class UserRepository(Protocol):
+    async def get(self, user_id: UserId) -> AppUser | None: ...
+    async def get_by_handle(self, handle: str) -> AppUser | None: ...
+    async def add(self, user: AppUser) -> AppUser: ...
+
+
+class AuditLog(Protocol):
+    async def record(
+        self,
+        action: str,
+        *,
+        actor_id: UserId | None = None,
+        target_type: str | None = None,
+        target_id: UUID | None = None,
+        details: Mapping[str, object] | None = None,
+    ) -> None:
+        """Append one event for a sensitive action. Events are never changed or deleted."""
+        ...
+
+
+class UnitOfWork(Protocol):
+    """One transaction. Nothing is kept unless ``commit`` is called before leaving the block."""
+
+    persons: PersonRepository
+    publishers: PublisherRepository
+    sources: SourceRepository
+    statements: StatementRepository
+    contributions: ContributionRepository
+    users: UserRepository
+    audit: AuditLog
+
+    async def __aenter__(self) -> Self: ...
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None: ...
+    async def commit(self) -> None: ...
+    async def rollback(self) -> None: ...

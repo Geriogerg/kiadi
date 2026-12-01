@@ -1,0 +1,80 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""One database transaction exposing every repository."""
+
+from types import TracebackType
+from typing import Self
+
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from paroles.adapters.db.repositories import (
+    SqlAuditLog,
+    SqlContributionRepository,
+    SqlPersonRepository,
+    SqlPublisherRepository,
+    SqlSourceRepository,
+    SqlStatementRepository,
+    SqlUserRepository,
+)
+from paroles.ports.repositories import (
+    AuditLog,
+    ContributionRepository,
+    PersonRepository,
+    PublisherRepository,
+    SourceRepository,
+    StatementRepository,
+    UserRepository,
+)
+
+
+class SqlUnitOfWork:
+    """``async with uow: ...; await uow.commit()``. Leaving without commit rolls back."""
+
+    persons: PersonRepository
+    publishers: PublisherRepository
+    sources: SourceRepository
+    statements: StatementRepository
+    contributions: ContributionRepository
+    users: UserRepository
+    audit: AuditLog
+
+    def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
+        self._session_factory = session_factory
+        self._session: AsyncSession | None = None
+
+    async def __aenter__(self) -> Self:
+        if self._session is not None:
+            raise RuntimeError("this unit of work is already open: use one instance per task")
+        session = self._session_factory()
+        self._session = session
+        self.persons = SqlPersonRepository(session)
+        self.publishers = SqlPublisherRepository(session)
+        self.sources = SqlSourceRepository(session)
+        self.statements = SqlStatementRepository(session)
+        self.contributions = SqlContributionRepository(session)
+        self.users = SqlUserRepository(session)
+        self.audit = SqlAuditLog(session)
+        return self
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        session = self._active()
+        self._session = None
+        try:
+            await session.rollback()  # no-op after commit; discards anything uncommitted
+        finally:
+            await session.close()
+
+    async def commit(self) -> None:
+        await self._active().commit()
+
+    async def rollback(self) -> None:
+        await self._active().rollback()
+
+    def _active(self) -> AsyncSession:
+        if self._session is None:
+            raise RuntimeError("the unit of work is used outside its 'async with' block")
+        return self._session
