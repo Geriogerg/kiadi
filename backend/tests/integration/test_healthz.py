@@ -1,0 +1,49 @@
+from collections.abc import AsyncIterator, Iterator
+
+import httpx
+import pytest
+from fastapi import FastAPI
+from testcontainers.community.postgres import PostgresContainer
+
+from paroles.api.app import create_app
+from paroles.settings import Settings
+
+pytestmark = pytest.mark.integration
+
+POSTGRES_IMAGE = "pgvector/pgvector:pg18"
+
+
+@pytest.fixture
+def postgres() -> Iterator[PostgresContainer]:
+    with PostgresContainer(POSTGRES_IMAGE, driver="psycopg") as container:
+        yield container
+
+
+@pytest.fixture
+async def app(postgres: PostgresContainer) -> AsyncIterator[FastAPI]:
+    settings = Settings(_env_file=None, env="test", database_url=postgres.get_connection_url())
+    app = create_app(settings)
+    yield app
+    await app.state.engine.dispose()
+
+
+@pytest.fixture
+async def client(app: FastAPI) -> AsyncIterator[httpx.AsyncClient]:
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        yield client
+
+
+async def test_healthz_reports_db_status(
+    postgres: PostgresContainer, client: httpx.AsyncClient
+) -> None:
+    up = await client.get("/healthz")
+
+    assert up.status_code == 200
+    assert up.json() == {"status": "ok", "db": "ok"}
+
+    postgres.get_wrapped_container().stop(timeout=2)  # stopped, not removed: the fixture cleans up
+    down = await client.get("/healthz")
+
+    assert down.status_code == 503
+    assert down.json() == {"status": "degraded", "db": "error"}
