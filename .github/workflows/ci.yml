@@ -19,7 +19,7 @@ jobs:
         working-directory: backend
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.0 # this action publishes no floating major tag
         with:
           enable-cache: true
       - run: uv sync --locked --all-groups
