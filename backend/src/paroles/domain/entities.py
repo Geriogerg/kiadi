@@ -1,0 +1,350 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Core entities as immutable values. Each one checks its invariants when it is built.
+
+Field names follow the data model of docs/03-architecture.md §3.4 and §3.7. Storage-only
+columns (full-text vector, embedding) are left to the database adapter.
+"""
+
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass, field, replace
+from datetime import datetime
+from types import MappingProxyType
+from urllib.parse import urlsplit
+from uuid import UUID
+
+from paroles.domain.contribution import CheckOutcome, ContributionEvent, transition
+from paroles.domain.enums import (
+    CheckKind,
+    CheckResult,
+    ContributionKind,
+    ContributionStatus,
+    DataLayer,
+    OriginKind,
+    PersonKind,
+    PersonStatus,
+    PublisherKind,
+    SourceKind,
+    TrustTier,
+    UserKind,
+    VerificationLevel,
+    Visibility,
+)
+from paroles.domain.errors import InvariantViolationError
+from paroles.domain.ids import (
+    ContributionId,
+    PassageId,
+    PersonId,
+    PublisherId,
+    SourceId,
+    StatementId,
+    UserId,
+    VerificationCheckId,
+)
+
+_BCP47 = re.compile(r"^[a-z]{2,3}(-[A-Za-z0-9]{1,8})*$")
+_WIKIDATA_QID = re.compile(r"^Q[1-9][0-9]*$")
+_COUNTRY_CODE = re.compile(r"^[A-Z]{2}$")
+_DOMAIN_NAME = re.compile(r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$")
+_HANDLE = re.compile(r"^[a-z0-9][a-z0-9_-]{1,30}$")
+_BOT_PREFIX = "bot:"
+
+# Levels that mean "not verified enough to be shown": never public, never searchable.
+_NOT_PUBLISHABLE = frozenset({VerificationLevel.PENDING, VerificationLevel.REJECTED})
+# Contribution kinds that modify an existing record and therefore need a target.
+_KINDS_WITH_TARGET = frozenset(
+    {
+        ContributionKind.CORRECT_STATEMENT,
+        ContributionKind.FIX_ATTRIBUTION,
+        ContributionKind.ADD_CONTEXT,
+    }
+)
+
+
+def _require(condition: object, message: str) -> None:
+    if not condition:
+        raise InvariantViolationError(message)
+
+
+def _require_text(value: str, name: str) -> None:
+    _require(value.strip(), f"{name} must not be empty")
+
+
+def _require_language(value: str, name: str = "language") -> None:
+    _require(_BCP47.fullmatch(value), f"{name} must look like a BCP-47 tag, got {value!r}")
+
+
+def _require_aware(value: datetime | None, name: str) -> None:
+    _require(value is None or value.utcoffset() is not None, f"{name} must be timezone-aware (UTC)")
+
+
+def _require_span(start: int | None, end: int | None, name: str) -> None:
+    """A span is either absent or complete, non-negative and non-empty (start < end)."""
+    if start is None and end is None:
+        return
+    _require(start is not None and end is not None, f"{name}_start and {name}_end go together")
+    if start is not None and end is not None:
+        _require(0 <= start < end, f"{name} span must satisfy 0 <= start < end")
+
+
+def _require_ratio(value: float | None, name: str) -> None:
+    _require(value is None or 0.0 <= value <= 1.0, f"{name} must be between 0 and 1")
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Person:
+    """A public figure. Private individuals are never stored."""
+
+    id: PersonId
+    display_name: str
+    kind: PersonKind
+    layer: DataLayer
+    wikidata_qid: str | None = None
+    status: PersonStatus = PersonStatus.ACTIVE
+    aliases: tuple[str, ...] = ()
+    country_codes: tuple[str, ...] = ()
+    languages: tuple[str, ...] = ()
+    an_actor_ref: str | None = None
+    senat_ref: str | None = None
+    is_in_mvp_scope: bool = False
+    created_by: UserId | None = None
+    public_figure_basis: str | None = None
+
+    def __post_init__(self) -> None:
+        _require_text(self.display_name, "display_name")
+        if self.wikidata_qid is None:
+            _require(
+                self.status is PersonStatus.PROPOSED,
+                "only a proposed person may lack a Wikidata QID",
+            )
+        else:
+            _require(_WIKIDATA_QID.fullmatch(self.wikidata_qid), "wikidata_qid must look like Q42")
+        for code in self.country_codes:
+            _require(_COUNTRY_CODE.fullmatch(code), f"country code must be ISO 3166-1: {code!r}")
+        for language in self.languages:
+            _require_language(language, "languages")
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Publisher:
+    """Who published a source; its trust tier drives the publication decision."""
+
+    id: PublisherId
+    name: str
+    domain: str
+    kind: PublisherKind
+    trust_tier: TrustTier
+    wikidata_qid: str | None = None
+    allowlisted_for_av: bool = False
+
+    def __post_init__(self) -> None:
+        _require_text(self.name, "name")
+        _require(_DOMAIN_NAME.fullmatch(self.domain), "domain must be a lowercase host name")
+        _require(
+            self.wikidata_qid is None or _WIKIDATA_QID.fullmatch(self.wikidata_qid),
+            "wikidata_qid must look like Q42",
+        )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Source:
+    """An original document or recording. A source always has a URL."""
+
+    id: SourceId
+    kind: SourceKind
+    canonical_url: str
+    layer: DataLayer
+    origin: OriginKind
+    publisher_id: PublisherId | None = None
+    external_id: str | None = None
+    title: str | None = None
+    published_at: datetime | None = None
+    language: str = "fr"
+    license: str | None = None
+    content_hash: str | None = None
+    retrieved_at: datetime | None = None
+
+    def __post_init__(self) -> None:
+        url = urlsplit(self.canonical_url)
+        _require(
+            url.scheme in {"http", "https"} and url.hostname,
+            "canonical_url must be an absolute http(s) URL",
+        )
+        _require_language(self.language)
+        _require_aware(self.published_at, "published_at")
+        _require_aware(self.retrieved_at, "retrieved_at")
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Statement:
+    """A continuous intervention of ONE person in ONE source: verbatim words only."""
+
+    id: StatementId
+    source_id: SourceId
+    person_id: PersonId
+    text: str
+    language: str
+    layer: DataLayer
+    verification_level: VerificationLevel
+    visibility: Visibility
+    contribution_id: ContributionId
+    contributor_id: UserId | None = None
+    char_start: int | None = None
+    char_end: int | None = None
+    start_ms: int | None = None
+    end_ms: int | None = None
+    spoken_at: datetime | None = None
+    is_direct_quote: bool = True
+    attribution_confidence: float | None = None
+    current_revision: int = 1
+
+    def __post_init__(self) -> None:
+        _require(self.is_direct_quote, "a statement is always a direct quote, never a paraphrase")
+        _require_text(self.text, "text")
+        _require_language(self.language)
+        _require(
+            self.layer is not DataLayer.COMMUNITY or self.contributor_id is not None,
+            "a community statement must name its contributor",
+        )
+        _require_span(self.char_start, self.char_end, "char")
+        _require_span(self.start_ms, self.end_ms, "ms")
+        _require_aware(self.spoken_at, "spoken_at")
+        _require_ratio(self.attribution_confidence, "attribution_confidence")
+        _require(self.current_revision >= 1, "current_revision starts at 1")
+        _require(
+            self.visibility is not Visibility.PUBLIC
+            or self.verification_level not in _NOT_PUBLISHABLE,
+            "a pending or rejected statement is never public",
+        )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Passage:
+    """The search unit: a few sentences of a statement, with denormalized filter fields."""
+
+    id: PassageId
+    statement_id: StatementId
+    person_id: PersonId
+    ordinal: int
+    text: str
+    language: str
+    layer: DataLayer
+    verification_level: VerificationLevel
+    is_searchable: bool
+    char_start: int | None = None
+    char_end: int | None = None
+    start_ms: int | None = None
+    end_ms: int | None = None
+    prev_passage_id: PassageId | None = None
+    next_passage_id: PassageId | None = None
+    spoken_at: datetime | None = None
+
+    def __post_init__(self) -> None:
+        _require(self.ordinal >= 0, "ordinal must not be negative")
+        _require_text(self.text, "text")
+        _require_language(self.language)
+        _require_span(self.char_start, self.char_end, "char")
+        _require_span(self.start_ms, self.end_ms, "ms")
+        _require_aware(self.spoken_at, "spoken_at")
+        _require(
+            not self.is_searchable or self.verification_level not in _NOT_PUBLISHABLE,
+            "a passage of a pending or rejected statement is never searchable",
+        )
+
+    @property
+    def in_default_search(self) -> bool:
+        """Unverifiable content is searchable only when the user opts in (ADR-0009)."""
+        return self.is_searchable and self.verification_level is not VerificationLevel.UNVERIFIABLE
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Contribution:
+    """The single entry point of every change, from a bot or from a person."""
+
+    id: ContributionId
+    contributor_id: UserId
+    kind: ContributionKind
+    payload: Mapping[str, object]
+    created_at: datetime
+    payload_schema_version: int = 1
+    status: ContributionStatus = ContributionStatus.SUBMITTED
+    target_type: str | None = None
+    target_id: UUID | None = None
+    decided_at: datetime | None = None
+    decision_reason: str | None = None
+
+    def __post_init__(self) -> None:
+        # Detach from the caller's dict so the contribution cannot change after creation.
+        object.__setattr__(self, "payload", MappingProxyType(dict(self.payload)))
+        _require(self.payload_schema_version >= 1, "payload_schema_version starts at 1")
+        _require_aware(self.created_at, "created_at")
+        _require_aware(self.decided_at, "decided_at")
+        _require(
+            (self.target_type is None) == (self.target_id is None),
+            "target_type and target_id go together",
+        )
+        _require(
+            self.kind not in _KINDS_WITH_TARGET or self.target_id is not None,
+            f"a {self.kind.value} contribution needs a target",
+        )
+
+    def apply(self, event: ContributionEvent) -> "Contribution":
+        """Return a copy in the status reached by ``event``.
+
+        Raises:
+            InvalidTransition: If the current status does not accept the event.
+        """
+        return replace(self, status=transition(self.status, event))
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class VerificationCheck:
+    """One automatic check run on a contribution, with the engine that produced it."""
+
+    id: VerificationCheckId
+    contribution_id: ContributionId
+    kind: CheckKind
+    result: CheckResult
+    engine: str
+    engine_version: str
+    created_at: datetime
+    score: float | None = None
+    details: Mapping[str, object] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "details", MappingProxyType(dict(self.details)))
+        _require_text(self.engine, "engine")
+        _require_text(self.engine_version, "engine_version")
+        _require_aware(self.created_at, "created_at")
+        _require_ratio(self.score, "score")
+
+    @property
+    def outcome(self) -> CheckOutcome:
+        """The part of this check that the publication decision needs."""
+        return CheckOutcome(self.kind, self.result)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class AppUser:
+    """An account: a person, an administrator, or an import bot (handle ``bot:<name>``)."""
+
+    id: UserId
+    kind: UserKind
+    handle: str
+    created_at: datetime
+    roles: tuple[str, ...] = ()
+    public_profile: bool = True
+    deleted_at: datetime | None = None
+
+    def __post_init__(self) -> None:
+        is_bot = self.kind is UserKind.BOT
+        _require(
+            self.handle.startswith(_BOT_PREFIX) == is_bot,
+            "the 'bot:' handle prefix is reserved for bots, and required for them",
+        )
+        _require(
+            _HANDLE.fullmatch(self.handle.removeprefix(_BOT_PREFIX)),
+            "handle must be 2 to 31 characters among a-z, 0-9, '_' and '-'",
+        )
+        _require_aware(self.created_at, "created_at")
+        _require_aware(self.deleted_at, "deleted_at")

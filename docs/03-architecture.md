@@ -275,7 +275,9 @@ statement 🕓 (                           -- « prise de parole » : interventi
   attribution_confidence real,
   verification_level verification_level NOT NULL, -- official | auto_verified | human_verified | pending | rejected
   visibility visibility NOT NULL,         -- public | hidden_pending | hidden_moderated | removed_legal
-  contribution_id FK contribution,        -- d'où elle vient (y compris l'import par robot)
+  contribution_id FK contribution NOT NULL,  -- d'où elle vient (y compris l'import par robot)
+  contributor_id FK app_user,             -- dénormalisé depuis la contribution ; obligatoire si layer = community
+                                          -- (« Ajoutée par @pseudo », retrait en masse des contributions d'un compte)
   current_revision int NOT NULL DEFAULT 1
 )
 context_turn (                            -- tours d'autres locuteurs (questions, interruptions) qui donnent le contexte
@@ -339,6 +341,7 @@ verification_check (
   id uuid PK, contribution_id FK,
   kind check_kind,                        -- url_reachable | text_match | asr_match | archive_created
                                           -- | duplicate | publisher_allowlist | speaker_identity | schema_valid
+                                          -- | public_figure (échoue pour une personne privée)
   result check_result,                    -- pass | fail | needs_review | error
   score real, details jsonb, engine text, engine_version text, created_at
 )
@@ -369,7 +372,8 @@ reputation (user_id PK FK, contributor_score real, rater_helpfulness real, privi
 report (                                  -- notification de contenu (DSA art. 16) ou signalement simple
   id uuid PK, target_type text, target_id uuid,
   category report_category,               -- defamation | wrong_attribution | out_of_context | not_a_quote
-                                          -- | privacy | copyright | other_illegal | other
+                                          -- | privacy | private_person | fake_or_deepfake | copyright
+                                          -- | other_illegal | other
   explanation text NOT NULL,
   reporter_name text, reporter_email_encrypted bytea,   -- requis pour certaines catégories (DSA art. 16.2)
   good_faith_declared boolean,
@@ -442,9 +446,9 @@ Conventions : pagination par curseur, erreurs au format `application/problem+jso
 stateDiagram-v2
     [*] --> submitted
     submitted --> auto_checking
-    auto_checking --> auto_rejected: échec bloquant (pas de source, texte absent…)
-    auto_checking --> published: trust_tier=official ET toutes les vérifications passent
-    auto_checking --> awaiting_review: sinon
+    auto_checking --> auto_rejected: refus (pas d'URL, fichier téléversé, personne privée, doublon)
+    auto_checking --> published: selon la matrice de l'ADR-0009
+    auto_checking --> awaiting_review: contradiction, doute ou cas non prévu
     awaiting_review --> published: décision humaine (V2) / algorithme de pont (V3)
     awaiting_review --> rejected
     published --> under_dispute: signalement recevable
@@ -455,6 +459,11 @@ stateDiagram-v2
     rejected --> [*]
 ```
 
+   Implémentation : `domain/contribution.py`. `transition(statut, événement)` applique le diagramme (événements `start_auto_checks`, `withdraw`, `auto_reject`, `auto_publish`, `send_to_review`, `approve`, `reject`, `dispute`, `dismiss_dispute`, `hide`) et lève `InvalidTransition` sinon. `decide_publication(layer, trust_tier, vérifications)` applique la matrice de l'ADR-0009 et renvoie le statut, le niveau de vérification et la visibilité. Règles, la première qui s'applique l'emporte :
+   1. `schema_valid`, `public_figure` ou `duplicate` en échec → refusée ;
+   2. `text_match`, `asr_match` ou `speaker_identity` en échec (contradiction), une vérification qui demande une revue, ou `schema_valid` non réussie → file de revue, jamais publiée ;
+   3. couche collectée : source `official` et toutes les vérifications réussies → publiée au niveau `official` ; sinon file de revue (par exemple un podcast, dont l'attribution est validée par une personne) ;
+   4. couche communautaire : citation trouvée, archive créée et éditeur connu (`trust_tier` ≠ `unverified`) → `auto_verified` ; citation trouvée sinon → `quote_found_unrated_source` ; citation non vérifiable → `unverifiable`, publiée avec `visibility = public` et écartée de la recherche par défaut par son niveau de vérification.
 3. **Les vérifications sont des plugins** (`ports.VerificationCheck`) : la V2 ajoute `text_match` et `asr_match` sans modifier le flux.
 4. **Les tables `app_user`, `review_vote`, `reputation`, `report`, `right_of_reply` et `revision` existent dès le MVP** (migrations initiales). La V2/V3 ajoute des routes et de l'interface, pas un nouveau schéma.
 5. **Le niveau de confiance et la visibilité sont des champs de premier ordre** de `statement`, déjà filtrés par toutes les requêtes de lecture du MVP (`is_searchable`). Ajouter des contributions « en attente » ne change aucune requête.

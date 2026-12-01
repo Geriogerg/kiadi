@@ -1,0 +1,424 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+from dataclasses import FrozenInstanceError
+from datetime import UTC, datetime
+from typing import Any
+
+import pytest
+
+from paroles.domain.contribution import CheckOutcome, ContributionEvent
+from paroles.domain.entities import (
+    AppUser,
+    Contribution,
+    Passage,
+    Person,
+    Publisher,
+    Source,
+    Statement,
+    VerificationCheck,
+)
+from paroles.domain.enums import (
+    CheckKind,
+    CheckResult,
+    ContributionKind,
+    ContributionStatus,
+    DataLayer,
+    OriginKind,
+    PersonKind,
+    PersonStatus,
+    PublisherKind,
+    SourceKind,
+    TrustTier,
+    UserKind,
+    VerificationLevel,
+    Visibility,
+)
+from paroles.domain.errors import DomainError, InvalidTransition, InvariantViolationError
+from paroles.domain.ids import uuid7
+
+NOW = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
+NAIVE = datetime(2026, 12, 1, 12, 0)  # noqa: DTZ001 (naive on purpose)
+
+
+# Synthetic data only: no real person, publisher or quote.
+def person(**overrides: Any) -> Person:
+    values: dict[str, Any] = {
+        "id": uuid7(),
+        "display_name": "Personne Exemple",
+        "kind": PersonKind.POLITICIAN,
+        "layer": DataLayer.CURATED,
+        "wikidata_qid": "Q1234567",
+        "country_codes": ("FR",),
+        "languages": ("fr",),
+    }
+    return Person(**(values | overrides))
+
+
+def publisher(**overrides: Any) -> Publisher:
+    values: dict[str, Any] = {
+        "id": uuid7(),
+        "name": "Éditeur Exemple",
+        "domain": "exemple.example",
+        "kind": PublisherKind.MEDIA,
+        "trust_tier": TrustTier.IDENTIFIED_MEDIA,
+    }
+    return Publisher(**(values | overrides))
+
+
+def source(**overrides: Any) -> Source:
+    values: dict[str, Any] = {
+        "id": uuid7(),
+        "kind": SourceKind.SPEECH_TEXT,
+        "canonical_url": "https://exemple.example/discours/1",
+        "layer": DataLayer.CURATED,
+        "origin": OriginKind.BULK_IMPORT,
+        "published_at": NOW,
+    }
+    return Source(**(values | overrides))
+
+
+def statement(**overrides: Any) -> Statement:
+    values: dict[str, Any] = {
+        "id": uuid7(),
+        "source_id": uuid7(),
+        "person_id": uuid7(),
+        "text": "Texte d'exemple, entièrement synthétique.",
+        "language": "fr",
+        "layer": DataLayer.CURATED,
+        "verification_level": VerificationLevel.OFFICIAL,
+        "visibility": Visibility.PUBLIC,
+        "contribution_id": uuid7(),
+    }
+    return Statement(**(values | overrides))
+
+
+def passage(**overrides: Any) -> Passage:
+    values: dict[str, Any] = {
+        "id": uuid7(),
+        "statement_id": uuid7(),
+        "person_id": uuid7(),
+        "ordinal": 0,
+        "text": "Texte d'exemple.",
+        "language": "fr",
+        "layer": DataLayer.CURATED,
+        "verification_level": VerificationLevel.OFFICIAL,
+        "is_searchable": True,
+    }
+    return Passage(**(values | overrides))
+
+
+def contribution(**overrides: Any) -> Contribution:
+    values: dict[str, Any] = {
+        "id": uuid7(),
+        "contributor_id": uuid7(),
+        "kind": ContributionKind.ADD_STATEMENT,
+        "payload": {"source_url": "https://exemple.example/discours/1"},
+        "created_at": NOW,
+    }
+    return Contribution(**(values | overrides))
+
+
+def check(**overrides: Any) -> VerificationCheck:
+    values: dict[str, Any] = {
+        "id": uuid7(),
+        "contribution_id": uuid7(),
+        "kind": CheckKind.TEXT_MATCH,
+        "result": CheckResult.PASS,
+        "engine": "fuzzy-match",
+        "engine_version": "1",
+        "created_at": NOW,
+    }
+    return VerificationCheck(**(values | overrides))
+
+
+def user(**overrides: Any) -> AppUser:
+    values: dict[str, Any] = {
+        "id": uuid7(),
+        "kind": UserKind.HUMAN,
+        "handle": "exemple_42",
+        "created_at": NOW,
+    }
+    return AppUser(**(values | overrides))
+
+
+FACTORIES = [person, publisher, source, statement, passage, contribution, check, user]
+
+
+@pytest.mark.parametrize("factory", FACTORIES, ids=lambda f: f.__name__)
+def test_valid_entities_are_built_and_immutable(factory: Any) -> None:
+    entity = factory()
+
+    with pytest.raises(FrozenInstanceError):
+        entity.id = uuid7()
+    assert not hasattr(entity, "__dict__")  # slotted
+
+
+def test_invariant_errors_are_domain_errors() -> None:
+    assert issubclass(InvariantViolationError, DomainError)
+
+
+# --- Statement -------------------------------------------------------------------------------
+
+
+def test_statement_is_always_a_direct_quote() -> None:
+    assert statement().is_direct_quote is True
+    with pytest.raises(InvariantViolationError, match="direct quote"):
+        statement(is_direct_quote=False)
+
+
+@pytest.mark.parametrize("language", ["fr", "en", "de", "fr-FR", "pt-BR", "zh-Hant", "oc"])
+def test_statement_accepts_bcp47_looking_languages(language: str) -> None:
+    assert statement(language=language).language == language
+
+
+@pytest.mark.parametrize("language", ["", "FR", "français", "f", "fr_FR", "fr-", "fr FR"])
+def test_statement_rejects_other_language_values(language: str) -> None:
+    with pytest.raises(InvariantViolationError, match="BCP-47"):
+        statement(language=language)
+
+
+def test_community_statement_must_name_its_contributor() -> None:
+    with pytest.raises(InvariantViolationError, match="contributor"):
+        statement(layer=DataLayer.COMMUNITY)
+
+    contributor_id = uuid7()
+    built = statement(layer=DataLayer.COMMUNITY, contributor_id=contributor_id)
+    assert built.contributor_id == contributor_id
+
+
+def test_audio_video_span_needs_start_before_end() -> None:
+    assert statement(start_ms=0, end_ms=1500).end_ms == 1500
+    for start_ms, end_ms in [(1500, 1500), (2000, 1500), (-1, 10)]:
+        with pytest.raises(InvariantViolationError, match="start < end"):
+            statement(start_ms=start_ms, end_ms=end_ms)
+
+
+@pytest.mark.parametrize("span", [{"start_ms": 10}, {"end_ms": 10}, {"char_start": 3}])
+def test_span_bounds_go_together(span: dict[str, int]) -> None:
+    with pytest.raises(InvariantViolationError, match="go together"):
+        statement(**span)
+
+
+def test_text_span_needs_start_before_end() -> None:
+    assert statement(char_start=0, char_end=12).char_end == 12
+    with pytest.raises(InvariantViolationError, match="start < end"):
+        statement(char_start=12, char_end=3)
+
+
+@pytest.mark.parametrize("level", [VerificationLevel.PENDING, VerificationLevel.REJECTED])
+def test_pending_or_rejected_statement_is_never_public(level: VerificationLevel) -> None:
+    with pytest.raises(InvariantViolationError, match="never public"):
+        statement(verification_level=level, visibility=Visibility.PUBLIC)
+
+    hidden = statement(verification_level=level, visibility=Visibility.HIDDEN_PENDING)
+    assert hidden.visibility is Visibility.HIDDEN_PENDING
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"text": "   "}, "text must not be empty"),
+        ({"spoken_at": NAIVE}, "timezone-aware"),
+        ({"attribution_confidence": 1.2}, "between 0 and 1"),
+        ({"current_revision": 0}, "starts at 1"),
+    ],
+)
+def test_statement_other_invariants(overrides: dict[str, Any], message: str) -> None:
+    with pytest.raises(InvariantViolationError, match=message):
+        statement(**overrides)
+
+
+# --- Passage ---------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("level", [VerificationLevel.PENDING, VerificationLevel.REJECTED])
+def test_passage_of_pending_or_rejected_statement_is_not_searchable(
+    level: VerificationLevel,
+) -> None:
+    with pytest.raises(InvariantViolationError, match="never searchable"):
+        passage(verification_level=level)
+    assert passage(verification_level=level, is_searchable=False).is_searchable is False
+
+
+def test_unverifiable_passage_is_out_of_default_search_only() -> None:
+    unverifiable = passage(
+        verification_level=VerificationLevel.UNVERIFIABLE, layer=DataLayer.COMMUNITY
+    )
+
+    assert unverifiable.is_searchable is True
+    assert unverifiable.in_default_search is False
+    assert passage().in_default_search is True
+    assert passage(is_searchable=False).in_default_search is False
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"ordinal": -1}, "ordinal"),
+        ({"text": ""}, "text must not be empty"),
+        ({"language": "FR"}, "BCP-47"),
+        ({"start_ms": 5, "end_ms": 5}, "start < end"),
+    ],
+)
+def test_passage_other_invariants(overrides: dict[str, Any], message: str) -> None:
+    with pytest.raises(InvariantViolationError, match=message):
+        passage(**overrides)
+
+
+# --- Person, Publisher, Source ---------------------------------------------------------------
+
+
+def test_only_a_proposed_person_may_lack_a_wikidata_qid() -> None:
+    with pytest.raises(InvariantViolationError, match="proposed"):
+        person(wikidata_qid=None)
+
+    proposed = person(wikidata_qid=None, status=PersonStatus.PROPOSED, layer=DataLayer.COMMUNITY)
+    assert proposed.wikidata_qid is None
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"wikidata_qid": "1234"}, "Q42"),
+        ({"wikidata_qid": "Q0"}, "Q42"),
+        ({"display_name": " "}, "display_name"),
+        ({"country_codes": ("fr",)}, "ISO 3166-1"),
+        ({"country_codes": ("FRA",)}, "ISO 3166-1"),
+        ({"languages": ("French",)}, "BCP-47"),
+    ],
+)
+def test_person_invariants(overrides: dict[str, Any], message: str) -> None:
+    with pytest.raises(InvariantViolationError, match=message):
+        person(**overrides)
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"name": ""}, "name must not be empty"),
+        ({"domain": "Exemple.example"}, "host name"),
+        ({"domain": "https://exemple.example"}, "host name"),
+        ({"domain": "localhost"}, "host name"),
+        ({"wikidata_qid": "42"}, "Q42"),
+    ],
+)
+def test_publisher_invariants(overrides: dict[str, Any], message: str) -> None:
+    with pytest.raises(InvariantViolationError, match=message):
+        publisher(**overrides)
+
+
+@pytest.mark.parametrize(
+    "url", ["", "exemple.example/page", "ftp://exemple.example/x", "file:///c/x.mp3", "https://"]
+)
+def test_source_needs_an_absolute_http_url(url: str) -> None:
+    with pytest.raises(InvariantViolationError, match="http"):
+        source(canonical_url=url)
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"language": "FR"}, "BCP-47"),
+        ({"published_at": NAIVE}, "timezone-aware"),
+        ({"retrieved_at": NAIVE}, "timezone-aware"),
+    ],
+)
+def test_source_other_invariants(overrides: dict[str, Any], message: str) -> None:
+    with pytest.raises(InvariantViolationError, match=message):
+        source(**overrides)
+
+
+# --- Contribution, VerificationCheck, AppUser ------------------------------------------------
+
+
+def test_contribution_starts_submitted_and_follows_the_state_machine() -> None:
+    submitted = contribution()
+    checking = submitted.apply(ContributionEvent.START_AUTO_CHECKS)
+    published = checking.apply(ContributionEvent.AUTO_PUBLISH)
+
+    assert submitted.status is ContributionStatus.SUBMITTED  # the original is untouched
+    assert checking.status is ContributionStatus.AUTO_CHECKING
+    assert published.status is ContributionStatus.PUBLISHED
+    assert published.id == submitted.id
+    with pytest.raises(InvalidTransition):
+        submitted.apply(ContributionEvent.AUTO_PUBLISH)
+
+
+def test_contribution_payload_cannot_change_after_creation() -> None:
+    original = {"source_url": "https://exemple.example/discours/1"}
+    built = contribution(payload=original)
+    original["source_url"] = "https://autre.example/"
+
+    assert built.payload["source_url"] == "https://exemple.example/discours/1"
+    with pytest.raises(TypeError):
+        built.payload["extra"] = 1  # type: ignore[index]
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [
+        ContributionKind.CORRECT_STATEMENT,
+        ContributionKind.FIX_ATTRIBUTION,
+        ContributionKind.ADD_CONTEXT,
+    ],
+)
+def test_contributions_that_modify_a_record_need_a_target(kind: ContributionKind) -> None:
+    with pytest.raises(InvariantViolationError, match="needs a target"):
+        contribution(kind=kind)
+    assert contribution(kind=kind, target_type="statement", target_id=uuid7()).kind is kind
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"target_type": "statement"}, "go together"),
+        ({"target_id": uuid7()}, "go together"),
+        ({"payload_schema_version": 0}, "starts at 1"),
+        ({"created_at": NAIVE}, "timezone-aware"),
+        ({"decided_at": NAIVE}, "timezone-aware"),
+    ],
+)
+def test_contribution_other_invariants(overrides: dict[str, Any], message: str) -> None:
+    with pytest.raises(InvariantViolationError, match=message):
+        contribution(**overrides)
+
+
+def test_verification_check_exposes_its_outcome_and_freezes_details() -> None:
+    built = check(score=0.97, details={"matched_chars": 120})
+
+    assert built.outcome == CheckOutcome(CheckKind.TEXT_MATCH, CheckResult.PASS)
+    with pytest.raises(TypeError):
+        built.details["matched_chars"] = 0  # type: ignore[index]
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"engine": ""}, "engine must not be empty"),
+        ({"engine_version": " "}, "engine_version"),
+        ({"score": -0.1}, "between 0 and 1"),
+        ({"created_at": NAIVE}, "timezone-aware"),
+    ],
+)
+def test_verification_check_invariants(overrides: dict[str, Any], message: str) -> None:
+    with pytest.raises(InvariantViolationError, match=message):
+        check(**overrides)
+
+
+def test_bot_handles_carry_the_bot_prefix() -> None:
+    assert user(kind=UserKind.BOT, handle="bot:vie-publique").handle == "bot:vie-publique"
+    with pytest.raises(InvariantViolationError, match="reserved for bots"):
+        user(kind=UserKind.BOT, handle="vie-publique")
+    with pytest.raises(InvariantViolationError, match="reserved for bots"):
+        user(kind=UserKind.HUMAN, handle="bot:imposteur")
+
+
+@pytest.mark.parametrize("handle", ["a", "Majuscule", "avec espace", "@arobase", "x" * 40, ""])
+def test_user_handle_format(handle: str) -> None:
+    with pytest.raises(InvariantViolationError, match="handle"):
+        user(handle=handle)
+
+
+@pytest.mark.parametrize("field_name", ["created_at", "deleted_at"])
+def test_user_timestamps_are_timezone_aware(field_name: str) -> None:
+    with pytest.raises(InvariantViolationError, match="timezone-aware"):
+        user(**{field_name: NAIVE})

@@ -1,0 +1,205 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Controlled vocabularies of the data model (docs/03-architecture.md §3.4 and §3.7).
+
+Values are stored as text with a CHECK constraint generated from these enums.
+"""
+
+from enum import StrEnum
+
+
+class DataLayer(StrEnum):
+    """Who brought the data in: the platform's bulk imports, or user contributions (ADR-0009)."""
+
+    CURATED = "curated"
+    COMMUNITY = "community"
+
+
+class PersonKind(StrEnum):
+    POLITICIAN = "politician"
+    SCIENTIST = "scientist"
+    INTELLECTUAL = "intellectual"
+    OTHER = "other"
+
+
+class PersonStatus(StrEnum):
+    ACTIVE = "active"
+    PROPOSED = "proposed"  # no Wikidata QID yet, waiting for review
+    REJECTED = "rejected"
+
+
+class PublisherKind(StrEnum):
+    OFFICIAL = "official"
+    PARLIAMENT = "parliament"
+    MEDIA = "media"
+    PODCAST = "podcast"
+    SOCIAL_PLATFORM = "social_platform"
+    OTHER = "other"
+
+
+class TrustTier(StrEnum):
+    OFFICIAL = "official"
+    IDENTIFIED_MEDIA = "identified_media"
+    UNVERIFIED = "unverified"
+
+
+class SourceKind(StrEnum):
+    SPEECH_TEXT = "speech_text"
+    PARLIAMENT_RECORD = "parliament_record"
+    AUDIO = "audio"
+    VIDEO = "video"
+    PRESS_ARTICLE = "press_article"
+    SOCIAL_POST = "social_post"
+
+
+class OriginKind(StrEnum):
+    BULK_IMPORT = "bulk_import"
+    CONTRIBUTION = "contribution"
+
+
+class ArchiveProvider(StrEnum):
+    WAYBACK = "wayback"
+    INTERNAL_SNAPSHOT = "internal_snapshot"
+
+
+class ArchiveStatus(StrEnum):
+    PENDING = "pending"
+    OK = "ok"
+    FAILED = "failed"
+
+
+class SpeakerRole(StrEnum):
+    SUBJECT = "subject"
+    INTERVIEWER = "interviewer"
+    OTHER_GUEST = "other_guest"
+    UNKNOWN = "unknown"
+
+
+class AttributionMethod(StrEnum):
+    TEXT_CUES = "text_cues"
+    VOICEPRINT = "voiceprint"
+    METADATA = "metadata"
+    MANUAL = "manual"
+
+
+class AttributionStatus(StrEnum):
+    PROPOSED = "proposed"
+    VALIDATED = "validated"
+    REJECTED = "rejected"
+
+
+class VerificationLevel(StrEnum):
+    """How a statement was checked against its source. Shown as a label, never as a verdict."""
+
+    OFFICIAL = "official"
+    AUTO_VERIFIED = "auto_verified"
+    QUOTE_FOUND_UNRATED_SOURCE = "quote_found_unrated_source"
+    UNVERIFIABLE = "unverifiable"
+    HUMAN_VERIFIED = "human_verified"
+    PENDING = "pending"
+    REJECTED = "rejected"
+
+
+class Visibility(StrEnum):
+    PUBLIC = "public"
+    HIDDEN_PENDING = "hidden_pending"
+    HIDDEN_MODERATED = "hidden_moderated"
+    REMOVED_LEGAL = "removed_legal"
+
+
+class StanceLabel(StrEnum):
+    """Relation between one passage and the user's hypothesis; never a claim about the person."""
+
+    SUPPORTS = "supports"
+    CONTRADICTS = "contradicts"
+    NUANCED = "nuanced"
+    OFF_TOPIC = "off_topic"
+
+
+class StanceFlag(StrEnum):
+    REPORTED_SPEECH = "reported_speech"
+    IRONY_SUSPECTED = "irony_suspected"
+    CONDITIONAL = "conditional"
+    QUESTION = "question"
+    NEGATION_SCOPE = "negation_scope"
+
+
+class ContributionKind(StrEnum):
+    ADD_PERSON = "add_person"
+    ADD_SOURCE = "add_source"
+    ADD_STATEMENT = "add_statement"
+    CORRECT_STATEMENT = "correct_statement"
+    FIX_ATTRIBUTION = "fix_attribution"
+    ADD_CONTEXT = "add_context"
+
+
+class ContributionStatus(StrEnum):
+    SUBMITTED = "submitted"
+    AUTO_CHECKING = "auto_checking"
+    AUTO_REJECTED = "auto_rejected"
+    AWAITING_REVIEW = "awaiting_review"
+    PUBLISHED = "published"
+    REJECTED = "rejected"
+    UNDER_DISPUTE = "under_dispute"
+    HIDDEN_MODERATED = "hidden_moderated"
+    WITHDRAWN = "withdrawn"
+
+
+class CheckKind(StrEnum):
+    SCHEMA_VALID = "schema_valid"
+    URL_REACHABLE = "url_reachable"
+    TEXT_MATCH = "text_match"
+    ASR_MATCH = "asr_match"
+    ARCHIVE_CREATED = "archive_created"
+    DUPLICATE = "duplicate"
+    PUBLISHER_ALLOWLIST = "publisher_allowlist"
+    SPEAKER_IDENTITY = "speaker_identity"
+    PUBLIC_FIGURE = "public_figure"  # fails for a private individual (ADR-0009: rejected)
+
+
+class CheckResult(StrEnum):
+    PASS = "pass"  # noqa: S105 (a check result, not a password)
+    FAIL = "fail"
+    NEEDS_REVIEW = "needs_review"
+    ERROR = "error"
+
+
+class UserKind(StrEnum):
+    HUMAN = "human"
+    BOT = "bot"
+    ADMIN = "admin"
+
+
+class ReportCategory(StrEnum):
+    DEFAMATION = "defamation"
+    WRONG_ATTRIBUTION = "wrong_attribution"
+    OUT_OF_CONTEXT = "out_of_context"
+    NOT_A_QUOTE = "not_a_quote"
+    PRIVACY = "privacy"
+    PRIVATE_PERSON = "private_person"
+    FAKE_OR_DEEPFAKE = "fake_or_deepfake"
+    COPYRIGHT = "copyright"
+    OTHER_ILLEGAL = "other_illegal"
+    OTHER = "other"
+
+
+class ReportStatus(StrEnum):
+    RECEIVED = "received"
+    ACKNOWLEDGED = "acknowledged"
+    IN_REVIEW = "in_review"
+    ACTIONED = "actioned"
+    REJECTED = "rejected"
+
+
+class ModerationActionKind(StrEnum):
+    HIDE = "hide"
+    RESTORE = "restore"
+    REMOVE_LEGAL = "remove_legal"
+    RELABEL = "relabel"
+    CORRECT_ATTRIBUTION = "correct_attribution"
+
+
+class ReplyStatus(StrEnum):
+    RECEIVED = "received"
+    VERIFIED = "verified"
+    PUBLISHED = "published"
+    REFUSED = "refused"
