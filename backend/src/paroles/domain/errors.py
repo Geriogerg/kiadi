@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Domain exceptions. Adapters translate third-party errors into these."""
 
+from collections.abc import Sequence
+from dataclasses import dataclass
 from enum import Enum
 
 
@@ -31,3 +33,24 @@ class NotFoundError(DomainError):
 
 class ConflictError(DomainError):
     """The write contradicts what is already stored (duplicate key, broken reference)."""
+
+
+@dataclass(frozen=True, slots=True)
+class RegistryIssue:
+    """One problem in a registry file: where it is and what is wrong."""
+
+    file: str
+    message: str
+    entry: str | None = None
+    field: str | None = None
+
+    def __str__(self) -> str:
+        return ": ".join(part for part in (self.file, self.entry, self.field, self.message) if part)
+
+
+class RegistryError(DomainError):
+    """A registry file is missing, unreadable or holds invalid entries."""
+
+    def __init__(self, issues: Sequence[RegistryIssue]) -> None:
+        super().__init__("\n".join(str(issue) for issue in issues))
+        self.issues = tuple(issues)

@@ -13,12 +13,14 @@ from paroles import eventloop
 from paroles.adapters.db.session import create_engine, create_session_factory
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.application.seed import seed_bot_users
+from paroles.cli.registry import registry_app
 from paroles.logging import configure_logging
 from paroles.settings import get_settings
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
 admin_app = typer.Typer(no_args_is_help=True, help="Administration commands.")
 app.add_typer(admin_app, name="admin")
+app.add_typer(registry_app, name="registry")
 
 
 @app.callback()

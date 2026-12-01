@@ -172,15 +172,16 @@ Ask schema-reviewer. Tick S01. Commit, push, PR.
 
 ## Session 0.8: registry (S02, part 1)
 
-Before: fill `data/registry/persons.yaml` with ~5 people (template already in the file).
+Before: fill `data/registry/persons.yaml` with ~5 people, at least one per partisan family (template already in the file).
 
 ```
 Phase 0, sub-step 0.8 (roadmap S02 part 1). New branch phase0/registry. Plan first.
-- Pydantic schemas for data/registry/persons.yaml (qid ^Q\d+$, display_name, family enum, in_mvp_scope, country_codes default ["FR"],
+- Pydantic schemas for data/registry/persons.yaml (qid ^Q[1-9]\d*$, display_name, family enum, in_mvp_scope, country_codes default ["FR"],
   overrides{aliases, affiliations}) and data/registry/publishers.yaml (domain, name, kind, trust_tier, allowlisted_for_av, license).
   Loader with clear errors (file + entry + field).
 - publishers.yaml already lists vie-publique.fr and assemblee-nationale.fr — validate them.
-- test_balance_grid: fails if a family has fewer than N persons; N from settings (default 4, set 1 for now with a TODO).
+- test_balance_grid: fails if a partisan family has fewer than N persons (non_partisan has no minimum); N from settings
+  (target 4, set to 1 for now with a TODO).
 - `paroles registry validate` CLI.
 Done when: validate passes on my file, tests green. Commit.
 ```

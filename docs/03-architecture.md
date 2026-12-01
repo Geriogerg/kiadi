@@ -67,7 +67,7 @@ paroles/
 ├── adapters/      # Implémentations concrètes des ports
 │   ├── db/        #   SQLAlchemy (modèles ORM, dépôts), requêtes de recherche hybride
 │   ├── ml/        #   voxtral.py, whisperx.py, qwen3_embedder.py, bge_reranker.py, mistral_stance.py, nli_stance.py
-│   ├── sources/   #   vie_publique.py, assemblee_nationale.py, rss_podcast.py, wikidata.py
+│   ├── sources/   #   vie_publique.py, assemblee_nationale.py, rss_podcast.py, wikidata.py, registry_files.py (lecture de data/registry)
 │   ├── archive/   #   wayback.py, internal_snapshot.py
 │   └── queue/     #   procrastinate_queue.py
 ├── pipelines/     # Étapes idempotentes : fetch → parse → segment → attribute → embed → index → classify_topics

@@ -100,8 +100,9 @@ Plan first, then implement in small commits. Update docs/03-architecture.md if y
 - **Objectif** : 30 personnalités chargées avec leurs QID, alias, affiliations datées et identifiants AN.
 - **Prérequis** : S01 ; **toi** : établir `persons.yaml` (liste et grille d'équilibre) avant la session.
 - **Tâches** : schéma Pydantic de `persons.yaml` ; adaptateur Wikidata (SPARQL, avec cache disque) : libellés, alias, partis P102 avec qualificatifs de début et de fin, fonctions P39, identifiant AN (⚠️ vérifier la propriété Wikidata de l'identifiant de député AN) ; commande `paroles registry sync` idempotente ; test de la grille d'équilibre (nombre de personnes par famille ≥ seuil).
-- **Fichiers** : `data/registry/persons.yaml`, `adapters/sources/wikidata.py`, `application/registry.py`, `cli/registry.py`.
-- **Critères d'acceptation** : `paroles registry sync` crée 30 `person` ; relancé, il crée 0 doublon et une révision seulement en cas de changement ; chaque personne a au moins une affiliation datée ; `test_balance_grid` échoue si une famille a moins de 4 personnes.
+- **Fichiers** : `data/registry/persons.yaml`, `domain/registry.py` (schémas et règle d'équilibre), `adapters/sources/registry_files.py` (lecture des YAML), `adapters/sources/wikidata.py`, `application/registry.py`, `cli/registry.py`.
+- **Fait (session 0.8)** : schémas de `persons.yaml` et `publishers.yaml`, chargement avec erreurs localisées (fichier, entrée, champ), `paroles registry validate`, `test_balance_grid`. Reste : import Wikidata et `registry sync` (session 0.9).
+- **Critères d'acceptation** : `paroles registry sync` crée 30 `person` ; relancé, il crée 0 doublon et une révision seulement en cas de changement ; chaque personne a au moins une affiliation datée ; `test_balance_grid` échoue si une famille partisane a moins de 4 personnes (seuil `PAROLES_REGISTRY_MIN_PERSONS_PER_FAMILY`, provisoirement à 1 tant que la liste est incomplète ; les profils non partisans n'ont pas de minimum).
 - **Tests** : parseur SPARQL sur une réponse JSON enregistrée (fixture), idempotence (intégration), grille d'équilibre.
 - **Risques** : Wikidata incomplet sur les dates de parti → complément manuel dans le YAML (champ `overrides`).
 - **Durée** : 4 h.

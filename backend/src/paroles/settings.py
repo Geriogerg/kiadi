@@ -2,9 +2,10 @@
 """Application configuration, the only place where environment variables are read."""
 
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 Environment = Literal["dev", "test", "prod"]
@@ -32,6 +33,10 @@ class Settings(BaseSettings):
     app_database_url: SecretStr | None = None
     log_level: LogLevel = "INFO"
     api_cors_origins: list[str] = []
+    # Folder of persons.yaml and publishers.yaml, relative to the current directory (backend/).
+    registry_dir: Path = Path("../data/registry")
+    # TODO(S02): raise to 4 once the registry holds its ~30 persons (docs/01-hypotheses.md).
+    registry_min_persons_per_family: int = Field(default=1, ge=0)
 
 
 @lru_cache(maxsize=1)
