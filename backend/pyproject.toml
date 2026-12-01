@@ -1,0 +1,105 @@
+[project]
+name = "paroles"
+version = "0.1.0"
+description = "Index of sourced public statements; test a hypothesis against verbatim quotes, side by side."
+license = "AGPL-3.0-or-later"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "fastapi>=0.165.0",
+    "psycopg[binary,pool]>=3.3.9",
+    "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.3",
+    "sqlalchemy[asyncio]>=2.1.9",
+    "structlog>=26.1.0",
+    "typer>=0.29.3",
+    "uvicorn[standard]>=0.55.0",
+]
+
+[project.scripts]
+paroles = "paroles.cli.main:app"
+
+[build-system]
+requires = ["uv_build>=0.13,<0.14"]
+build-backend = "uv_build"
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E","W","F","I","B","UP","N","S","C4","SIM","RUF","PL","PT","ASYNC","DTZ","T20","ERA","TRY","ANN","FBT"]
+ignore = ["PLR0913", "TRY003", "ANN401"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106", "ANN", "PLR2004"]
+"migrations/**" = ["ANN", "ERA"]
+
+[tool.ruff.format]
+quote-style = "double"
+docstring-code-format = true
+
+[tool.mypy]
+strict = true
+python_version = "3.13"
+plugins = ["pydantic.mypy"]
+warn_unreachable = true
+# Per-module `ignore_missing_imports` overrides (procrastinate, trafilatura, ...) are added with those dependencies.
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = "-ra --strict-markers --strict-config --import-mode=importlib"
+markers = [
+  "slow: tests > 2 s",
+  "integration: needs Docker (Postgres)",
+  "ml: loads a real model",
+  "live: calls a real external API (never in CI by default)",
+]
+filterwarnings = ["error"]
+
+[tool.coverage.run]
+source = ["paroles"]
+
+[tool.coverage.report]
+fail_under = 80
+exclude_also = ["if TYPE_CHECKING:", "raise NotImplementedError"]
+
+[tool.importlinter]
+root_package = "paroles"
+
+[[tool.importlinter.contracts]]
+name = "Hexagonal layers"
+type = "layers"
+layers = [
+  "paroles.api | paroles.worker | paroles.cli",
+  "paroles.pipelines | paroles.adapters",
+  "paroles.application",
+  "paroles.ports",
+  "paroles.domain",
+]
+
+[[tool.importlinter.contracts]]
+name = "API never imports ML adapters directly"
+type = "forbidden"
+source_modules = ["paroles.api"]
+forbidden_modules = ["paroles.adapters.ml"]
+
+[[tool.importlinter.contracts]]
+name = "Core layers take configuration and logging by injection"
+type = "forbidden"
+source_modules = ["paroles.domain", "paroles.ports", "paroles.application"]
+forbidden_modules = ["paroles.settings", "paroles.logging"]
+
+[dependency-groups]
+dev = [
+    "hypothesis>=6.170.27",
+    "import-linter>=2.17",
+    "mypy>=2.4.1",
+    "pre-commit>=4.7.0",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "pytest-cov>=7.1.0",
+    "ruff>=0.17.6",
+]
