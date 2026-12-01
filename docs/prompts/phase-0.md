@@ -96,7 +96,6 @@ Then ask the neutrality-reviewer subagent to review src/i18n/fr.ts and the home 
 Done when: http://localhost:3000 renders, make lint and pnpm test pass. Commit.
 ```
 
-**Tonight's target reached.** `git push -u origin phase0/bootstrap`
 
 ## Session 0.4: pre-commit, CI, licences (end of S00)
 
