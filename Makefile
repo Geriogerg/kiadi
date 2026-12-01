@@ -1,0 +1,52 @@
+# Works with GNU make from Git Bash on Windows and on Linux. Recipes stay POSIX sh: forward slashes only.
+.DEFAULT_GOAL := help
+
+COMPOSE := docker compose
+FAST_TESTS := not slow and not integration and not ml and not live
+CI_TESTS := not ml and not live
+# Override when 8000 is taken on your machine: make api API_PORT=8001
+API_PORT ?= 8000
+
+.PHONY: help db db-down api worker up-full down logs psql test test-int lint fmt typecheck
+
+help: ## Show this help
+	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  %-10s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+
+db: ## Start Postgres in Docker and wait until it is healthy
+	$(COMPOSE) up -d --wait db
+
+db-down: ## Stop Postgres (data is kept)
+	$(COMPOSE) stop db
+
+api: ## Run the API natively with reload (http://localhost:8000, or API_PORT=...)
+	cd backend && uv run uvicorn paroles.api.app:create_app --factory --reload --port $(API_PORT)
+
+worker: ## Run the placeholder worker natively
+	cd backend && uv run paroles worker-placeholder
+
+up-full: ## Build and start everything in Docker (CI / prod-like)
+	$(COMPOSE) --profile full up -d --build --wait
+
+down: ## Stop and remove all containers (data is kept)
+	$(COMPOSE) --profile full down
+
+logs: ## Follow container logs
+	$(COMPOSE) --profile full logs -f --tail=100
+
+psql: ## Open psql in the db container
+	$(COMPOSE) exec db sh -c 'psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"'
+
+test: ## Fast tests (no Docker, no network)
+	cd backend && uv run pytest -m "$(FAST_TESTS)"
+
+test-int: ## All CI tests, including integration (needs Docker running)
+	cd backend && uv run pytest -m "$(CI_TESTS)"
+
+lint: ## ruff check, ruff format --check, mypy --strict, import-linter
+	cd backend && uv run ruff check . && uv run ruff format --check . && uv run mypy src && uv run lint-imports
+
+fmt: ## Format and autofix
+	cd backend && uv run ruff format . && uv run ruff check --fix .
+
+typecheck: ## mypy --strict
+	cd backend && uv run mypy src
