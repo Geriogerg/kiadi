@@ -163,7 +163,7 @@ Phase 0, sub-step 0.7 (roadmap S01 part 3). Plan first.
 - adapters/db/repositories.py: for versioned entities (person, publisher, source, statement, speaker_attribution) every create/update
   writes a `revision` row (full JSON snapshot, number, author_id, contribution_id, reason) in the SAME transaction; missing author/reason raises.
 - audit_event writer for sensitive actions.
-- Migration 0002: role paroles_app, least privilege; REVOKE UPDATE, DELETE on revision and audit_event. Optional app-role DSN in Settings + .env.example.
+- Migration 0002: role paroles_app, least privilege; REVOKE UPDATE, DELETE on revision and audit_event. App-role DSN in Settings + .env.example (optional at first; needed by the application since session 0.10).
 - Idempotent `paroles admin seed`: bot users bot:vie-publique, bot:an, bot:podcast.
 Tests (integration): update -> revision 2 with author+reason; as paroles_app UPDATE revision fails; seed twice -> no duplicates;
 public-read helper never returns hidden rows.
@@ -177,7 +177,7 @@ Before: fill `data/registry/persons.yaml` with ~5 people, at least one per parti
 ```
 Phase 0, sub-step 0.8 (roadmap S02 part 1). New branch phase0/registry. Plan first.
 - Pydantic schemas for data/registry/persons.yaml (qid ^Q[1-9]\d*$, display_name, family enum, in_mvp_scope, country_codes default ["FR"],
-  overrides{aliases, affiliations}) and data/registry/publishers.yaml (domain, name, kind, trust_tier, allowlisted_for_av, license).
+  overrides{match_aliases, affiliations}) and data/registry/publishers.yaml (domain, name, kind, trust_tier, allowlisted_for_av, license).
   Loader with clear errors (file + entry + field).
 - publishers.yaml already lists vie-publique.fr and assemblee-nationale.fr — validate them.
 - test_balance_grid: fails if a partisan family has fewer than N persons (non_partisan has no minimum); N from settings
@@ -201,4 +201,26 @@ Tests: parser on recorded SPARQL JSON fixture (no network); idempotency integrat
 Notes: names are also read under Wikidata's language code "mul"; the sync runs as the bot account bot:registry
 (created by `paroles admin seed`); affiliations are part of the person and of its revisions.
 Done when: real sync creates N persons with affiliations; rerun = 0 changes. Tick S02. Commit, push, PR.
+```
+
+## Session 0.10: Phase 0 cleanup
+
+```
+Phase 0 cleanup, session 0.10. New branch phase0/cleanup. Plan first.
+1. Delete CADRAGE.md (docs/ is the single source of truth); fix any references to it.
+2. Date precision: add start_precision/end_precision (enum day|month|year, from Wikidata time precision 11/10/9) to person_affiliation;
+   migration; display helpers must never show a fake day/month. Tests.
+3. Aliases: split into `search_aliases` (Wikidata, unfiltered, search only) and `match_aliases` (curated in persons.yaml overrides only).
+   Document in CLAUDE.md and docs/03-architecture.md that automatic speaker attribution may use ONLY display_name, match_aliases
+   and official IDs (AN acteurRef, etc.). Tests.
+4. Dev runs as least privilege: the app/API/tests connect as paroles_app; migrations and seed run as owner. Update .env.example keys
+   (placeholders only), Makefile, docs/ops/windows.md. All tests must pass under paroles_app.
+5. Replace the synthetic Wikidata fixture with a real recorded response for 2-3 QIDs. Clarify in CLAUDE.md: Wikidata (CC0, public figures)
+   and Etalab-licensed excerpts are allowed in fixtures; forbidden are secrets, contributors' personal data, copyrighted full texts/audio.
+6. Create docs/legal/retention.md from the retention table in docs/08-legal-checklist.md (marked "à valider par un juriste").
+7. Node 24 everywhere in docs.
+Notes: the branch starts from phase0/registry (main held no code yet). The cached Wikidata responses do not hold the precision,
+so migration 0005 marks existing dates as known to the year and the next `paroles registry sync` reads the real precision.
+.env.example is edited by the maintainer (Claude Code may not read or write .env files).
+Done when: make lint, make test, make test-int pass; CI green; open a PR to main.
 ```

@@ -56,8 +56,9 @@ Open **`docs/prompts/phase-0.md`**. For each session:
 5. Check the **Done when** list yourself, then commit (Claude commits; you can also run `git log --oneline`).
 
 Tonight: **Session 0.0 → 0.3** (orientation, Python backend, database + API, website).
-Before session 0.2's checks: `cp .env.example .env` and set a password (the same one in `POSTGRES_PASSWORD` and in
-`PAROLES_DATABASE_URL`; letters and digits only).
+Before session 0.2's checks: `cp .env.example .env` and set two passwords, letters and digits only: the owner's
+(the same one in `POSTGRES_PASSWORD` and in `PAROLES_DATABASE_URL`) and the application role's (the same one in
+`POSTGRES_APP_PASSWORD` and in `PAROLES_APP_DATABASE_URL`). Then `make db`, `make migrate`, `make seed`.
 Result: `make db`, `make api` and `make web` running; http://localhost:8000/healthz and http://localhost:3000 respond.
 Ports already taken, `503` on `/healthz`, or other Windows surprises: see `docs/ops/windows.md`.
 
@@ -68,10 +69,9 @@ Ports already taken, `503` on `/healthz`, or other Windows surprises: see `docs/
 | `CLAUDE.md` | Project rules that Claude Code reads every session |
 | `.claude/` | Hooks (protection, formatting, checks), reviewer agents, `/step` `/adr` `/eval` commands |
 | `docs/prompts/phase-0.md` | Prompts for the sessions tonight and this week |
-| `docs/01…10-*.md` | Full framing document (architecture, roadmap, evaluation, legal, risks, licences) |
+| `docs/01…10-*.md` | Full framing document (architecture, roadmap, evaluation, legal, risks, licences): the single source of truth |
 | `docs/adr/` | Architecture decisions (0001–0009) |
 | `data/registry/` | Public figures and publishers (fill `persons.yaml` before session 0.8) |
-| `CADRAGE.md` | Everything above in one document |
 
 ## Common problems
 

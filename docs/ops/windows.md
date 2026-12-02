@@ -6,8 +6,34 @@ Toutes les commandes se lancent depuis **Git Bash**, à la racine du dépôt.
 ## Démarrage
 
 1. Docker Desktop doit être lancé.
-2. Copier `.env.example` vers `.env` et choisir un mot de passe (`POSTGRES_PASSWORD`, repris dans `PAROLES_DATABASE_URL`).
-3. `make db`, puis `make migrate` (crée ou met à jour les tables), puis `make seed` (crée les comptes robots, une fois), puis `make api` dans un autre terminal, puis `curl -s localhost:8000/healthz`.
+2. Copier `.env.example` vers `.env` et choisir **deux** mots de passe (voir « Deux rôles de base de données ») :
+   celui du propriétaire (`POSTGRES_PASSWORD`, repris dans `PAROLES_DATABASE_URL`) et celui de l'application
+   (`POSTGRES_APP_PASSWORD`, repris dans `PAROLES_APP_DATABASE_URL`).
+3. `make db`, puis `make migrate` (crée ou met à jour les tables, puis autorise le rôle de l'application à se connecter), puis `make seed` (crée les comptes robots, une fois), puis `make api` dans un autre terminal, puis `curl -s localhost:8000/healthz`.
+
+## Deux rôles de base de données
+
+Le développement utilise les mêmes droits que la production : l'application ne se connecte jamais avec le propriétaire.
+
+| Rôle | Variable | Utilisé par | Peut |
+|---|---|---|---|
+| Propriétaire (`POSTGRES_USER`) | `PAROLES_DATABASE_URL` | `make migrate`, `make seed` | tout |
+| `paroles_app` | `PAROLES_APP_DATABASE_URL` | `make api`, `paroles registry sync`, le worker, les tests | lire et écrire ; jamais modifier `revision` ni `audit_event`, ni créer de table |
+
+Dans `.env` :
+
+```
+PAROLES_APP_DATABASE_URL=postgresql+psycopg://paroles_app:<mot de passe de l'application>@127.0.0.1:5432/paroles
+POSTGRES_APP_PASSWORD=<le même mot de passe>
+```
+
+- Le port et le nom de la base sont ceux de `PAROLES_DATABASE_URL` ; seuls l'utilisateur (`paroles_app`) et le mot de passe changent.
+- `POSTGRES_APP_PASSWORD` ne sert qu'à `make up-full` (l'API dans Docker joint la base par un autre nom d'hôte).
+- `make migrate` applique les migrations puis lance `paroles admin enable-app-role`, qui donne ce mot de passe au rôle.
+  Pour le changer : le modifier dans `.env`, puis relancer `make migrate`.
+- Sans `PAROLES_APP_DATABASE_URL`, `make api` et `paroles registry sync` s'arrêtent avec le message
+  `PAROLES_APP_DATABASE_URL is not set` : c'est voulu, il n'y a pas de repli sur le propriétaire.
+- `password authentication failed for user "paroles_app"` : le mot de passe de `.env` n'est pas celui du rôle, relancer `make migrate`.
 
 `make help` liste toutes les cibles.
 
@@ -47,7 +73,8 @@ psycopg en mode asynchrone ne fonctionne pas avec la boucle par défaut de Windo
 
 ### Tests d'intégration (testcontainers)
 `make test-int` démarre un vrai Postgres (`pgvector/pgvector:pg18`) via Docker Desktop. Aucune variable d'environnement
-n'est nécessaire avec la configuration par défaut de Docker Desktop. Le premier lancement télécharge l'image.
+n'est nécessaire avec la configuration par défaut de Docker Desktop : les tests créent leur propre rôle `paroles_app`
+dans ce conteneur et s'y connectent avec lui, sans lire `.env`. Le premier lancement télécharge l'image.
 Si le conteneur auxiliaire de nettoyage (« Ryuk ») ne démarre pas, `TESTCONTAINERS_RYUK_DISABLED=true` le désactive
 (les conteneurs de test sont alors arrêtés par les tests eux-mêmes).
 
@@ -58,7 +85,7 @@ Si le conteneur auxiliaire de nettoyage (« Ryuk ») ne démarre pas, `TESTCONTA
   arrêter puis relancer `make api`.
 - Le volume Docker garde le mot de passe choisi au premier `make db`. Le changer ensuite dans `.env` ne suffit pas :
   `docker compose down -v` supprime le volume (et les données locales) pour repartir de zéro.
-- Éviter les caractères `@ : / # ? %` dans le mot de passe : il est inséré tel quel dans l'URL de connexion.
+- Éviter les caractères `@ : / # ? %` dans les deux mots de passe (propriétaire et application) : ils sont insérés tels quels dans les URL de connexion.
 
 ### Accents dans la sortie des commandes
 

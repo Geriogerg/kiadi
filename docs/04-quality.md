@@ -32,7 +32,7 @@ paroles/
 │       ├── unit/                  # domaine, application (faux ports), parseurs
 │       ├── integration/           # Postgres réel (testcontainers), API (httpx), dépôts
 │       ├── contract/              # tests de contrat des ports (chaque adaptateur passe la même suite)
-│       ├── fixtures/              # extraits réels anonymisés : JSON vie-publique, XML AN, segments ASR
+│       ├── fixtures/              # Wikidata (CC0), courts extraits sous licence Etalab (vie-publique, AN), données synthétiques ; jamais d'audio ni de texte protégé
 │       └── cassettes/             # réponses LLM/ASR enregistrées (vcrpy / pytest-recording)
 ├── frontend/
 │   ├── package.json, pnpm-lock.yaml, tsconfig.json, next.config.ts

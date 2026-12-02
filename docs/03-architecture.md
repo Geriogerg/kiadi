@@ -203,7 +203,8 @@ person 🕓 (
   wikidata_qid text UNIQUE,               -- ex. Q12345 ; source d'autorité. NULL seulement si status = 'proposed' (§3.7.2) :
                                           -- CHECK (wikidata_qid IS NOT NULL OR status = 'proposed')
   display_name text NOT NULL,
-  aliases text[] NOT NULL DEFAULT '{}',   -- graphies, noms d'usage
+  search_aliases text[] NOT NULL DEFAULT '{}',  -- autres noms selon Wikidata, non filtrés : recherche seulement
+  match_aliases text[] NOT NULL DEFAULT '{}',   -- autres noms vérifiés à la main (persons.yaml) : attribution
   an_actor_ref text UNIQUE,               -- identifiant AN « PAxxxx »
   senat_ref text UNIQUE,
   kind person_kind NOT NULL,              -- politician | scientist | intellectual | other
@@ -214,13 +215,29 @@ person_affiliation (                     -- partis et fonctions, bornés dans le
   id uuid PK, person_id FK, org_wikidata_qid text, org_label text,
   role text,                              -- 'member' : org = le parti (Wikidata P102) ; 'position' : org = la fonction (P39)
   start_date date, end_date date,
+  start_precision date_precision,         -- day | month | year ; présent si et seulement si la date l'est (CHECK)
+  end_precision date_precision,
   source text DEFAULT 'wikidata'          -- 'wikidata' | 'registry' (complément manuel, champ `overrides` de persons.yaml)
 )
 -- Les affiliations font partie de la personne : elles figurent dans chaque instantané `revision` de `person`,
 -- et un changement d'affiliation écrit une révision de la personne. Les lignes de `person_affiliation` ne sont
 -- qu'une projection de l'état courant, remplacée quand l'ensemble change (d'où le droit DELETE, migration 0004).
--- Les dates viennent de Wikidata telles quelles : une date connue à l'année ou au mois près est enregistrée au
--- premier jour de la période (la précision n'est pas stockée), et l'ordre début/fin n'est pas contrôlé.
+-- Précision des dates (migration 0005) : Wikidata renvoie une date connue à l'année près sous la forme du 1er janvier.
+-- Chaque date est donc enregistrée avec sa précision (wikibase:timePrecision : 11 jour, 10 mois, 9 année) et ramenée
+-- au premier jour de la période connue. Une date plus vague que l'année (décennie, siècle) n'est pas enregistrée.
+-- On n'affiche jamais `start_date` ou `end_date` directement : `PersonAffiliation.start_display()` / `end_display()`
+-- (`domain/dates.py`) rendent « 2016 », « 2016-04 » ou « 2016-04-01 », et c'est cette forme que l'API renverra.
+-- L'ordre début/fin n'est pas contrôlé. Les lignes importées avant la migration ont reçu la précision `year`
+-- (la plus prudente) jusqu'à la synchronisation suivante.
+--
+-- Deux sortes d'alias (migration 0006), à ne jamais confondre :
+--   `search_aliases` : libellés et alias de Wikidata, tels quels (surnoms, fautes d'orthographe compris). Ils aident
+--                      un visiteur à trouver une personne et ne servent à rien d'autre ; on ne les affiche pas comme noms.
+--   `match_aliases`  : noms vérifiés par un mainteneur (`overrides.match_aliases` de persons.yaml).
+-- RÈGLE : l'attribution automatique d'un propos à une personne ne peut s'appuyer que sur `display_name`, `match_aliases`
+-- et les identifiants officiels (`an_actor_ref`, `senat_ref`). Le code passe par `Person.attribution_names()`.
+-- Les instantanés `revision` écrits avant ces migrations gardent leur forme d'origine (clé `aliases`, pas de
+-- précision) : l'historique n'est jamais réécrit, tout code qui relit d'anciens instantanés accepte les deux formes.
 publisher 🕓 (                           -- éditeur ou diffuseur d'une source
   id uuid PK, name text, domain text UNIQUE, wikidata_qid text,
   kind publisher_kind,                    -- official | parliament | media | podcast | social_platform | other
@@ -430,10 +447,10 @@ pipeline_step (id uuid PK, entity_type text, entity_id uuid, step text, status t
 - **`audit_event`** (en ajout seul) : `(id, actor_id NULL, action, target_type, target_id, details jsonb, created_at)` ; actions sensibles (connexions d'administrateur, modération, changements de configuration ML, exports).
 - **Écriture** : un dépôt d'entité versionnée exige un `ChangeContext` (auteur, motif, contribution éventuelle) ; sans auteur ou sans motif, l'écriture est refusée. L'entité et sa révision sont envoyées ensemble dans la transaction de l'unité de travail (`SqlUnitOfWork`), qui n'enregistre rien sans `commit()` explicite. Une mise à jour qui ne change rien n'écrit pas de révision. La ligne est verrouillée et relue avant comparaison : deux mises à jour simultanées reçoivent des numéros consécutifs. Pour une prise de parole, une mise à jour préparée à partir d'une version périmée (`current_revision` différent de celui en base) est refusée ; pour les autres entités, la dernière écriture l'emporte.
 - **Limite assumée** : cette garantie repose sur le passage par les dépôts. La base n'empêche pas une écriture SQL directe sur une table versionnée sans révision ; aucun code applicatif n'écrit ces tables en dehors des dépôts.
-- **Droits SQL** (migration `0002`) : l'API et le worker se connectent avec le rôle `paroles_app` quand `PAROLES_APP_DATABASE_URL` est renseignée ; les migrations et les commandes d'administration gardent l'URL du propriétaire (`PAROLES_DATABASE_URL`). Ce rôle peut lire, insérer et modifier les tables ordinaires ; sur `revision` et `audit_event` il peut seulement **insérer et lire** (ni `UPDATE`, ni `DELETE`, ni `TRUNCATE`) ; il ne supprime que dans `claim_query` et `pipeline_step` (purges prévues) et dans `person_affiliation` (projection de la personne, migration `0004`) ; il ne peut ni créer ni supprimer de table. Le rôle est créé sans mot de passe et sans droit de connexion : on l'active une fois à la main (`ALTER ROLE paroles_app LOGIN PASSWORD '…'`), hors du dépôt. Toute migration qui crée une table doit lui donner ses droits (un test le vérifie).
+- **Droits SQL** (migration `0002`) : l'API, le worker, les imports (`paroles registry sync`) et les tests d'intégration se connectent avec le rôle `paroles_app` (`PAROLES_APP_DATABASE_URL`), en développement comme en production. Il n'y a **pas de repli** sur le propriétaire : sans cette URL, l'application refuse de démarrer. Seules les migrations, `paroles admin seed` et `paroles admin enable-app-role` utilisent l'URL du propriétaire (`PAROLES_DATABASE_URL`). Ce rôle peut lire, insérer et modifier les tables ordinaires ; sur `revision` et `audit_event` il peut seulement **insérer et lire** (ni `UPDATE`, ni `DELETE`, ni `TRUNCATE`) ; il ne supprime que dans `claim_query` et `pipeline_step` (purges prévues) et dans `person_affiliation` (projection de la personne, migration `0004`) ; il ne peut ni créer ni supprimer de table. Le rôle est créé sans mot de passe et sans droit de connexion : `paroles admin enable-app-role` (lancée par `make migrate`, avec le propriétaire) lui donne le mot de passe de `PAROLES_APP_DATABASE_URL`. Le mot de passe est haché côté client (SCRAM-SHA-256) : il ne circule pas en clair. Si le serveur journalise les instructions (`log_statement = ddl` ou `all`), son journal contient ce hachage, pas le mot de passe : traiter ce journal comme sensible. Toute migration qui crée une table doit lui donner ses droits (un test le vérifie).
 - Suppression pour raison légale (`removed_legal`) : on retire le texte des instantanés publics, mais on garde une trace minimale (identifiant, motif, date) pour justifier la décision. Comme l'application ne peut jamais réécrire l'historique, ce caviardage de `revision.data` sera une opération d'administration distincte, exécutée avec le rôle propriétaire et elle-même consignée dans `audit_event` (livrée avec la modération, S15).
 - Comptes robots : `paroles admin seed` crée `bot:vie-publique`, `bot:an`, `bot:podcast` et `bot:registry` s'ils n'existent pas (commande relançable sans effet).
-- **Registre → base** (`paroles registry sync`) : pour chaque entrée de `persons.yaml`, le nom affiché, la famille et le périmètre viennent du registre ; Wikidata apporte les autres noms (libellés et alias en français, en anglais et sous le code `mul`), la nationalité (P27 → code ISO), les partis (P102) et fonctions (P39) avec leurs dates (P580, P582), et l'identifiant de député (P4123, d'où `an_actor_ref` = « PA » + valeur, seulement si Wikidata en donne un seul). Chaque personne créée ou modifiée est une contribution `add_person` de `bot:registry`, publiée d'office (entrée du registre validé, avec fiche Wikidata), et référencée par la révision. Il n'y a pas de type distinct pour une mise à jour : une contribution `add_person` **avec une cible** (`target_type = 'person'`) est une mise à jour d'une personne existante par le registre ; son contenu (`origin = registry_sync`, `changed_fields`) permet de la distinguer d'une création. Une personne inchangée n'écrit rien : ni contribution, ni révision. Tout le lot est écrit dans une seule transaction ; `--dry-run` fait le même travail puis l'annule. Les réponses brutes de Wikidata sont gardées 24 h dans `data/cache/wikidata/` (hors dépôt) ; `--refresh` force une nouvelle requête.
+- **Registre → base** (`paroles registry sync`) : pour chaque entrée de `persons.yaml`, le nom affiché, la famille et le périmètre viennent du registre ; Wikidata apporte les autres noms (libellés et alias en français, en anglais et sous le code `mul`, rangés dans `search_aliases` ; `match_aliases` ne vient que du registre), la nationalité (P27 → code ISO), les partis (P102) et fonctions (P39) avec leurs dates et la précision de chacune (P580, P582), et l'identifiant de député (P4123, d'où `an_actor_ref` = « PA » + valeur, seulement si Wikidata en donne un seul). Chaque personne créée ou modifiée est une contribution `add_person` de `bot:registry`, publiée d'office (entrée du registre validé, avec fiche Wikidata), et référencée par la révision. Il n'y a pas de type distinct pour une mise à jour : une contribution `add_person` **avec une cible** (`target_type = 'person'`) est une mise à jour d'une personne existante par le registre ; son contenu (`origin = registry_sync`, `changed_fields`) permet de la distinguer d'une création. Une personne inchangée n'écrit rien : ni contribution, ni révision. Tout le lot est écrit dans une seule transaction ; `--dry-run` fait le même travail puis l'annule. Les réponses brutes de Wikidata sont gardées 24 h dans `data/cache/wikidata/` (hors dépôt) ; `--refresh` force une nouvelle requête.
 
 ## 3.5 API principales (`/v1`, JSON, OpenAPI généré)
 

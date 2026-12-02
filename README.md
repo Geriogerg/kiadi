@@ -43,7 +43,7 @@ tournent en natif.
 
    ```bash
    bash scripts/check-env.sh                  # vérifie les outils
-   cp .env.example .env                       # puis choisir un mot de passe dans .env
+   cp .env.example .env                       # puis choisir les deux mots de passe dans .env
    cd backend && uv sync --all-groups && cd ..
    cd frontend && pnpm install && cd ..
    ```
@@ -52,6 +52,7 @@ tournent en natif.
 
    ```bash
    make db     # Postgres dans Docker
+   make migrate && make seed   # la première fois, et après chaque nouvelle migration
    make api    # API sur http://localhost:8000 (vérification : /healthz)
    make web    # site sur http://localhost:3000
    ```

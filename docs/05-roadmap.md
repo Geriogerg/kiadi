@@ -47,7 +47,7 @@ gantt
 ### S00 · Amorçage du dépôt et de l'outillage
 
 - **Objectif** : un dépôt vide mais « professionnel », où `make db` + `make api`, `make test` et `make lint` fonctionnent et la CI est verte.
-- **Prérequis** : Docker, uv, pnpm, Node 22, un dépôt GitHub créé. `CLAUDE.md` et `docs/` de ce dossier copiés à la racine.
+- **Prérequis** : Docker, uv, pnpm, Node 24, un dépôt GitHub créé. `CLAUDE.md` et `docs/` de ce dossier copiés à la racine.
 - **Tâches** : arborescence du §4.1 ; `backend/pyproject.toml` (configuration du §4.3) ; `src/paroles/` avec les sous-paquets vides et un `__init__.py` ; `settings.py` ; FastAPI minimal avec `/healthz` ; `docker-compose.yml` (db `pgvector/pgvector:pg18` par défaut ; api, worker factice et web sous le profil « full ») ; Next.js 16 vide en TypeScript strict ; `Makefile` ; pre-commit ; `ci.yml` ; `.env.example` ; `LICENSE` (AGPL-3.0) ; ADR 0001 à 0008 recopiés ; `.claude/` (settings, hooks, agents, skills) recopié et testé.
 - **Fichiers** : `Makefile`, `docker-compose.yml`, `backend/pyproject.toml`, `backend/src/paroles/{settings.py,api/app.py}`, `frontend/*`, `.github/workflows/ci.yml`, `.pre-commit-config.yaml`, `.claude/**`.
 - **Critères d'acceptation** :
@@ -104,6 +104,7 @@ Plan first, then implement in small commits. Update docs/03-architecture.md if y
 - **Fait (session 0.8)** : schémas de `persons.yaml` et `publishers.yaml`, chargement avec erreurs localisées (fichier, entrée, champ), `paroles registry validate`, `test_balance_grid`.
 - **Fait (session 0.9)** : port `PersonDirectory`, adaptateur Wikidata (une requête SPARQL par lot, cache disque, nouvelles tentatives), cas d'usage `application/registry.py`, `paroles registry sync [--dry-run] [--refresh]`, affiliations rattachées à la personne et à son historique (migration `0004`), compte `bot:registry`. Identifiant AN : propriété Wikidata **P4123** (vérifiée sur wikidata.org/wiki/Property:P4123).
 - **Fait (2 décembre 2026)** : `persons.yaml` compte 30 personnes, 6 par famille partisane (aucun profil non partisan pour l'instant) ; le seuil par défaut passe à 4. Synchronisation réelle : 30 `person`, chacune avec au moins une affiliation datée ; relancée, elle ne change rien.
+- **Fait (session 0.10, nettoyage de la phase 0)** : précision des dates d'affiliation (migration `0005`) ; alias séparés en `search_aliases` et `match_aliases` (migration `0006`) ; connexion de l'application, des imports et des tests avec le rôle `paroles_app`, sans repli sur le propriétaire ; fixture Wikidata enregistrée (3 fiches réelles) ; `docs/legal/retention.md` ; suppression de `CADRAGE.md`.
 - **Critères d'acceptation** : `paroles registry sync` crée 30 `person` ; relancé, il crée 0 doublon et une révision seulement en cas de changement ; chaque personne a au moins une affiliation datée ; `test_balance_grid` échoue si une famille partisane a moins de 4 personnes (le test applique le minimum publié, 4, quel que soit l'environnement ; `paroles registry validate` lit le seuil `PAROLES_REGISTRY_MIN_PERSONS_PER_FAMILY`, 4 par défaut ; les profils non partisans n'ont pas de minimum).
 - **Tests** : parseur SPARQL sur une réponse JSON enregistrée (fixture), idempotence (intégration), grille d'équilibre.
 - **Risques** : Wikidata incomplet sur les dates de parti → complément manuel dans le YAML (champ `overrides`).
