@@ -1,4 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
+from pathlib import Path
+
 import pytest
 from pydantic import ValidationError
 
@@ -71,6 +73,31 @@ def test_unprefixed_variables_are_ignored(monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.delenv("PAROLES_LOG_LEVEL", raising=False)
 
     assert Settings(_env_file=None).log_level == "INFO"
+
+
+def test_tests_never_read_the_developer_dotenv(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A developer's .env (repository root, or backend/) must not leak into the tests: it once
+    # gave the integration tests the real paroles_app password and dev database address.
+    (tmp_path / ".env").write_text(
+        "PAROLES_LOG_LEVEL=DEBUG\n"
+        "PAROLES_APP_DATABASE_URL=postgresql+psycopg://paroles_app:leaked@127.0.0.1:1/dev\n",
+        encoding="utf-8",
+    )
+    backend = tmp_path / "backend"
+    backend.mkdir()
+    (backend / ".env").write_text("PAROLES_ENV=prod\n", encoding="utf-8")
+    monkeypatch.chdir(backend)
+    for name in ("PAROLES_LOG_LEVEL", "PAROLES_APP_DATABASE_URL", "PAROLES_ENV"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("PAROLES_DATABASE_URL", DB_URL)
+
+    settings = get_settings()
+
+    assert settings.log_level == "INFO"
+    assert settings.app_database_url is None
+    assert settings.env == "dev"
 
 
 def test_get_settings_is_cached(monkeypatch: pytest.MonkeyPatch) -> None:
