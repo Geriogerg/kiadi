@@ -353,14 +353,14 @@ class Passage:
         )
 
     @property
-    def is_searchable(self) -> bool:
-        """Every read route filters on this: only passages of public statements are returned."""
+    def is_public(self) -> bool:
+        """Shown to the public; the search that opts in to unverifiable content filters on this."""
         return self.visibility is Visibility.PUBLIC
 
     @property
-    def in_default_search(self) -> bool:
-        """Unverifiable content is searchable only when the user opts in (ADR-0009)."""
-        return self.is_searchable and self.verification_level is not VerificationLevel.UNVERIFIABLE
+    def is_searchable(self) -> bool:
+        """The default search filters on this: public, and not unverifiable (ADR-0009)."""
+        return self.is_public and self.verification_level is not VerificationLevel.UNVERIFIABLE
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

@@ -248,15 +248,19 @@ def test_passage_of_pending_or_rejected_statement_is_not_searchable(
     )
 
 
-def test_unverifiable_passage_is_out_of_default_search_only() -> None:
+def test_unverifiable_passage_is_public_but_not_searchable() -> None:
+    # Option A (ADR-0009): `is_searchable` is the default search; the opt-in search for
+    # unverifiable content reads public passages instead.
     unverifiable = passage(
         verification_level=VerificationLevel.UNVERIFIABLE, layer=DataLayer.COMMUNITY
     )
 
-    assert unverifiable.is_searchable is True
-    assert unverifiable.in_default_search is False
-    assert passage().in_default_search is True
-    assert passage(visibility=Visibility.HIDDEN_MODERATED).in_default_search is False
+    assert unverifiable.is_public is True
+    assert unverifiable.is_searchable is False
+    assert passage().is_searchable is True
+    hidden = passage(visibility=Visibility.HIDDEN_MODERATED)
+    assert hidden.is_public is False
+    assert hidden.is_searchable is False
 
 
 @pytest.mark.parametrize(

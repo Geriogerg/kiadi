@@ -335,7 +335,8 @@ passage (
   verification_level verification_level NOT NULL,  -- la recherche par défaut ajoute verification_level <> 'unverifiable'
                                           -- (levé par l'option « Inclure les non vérifiées »)
   visibility visibility NOT NULL,
-  is_searchable boolean,                  -- colonne générée : visibility = 'public' ; filtre de TOUTES les routes de lecture
+  is_searchable boolean,                  -- colonne générée : visibility = 'public' AND verification_level <> 'unverifiable' (migration 0007) ;
+                                          -- filtre de la recherche par défaut et des listes ; l'option « Inclure les non vérifiées » filtre sur visibility = 'public'
   spoken_at timestamptz,                  -- copie tenue à jour par le dépôt de statement
   FOREIGN KEY (statement_id, person_id, layer, verification_level, visibility)
     REFERENCES statement (id, person_id, layer, verification_level, visibility) ON UPDATE CASCADE,
@@ -521,7 +522,7 @@ stateDiagram-v2
    4. couche communautaire : citation trouvée, archive créée et éditeur connu (`trust_tier` ≠ `unverified`) → `auto_verified` ; citation trouvée sinon → `quote_found_unrated_source` ; citation non vérifiable → `unverifiable`, publiée avec `visibility = public` et écartée de la recherche par défaut par son niveau de vérification.
 3. **Les vérifications sont des plugins** (`ports.VerificationCheck`) : la V2 ajoute `text_match` et `asr_match` sans modifier le flux.
 4. **Les tables `app_user`, `review_vote`, `reputation`, `report`, `right_of_reply` et `revision` existent dès le MVP** (migrations initiales). La V2/V3 ajoute des routes et de l'interface, pas un nouveau schéma.
-5. **Le niveau de confiance et la visibilité sont des champs de premier ordre** de `statement`, déjà filtrés par toutes les requêtes de lecture du MVP (`is_searchable`). Ajouter des contributions « en attente » ne change aucune requête.
+5. **Le niveau de confiance et la visibilité sont des champs de premier ordre** de `statement`, déjà filtrés par toutes les requêtes de lecture du MVP (`is_searchable`, qui écarte aussi les contenus `unverifiable` ; l'option « Inclure les non vérifiées » filtre sur `visibility = 'public'`). Ajouter des contributions « en attente » ne change aucune requête.
 6. **L'API est versionnée (`/v1`)** et le front n'en connaît que le contrat OpenAPI : l'interface de contribution est un nouvel écran sur des routes existantes.
 
 ## 3.7 Deux couches de données : collectées et communautaires (ADR-0009)

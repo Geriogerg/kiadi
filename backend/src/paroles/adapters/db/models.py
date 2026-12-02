@@ -117,6 +117,8 @@ ContributionFk = Annotated[UUID, mapped_column(ForeignKey("contribution.id"), in
 # A span is either absent or complete, with 0 <= start < end (same rule as the domain).
 _SPAN = "(({a} IS NULL AND {b} IS NULL) OR ({a} IS NOT NULL AND {b} IS NOT NULL AND {a} >= 0 AND {a} < {b}))"  # noqa: E501
 _NOT_PUBLISHABLE = "('pending', 'rejected')"
+# The default search (ADR-0009): public, and not unverifiable. Migration 0007 sets it.
+PASSAGE_SEARCHABLE = "visibility = 'public' AND verification_level <> 'unverifiable'"
 
 
 def _not_empty(*columns: str) -> tuple[CheckConstraint, ...]:
@@ -462,8 +464,9 @@ class PassageRow(Base):
     `person_id`, `layer`, `verification_level` and `visibility` are copies of the statement's
     values, needed to filter searches without a join. The composite foreign key makes PostgreSQL
     keep them identical to the statement (ON UPDATE CASCADE) and refuse any mismatch, and
-    `is_searchable` is computed from `visibility`: a passage can never stay searchable after
-    its statement is hidden or removed.
+    `is_searchable` is computed from them: a passage can never stay searchable after its
+    statement is hidden, removed or found unverifiable. `is_searchable` is the default search;
+    the search that opts in to unverifiable content filters on `visibility = 'public'`.
     """
 
     __tablename__ = "passage"
@@ -525,7 +528,7 @@ class PassageRow(Base):
     layer: Mapped[DataLayer]
     verification_level: Mapped[VerificationLevel]
     visibility: Mapped[Visibility]
-    is_searchable: Mapped[bool] = mapped_column(Computed("visibility = 'public'", persisted=True))
+    is_searchable: Mapped[bool] = mapped_column(Computed(PASSAGE_SEARCHABLE, persisted=True))
     spoken_at: Mapped[datetime | None]  # copy of the statement's date, set by its repository
 
 

@@ -425,6 +425,23 @@ def test_passage_copies_follow_the_statement(engine: Engine) -> None:
     assert hidden == ("hidden_moderated", "auto_verified", False)
 
 
+def test_unverifiable_passage_stays_public_but_leaves_the_default_search(engine: Engine) -> None:
+    # ADR-0009: unverifiable content is out of the default search (`is_searchable`); the search
+    # that opts in reads public passages (`visibility = 'public'`).
+    *_, passage, _check = _store(engine)
+    read = text("SELECT visibility, verification_level, is_searchable FROM passage WHERE id = :id")
+
+    with engine.begin() as connection:
+        connection.execute(text("UPDATE statement SET verification_level = 'unverifiable'"))
+
+    with engine.connect() as connection:
+        assert connection.execute(read, {"id": passage.id}).one() == (
+            "public",
+            "unverifiable",
+            False,
+        )
+
+
 @pytest.mark.parametrize(
     "change",
     [

@@ -18,8 +18,9 @@ Project codename: `paroles` (final name TBD).
    Every ML output stores `engine`, `engine_version`, `prompt_version`.
 4. **Two data layers** (ADR-0009): `curated` (our bulk imports) and `community` (user contributions). Same pipeline, same schema.
    Community content is published with its verification label and contributor (`@handle`). Content whose automatic check
-   **contradicts** it (quote absent from a readable source, ASR mismatch) is NEVER public. `unverifiable` content is hidden from
-   default search. No source URL, uploaded files or private individuals → rejected. Every read route filters on `is_searchable`.
+   **contradicts** it (quote absent from a readable source, ASR mismatch) is NEVER public. No source URL, uploaded files or
+   private individuals → rejected. `passage.is_searchable` (public AND not `unverifiable`) is the default search: every search
+   and list filters on it. Only the opt-in "include unverifiable" search filters on `visibility = 'public'` instead.
 5. **Multilingual by design**: quotes are always shown in their original language (`statement.language`); machine translations
    are labeled and never used as quotes.
 

@@ -247,7 +247,7 @@ Property tests: concat(passages) == statement.text (normalized whitespace); max 
 - **Prérequis** : S06. Pour l'indexation initiale : un GPU loué (procédure documentée) ou une nuit de CPU.
 - **Tâches** : ports `Embedder` et `LexicalIndex`/`VectorIndex` ; adaptateur Qwen3-Embedding-0.6B (instruction de requête, `halfvec`) et adaptateur BGE-M3 ; commande d'indexation par lots reprenable (`paroles index embed --model … --batch 64`) ; script `scripts/gpu_batch.md` (procédure de location de GPU dans l'UE, export et import des vecteurs en Parquet) ; index HNSW ; requête SQL hybride avec RRF (`k=60`) et `hnsw.iterative_scan` ; filtres par date, type de source et thème.
 - **Critères d'acceptation** : sur le jeu de démo, une requête prend moins de 300 ms côté base (EXPLAIN ANALYZE joint) ; l'embedding de requête prend moins de 400 ms sur CPU ; réindexer ne mélange jamais deux modèles (contrainte et test).
-- **Tests** : contrat `Embedder` ; RRF (unitaire) ; recherche sur un mini-corpus en intégration (les attendus vont dans le top 5).
+- **Tests** : contrat `Embedder` ; RRF (unitaire) ; recherche sur un mini-corpus en intégration (les attendus vont dans le top 5) ; un passage `unverifiable` n'est trouvé qu'avec l'option « Inclure les non vérifiées ».
 - **Risques** : RAM du VPS → modèle chargé une seule fois par processus et `halfvec`.
 - **Durée** : 8 h.
 
@@ -262,6 +262,8 @@ Goal: hybrid retrieval for passages of one person.
   so I can compute vectors on a rented GPU and import them on the VPS. Document the GPU procedure in docs/ops/gpu-batch.md.
 - SQL: HNSW on halfvec cosine; FTS on tsv with `paroles_fr`; hybrid query = top100 lexical ∪ top100 vector (iterative_scan=relaxed_order,
   filtered by person_id and is_searchable) fused with RRF(k=60). Keep the SQL in one well-tested module.
+  is_searchable leaves unverifiable passages out (migration 0007); an `include_unverifiable` option filters on
+  visibility = 'public' instead. Test: an unverifiable passage is found only with the option.
 - Guarantee: one index = one embedding_model (DB constraint or partial index + test).
 Tests: Embedder contract suite (use a tiny deterministic fake embedder in CI; real models marked @pytest.mark.ml),
 RRF unit tests, integration test on a 200-passage fixture corpus.
