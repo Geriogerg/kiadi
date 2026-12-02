@@ -367,7 +367,8 @@ stance_judgment (
   UNIQUE (passage_id, hypothesis_hash, engine, engine_version, prompt_version)
 )
 claim_summary (                          -- synthèse d'une recherche (ADR-0010)
-  id uuid PK, claim_query_id FK, sentences jsonb,  -- [{text, passage_ids[]}]
+  id uuid PK, claim_query_id FK ON DELETE CASCADE,  -- purgée avec sa recherche (retention.md)
+  sentences jsonb,                        -- [{text, passage_ids[]}]
   passage_ids uuid[],                     -- passages fournis au LLM
   engine text, engine_version text, prompt_version text, created_at
 )

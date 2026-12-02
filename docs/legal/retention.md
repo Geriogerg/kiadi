@@ -14,6 +14,7 @@ Règle du projet : aucun nouveau champ contenant une donnée personnelle n'est a
 |---|---|---|---|---|
 | Empreinte IP hachée (anti-abus) | `claim_query.client_fingerprint_hash`, limitation de débit | 30 jours | Tâche `purge_fingerprints` quotidienne | À construire (S16) |
 | Hypothèses saisies | `claim_query` | 12 mois, puis agrégation anonyme | Tâche mensuelle ; aucun lien vers un utilisateur au MVP | À construire (S16) |
+| Synthèses générées pour une recherche | `claim_summary` (texte généré qui porte sur une personne et répond à l'hypothèse d'un tiers) | Comme la recherche : 12 mois | Supprimée avec sa `claim_query` (`ON DELETE CASCADE`) ; jamais agrégée | À construire (S11) |
 | Journaux applicatifs | sortie des conteneurs | 90 jours | Rotation Docker / Loki | À construire (S16-S17) |
 | Signalements et décisions de modération | `report`, `moderation_action` | 3 ans après clôture (prescription, preuve) ⚠️ | Archivage puis purge | À construire (S15) |
 | Comptes supprimés | `app_user` | Anonymisation immédiate ; contributions conservées sous pseudonyme | Procédure `delete_account` | À construire (V2, S19) |
