@@ -26,6 +26,7 @@ from paroles.domain.enums import (
     ContributionKind,
     ContributionStatus,
     DataLayer,
+    DatePrecision,
     OriginKind,
     PersonKind,
     PersonStatus,
@@ -131,7 +132,10 @@ async def _stored_statement(
         "visibility": Visibility.PUBLIC,
         "contribution_id": contribution.id,
         "spoken_at": NOW,
+        "spoken_at_precision": DatePrecision.DAY,
     }
+    if overrides.get("spoken_at", NOW) is None:
+        values["spoken_at_precision"] = None
     statement = Statement(**(values | {"person_id": person.id} | overrides))
     async with uow:
         if await uow.persons.get(statement.person_id) is None:

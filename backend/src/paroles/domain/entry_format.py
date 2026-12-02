@@ -162,6 +162,19 @@ PartialDateText = Annotated[
 # --- The entry --------------------------------------------------------------------------------
 
 
+@dataclass(frozen=True, slots=True)
+class EntryError:
+    """One problem in an entry file: its line (0: the whole file), its field if any, the reason."""
+
+    line: int
+    field: str | None
+    message: str
+
+    def __str__(self) -> str:
+        where = f"line {self.line}" + (f", field {self.field}" if self.field else "")
+        return f"{where}: {self.message}"
+
+
 class _Part(BaseModel):
     # Unknown keys are refused at every level: a typo must not be silently ignored, and a file
     # must not be able to slip in a field the format does not have.
@@ -259,6 +272,7 @@ def json_schema_text() -> str:
 __all__ = [
     "FORMAT_V1",
     "Attribution",
+    "EntryError",
     "EntryV1",
     "Licence",
     "Locator",

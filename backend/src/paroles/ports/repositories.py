@@ -19,6 +19,7 @@ from paroles.domain.entities import (
     Source,
     SpeakerAttribution,
     Statement,
+    VerificationCheck,
 )
 from paroles.domain.enums import SourceKind
 from paroles.domain.errors import ChangeContextError
@@ -70,6 +71,10 @@ class PublisherRepository(Protocol):
 class SourceRepository(Protocol):
     async def get(self, source_id: SourceId) -> Source | None: ...
     async def get_by_external_id(self, kind: SourceKind, external_id: str) -> Source | None: ...
+    async def get_by_url(self, canonical_url: str) -> Source | None:
+        """A source without external identifier is recognised by its URL (docs/11 §11.5)."""
+        ...
+
     async def add(self, source: Source, context: ChangeContext) -> Source: ...
     async def update(self, source: Source, context: ChangeContext) -> Source: ...
 
@@ -90,6 +95,16 @@ class StatementRepository(Protocol):
 
         Unverifiable content is left out unless the caller opts in (ADR-0009).
         """
+        ...
+
+    async def list_public(self, *, after: StatementId | None, limit: int) -> Sequence[Statement]:
+        """Public statements of active persons, in creation order (keyset on the ID)."""
+        ...
+
+    async def find_in_source(
+        self, source_id: SourceId, *, source_record_id: str | None, text_sha256: str
+    ) -> Statement | None:
+        """The statement of a source with this record ID, else (no record ID) with this text."""
         ...
 
     async def add(self, statement: Statement, context: ChangeContext) -> Statement: ...
@@ -117,8 +132,24 @@ class SpeakerAttributionRepository(Protocol):
 
 class ContributionRepository(Protocol):
     async def get(self, contribution_id: ContributionId) -> Contribution | None: ...
+    async def current_for_statement(
+        self, statement_id: StatementId, created_by: ContributionId
+    ) -> Contribution | None:
+        """The contribution that wrote the statement as it is now.
+
+        Its last published correction, else the contribution that created it.
+        """
+        ...
+
     async def add(self, contribution: Contribution) -> Contribution: ...
     async def update(self, contribution: Contribution) -> Contribution: ...
+
+
+class VerificationCheckRepository(Protocol):
+    async def add(self, check: VerificationCheck) -> VerificationCheck: ...
+    async def list_for_contribution(
+        self, contribution_id: ContributionId
+    ) -> Sequence[VerificationCheck]: ...
 
 
 class UserRepository(Protocol):
@@ -150,6 +181,7 @@ class UnitOfWork(Protocol):
     statements: StatementRepository
     speaker_attributions: SpeakerAttributionRepository
     contributions: ContributionRepository
+    checks: VerificationCheckRepository
     users: UserRepository
     audit: AuditLog
 

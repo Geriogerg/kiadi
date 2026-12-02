@@ -257,6 +257,10 @@ class SourceRow(Base):
         UniqueConstraint("kind", "external_id"),
         # A source always has a real URL (no upload, no empty link).
         CheckConstraint("canonical_url ~ '^https?://[^/]+'", name="canonical_url_http"),
+        CheckConstraint(
+            "(published_at IS NULL) = (published_at_precision IS NULL)",
+            name="published_at_precision_with_date",
+        ),
     )
 
     id: Mapped[UuidPk]
@@ -266,6 +270,7 @@ class SourceRow(Base):
     publisher_id: Mapped[UUID | None] = mapped_column(ForeignKey("publisher.id"), index=True)
     title: Mapped[str | None]
     published_at: Mapped[datetime | None]
+    published_at_precision: Mapped[DatePrecision | None]
     language: Mapped[str] = mapped_column(server_default="fr")
     license: Mapped[str | None]
     content_hash: Mapped[str | None]
@@ -407,8 +412,14 @@ class StatementRow(Base):
             name="never_public_unverified",
         ),
         CheckConstraint("current_revision >= 1", name="current_revision"),
+        CheckConstraint(
+            "(spoken_at IS NULL) = (spoken_at_precision IS NULL)",
+            name="spoken_at_precision_with_date",
+        ),
+        # Computed by the application (PostgreSQL has no immutable SHA-256 of a text).
+        CheckConstraint("text_sha256 ~ '^[0-9a-f]{64}$'", name="text_sha256_hex"),
         *_spans(),
-        *_not_empty("text"),
+        *_not_empty("text", "source_record_id"),
         _ratio("attribution_confidence"),
         # Target of the composite foreign key that keeps the copies held by `passage` in sync.
         UniqueConstraint("id", "person_id", "layer", "verification_level", "visibility"),
@@ -419,18 +430,37 @@ class StatementRow(Base):
             sql("spoken_at DESC NULLS LAST"),
             sql("id DESC"),
         ),
+        # A statement is found again on re-import (docs/11-format-entree.md §11.5): by the
+        # identifier of its original record, else by the hash of its text.
+        Index(
+            "uq_statement_source_id_source_record_id",
+            "source_id",
+            "source_record_id",
+            unique=True,
+            postgresql_where=sql("source_record_id IS NOT NULL"),
+        ),
+        Index(
+            "uq_statement_source_id_text_sha256",
+            "source_id",
+            "text_sha256",
+            unique=True,
+            postgresql_where=sql("source_record_id IS NULL"),
+        ),
     )
 
     id: Mapped[UuidPk]
     source_id: Mapped[SourceFk]
     person_id: Mapped[UUID] = mapped_column(ForeignKey("person.id"))
     text: Mapped[str]
+    text_sha256: Mapped[str]
+    source_record_id: Mapped[str | None]
     language: Mapped[str]
     char_start: Mapped[int | None]
     char_end: Mapped[int | None]
     start_ms: Mapped[int | None]
     end_ms: Mapped[int | None]
     spoken_at: Mapped[datetime | None]
+    spoken_at_precision: Mapped[DatePrecision | None]
     is_direct_quote: Mapped[bool] = mapped_column(server_default=true())
     attribution_confidence: Mapped[float | None]
     verification_level: Mapped[VerificationLevel]

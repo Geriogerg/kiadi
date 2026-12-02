@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
+import hashlib
 from dataclasses import FrozenInstanceError
 from datetime import UTC, date, datetime
 from typing import Any
@@ -78,6 +79,7 @@ def source(**overrides: Any) -> Source:
         "layer": DataLayer.CURATED,
         "origin": OriginKind.BULK_IMPORT,
         "published_at": NOW,
+        "published_at_precision": DatePrecision.DAY,
     }
     return Source(**(values | overrides))
 
@@ -630,3 +632,85 @@ def test_validated_attribution_names_who_validated_it() -> None:
 def test_attribution_invariants(overrides: dict[str, Any], message: str) -> None:
     with pytest.raises(InvariantViolationError, match=message):
         attribution(**overrides)
+
+
+# --- Dates with their precision, text hash (ADR-0011) -------------------------------------------
+
+JAN_1 = datetime(2026, 1, 1, tzinfo=UTC)
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"spoken_at": NOW}, "go together"),
+        ({"spoken_at_precision": DatePrecision.DAY}, "go together"),
+        ({"spoken_at": NOW, "spoken_at_precision": DatePrecision.MONTH}, "more than is known"),
+        (
+            {
+                "spoken_at": datetime(2026, 12, 1, tzinfo=UTC),
+                "spoken_at_precision": DatePrecision.YEAR,
+            },
+            "more than is known",
+        ),
+        (
+            {
+                "spoken_at": datetime(2026, 1, 1, 9, 0, tzinfo=UTC),
+                "spoken_at_precision": DatePrecision.YEAR,
+            },
+            "more than is known",
+        ),
+    ],
+)
+def test_statement_date_and_its_precision_go_together(
+    overrides: dict[str, Any], message: str
+) -> None:
+    with pytest.raises(InvariantViolationError, match=message):
+        statement(**overrides)
+
+
+@pytest.mark.parametrize(
+    ("spoken_at", "precision", "shown"),
+    [
+        (JAN_1, DatePrecision.YEAR, "2026"),
+        (datetime(2026, 4, 1, tzinfo=UTC), DatePrecision.MONTH, "2026-04"),
+        (NOW, DatePrecision.DAY, "2026-12-01"),
+        (None, None, None),
+    ],
+)
+def test_statement_date_is_shown_only_as_far_as_it_is_known(
+    spoken_at: datetime | None, precision: DatePrecision | None, shown: str | None
+) -> None:
+    built = statement(spoken_at=spoken_at, spoken_at_precision=precision)
+
+    assert built.spoken_display() == shown
+
+
+def test_statement_knows_the_sha256_of_its_text() -> None:
+    built = statement(text="Texte d'exemple.")
+
+    assert built.text_sha256 == hashlib.sha256(b"Texte d'exemple.").hexdigest()
+
+
+def test_statement_record_id_is_never_blank() -> None:
+    with pytest.raises(InvariantViolationError, match="source_record_id"):
+        statement(source_record_id="  ")
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"published_at_precision": None}, "go together"),
+        ({"published_at": None}, "go together"),
+        ({"published_at": NOW, "published_at_precision": DatePrecision.YEAR}, "more than is known"),
+    ],
+)
+def test_source_date_and_its_precision_go_together(overrides: dict[str, Any], message: str) -> None:
+    with pytest.raises(InvariantViolationError, match=message):
+        source(**overrides)
+
+
+def test_source_date_is_shown_only_as_far_as_it_is_known() -> None:
+    built = source(published_at=JAN_1, published_at_precision=DatePrecision.YEAR)
+
+    assert built.published_display() == "2026"
+    assert source(published_at=None, published_at_precision=None).published_display() is None

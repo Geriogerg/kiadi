@@ -62,3 +62,7 @@ class RegistryError(DomainError):
 
 class DirectoryError(DomainError):
     """An external directory of persons (Wikidata) could not be read."""
+
+
+class ImportRefusedError(DomainError):
+    """A bulk import cannot run: wrong account, or an entry the preflight should have refused."""

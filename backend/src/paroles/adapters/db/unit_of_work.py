@@ -15,6 +15,7 @@ from paroles.adapters.db.repositories import (
     SqlSpeakerAttributionRepository,
     SqlStatementRepository,
     SqlUserRepository,
+    SqlVerificationCheckRepository,
 )
 from paroles.ports.repositories import (
     AuditLog,
@@ -25,6 +26,7 @@ from paroles.ports.repositories import (
     SpeakerAttributionRepository,
     StatementRepository,
     UserRepository,
+    VerificationCheckRepository,
 )
 
 
@@ -37,6 +39,7 @@ class SqlUnitOfWork:
     statements: StatementRepository
     speaker_attributions: SpeakerAttributionRepository
     contributions: ContributionRepository
+    checks: VerificationCheckRepository
     users: UserRepository
     audit: AuditLog
 
@@ -55,6 +58,7 @@ class SqlUnitOfWork:
         self.statements = SqlStatementRepository(session)
         self.speaker_attributions = SqlSpeakerAttributionRepository(session)
         self.contributions = SqlContributionRepository(session)
+        self.checks = SqlVerificationCheckRepository(session)
         self.users = SqlUserRepository(session)
         self.audit = SqlAuditLog(session)
         return self

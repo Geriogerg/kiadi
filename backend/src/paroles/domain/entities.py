@@ -5,10 +5,11 @@ Field names follow the data model of docs/03-architecture.md §3.4 and §3.7. St
 columns (full-text vector, embedding) are left to the database adapter.
 """
 
+import hashlib
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from types import MappingProxyType
 from urllib.parse import urlsplit
 from uuid import UUID
@@ -98,6 +99,28 @@ def _require_span(start: int | None, end: int | None, name: str) -> None:
 
 def _require_ratio(value: float | None, name: str) -> None:
     _require(value is None or 0.0 <= value <= 1.0, f"{name} must be between 0 and 1")
+
+
+def _require_partial(value: datetime | None, precision: DatePrecision | None, name: str) -> None:
+    """A date and its precision go together; a coarse date never stores more than is known.
+
+    A date known to the year or the month is the first instant (UTC) of that period. A date known
+    to the day may carry a time of day.
+    """
+    _require((value is None) == (precision is None), f"{name} and {name}_precision go together")
+    if value is None or precision is None or precision is DatePrecision.DAY:
+        return
+    first = truncate(value.astimezone(UTC).date(), precision)
+    _require(
+        value == datetime(first.year, first.month, first.day, tzinfo=UTC),
+        f"{name} says more than is known: a {precision.value} is stored as its first instant (UTC)",
+    )
+
+
+def _partial_display(value: datetime | None, precision: DatePrecision | None) -> str | None:
+    if value is None or precision is None:
+        return None
+    return format_partial_date(value.astimezone(UTC).date(), precision)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -263,6 +286,7 @@ class Source:
     license: str | None = None
     content_hash: str | None = None
     retrieved_at: datetime | None = None
+    published_at_precision: DatePrecision | None = None
 
     def __post_init__(self) -> None:
         url = urlsplit(self.canonical_url)
@@ -273,6 +297,11 @@ class Source:
         _require_language(self.language)
         _require_aware(self.published_at, "published_at")
         _require_aware(self.retrieved_at, "retrieved_at")
+        _require_partial(self.published_at, self.published_at_precision, "published_at")
+
+    def published_display(self) -> str | None:
+        """The publication date with only its known parts; never show ``published_at`` directly."""
+        return _partial_display(self.published_at, self.published_at_precision)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -297,6 +326,9 @@ class Statement:
     is_direct_quote: bool = True
     attribution_confidence: float | None = None
     current_revision: int = 1
+    spoken_at_precision: DatePrecision | None = None
+    # Identifier of the original record (a paragraph, a line) in the source, if it has one.
+    source_record_id: str | None = None
 
     def __post_init__(self) -> None:
         _require(self.is_direct_quote, "a statement is always a direct quote, never a paraphrase")
@@ -309,6 +341,11 @@ class Statement:
         _require_span(self.char_start, self.char_end, "char")
         _require_span(self.start_ms, self.end_ms, "ms")
         _require_aware(self.spoken_at, "spoken_at")
+        _require_partial(self.spoken_at, self.spoken_at_precision, "spoken_at")
+        _require(
+            self.source_record_id is None or self.source_record_id.strip(),
+            "source_record_id must not be blank",
+        )
         _require_ratio(self.attribution_confidence, "attribution_confidence")
         _require(self.current_revision >= 1, "current_revision starts at 1")
         _require(
@@ -316,6 +353,15 @@ class Statement:
             or self.verification_level not in _NOT_PUBLISHABLE,
             "a pending or rejected statement is never public",
         )
+
+    def spoken_display(self) -> str | None:
+        """The date with only its known parts; never show ``spoken_at`` directly."""
+        return _partial_display(self.spoken_at, self.spoken_at_precision)
+
+    @property
+    def text_sha256(self) -> str:
+        """Identifies the text of a statement that has no ``source_record_id`` (docs/11 §11.5)."""
+        return hashlib.sha256(self.text.encode("utf-8")).hexdigest()
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

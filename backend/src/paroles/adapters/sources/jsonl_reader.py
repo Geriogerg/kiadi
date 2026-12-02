@@ -16,7 +16,7 @@ from typing import BinaryIO
 
 from pydantic import ValidationError
 
-from paroles.domain.entry_format import DEFAULT_MAX_TEXT_CHARS, EntryV1
+from paroles.domain.entry_format import DEFAULT_MAX_TEXT_CHARS, EntryError, EntryV1
 from paroles.domain.errors import DomainError
 
 _BOM = b"\xef\xbb\xbf"
@@ -30,19 +30,6 @@ class ReadLimits:
     max_depth: int = 5
     max_file_bytes: int = 2 * 1024**3
     max_errors: int = 1_000
-
-
-@dataclass(frozen=True, slots=True)
-class EntryError:
-    """One problem in a file: its line (0 for the whole file), its field if any, the reason."""
-
-    line: int
-    field: str | None
-    message: str
-
-    def __str__(self) -> str:
-        where = f"line {self.line}" + (f", field {self.field}" if self.field else "")
-        return f"{where}: {self.message}"
 
 
 @dataclass(frozen=True, slots=True)

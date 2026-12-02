@@ -10,7 +10,7 @@ from dataclasses import replace
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import exists, select, update
+from sqlalchemy import and_, exists, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -26,6 +26,7 @@ from paroles.adapters.db.models import (
     SourceRow,
     SpeakerAttributionRow,
     StatementRow,
+    VerificationCheckRow,
 )
 from paroles.adapters.db.revisions import next_revision_number, record_revision, snapshot
 from paroles.domain.entities import (
@@ -36,8 +37,16 @@ from paroles.domain.entities import (
     Source,
     SpeakerAttribution,
     Statement,
+    VerificationCheck,
 )
-from paroles.domain.enums import PersonStatus, SourceKind, VerificationLevel, Visibility
+from paroles.domain.enums import (
+    ContributionKind,
+    ContributionStatus,
+    PersonStatus,
+    SourceKind,
+    VerificationLevel,
+    Visibility,
+)
 from paroles.domain.errors import ChangeContextError, ConflictError, NotFoundError
 from paroles.domain.ids import (
     ContributionId,
@@ -227,6 +236,11 @@ class SqlSourceRepository(_VersionedRepository[Source, SourceRow]):
     async def get_by_external_id(self, kind: SourceKind, external_id: str) -> Source | None:
         return await self._one(SourceRow.kind == kind, SourceRow.external_id == external_id)
 
+    async def get_by_url(self, canonical_url: str) -> Source | None:
+        return await self._one(
+            SourceRow.canonical_url == canonical_url, SourceRow.external_id.is_(None)
+        )
+
     async def add(self, source: Source, context: ChangeContext) -> Source:
         return await self._add(source, source.id, context)
 
@@ -275,6 +289,29 @@ class SqlStatementRepository(_VersionedRepository[Statement, StatementRow]):
         ).limit(max(1, min(limit, MAX_PAGE_SIZE)))
         rows = await self._session.scalars(query)
         return [mappers.statement_to_domain(row) for row in rows]
+
+    async def list_public(self, *, after: StatementId | None, limit: int) -> Sequence[Statement]:
+        query = select(StatementRow).where(*_PUBLIC_STATEMENT)
+        if after is not None:
+            query = query.where(StatementRow.id > after)
+        query = query.order_by(StatementRow.id).limit(max(1, min(limit, MAX_PAGE_SIZE)))
+        rows = await self._session.scalars(query)
+        return [mappers.statement_to_domain(row) for row in rows]
+
+    async def find_in_source(
+        self, source_id: SourceId, *, source_record_id: str | None, text_sha256: str
+    ) -> Statement | None:
+        # The same two keys as the partial unique indexes of the statement table.
+        if source_record_id is not None:
+            return await self._one(
+                StatementRow.source_id == source_id,
+                StatementRow.source_record_id == source_record_id,
+            )
+        return await self._one(
+            StatementRow.source_id == source_id,
+            StatementRow.source_record_id.is_(None),
+            StatementRow.text_sha256 == text_sha256,
+        )
 
     async def add(self, statement: Statement, context: ChangeContext) -> Statement:
         return await self._add(statement, statement.id, context)
@@ -328,6 +365,27 @@ class SqlContributionRepository:
         row = await self._session.get(ContributionRow, contribution_id)
         return None if row is None else mappers.contribution_to_domain(row)
 
+    async def current_for_statement(
+        self, statement_id: StatementId, created_by: ContributionId
+    ) -> Contribution | None:
+        published_correction = and_(
+            ContributionRow.kind == ContributionKind.CORRECT_STATEMENT,
+            ContributionRow.target_type == "statement",
+            ContributionRow.target_id == statement_id,
+            ContributionRow.status == ContributionStatus.PUBLISHED,
+        )
+        row = await self._session.scalar(
+            select(ContributionRow)
+            .where(or_(ContributionRow.id == created_by, published_correction))
+            .order_by(
+                ContributionRow.decided_at.desc().nulls_last(),
+                ContributionRow.created_at.desc(),
+                ContributionRow.id.desc(),
+            )
+            .limit(1)
+        )
+        return None if row is None else mappers.contribution_to_domain(row)
+
     async def add(self, contribution: Contribution) -> Contribution:
         self._session.add(mappers.contribution_to_row(contribution))
         await _flush(self._session)
@@ -339,6 +397,26 @@ class SqlContributionRepository:
         await self._session.merge(mappers.contribution_to_row(contribution))
         await _flush(self._session)
         return contribution
+
+
+class SqlVerificationCheckRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def add(self, check: VerificationCheck) -> VerificationCheck:
+        self._session.add(mappers.verification_check_to_row(check))
+        await _flush(self._session)
+        return check
+
+    async def list_for_contribution(
+        self, contribution_id: ContributionId
+    ) -> Sequence[VerificationCheck]:
+        rows = await self._session.scalars(
+            select(VerificationCheckRow)
+            .where(VerificationCheckRow.contribution_id == contribution_id)
+            .order_by(VerificationCheckRow.created_at, VerificationCheckRow.id)
+        )
+        return [mappers.verification_check_to_domain(row) for row in rows]
 
 
 class SqlUserRepository:

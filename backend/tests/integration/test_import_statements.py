@@ -1,0 +1,380 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Import of entries paroles.statement/1 (docs/11-format-entree.md §11.4, §11.5).
+
+Synthetic data only: a fictional person and a fictional publisher.
+"""
+
+from datetime import UTC, datetime
+from typing import Any
+
+import pytest
+from sqlalchemy import select, text
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from paroles.adapters.db.models import (
+    ContributionRow,
+    RevisionRow,
+    StatementRow,
+    VerificationCheckRow,
+)
+from paroles.adapters.db.unit_of_work import SqlUnitOfWork
+from paroles.application.export_statements import ExportStatements
+from paroles.application.import_statements import ImportStatements
+from paroles.application.seed import seed_bot_users
+from paroles.domain.entities import Person
+from paroles.domain.entry_format import FORMAT_V1, EntryV1
+from paroles.domain.enums import (
+    ContributionKind,
+    ContributionStatus,
+    DataLayer,
+    DatePrecision,
+    PersonKind,
+    PersonStatus,
+    PublisherKind,
+    TrustTier,
+    VerificationLevel,
+    Visibility,
+)
+from paroles.domain.errors import DomainError
+from paroles.domain.ids import uuid7
+from paroles.domain.registry import RegistryPublisher
+from paroles.ports.repositories import ChangeContext
+
+pytestmark = pytest.mark.integration
+
+NOW = datetime(2026, 12, 2, 12, 0, tzinfo=UTC)
+QID = "Q123456789"
+PUBLISHERS = {
+    "exemple.example": RegistryPublisher(
+        domain="exemple.example",
+        name="Éditeur Exemple",
+        kind=PublisherKind.PARLIAMENT,
+        trust_tier=TrustTier.OFFICIAL,
+        license="etalab-2.0",
+    )
+}
+
+
+def entry(**overrides: Any) -> EntryV1:
+    data: dict[str, Any] = {
+        "format": FORMAT_V1,
+        "person": {"wikidata_qid": QID},
+        "text": "Texte d'exemple : ces mots sont inventés pour le test.",
+        "language": "fr",
+        "spoken_at": "2026-11-26",
+        "source": {
+            "url": "https://exemple.example/compte-rendu/42",
+            "kind": "parliament_record",
+            "external_id": "CR-42",
+            "title": "Compte rendu de la séance n° 42",
+            "published_at": "2026-11",
+            "publisher_domain": "exemple.example",
+            "license": "etalab-2.0",
+        },
+        "locator": {"start_ms": 959100, "end_ms": 991400},
+        "attribution": {"method": "metadata", "evidence": "id_acteur=PA000000"},
+        "provenance": {
+            "adapter": "an-syceron",
+            "adapter_version": "1",
+            "source_record_id": "4239899",
+            "retrieved_at": "2026-12-02T10:00:00+00:00",
+        },
+    }
+    for key, value in overrides.items():
+        if isinstance(value, dict) and isinstance(data.get(key), dict):
+            data[key] = data[key] | value
+        else:
+            data[key] = value
+    data = {key: value for key, value in data.items() if value is not None}
+    return EntryV1.model_validate(data)
+
+
+def numbered(*entries: EntryV1) -> list[tuple[int, EntryV1]]:
+    return list(enumerate(entries, start=1))
+
+
+@pytest.fixture
+async def importer(session_factory: async_sessionmaker[AsyncSession]) -> ImportStatements:
+    uow = SqlUnitOfWork(session_factory)
+    await seed_bot_users(uow, lambda: NOW)
+    async with uow:
+        registry_bot = await uow.users.get_by_handle("bot:registry")
+        assert registry_bot is not None
+        for qid, status in ((QID, PersonStatus.ACTIVE), ("Q987654321", PersonStatus.PROPOSED)):
+            await uow.persons.add(
+                Person(
+                    id=uuid7(),
+                    display_name="Personne Exemple",
+                    kind=PersonKind.POLITICIAN,
+                    layer=DataLayer.CURATED,
+                    wikidata_qid=qid,
+                    status=status,
+                ),
+                ChangeContext(author_id=registry_bot.id, reason="registry sync"),
+            )
+        await uow.commit()
+    return ImportStatements(
+        lambda: SqlUnitOfWork(session_factory),
+        publishers=PUBLISHERS,
+        now=lambda: NOW,
+        engine_version="test",
+    )
+
+
+async def _rows[R](session_factory: async_sessionmaker[AsyncSession], model: type[R]) -> list[R]:
+    async with session_factory() as session:
+        return list(await session.scalars(select(model)))
+
+
+async def _count(session_factory: async_sessionmaker[AsyncSession], table: str) -> int:
+    async with session_factory() as session:
+        return int(await session.scalar(text(f"SELECT count(*) FROM {table}")) or 0)  # noqa: S608
+
+
+# --- Who may import ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("handle", ["exemple_42", "bot:unknown"])
+async def test_only_an_existing_bot_may_import(
+    importer: ImportStatements,
+    session_factory: async_sessionmaker[AsyncSession],
+    handle: str,
+) -> None:
+    if handle == "exemple_42":
+        async with session_factory() as session, session.begin():
+            await session.execute(
+                text("INSERT INTO app_user (kind, handle) VALUES ('human', 'exemple_42')")
+            )
+
+    with pytest.raises(DomainError, match="bot"):
+        await importer.run(numbered(entry()), contributor_handle=handle)
+
+    assert await _count(session_factory, "statement") == 0
+
+
+# --- Preflight: what the format alone cannot check --------------------------------------------
+
+
+async def test_preflight_reports_persons_that_are_unknown_or_not_active(
+    importer: ImportStatements, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    errors = await importer.preflight(
+        numbered(
+            entry(),
+            entry(person={"wikidata_qid": "Q987654321"}),
+            entry(person={"wikidata_qid": "Q111111111"}),
+        )
+    )
+
+    assert [(error.line, error.field) for error in errors] == [
+        (2, "person.wikidata_qid"),
+        (3, "person.wikidata_qid"),
+    ]
+    assert await _count(session_factory, "statement") == 0
+
+
+# --- A new entry ------------------------------------------------------------------------------
+
+
+async def test_an_entry_becomes_a_published_statement_through_a_bot_contribution(
+    importer: ImportStatements, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    report = await importer.run(numbered(entry()), contributor_handle="bot:an")
+
+    assert (report.created, report.unchanged, report.revised, report.held_for_review) == (
+        1,
+        0,
+        0,
+        0,
+    )
+    [statement] = await _rows(session_factory, StatementRow)
+    assert statement.text == "Texte d'exemple : ces mots sont inventés pour le test."
+    assert statement.verification_level is VerificationLevel.OFFICIAL
+    assert statement.visibility is Visibility.PUBLIC
+    assert statement.layer is DataLayer.CURATED
+    assert statement.spoken_at == datetime(2026, 11, 26, tzinfo=UTC)
+    assert statement.spoken_at_precision is DatePrecision.DAY
+    assert (statement.start_ms, statement.end_ms) == (959100, 991400)
+    assert statement.source_record_id == "4239899"
+
+    [contribution] = await _rows(session_factory, ContributionRow)
+    assert contribution.kind is ContributionKind.ADD_STATEMENT
+    assert contribution.status is ContributionStatus.PUBLISHED
+    assert contribution.payload == entry().to_json_dict()
+    assert contribution.id == statement.contribution_id
+
+    checks = await _rows(session_factory, VerificationCheckRow)
+    assert {(check.kind.value, check.result.value) for check in checks} == {
+        ("schema_valid", "pass"),
+        ("public_figure", "pass"),
+        ("publisher_allowlist", "pass"),
+        ("duplicate", "pass"),
+    }
+    assert {check.engine_version for check in checks} == {"test"}
+
+
+async def test_the_source_and_its_publisher_come_from_the_entry_and_the_registry(
+    importer: ImportStatements, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    await importer.run(
+        numbered(entry(), entry(provenance={"source_record_id": "2"}, text="Autre.")),
+        contributor_handle="bot:an",
+    )
+
+    async with session_factory() as session:
+        source = (
+            await session.execute(
+                text(
+                    "SELECT s.external_id, s.title, s.license, s.published_at_precision, "
+                    "p.domain, p.trust_tier FROM source s JOIN publisher p ON p.id = s.publisher_id"
+                )
+            )
+        ).all()
+    # One source for both statements; the trust tier is the registry's, never the file's.
+    assert [tuple(row) for row in source] == [
+        (
+            "CR-42",
+            "Compte rendu de la séance n° 42",
+            "etalab-2.0",
+            "month",
+            "exemple.example",
+            "official",
+        )
+    ]
+
+
+async def test_an_entry_from_an_unknown_publisher_is_held_for_review(
+    importer: ImportStatements, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    report = await importer.run(
+        numbered(entry(source={"publisher_domain": "inconnu.example"})),
+        contributor_handle="bot:an",
+    )
+
+    assert report.held_for_review == 1
+    [statement] = await _rows(session_factory, StatementRow)
+    assert statement.visibility is Visibility.HIDDEN_PENDING
+    assert statement.verification_level is VerificationLevel.PENDING
+
+
+# --- Re-import --------------------------------------------------------------------------------
+
+
+async def test_reimporting_the_same_entries_changes_nothing(
+    importer: ImportStatements, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    entries = numbered(
+        entry(), entry(provenance={"source_record_id": None}, text="Sans identifiant.")
+    )
+    await importer.run(entries, contributor_handle="bot:an")
+    counts = {
+        table: await _count(session_factory, table)
+        for table in (
+            "statement",
+            "contribution",
+            "revision",
+            "verification_check",
+            "source",
+            "publisher",
+        )
+    }
+
+    report = await importer.run(entries, contributor_handle="bot:an")
+
+    assert (report.created, report.unchanged, report.revised) == (0, 2, 0)
+    assert {table: await _count(session_factory, table) for table in counts} == counts
+
+
+async def test_a_changed_entry_revises_its_statement_and_never_duplicates_it(
+    importer: ImportStatements, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    await importer.run(numbered(entry()), contributor_handle="bot:an")
+
+    report = await importer.run(
+        numbered(entry(text="Texte corrigé à la source.")), contributor_handle="bot:an"
+    )
+
+    assert (report.created, report.revised) == (0, 1)
+    [statement] = await _rows(session_factory, StatementRow)
+    assert statement.text == "Texte corrigé à la source."
+    assert statement.current_revision == 2
+    revisions = [
+        row for row in await _rows(session_factory, RevisionRow) if row.entity_type == "statement"
+    ]
+    assert [row.revision for row in sorted(revisions, key=lambda row: row.revision)] == [1, 2]
+    contributions = await _rows(session_factory, ContributionRow)
+    assert sorted(row.kind.value for row in contributions) == ["add_statement", "correct_statement"]
+    correction = next(
+        row for row in contributions if row.kind is ContributionKind.CORRECT_STATEMENT
+    )
+    assert correction.target_id == statement.id
+
+
+async def test_an_entry_without_record_id_is_found_again_by_its_text(
+    importer: ImportStatements, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    without_id = entry(provenance={"source_record_id": None})
+    await importer.run(numbered(without_id), contributor_handle="bot:an")
+
+    report = await importer.run(numbered(without_id), contributor_handle="bot:an")
+
+    assert report.unchanged == 1
+    assert await _count(session_factory, "statement") == 1
+
+
+# --- Export: the same format, back (docs/11-format-entree.md §11.7) ---------------------------
+
+
+async def _export(session_factory: async_sessionmaker[AsyncSession]) -> list[dict[str, Any]]:
+    written: list[dict[str, Any]] = []
+    exporter = ExportStatements(lambda: SqlUnitOfWork(session_factory), batch_size=2)
+    count = await exporter.run(written.append)
+    assert count == len(written)
+    return written
+
+
+async def test_export_gives_back_the_imported_public_entries(
+    importer: ImportStatements, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    with_record = entry()
+    without_record = entry(
+        text="Une autre phrase inventée.",
+        spoken_at="2026",
+        locator=None,
+        attribution={"evidence": None},
+        provenance={"source_record_id": None},
+    )
+    other_source = entry(
+        text="Une troisième phrase inventée.",
+        spoken_at=None,
+        source={
+            "url": "https://exemple.example/b",
+            "external_id": None,
+            "title": None,
+            "published_at": None,
+        },
+        provenance={"source_record_id": "7"},
+    )
+    held = entry(source={"publisher_domain": "inconnu.example", "external_id": "CR-43"})
+    await importer.run(
+        numbered(with_record, without_record, other_source, held), contributor_handle="bot:an"
+    )
+
+    exported = await _export(session_factory)
+
+    # The held entry is not public, so it is not exported.
+    assert exported == [
+        with_record.to_json_dict(),
+        without_record.to_json_dict(),
+        other_source.to_json_dict(),
+    ]
+
+
+async def test_export_follows_a_correction(
+    importer: ImportStatements, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    await importer.run(numbered(entry()), contributor_handle="bot:an")
+    corrected = entry(text="Texte corrigé à la source.", provenance={"adapter_version": "2"})
+    await importer.run(numbered(corrected), contributor_handle="bot:an")
+
+    assert await _export(session_factory) == [corrected.to_json_dict()]

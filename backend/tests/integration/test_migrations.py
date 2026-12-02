@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
+import hashlib
 import re
+from dataclasses import replace
 from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any
@@ -30,6 +32,7 @@ from paroles.domain.enums import (
     ContributionKind,
     ContributionStatus,
     DataLayer,
+    DatePrecision,
     OriginKind,
     PersonKind,
     PublisherKind,
@@ -157,6 +160,104 @@ def test_existing_aliases_become_search_aliases(database_url: str) -> None:
         engine.dispose()
 
 
+def test_existing_statements_and_sources_get_their_precision_and_text_hash(
+    database_url: str,
+) -> None:
+    """Migration 0008: an existing date is known to the day; the text hash is computed."""
+    config = alembic_config(database_url)
+    command.upgrade(config, "0007")
+    engine = create_engine(database_url)
+    try:
+        with engine.begin() as connection:
+            ids = connection.execute(
+                text(
+                    "WITH u AS (INSERT INTO app_user (kind, handle) VALUES ('bot', 'bot:exemple') "
+                    "RETURNING id), "
+                    "p AS (INSERT INTO person (display_name, kind, layer, wikidata_qid) "
+                    "VALUES ('Personne Exemple', 'other', 'curated', 'Q1234567') RETURNING id), "
+                    "s AS (INSERT INTO source (kind, canonical_url, origin, layer, published_at) "
+                    "VALUES ('speech_text', 'https://exemple.example/a', 'bulk_import', 'curated', "
+                    "'2026-11-28T00:00:00Z') RETURNING id), "
+                    "c AS (INSERT INTO contribution (contributor_id, kind, payload, created_at, "
+                    "status) SELECT id, 'add_statement', '{}', now(), 'published' FROM u "
+                    "RETURNING id) "
+                    "SELECT (SELECT id FROM p), (SELECT id FROM s), (SELECT id FROM c)"
+                )
+            ).one()
+            connection.execute(
+                text(
+                    "INSERT INTO statement (source_id, person_id, text, language, "
+                    "verification_level, visibility, layer, contribution_id, spoken_at) "
+                    "VALUES (:source, :person, 'Texte d''exemple.', 'fr', 'official', 'public', "
+                    "'curated', :contribution, '2026-11-26T09:00:00Z')"
+                ),
+                {"person": ids[0], "source": ids[1], "contribution": ids[2]},
+            )
+
+        command.upgrade(config, "0008")
+        with engine.connect() as connection:
+            statement = connection.execute(
+                text("SELECT spoken_at_precision, text_sha256, source_record_id FROM statement")
+            ).one()
+            source = connection.execute(text("SELECT published_at_precision FROM source")).one()
+        expected_hash = hashlib.sha256(b"Texte d'exemple.").hexdigest()
+        assert tuple(statement) == ("day", expected_hash, None)
+        assert tuple(source) == ("day",)
+
+        command.downgrade(config, "0007")
+        with engine.connect() as connection:
+            kept = connection.execute(text("SELECT count(*) FROM statement")).scalar_one()
+        assert kept == 1
+    finally:
+        engine.dispose()
+
+
+def test_the_stored_text_hash_is_the_sha256_of_the_text(engine: Engine) -> None:
+    _store(engine)
+
+    with engine.connect() as connection:
+        same = connection.execute(
+            text(
+                "SELECT text_sha256 = encode(sha256(convert_to(text, 'UTF8')), 'hex') "
+                "FROM statement"
+            )
+        ).scalar_one()
+
+    assert same is True
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "allowed"),
+    [
+        ({"source_record_id": "p-1"}, {"source_record_id": "p-1", "text": "Autre."}, False),
+        ({"source_record_id": None}, {"source_record_id": None}, False),
+        ({"source_record_id": "p-1"}, {"source_record_id": "p-2"}, True),
+        ({"source_record_id": None}, {"source_record_id": None, "text": "Autre."}, True),
+    ],
+)
+def test_a_statement_is_identified_once_in_its_source(
+    engine: Engine, first: dict[str, Any], second: dict[str, Any], *, allowed: bool
+) -> None:
+    """docs/11-format-entree.md §11.5: by its record ID, else by the hash of its text."""
+    *_, statement, _passage, _check = _store(engine)
+    with Session(engine) as session, session.begin():
+        session.execute(
+            text("UPDATE statement SET source_record_id = :rid"), {"rid": first["source_record_id"]}
+        )
+
+    another = replace(statement, id=uuid7(), **second)
+    if allowed:
+        with Session(engine) as session, session.begin():
+            session.add(mappers.statement_to_row(another))
+    else:
+        with (
+            pytest.raises(IntegrityError, match="uq_statement_source"),
+            Session(engine) as session,
+            session.begin(),
+        ):
+            session.add(mappers.statement_to_row(another))
+
+
 def test_migrations_and_models_describe_the_same_schema(engine: Engine) -> None:
     with engine.connect() as connection:
         context = MigrationContext.configure(
@@ -274,6 +375,7 @@ def _entities() -> tuple[
         external_id="article-1",
         title="Titre d'exemple",
         published_at=NOW,
+        published_at_precision=DatePrecision.DAY,
         license="all-rights-reserved",
         retrieved_at=NOW,
     )
@@ -301,7 +403,9 @@ def _entities() -> tuple[
         char_start=10,
         char_end=68,
         spoken_at=NOW,
+        spoken_at_precision=DatePrecision.DAY,
         attribution_confidence=0.8,
+        source_record_id="paragraphe-1",
     )
     passage = Passage(
         id=uuid7(),
@@ -435,6 +539,10 @@ def test_passage_search_vector_follows_the_passage_language(engine: Engine) -> N
     ("change", "constraint"),
     [
         ("is_direct_quote = false", "ck_statement_is_direct_quote"),
+        ("spoken_at_precision = NULL", "ck_statement_spoken_at_precision_with_date"),
+        ("spoken_at_precision = 'week'", "ck_statement_spoken_at_precision_enum"),
+        ("text_sha256 = 'not-a-hash'", "ck_statement_text_sha256_hex"),
+        ("source_record_id = '  '", "ck_statement_source_record_id_not_empty"),
         ("verification_level = 'pending'", "ck_statement_never_public_unverified"),
         ("contributor_id = NULL", "ck_statement_community_contributor"),
         ("start_ms = 2000, end_ms = 1000", "ck_statement_ms_span"),
