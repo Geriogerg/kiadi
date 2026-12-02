@@ -162,6 +162,12 @@ class Person:
 
     Affiliations are part of the person: changing them is a change to the person, recorded in
     its version history. They are kept in one fixed order, so two equal sets compare equal.
+
+    Two kinds of other names are kept apart. ``search_aliases`` come from an external directory
+    as they are (nicknames and misspellings included): they help a visitor find the person and
+    serve nothing else. ``match_aliases`` are checked by a maintainer (``persons.yaml``).
+    Deciding who said something must never rest on an unchecked name: see
+    ``attribution_names``.
     """
 
     id: PersonId
@@ -170,7 +176,8 @@ class Person:
     layer: DataLayer
     wikidata_qid: str | None = None
     status: PersonStatus = PersonStatus.ACTIVE
-    aliases: tuple[str, ...] = ()
+    search_aliases: tuple[str, ...] = ()
+    match_aliases: tuple[str, ...] = ()
     country_codes: tuple[str, ...] = ()
     languages: tuple[str, ...] = ()
     an_actor_ref: str | None = None
@@ -194,6 +201,16 @@ class Person:
             _require(_COUNTRY_CODE.fullmatch(code), f"country code must be ISO 3166-1: {code!r}")
         for language in self.languages:
             _require_language(language, "languages")
+        for alias in (*self.search_aliases, *self.match_aliases):
+            _require_text(alias, "alias")
+
+    def attribution_names(self) -> tuple[str, ...]:
+        """The only names automatic speaker attribution may match a speaker label against.
+
+        The display name and the curated aliases, never ``search_aliases``. Besides these names,
+        attribution may use official identifiers only (``an_actor_ref``, ``senat_ref``).
+        """
+        return (self.display_name, *self.match_aliases)
 
     @staticmethod
     def ordered(affiliations: Iterable[PersonAffiliation]) -> tuple[PersonAffiliation, ...]:

@@ -2,9 +2,11 @@
 """Bring the persons of the curated registry into the database, completed by a directory.
 
 The registry (``data/registry/persons.yaml``) says who is covered and under which name; the
-directory (Wikidata) adds aliases, citizenship, dated affiliations and the National Assembly
-reference. Each person created or changed is a contribution of the registry bot, so the change
-is traceable like any other. A person whose data did not change is not written at all.
+directory (Wikidata) adds search aliases, citizenship, dated affiliations and the National
+Assembly reference. Aliases usable for speaker attribution come from the registry only.
+
+Each person created or changed is a contribution of the registry bot, so the change is
+traceable like any other. A person whose data did not change is not written at all.
 """
 
 from collections.abc import Callable, Sequence
@@ -57,11 +59,18 @@ class SyncReport:
         return sum(1 for result in self.results if result.action is action)
 
 
-def _names(entry: RegistryPerson, found: DirectoryPerson) -> tuple[str, ...]:
-    """Other names of the person: directory names and aliases, then manual ones."""
-    names = {*found.labels.values(), *found.aliases, *entry.overrides.aliases}
-    names.discard(entry.display_name)
-    return tuple(sorted(names, key=lambda name: (name.casefold(), name)))
+def _sorted_names(names: set[str], display_name: str) -> tuple[str, ...]:
+    return tuple(sorted(names - {display_name}, key=lambda name: (name.casefold(), name)))
+
+
+def _search_aliases(entry: RegistryPerson, found: DirectoryPerson) -> tuple[str, ...]:
+    """Names and aliases of the directory, as they are: for search only."""
+    return _sorted_names({*found.labels.values(), *found.aliases}, entry.display_name)
+
+
+def _match_aliases(entry: RegistryPerson) -> tuple[str, ...]:
+    """Aliases checked by a maintainer in the registry; nothing from the directory."""
+    return _sorted_names(set(entry.overrides.match_aliases), entry.display_name)
 
 
 def _typed_precision(day: date | None, stated: DatePrecision | None) -> DatePrecision | None:
@@ -112,7 +121,8 @@ def _desired(
         layer=DataLayer.CURATED,
         wikidata_qid=entry.qid,
         status=PersonStatus.ACTIVE,
-        aliases=_names(entry, found),
+        search_aliases=_search_aliases(entry, found),
+        match_aliases=_match_aliases(entry),
         country_codes=tuple(sorted({*entry.country_codes, *found.country_codes})),
         languages=existing.languages if existing else (),
         an_actor_ref=an_actor_ref,

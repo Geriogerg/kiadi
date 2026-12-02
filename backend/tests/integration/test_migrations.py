@@ -126,6 +126,36 @@ def test_existing_affiliation_dates_get_the_coarsest_precision(database_url: str
         engine.dispose()
 
 
+def test_existing_aliases_become_search_aliases(database_url: str) -> None:
+    """Migration 0006: what was imported from Wikidata is for search, never for attribution."""
+    config = alembic_config(database_url)
+    command.upgrade(config, "0005")
+    engine = create_engine(database_url)
+    try:
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    "INSERT INTO person (display_name, kind, layer, wikidata_qid, aliases) "
+                    "VALUES ('Personne Exemple', 'other', 'curated', 'Q1234567', "
+                    "ARRAY['P. Exemple', 'Surnom'])"
+                )
+            )
+
+        command.upgrade(config, "0006")
+        with engine.begin() as connection:
+            row = connection.execute(text("SELECT search_aliases, match_aliases FROM person")).one()
+            connection.execute(text("UPDATE person SET match_aliases = ARRAY['Exemple (P.)']"))
+        assert tuple(row) == (["P. Exemple", "Surnom"], [])
+
+        command.downgrade(config, "0005")
+        with engine.connect() as connection:
+            merged = connection.execute(text("SELECT aliases FROM person")).scalar_one()
+        # One column again: the curated name is kept rather than lost.
+        assert merged == ["P. Exemple", "Surnom", "Exemple (P.)"]
+    finally:
+        engine.dispose()
+
+
 def test_migrations_and_models_describe_the_same_schema(engine: Engine) -> None:
     with engine.connect() as connection:
         context = MigrationContext.configure(
@@ -177,7 +207,8 @@ def _entities() -> tuple[
         kind=PersonKind.POLITICIAN,
         layer=DataLayer.COMMUNITY,
         wikidata_qid="Q1234567",
-        aliases=("P. Exemple",),
+        search_aliases=("P. Exemple",),
+        match_aliases=("Exemple (P.)",),
         country_codes=("FR",),
         languages=("fr", "en"),
         created_by=user.id,

@@ -196,7 +196,10 @@ async def test_first_sync_creates_the_person_from_registry_and_directory() -> No
     assert person.an_actor_ref == "PA12345"
     assert person.country_codes == ("FR",)
     # The display name itself is not repeated among the other names.
-    assert person.aliases == ("Example Person", "exemple", "P. Exemple")
+    assert person.search_aliases == ("Example Person", "exemple", "P. Exemple")
+    # Nothing from the directory may be used to decide who is speaking.
+    assert person.match_aliases == ()
+    assert person.attribution_names() == ("Personne Exemple",)
     assert set(person.affiliations) == {
         PersonAffiliation(
             org_label="Parti Exemple",
@@ -266,7 +269,7 @@ async def test_a_change_in_the_directory_updates_the_person() -> None:
 
     (result,) = report.results
     assert result.action is SyncAction.UPDATED
-    assert result.changed_fields == ("aliases", "affiliations")
+    assert result.changed_fields == ("search_aliases", "affiliations")
     assert (result.affiliations_added, result.affiliations_removed) == (1, 1)
     updated = store.persons[A]
     assert updated.id == created.id
@@ -278,10 +281,10 @@ async def test_a_change_in_the_directory_updates_the_person() -> None:
     kind, _, context = store.writes[-1]
     contribution = store.contributions[-1]
     assert kind == "update"
-    assert context.reason == "registry sync: update (aliases, affiliations)"
+    assert context.reason == "registry sync: update (search_aliases, affiliations)"
     assert context.contribution_id == contribution.id
     assert (contribution.target_type, contribution.target_id) == ("person", created.id)
-    assert contribution.payload["changed_fields"] == ["aliases", "affiliations"]
+    assert contribution.payload["changed_fields"] == ["search_aliases", "affiliations"]
 
 
 async def test_a_change_in_the_registry_updates_the_person() -> None:
@@ -292,16 +295,20 @@ async def test_a_change_in_the_registry_updates_the_person() -> None:
         store, [entry(name="Personne Renommée", in_mvp_scope=False)], FakeDirectory(found())
     )
 
-    assert report.results[0].changed_fields == ("display_name", "aliases", "is_in_mvp_scope")
+    assert report.results[0].changed_fields == (
+        "display_name",
+        "search_aliases",
+        "is_in_mvp_scope",
+    )
     assert store.persons[A].display_name == "Personne Renommée"
     # The former display name is still a name the directory knows.
-    assert "Personne Exemple" in store.persons[A].aliases
+    assert "Personne Exemple" in store.persons[A].search_aliases
 
 
 async def test_registry_overrides_complete_the_directory() -> None:
     store = Store()
     overrides = {
-        "aliases": ["Exemple (P.)"],
+        "match_aliases": ["Exemple (P.)", "Personne Exemple"],
         "affiliations": [{"org_label": "Collectif Exemple", "start_date": "2024-02-01"}],
     }
 
@@ -313,7 +320,11 @@ async def test_registry_overrides_complete_the_directory() -> None:
 
     person = store.persons[A]
     assert person.country_codes == ("BE", "CH", "FR")
-    assert "Exemple (P.)" in person.aliases
+    # The curated alias is kept apart from the names of the directory; the display name
+    # is not repeated.
+    assert person.match_aliases == ("Exemple (P.)",)
+    assert "Exemple (P.)" not in person.search_aliases
+    assert person.attribution_names() == ("Personne Exemple", "Exemple (P.)")
     # A date typed in the registry is an exact day unless the entry says otherwise.
     assert (
         PersonAffiliation(

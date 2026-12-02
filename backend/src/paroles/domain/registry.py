@@ -75,7 +75,9 @@ class AffiliationOverride(_Entry):
 class PersonOverrides(_Entry):
     """Manual complements to what Wikidata provides."""
 
-    aliases: tuple[Text, ...] = ()
+    # Other names of the person, checked by a maintainer: the only aliases that automatic
+    # speaker attribution may use. Wikidata's own aliases are kept apart, for search.
+    match_aliases: tuple[Text, ...] = ()
     affiliations: tuple[AffiliationOverride, ...] = ()
 
 

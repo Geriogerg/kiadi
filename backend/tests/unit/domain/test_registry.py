@@ -46,7 +46,7 @@ def test_person_defaults() -> None:
     assert person.family is PoliticalFamily.CENTER
     assert person.kind is PersonKind.POLITICIAN
     assert person.country_codes == ("FR",)
-    assert person.overrides.aliases == ()
+    assert person.overrides.match_aliases == ()
     assert person.overrides.affiliations == ()
 
 
@@ -54,7 +54,7 @@ def test_person_with_overrides() -> None:
     person = _person(
         country_codes=["FR", "BE"],
         overrides={
-            "aliases": ["P. Exemple"],
+            "match_aliases": ["P. Exemple"],
             "affiliations": [
                 {
                     "org_label": "Parti Exemple",
@@ -68,7 +68,7 @@ def test_person_with_overrides() -> None:
     )
 
     assert person.country_codes == ("FR", "BE")
-    assert person.overrides.aliases == ("P. Exemple",)
+    assert person.overrides.match_aliases == ("P. Exemple",)
     affiliation = person.overrides.affiliations[0]
     assert affiliation.org_label == "Parti Exemple"
     assert affiliation.end_date == date(2022, 6, 30)

@@ -20,7 +20,7 @@ persons:
     in_mvp_scope: false
     country_codes: [FR, BE]
     overrides:
-      aliases: [A. Exemple]
+      match_aliases: [A. Exemple]
       affiliations:
         - org_label: Parti Exemple
           start_date: 2020-01-01

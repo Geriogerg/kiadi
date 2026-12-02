@@ -25,7 +25,8 @@ def test_snapshot_holds_every_field_as_json_data() -> None:
         kind=PersonKind.POLITICIAN,
         layer=DataLayer.CURATED,
         wikidata_qid="Q1234567",
-        aliases=("P. Exemple",),
+        search_aliases=("P. Exemple",),
+        match_aliases=("Exemple (P.)",),
         created_by=uuid7(),
     )
 
@@ -35,7 +36,8 @@ def test_snapshot_holds_every_field_as_json_data() -> None:
     assert data["id"] == str(person.id)
     assert data["created_by"] == str(person.created_by)
     assert data["kind"] == "politician"
-    assert data["aliases"] == ["P. Exemple"]
+    assert data["search_aliases"] == ["P. Exemple"]
+    assert data["match_aliases"] == ["Exemple (P.)"]
     assert json.loads(json.dumps(data)) == data
 
 

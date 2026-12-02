@@ -157,7 +157,9 @@ def context_without(context: ChangeContext) -> ChangeContext:
 async def test_create_writes_revision_1_with_author_reason_and_snapshot(
     uow: SqlUnitOfWork, session_factory: async_sessionmaker[AsyncSession], author: AppUser
 ) -> None:
-    person = a_person(aliases=("P. Exemple",), country_codes=("FR",))
+    person = a_person(
+        search_aliases=("P. Exemple",), match_aliases=("Exemple (P.)",), country_codes=("FR",)
+    )
     async with uow:
         await uow.persons.add(person, ChangeContext(author_id=author.id, reason="registry sync"))
         await uow.commit()
@@ -166,7 +168,8 @@ async def test_create_writes_revision_1_with_author_reason_and_snapshot(
     assert (revision.entity_type, revision.revision) == ("person", 1)
     assert (revision.author_id, revision.reason) == (author.id, "registry sync")
     assert revision.data["display_name"] == "Personne Exemple"
-    assert revision.data["aliases"] == ["P. Exemple"]
+    assert revision.data["search_aliases"] == ["P. Exemple"]
+    assert revision.data["match_aliases"] == ["Exemple (P.)"]
     assert revision.data["kind"] == "politician"
     assert revision.data["id"] == str(person.id)
 

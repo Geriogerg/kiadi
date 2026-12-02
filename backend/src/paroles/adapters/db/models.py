@@ -185,7 +185,10 @@ class PersonRow(Base):
     id: Mapped[UuidPk]
     wikidata_qid: Mapped[str | None] = mapped_column(unique=True)
     display_name: Mapped[str]
-    aliases: Mapped[TextArray]
+    # From an external directory, unfiltered: search only, never speaker attribution.
+    search_aliases: Mapped[TextArray]
+    # Checked by a maintainer: the only aliases speaker attribution may use.
+    match_aliases: Mapped[TextArray]
     an_actor_ref: Mapped[str | None] = mapped_column(unique=True)
     senat_ref: Mapped[str | None] = mapped_column(unique=True)
     kind: Mapped[PersonKind]

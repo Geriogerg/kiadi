@@ -521,6 +521,29 @@ def test_affiliation_keeps_dates_as_the_directory_gives_them() -> None:
     assert value.end_date < value.start_date
 
 
+def test_attribution_uses_the_display_name_and_curated_aliases_only() -> None:
+    value = person(
+        display_name="Personne Exemple",
+        search_aliases=("P. Exemple", "Surnom Non Vérifié"),
+        match_aliases=("Exemple (P.)",),
+    )
+
+    assert value.attribution_names() == ("Personne Exemple", "Exemple (P.)")
+    assert not set(value.search_aliases) & set(value.attribution_names())
+
+
+def test_person_without_curated_alias_is_matched_on_its_display_name_only() -> None:
+    value = person(display_name="Personne Exemple", search_aliases=("P. Exemple",))
+
+    assert value.attribution_names() == ("Personne Exemple",)
+
+
+@pytest.mark.parametrize("field", ["search_aliases", "match_aliases"])
+def test_person_refuses_an_empty_alias(field: str) -> None:
+    with pytest.raises(InvariantViolationError, match="alias"):
+        person(**{field: ("P. Exemple", " ")})
+
+
 def test_person_keeps_its_affiliations_in_one_order() -> None:
     first = affiliation(
         org_label="Parti A", start_date=date(2010, 1, 1), start_precision=DatePrecision.YEAR

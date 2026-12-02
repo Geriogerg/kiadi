@@ -3,8 +3,12 @@
 # family: radical_left | left_green | center | right | far_right | non_partisan
 # Balance rule (docs/01-hypotheses.md, test_balance_grid): >= 4 persons per partisan family;
 # non_partisan has no minimum. Check the file with: cd backend && uv run paroles registry validate
-# Optional per person: country_codes (default [FR]), overrides: {aliases: [...], affiliations: [{org_label,
-# org_wikidata_qid, role, start_date, end_date}]} to complete what Wikidata lacks.
+# Optional per person: country_codes (default [FR]), overrides: {match_aliases: [...], affiliations:
+# [{org_label, org_wikidata_qid, role, start_date, end_date, start_precision, end_precision}]}.
+# - match_aliases: other names of the person that YOU have checked. They are the only aliases the
+#   automatic speaker attribution may use; Wikidata's aliases are imported for search only.
+# - affiliations: what Wikidata lacks. Dates are written in full (2021-10-01); add
+#   start_precision / end_precision: year (or month) when only that much is known.
 #
 # The list holds 30 persons, six per partisan family, listed in grid order then alphabetically.
 # `family` follows the party of the person, as mapped in docs/01-hypotheses.md; it is a coverage
