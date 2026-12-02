@@ -144,6 +144,7 @@ ADR-0011 : un seul format d'entrée pour toutes les données et un jeu de dépar
   - Chaque règle de sécurité de §11.6 a son test (fichier hostile : HTML, caractères de direction et de largeur nulle, lignes trop longues, profondeur excessive).
   - Le JSON Schema versionné est identique à celui généré par les modèles.
 - **Tests** : unitaires sur le format (valides, invalides, paramétrés) ; fuzzing du validateur avec hypothesis (aucune entrée ne le fait planter, seules des erreurs de validation) ; intégration : import, réimport, révision, tout-ou-rien, aller-retour.
+- **Fait (2 décembre 2026)** : modèles du format et JSON Schema publié (`docs/schemas/statement-1.json`, `paroles data schema`) ; lecture en flux avec limites ; migrations `0008` (précision des dates de `statement` et `source`, `source_record_id`, `text_sha256` calculé par l'application, deux index uniques partiels) et `0009` (index sur la cible des contributions) ; `paroles import` (validation complète, vérification des personnes, contributions de robot, vérifications enregistrées, décision ADR-0009, révision en cas de correction, correction en attente jamais ajoutée deux fois) et `paroles export` (aller-retour identique octet pour octet). L'empreinte du texte est calculée par l'application : PostgreSQL n'a pas de SHA-256 immuable d'un texte.
 - **Risques** : un format fixé trop tôt → le tester sur l'échantillon de l'Assemblée (S04) avant de le figer, et sur les métadonnées de vie-publique pour vérifier qu'une source de discours y entrerait.
 - **Durée** : 10 h.
 
@@ -708,7 +709,7 @@ Goal: bridging-based validation of contributions.
 
 ## Suivi
 
-- [x] S00 · [x] S01 · [x] S02 · [ ] S03 · [ ] S04 · [ ] S06
+- [x] S00 · [x] S01 · [x] S02 · [x] S03 · [ ] S04 · [ ] S06
 - [ ] S07 · [ ] S08 · [ ] S09 · [ ] S10 · [ ] S11
 - [ ] S12 · [ ] S13 · [ ] S14
 - [ ] S15 · [ ] S16 · [ ] S17 · [ ] S18 → **Démo MVP**
