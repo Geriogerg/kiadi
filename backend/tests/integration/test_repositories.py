@@ -28,6 +28,7 @@ from paroles.domain.enums import (
     DataLayer,
     OriginKind,
     PersonKind,
+    PersonStatus,
     PublisherKind,
     SourceKind,
     SpeakerRole,
@@ -445,6 +446,25 @@ async def test_public_reads_never_return_hidden_statements(
             # The internal read still sees everything (moderation, history).
             assert await uow.statements.get(statement.id) is not None
         assert await uow.statements.get_public(pending.id) is None
+
+
+@pytest.mark.parametrize("status", [PersonStatus.PROPOSED, PersonStatus.REJECTED])
+async def test_public_reads_leave_out_persons_who_are_not_active(
+    uow: SqlUnitOfWork, author: AppUser, status: PersonStatus
+) -> None:
+    # A person proposed by a user and not yet accepted, or rejected, has no public statement.
+    person = a_person(wikidata_qid=f"Q{uuid7().int % 10**9 + 1}", status=status)
+    async with uow:
+        await uow.persons.add(person, ChangeContext(author_id=author.id, reason="proposed"))
+        await uow.commit()
+    statement, _ = await _stored_statement(uow, author, person_id=person.id)
+
+    async with uow:
+        assert await uow.statements.get_public(statement.id) is None
+        listed = await uow.statements.list_public_for_person(person.id, include_unverifiable=True)
+        assert list(listed) == []
+        # The internal read still sees it (moderation, history).
+        assert await uow.statements.get(statement.id) is not None
 
 
 async def test_unverifiable_statements_are_listed_only_on_request(

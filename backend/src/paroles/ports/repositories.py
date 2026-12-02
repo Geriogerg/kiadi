@@ -80,13 +80,13 @@ class StatementRepository(Protocol):
         ...
 
     async def get_public(self, statement_id: StatementId) -> Statement | None:
-        """Read for the public: None unless the statement is public."""
+        """Read for the public: None unless the statement is public and its person active."""
         ...
 
     async def list_public_for_person(
         self, person_id: PersonId, *, include_unverifiable: bool = False, limit: int = 50
     ) -> Sequence[Statement]:
-        """Public statements of a person, most recent first.
+        """Public statements of a person, most recent first; none if the person is not active.
 
         Unverifiable content is left out unless the caller opts in (ADR-0009).
         """

@@ -10,7 +10,7 @@ from dataclasses import replace
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select, update
+from sqlalchemy import exists, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -37,7 +37,7 @@ from paroles.domain.entities import (
     SpeakerAttribution,
     Statement,
 )
-from paroles.domain.enums import SourceKind, VerificationLevel, Visibility
+from paroles.domain.enums import PersonStatus, SourceKind, VerificationLevel, Visibility
 from paroles.domain.errors import ChangeContextError, ConflictError, NotFoundError
 from paroles.domain.ids import (
     ContributionId,
@@ -51,6 +51,12 @@ from paroles.domain.ids import (
 from paroles.ports.repositories import ChangeContext
 
 MAX_PAGE_SIZE = 200
+
+# What the public may read: a public statement of an accepted person (not proposed or rejected).
+_PUBLIC_STATEMENT = (
+    StatementRow.visibility == Visibility.PUBLIC,
+    exists().where(PersonRow.id == StatementRow.person_id, PersonRow.status == PersonStatus.ACTIVE),
+)
 
 
 async def _flush(session: AsyncSession) -> None:
@@ -255,16 +261,12 @@ class SqlStatementRepository(_VersionedRepository[Statement, StatementRow]):
     async def get_public(self, statement_id: StatementId) -> Statement | None:
         # A direct link also shows unverifiable content, with its label: ADR-0009 hides it from
         # default search and lists, not from its own page.
-        return await self._one(
-            StatementRow.id == statement_id, StatementRow.visibility == Visibility.PUBLIC
-        )
+        return await self._one(StatementRow.id == statement_id, *_PUBLIC_STATEMENT)
 
     async def list_public_for_person(
         self, person_id: PersonId, *, include_unverifiable: bool = False, limit: int = 50
     ) -> Sequence[Statement]:
-        query = select(StatementRow).where(
-            StatementRow.person_id == person_id, StatementRow.visibility == Visibility.PUBLIC
-        )
+        query = select(StatementRow).where(StatementRow.person_id == person_id, *_PUBLIC_STATEMENT)
         if not include_unverifiable:
             query = query.where(StatementRow.verification_level != VerificationLevel.UNVERIFIABLE)
         # Same order as the index ix_statement_person_id_spoken_at.
