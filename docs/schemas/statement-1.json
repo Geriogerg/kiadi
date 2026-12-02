@@ -260,7 +260,7 @@
     }
   },
   "additionalProperties": false,
-  "description": "One statement: the words of one person in one source (``paroles.statement/1``).",
+  "description": "One statement: the words of one person in one source (``paroles.statement/1``).\n\nFields are declared in the order of the spec's example, which is the order of an export.",
   "properties": {
     "attribution": {
       "$ref": "#/$defs/Attribution"

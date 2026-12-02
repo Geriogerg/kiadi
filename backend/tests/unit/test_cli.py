@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
+import json
 from importlib.metadata import version
 from pathlib import Path
 
@@ -93,3 +94,33 @@ def test_data_schema_prints_the_published_json_schema() -> None:
 
     assert result.exit_code == 0
     assert result.stdout == json_schema_text()
+
+
+ENTRY = {
+    "format": "paroles.statement/1",
+    "person": {"wikidata_qid": "Q123456789"},
+    "text": "Texte d'exemple, inventé pour le test.",
+    "language": "fr",
+    "source": {"url": "https://exemple.example/a", "kind": "speech_text", "license": "etalab-2.0"},
+    "attribution": {"method": "manual"},
+    "provenance": {
+        "adapter": "manual",
+        "adapter_version": "1",
+        "retrieved_at": "2026-12-02T10:00:00+00:00",
+    },
+}
+
+
+@pytest.mark.usefixtures("_settings_env")
+def test_import_lists_every_error_of_an_invalid_file_and_writes_nothing(tmp_path: Path) -> None:
+    # The database address is unreachable: the file is refused before any connection.
+    path = tmp_path / "entries.jsonl"
+    lines = [json.dumps(ENTRY), json.dumps(ENTRY | {"layer": "curated"}), "{broken"]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    result = CliRunner().invoke(app, ["import", str(path), "--as", "bot:an"])
+
+    assert result.exit_code == 1
+    assert "line 2, field layer" in result.output
+    assert "line 3: not valid JSON" in result.output
+    assert "2 errors: nothing was imported." in result.output

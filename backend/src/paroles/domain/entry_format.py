@@ -190,12 +190,12 @@ class PersonRef(_Part):
 class SourceRef(_Part):
     url: HttpUrlText
     kind: SourceKind
-    license: Licence
     external_id: ShortText | None = None
     title: ShortText | None = None
     published_at: PartialDateText | None = None
     # The trust given to a publisher comes from the registry only, never from the file.
     publisher_domain: DomainName | None = None
+    license: Licence
 
 
 class Locator(_Part):
@@ -229,12 +229,15 @@ class Attribution(_Part):
 class Provenance(_Part):
     adapter: AdapterName
     adapter_version: ShortText
-    retrieved_at: Timestamp
     source_record_id: ShortText | None = None
+    retrieved_at: Timestamp
 
 
 class EntryV1(_Part):
-    """One statement: the words of one person in one source (``paroles.statement/1``)."""
+    """One statement: the words of one person in one source (``paroles.statement/1``).
+
+    Fields are declared in the order of the spec's example, which is the order of an export.
+    """
 
     model_config = ConfigDict(title=FORMAT_V1)
 
@@ -242,11 +245,11 @@ class EntryV1(_Part):
     person: PersonRef
     text: VerbatimText
     language: LanguageTag
+    spoken_at: PartialDateText | None = None
     source: SourceRef
+    locator: Locator | None = None
     attribution: Attribution
     provenance: Provenance
-    spoken_at: PartialDateText | None = None
-    locator: Locator | None = None
 
     @field_validator("text")
     @classmethod

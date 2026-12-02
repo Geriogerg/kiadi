@@ -44,6 +44,11 @@ class Settings(BaseSettings):
     wikidata_endpoint: str = "https://query.wikidata.org/sparql"
     # A cached Wikidata response is reused for this long; 0 always asks Wikidata.
     wikidata_cache_ttl_hours: int = Field(default=24, ge=0)
+    # Limits of an entry file read by `paroles import` (docs/11-format-entree.md §11.2).
+    import_max_line_bytes: int = Field(default=1_000_000, ge=1)
+    import_max_text_chars: int = Field(default=100_000, ge=1)
+    import_max_depth: int = Field(default=5, ge=2)
+    import_max_file_bytes: int = Field(default=2 * 1024**3, ge=1)
 
 
 @lru_cache(maxsize=1)
