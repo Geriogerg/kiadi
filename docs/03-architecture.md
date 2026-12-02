@@ -175,8 +175,17 @@ sequenceDiagram
         A->>DB: INSERT stance_judgment
         A-->>U: SSE event: passage + label + span + confiance
     end
+    A->>A: conclusion = f(étiquettes) (code, sans LLM)
+    A-->>U: SSE event: conclusion {côté majoritaire, %, nombres par étiquette}
+    A->>LLM: summarize(hypothesis, passages classés)
+    A->>A: vérifie renvois et citations mot pour mot
+    A->>DB: INSERT claim_summary
+    A-->>U: SSE event: summary {phrases + passage_ids}
     A-->>U: SSE done {method_version, coverage_stats}
 ```
+
+- **Conclusion** (ADR-0010) : calculée par le code à partir des étiquettes, jamais par le LLM. Par défaut : côté majoritaire entre `supports` et `contradicts`, sa part en pourcentage et le nombre de passages de chaque étiquette (« 75 % pour, 9 passages sur 12 ; 3 nuancés »). Sous un minimum de passages classés (configuration), pas de conclusion. La formule est publiée dans la méthodologie.
+- **Synthèse** (ADR-0010) : rédigée par le LLM à partir des **seuls** passages classés de la recherche. Chaque phrase porte la liste des passages qui la fondent ; le code vérifie que ces passages font partie de la recherche et que tout texte entre guillemets figure mot pour mot dans l'un d'eux. Sinon, une nouvelle tentative, puis pas de synthèse.
 
 - Les passages `off_topic` sont écartés de l'affichage, mais comptés dans les statistiques de transparence (« 20 passages examinés, 7 jugés hors sujet »).
 - `method_version` = `{retrieval: "hybrid-rrf@1", embedder: "qwen3-0.6b@<rev>", reranker: "bge-v2-m3@<rev>", stance: "mistral-small@<date>/prompt@3"}`, affiché en pied de page et lié à la méthodologie.
@@ -356,6 +365,11 @@ stance_judgment (
   engine text, engine_version text, prompt_version text, created_at,
   UNIQUE (passage_id, hypothesis_hash, engine, engine_version, prompt_version)
 )
+claim_summary (                          -- synthèse d'une recherche (ADR-0010)
+  id uuid PK, claim_query_id FK, sentences jsonb,  -- [{text, passage_ids[]}]
+  passage_ids uuid[],                     -- passages fournis au LLM
+  engine text, engine_version text, prompt_version text, created_at
+)
 stance_feedback (                         -- « Ce classement me semble faux »
   id uuid PK, stance_judgment_id FK, suggested_label stance_label, comment text, created_at, user_id NULL
 )
@@ -450,7 +464,7 @@ pipeline_step (id uuid PK, entity_type text, entity_id uuid, step text, status t
 - **Droits SQL** (migration `0002`) : l'API, le worker, les imports (`paroles registry sync`) et les tests d'intégration se connectent avec le rôle `paroles_app` (`PAROLES_APP_DATABASE_URL`), en développement comme en production. Il n'y a **pas de repli** sur le propriétaire : sans cette URL, l'application refuse de démarrer. Seules les migrations, `paroles admin seed` et `paroles admin enable-app-role` utilisent l'URL du propriétaire (`PAROLES_DATABASE_URL`). Ce rôle peut lire, insérer et modifier les tables ordinaires ; sur `revision` et `audit_event` il peut seulement **insérer et lire** (ni `UPDATE`, ni `DELETE`, ni `TRUNCATE`) ; il ne supprime que dans `claim_query` et `pipeline_step` (purges prévues) et dans `person_affiliation` (projection de la personne, migration `0004`) ; il ne peut ni créer ni supprimer de table. Le rôle est créé sans mot de passe et sans droit de connexion : `paroles admin enable-app-role` (lancée par `make migrate`, avec le propriétaire) lui donne le mot de passe de `PAROLES_APP_DATABASE_URL`. Le mot de passe est haché côté client (SCRAM-SHA-256) : il ne circule pas en clair. Si le serveur journalise les instructions (`log_statement = ddl` ou `all`), son journal contient ce hachage, pas le mot de passe : traiter ce journal comme sensible. Toute migration qui crée une table doit lui donner ses droits (un test le vérifie).
 - Suppression pour raison légale (`removed_legal`) : on retire le texte des instantanés publics, mais on garde une trace minimale (identifiant, motif, date) pour justifier la décision. Comme l'application ne peut jamais réécrire l'historique, ce caviardage de `revision.data` sera une opération d'administration distincte, exécutée avec le rôle propriétaire et elle-même consignée dans `audit_event` (livrée avec la modération, S15).
 - Comptes robots : `paroles admin seed` crée `bot:vie-publique`, `bot:an`, `bot:podcast` et `bot:registry` s'ils n'existent pas (commande relançable sans effet).
-- **Registre → base** (`paroles registry sync`) : pour chaque entrée de `persons.yaml`, le nom affiché, la famille et le périmètre viennent du registre ; Wikidata apporte les autres noms (libellés et alias en français, en anglais et sous le code `mul`, rangés dans `search_aliases` ; `match_aliases` ne vient que du registre), la nationalité (P27 → code ISO), les partis (P102) et fonctions (P39) avec leurs dates et la précision de chacune (P580, P582), et l'identifiant de député (P4123, d'où `an_actor_ref` = « PA » + valeur, seulement si Wikidata en donne un seul). Chaque personne créée ou modifiée est une contribution `add_person` de `bot:registry`, publiée d'office (entrée du registre validé, avec fiche Wikidata), et référencée par la révision. Il n'y a pas de type distinct pour une mise à jour : une contribution `add_person` **avec une cible** (`target_type = 'person'`) est une mise à jour d'une personne existante par le registre ; son contenu (`origin = registry_sync`, `changed_fields`) permet de la distinguer d'une création. Une personne inchangée n'écrit rien : ni contribution, ni révision. Tout le lot est écrit dans une seule transaction ; `--dry-run` fait le même travail puis l'annule. Les réponses brutes de Wikidata sont gardées 24 h dans `data/cache/wikidata/` (hors dépôt) ; `--refresh` force une nouvelle requête.
+- **Registre → base** (`paroles registry sync`) : pour chaque entrée de `persons.yaml`, le nom affiché et le périmètre viennent du registre ; Wikidata apporte les autres noms (libellés et alias en français, en anglais et sous le code `mul`, rangés dans `search_aliases` ; `match_aliases` ne vient que du registre), la nationalité (P27 → code ISO), les partis (P102) et fonctions (P39) avec leurs dates et la précision de chacune (P580, P582), et l'identifiant de député (P4123, d'où `an_actor_ref` = « PA » + valeur, seulement si Wikidata en donne un seul). Chaque personne créée ou modifiée est une contribution `add_person` de `bot:registry`, publiée d'office (entrée du registre validé, avec fiche Wikidata), et référencée par la révision. Il n'y a pas de type distinct pour une mise à jour : une contribution `add_person` **avec une cible** (`target_type = 'person'`) est une mise à jour d'une personne existante par le registre ; son contenu (`origin = registry_sync`, `changed_fields`) permet de la distinguer d'une création. Une personne inchangée n'écrit rien : ni contribution, ni révision. Tout le lot est écrit dans une seule transaction ; `--dry-run` fait le même travail puis l'annule. Les réponses brutes de Wikidata sont gardées 24 h dans `data/cache/wikidata/` (hors dépôt) ; `--refresh` force une nouvelle requête.
 
 ## 3.5 API principales (`/v1`, JSON, OpenAPI généré)
 
@@ -461,7 +475,7 @@ pipeline_step (id uuid PK, entity_type text, entity_id uuid, step text, status t
 | `GET /v1/persons/{id}/topics` | Thèmes et nombre de passages par thème | MVP |
 | `GET /v1/persons/{id}/timeline?topic=&from=&to=&cursor=` | Frise des prises de parole | MVP |
 | `POST /v1/claims/search` | `{person_id, hypothesis, filters{from,to,source_kinds,topics}}` → `202 {query_id}` | MVP |
-| `GET /v1/claims/{query_id}/stream` | SSE : `passage_classified`, `progress`, `done` | MVP |
+| `GET /v1/claims/{query_id}/stream` | SSE : `passage_classified`, `progress`, `conclusion`, `summary`, `done` | MVP |
 | `GET /v1/claims/{query_id}` | Résultat complet mis en cache (pour un partage par lien opaque) | MVP |
 | `GET /v1/statements/{id}` | Prise de parole + contexte + source + archives + niveau de vérification | MVP |
 | `GET /v1/statements/{id}/revisions` | Historique des versions | MVP |
@@ -469,7 +483,7 @@ pipeline_step (id uuid PK, entity_type text, entity_id uuid, step text, status t
 | `POST /v1/stance-feedback` | Signaler un classement erroné | MVP |
 | `POST /v1/reports` | Notification DSA (formulaire structuré) | MVP |
 | `POST /v1/replies` | Demande de droit de réponse | MVP (traitement manuel) |
-| `GET /v1/methodology` | Versions des modèles et prompts, métriques publiées, couverture par famille politique | MVP |
+| `GET /v1/methodology` | Versions des modèles et prompts, métriques publiées, formule de la conclusion | MVP |
 | `POST /v1/contributions` | Soumettre une contribution (source, prise de parole, correction) | V2 |
 | `GET /v1/contributions/{id}` | État, vérifications, historique | V2 |
 | `GET /v1/review/queue` | File de relecture (filtrée par privilèges) | V3 |

@@ -1,25 +1,26 @@
 # CLAUDE.md — paroles
 
 Open, collaborative platform that indexes **real, sourced public statements** of public figures (France first, international later) and lets users test a
-*hypothesis* ("X supports Y") against them. Retrieval + stance classification, results shown side by side with context.
+*hypothesis* ("X supports Y") against them. Retrieval + stance classification; results show sourced quotes "for" and "against",
+a summary of what was said and a percentage conclusion (ADR-0010).
 Project codename: `paroles` (final name TBD).
 
 ## Non-negotiable principles (read before every task)
 
 1. **Facts only.** Only verbatim words of the person, always linked to an original source (+ timestamp for audio/video).
    A journalist's paraphrase is NEVER a quote. `statement.is_direct_quote` is always true.
-2. **The platform never concludes.** No sentence like "X supports Y" is ever generated, stored as a fact about a person, or displayed.
-   The user's claim is "Votre hypothèse". "Va dans ce sens" and "Va contre" columns are ALWAYS rendered side by side, even when empty.
-   No verdict, no score, no ratio, no aggregated "position" of a person, no LLM prose about a person — labels + evidence spans only.
-3. **Neutrality.** Balanced coverage (see `data/registry/persons.yaml` balance grid), public methodology, open source. UI wording must
-   pass the neutrality check (subagent `neutrality-reviewer` + `tests/unit/test_neutral_wording.py`).
-4. **Full traceability.** Every statement → source URL, archive, contributor (bot or human), revision history with reasons.
+2. **Everything shown rests on sources** (ADR-0010). A search result has a "Pour" and a "Contre" column of sourced passages,
+   a summary and a conclusion. The summary is written by the LLM from the displayed passages ONLY: each sentence points to the
+   passages it rests on, and any text in quotation marks must appear verbatim in a passage (checked in code, else not shown).
+   The conclusion (e.g. "75 % pour, 9 passages sur 12") is computed by code from the stance labels, never by the LLM.
+   Political neutrality (balance grid, fairness metrics, wording review) is postponed: do not add it back unless asked.
+3. **Full traceability.** Every statement → source URL, archive, contributor (bot or human), revision history with reasons.
    Every ML output stores `engine`, `engine_version`, `prompt_version`.
-5. **Two data layers** (ADR-0009): `curated` (our bulk imports) and `community` (user contributions). Same pipeline, same schema.
+4. **Two data layers** (ADR-0009): `curated` (our bulk imports) and `community` (user contributions). Same pipeline, same schema.
    Community content is published with its verification label and contributor (`@handle`). Content whose automatic check
    **contradicts** it (quote absent from a readable source, ASR mismatch) is NEVER public. `unverifiable` content is hidden from
    default search. No source URL, uploaded files or private individuals → rejected. Every read route filters on `is_searchable`.
-6. **Multilingual by design**: quotes are always shown in their original language (`statement.language`); machine translations
+5. **Multilingual by design**: quotes are always shown in their original language (`statement.language`); machine translations
    are labeled and never used as quotes.
 
 ## Public repository
@@ -80,7 +81,7 @@ Details: `docs/03-architecture.md` (data model §3.4, API §3.5), `docs/04-quali
 | DB | `make migrate` (migrations, then enables the `paroles_app` role with the password of `PAROLES_APP_DATABASE_URL`; both as the owner) · `make seed` (bot accounts, as the owner) · new migration: `cd backend && uv run alembic revision --autogenerate -m "..." --rev-id 000N` (always review the diff; a test fails if models and migrations drift) |
 | API client | `make gen-api` (export OpenAPI → regenerate `frontend/src/lib/api`) |
 | Eval | `uv run paroles eval smoke --cassettes` · `uv run paroles eval stance --config evals/configs/<x>.yaml --split dev` |
-| Registry | `cd backend && uv run paroles registry validate` (checks `data/registry/*.yaml` and the balance grid) · `uv run paroles registry sync [--dry-run] [--refresh]` (persons.yaml + Wikidata → database; needs `make migrate` and `make seed`) |
+| Registry | `cd backend && uv run paroles registry validate` (checks `data/registry/*.yaml`) · `uv run paroles registry sync [--dry-run] [--refresh]` (persons.yaml + Wikidata → database; needs `make migrate` and `make seed`) |
 | Ingest | `uv run paroles ingest vie-publique --since 2017-01-01 --limit 100 --dry-run` |
 
 ## Code conventions
@@ -103,15 +104,17 @@ Details: `docs/03-architecture.md` (data model §3.4, API §3.5), `docs/04-quali
 
 ## Working rules
 
-1. **Plan first** for any non-trivial task: list files, tests, risks; wait for approval when asked.
-2. **Tests before "done"**: a task is finished only when `make lint` and `make test` pass (and `make test-int` if DB code changed).
-   Write/extend tests with the change; bug fix = failing test first.
+1. **Plan first** for any non-trivial task: list files, the tests to write (name + behaviour), risks; wait for approval when asked.
+2. **Test-driven development** (ADR-0010, `docs/04-quality.md` §4.4). For each behaviour: write the test first, run it and show
+   that it fails for the expected reason (red); write the minimal code that makes it pass (green); refactor with the tests green.
+   A bug fix starts with a test that reproduces it. Never write production code that no failing test asked for.
+   Red and green happen in the same turn (the Stop hook refuses to end a turn with failing tests); every commit is green and
+   holds the test with its code. A task is finished only when `make lint` and `make test` pass (and `make test-int` if DB code changed).
 3. **No new dependency without justification** (in the plan and commit message; ADR if structural). Prefer stdlib or existing deps.
 4. **Update docs**: relevant `docs/*.md`, an ADR (`/adr`) for decisions, tick the step in `docs/05-roadmap.md`.
 5. **Never put secrets in code, tests, fixtures or logs.** Use `.env` (gitignored) and `.env.example` with placeholders.
-6. **Never generate conclusions about a person** — in UI text, prompts, test fixtures, README or commit messages.
-7. Tests never call real external APIs (use fakes or cassettes; real calls only under `@pytest.mark.live`).
-8. When uncertain about a library version, API or legal point: say so and check docs; do not guess.
+6. Tests never call real external APIs (use fakes or cassettes; real calls only under `@pytest.mark.live`).
+7. When uncertain about a library version, API or legal point: say so and check docs; do not guess.
 
 ## Do NOT
 
@@ -121,12 +124,14 @@ Details: `docs/03-architecture.md` (data model §3.4, API §3.5), `docs/04-quali
 - Do not bypass the Contribution pipeline to insert statements (bulk imports are bot contributions).
 - Do not attribute a statement to a person from an unchecked name (`search_aliases`), nor show a day or a month that
   the source did not state.
-- Do not add verdict/score/ratio UI, "X thinks/supports…" wording, or SEO-indexable claim pages (`noindex`, neutral titles).
+- Do not let the LLM write the conclusion or quote anything that is not verbatim in a displayed passage.
+- Do not make search result pages SEO-indexable (`noindex`, opaque share links).
 - Do not edit `frontend/src/lib/api/` by hand, nor applied Alembic migrations (create a new one).
 - Do not introduce microservices, Kubernetes, Redis or a second datastore without an accepted ADR.
 
 ## Useful project tooling (.claude/)
 
 - Hooks: auto-format + lint on edited Python/TS files; fast checks on Stop; edits to `.env*` and locked test sets are blocked.
-- Subagents: `neutrality-reviewer` (UI/prompt wording), `ml-evaluator` (run evals, compare to baseline), `schema-reviewer` (migrations, traceability).
-- Skills: `/step S07` (run a roadmap step with the standard protocol), `/adr "title"`, `/eval stance dev`.
+- Subagents: `ml-evaluator` (run evals, compare to baseline), `schema-reviewer` (migrations, traceability).
+- Skills: `/step S07` (run a roadmap step with the standard TDD protocol), `/adr "title"`, `/eval stance dev`,
+  `/retro phase1` (read-only review of a branch or phase against the roadmap and the phase prompts).

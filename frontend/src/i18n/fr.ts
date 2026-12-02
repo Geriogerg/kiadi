@@ -1,5 +1,5 @@
-// Every user-facing string lives here (French UI). Wording must stay neutral:
-// the platform shows sourced quotes and never concludes about a person.
+// Every user-facing string lives here (French UI). Everything shown rests on sourced quotes
+// (ADR-0010).
 export const fr = {
   app: {
     name: "paroles",

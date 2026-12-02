@@ -14,7 +14,7 @@
 
 ## 1.2 Hypothèses de travail (à invalider si fausses)
 
-1. **Personnalités du MVP** : 30 personnalités politiques françaises, choisies selon une **grille d'équilibre publiée** (au moins 4 par grande famille : LFI/gauche radicale, PS/écologistes, centre/Renaissance/MoDem, LR/droite, RN/extrême droite, plus quelques profils non partisans ou gouvernementaux). La liste vit dans `data/registry/persons.yaml`, versionnée, avec leur QID Wikidata. Le minimum s'applique aux cinq familles partisanes ; les profils non partisans n'en ont pas. `paroles registry validate` vérifie le fichier et la grille.
+1. **Personnalités du MVP** : 30 personnalités politiques françaises. La liste vit dans `data/registry/persons.yaml`, versionnée, avec leur QID Wikidata ; `paroles registry validate` vérifie le fichier. Elles ne sont pas classées par famille politique : l'équilibre de la liste n'est pas un objectif pour l'instant (ADR-0010).
 2. **Fenêtre temporelle** : 2017 à aujourd'hui, pour limiter le volume et parce que la plupart des 30 personnalités sont actives sur cette période.
 3. **Audio et vidéo au MVP** : 2 à 3 émissions, ~40 à 60 épisodes chacune (et non leurs archives complètes). Ça représente ~150 épisodes × ~60 min, soit ~9 000 min, environ 27 $ de transcription au tarif Voxtral actuel. **Je recommande de privilégier des émissions disponibles en podcast (flux RSS, MP3)** plutôt que YouTube seul (voir `02-tech-study.md` §2.1.4 et `09-risks.md`).
 4. **Utilisateurs du MVP** : lecture seule, sans compte. Seul l'administrateur (toi) se connecte, pour valider les attributions de locuteur et annoter.
@@ -41,7 +41,9 @@ Tu m'as demandé de signaler les mauvaises idées. En voici sept, chacune avec l
 - **PostgreSQL est la seule base de données** : données, vecteurs (pgvector), plein texte (FTS français), file de tâches (Procrastinate) et historique des versions. Une seule chose à sauvegarder, à migrer et à surveiller.
 - **L'ingestion en masse est une « contribution par un robot »** : les importeurs passent par le même modèle `Contribution → Vérification → Publication` que les humains en V2. C'est ce qui garantit l'accueil de la plateforme collaborative sans réécriture (voir `03-architecture.md` §3.6).
 - **Les modèles d'IA sont des adaptateurs interchangeables**, derrière des interfaces (`Transcriber`, `Embedder`, `Reranker`, `StanceClassifier`, `TopicAssigner`). Chaque sortie stocke `engine`, `engine_version` et `prompt_version`.
-- **Aucun texte généré par un LLM au sujet d'une personne n'est affiché.** Le LLM produit des étiquettes (position, pertinence, thème) et des positions de caractères dans le texte (*spans*), jamais de prose publiée.
+- **Tout ce qui est affiché repose sur des sources** (ADR-0010). Le LLM produit des étiquettes (position, pertinence, thème), des positions de caractères dans le texte (*spans*) et une synthèse rédigée à partir des seuls passages affichés, dont chaque phrase renvoie à ses passages. La conclusion chiffrée est calculée par le code.
+
+> **Mise à jour du 2 décembre 2026 (ADR-0010)** : les points 1 et 2 ci-dessous sont abandonnés. Le résultat d'une recherche affiche une synthèse des passages et une conclusion chiffrée (« 75 % pour, 9 passages sur 12 »), calculée par le code. La neutralité (grille d'équilibre, métriques d'équité) est reportée. Le point 3 (`noindex`, liens opaques) est gardé.
 
 ## 1.5 Évolution du périmètre (26/11/2026)
 

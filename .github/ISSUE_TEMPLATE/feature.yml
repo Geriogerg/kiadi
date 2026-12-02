@@ -5,8 +5,8 @@ body:
   - type: markdown
     attributes:
       value: |
-        Avant de proposer : la plateforme ne conclut jamais sur une personne (pas de verdict, de score, de ratio
-        ni de « position » agrégée). Une proposition qui demande l'un de ces éléments ne pourra pas être retenue.
+        Avant de proposer : tout ce que la plateforme affiche repose sur des propos réels, cités mot pour mot et
+        liés à leur source. Une proposition qui demande d'afficher autre chose ne pourra pas être retenue.
   - type: textarea
     id: need
     attributes:

@@ -6,8 +6,8 @@
 - **Une étape = une branche = une PR** (même seul : la PR déclenche la CI et garde un historique lisible).
 - **Protocole pour chaque étape avec Claude Code** (repris par la skill `/step`) :
   1. Lance Claude Code en **mode plan** (`Shift+Tab` ×2) et colle le prompt de l'étape.
-  2. Relis le plan : périmètre, fichiers, tests. Corrige-le avant d'accepter.
-  3. Laisse Claude implémenter par petits commits ; les hooks lancent le lint, le typage et les tests.
+  2. Relis le plan : périmètre, fichiers, et surtout la **liste des tests** (nom et comportement attendu de chacun) : c'est la spécification de l'étape. Corrige-le avant d'accepter.
+  3. Laisse Claude implémenter **en TDD** (ADR-0010, `04-quality.md` §4.4) : pour chaque comportement, le test d'abord, lancé et vu en échec pour la bonne raison (rouge), puis le code minimal qui le fait passer (vert), puis la refactorisation ; chaque commit est vert et contient le test avec son code. Les hooks lancent le lint, le typage et les tests.
   4. Vérifie toi-même les **critères d'acceptation** (ils sont formulés pour être vérifiables).
   5. Fais mettre à jour par Claude : `docs/` concerné, ADR si nécessaire, case cochée dans `docs/05-roadmap.md`.
 - Les prompts supposent que `CLAUDE.md` et `docs/` sont présents à la racine (Claude les lit). Ils restent volontairement précis sur le **quoi** et les **contraintes**, et laissent Claude proposer le **comment** en mode plan.
@@ -98,15 +98,16 @@ Plan first, then implement in small commits. Update docs/03-architecture.md if y
 ### S02 · Registre des personnes et import Wikidata
 
 - **Objectif** : 30 personnalités chargées avec leurs QID, alias, affiliations datées et identifiants AN.
-- **Prérequis** : S01 ; **toi** : établir `persons.yaml` (liste et grille d'équilibre) avant la session.
-- **Tâches** : schéma Pydantic de `persons.yaml` ; adaptateur Wikidata (SPARQL, avec cache disque) : libellés, alias, partis P102 avec qualificatifs de début et de fin, fonctions P39, identifiant AN (⚠️ vérifier la propriété Wikidata de l'identifiant de député AN) ; commande `paroles registry sync` idempotente ; test de la grille d'équilibre (nombre de personnes par famille ≥ seuil).
-- **Fichiers** : `data/registry/persons.yaml`, `domain/registry.py` (schémas et règle d'équilibre), `adapters/sources/registry_files.py` (lecture des YAML), `adapters/sources/wikidata.py`, `application/registry.py`, `cli/registry.py`.
+- **Prérequis** : S01 ; **toi** : établir `persons.yaml` (liste des personnes) avant la session.
+- **Tâches** : schéma Pydantic de `persons.yaml` ; adaptateur Wikidata (SPARQL, avec cache disque) : libellés, alias, partis P102 avec qualificatifs de début et de fin, fonctions P39, identifiant AN (⚠️ vérifier la propriété Wikidata de l'identifiant de député AN) ; commande `paroles registry sync` idempotente.
+- **Fichiers** : `data/registry/persons.yaml`, `domain/registry.py` (schémas), `adapters/sources/registry_files.py` (lecture des YAML), `adapters/sources/wikidata.py`, `application/registry.py`, `cli/registry.py`.
 - **Fait (session 0.8)** : schémas de `persons.yaml` et `publishers.yaml`, chargement avec erreurs localisées (fichier, entrée, champ), `paroles registry validate`, `test_balance_grid`.
 - **Fait (session 0.9)** : port `PersonDirectory`, adaptateur Wikidata (une requête SPARQL par lot, cache disque, nouvelles tentatives), cas d'usage `application/registry.py`, `paroles registry sync [--dry-run] [--refresh]`, affiliations rattachées à la personne et à son historique (migration `0004`), compte `bot:registry`. Identifiant AN : propriété Wikidata **P4123** (vérifiée sur wikidata.org/wiki/Property:P4123).
-- **Fait (2 décembre 2026)** : `persons.yaml` compte 30 personnes, 6 par famille partisane (aucun profil non partisan pour l'instant) ; le seuil par défaut passe à 4. Synchronisation réelle : 30 `person`, chacune avec au moins une affiliation datée ; relancée, elle ne change rien.
+- **Fait (2 décembre 2026)** : `persons.yaml` compte 30 personnes. Synchronisation réelle : 30 `person`, chacune avec au moins une affiliation datée ; relancée, elle ne change rien.
 - **Fait (session 0.10, nettoyage de la phase 0)** : précision des dates d'affiliation (migration `0005`) ; alias séparés en `search_aliases` et `match_aliases` (migration `0006`) ; connexion de l'application, des imports et des tests avec le rôle `paroles_app`, sans repli sur le propriétaire ; fixture Wikidata enregistrée (3 fiches réelles) ; `docs/legal/retention.md` ; suppression de `CADRAGE.md`.
-- **Critères d'acceptation** : `paroles registry sync` crée 30 `person` ; relancé, il crée 0 doublon et une révision seulement en cas de changement ; chaque personne a au moins une affiliation datée ; `test_balance_grid` échoue si une famille partisane a moins de 4 personnes (le test applique le minimum publié, 4, quel que soit l'environnement ; `paroles registry validate` lit le seuil `PAROLES_REGISTRY_MIN_PERSONS_PER_FAMILY`, 4 par défaut ; les profils non partisans n'ont pas de minimum).
-- **Tests** : parseur SPARQL sur une réponse JSON enregistrée (fixture), idempotence (intégration), grille d'équilibre.
+- **Modifié (2 décembre 2026, ADR-0010)** : plus de famille politique dans `persons.yaml` ni de grille d'équilibre (`test_balance_grid`, `PAROLES_REGISTRY_MIN_PERSONS_PER_FAMILY` supprimés) ; les 30 personnes sont gardées, triées par nom ; un test vérifie que le fichier ne contient pas de famille.
+- **Critères d'acceptation** : `paroles registry sync` crée 30 `person` ; relancé, il crée 0 doublon et une révision seulement en cas de changement ; chaque personne a au moins une affiliation datée.
+- **Tests** : parseur SPARQL sur une réponse JSON enregistrée (fixture), idempotence (intégration).
 - **Risques** : Wikidata incomplet sur les dates de parti → complément manuel dans le YAML (champ `overrides`).
 - **Durée** : 4 h.
 
@@ -114,14 +115,12 @@ Plan first, then implement in small commits. Update docs/03-architecture.md if y
 ```
 Read CLAUDE.md and docs/03-architecture.md §3.4.1.
 Goal: a person registry synced from data/registry/persons.yaml + Wikidata.
-- Define a Pydantic schema for persons.yaml (qid, display_name, family [one of: radical_left, left_green, center, right, far_right, non_partisan],
-  in_mvp_scope, overrides{aliases, affiliations}). Validate the file at load time.
+- Define a Pydantic schema for persons.yaml (qid, display_name, in_mvp_scope, overrides{aliases, affiliations}). Validate the file at load time.
 - Wikidata adapter (port: PersonDirectory): one SPARQL query per batch of QIDs returning labels (fr), aliases (fr),
   P102 party memberships with P580/P582 qualifiers, P39 positions with dates, and the French National Assembly deputy ID
   (find and document the right property; do not guess — if unsure, leave a TODO and make the field optional).
   Cache raw responses on disk (data/cache/wikidata/, gitignored) and use tenacity with backoff; set a descriptive User-Agent.
 - CLI: `paroles registry sync [--dry-run]`, idempotent, writes revisions only on actual changes.
-- Test: balance grid (each family >= 4 persons) as a unit test on persons.yaml.
 Use a recorded SPARQL JSON fixture in tests; no live network in tests (mark any live test with @pytest.mark.live).
 ```
 
@@ -272,11 +271,11 @@ Show EXPLAIN ANALYZE of the hybrid query on the demo dataset.
 ### S08 · Jeu d'évaluation v1 : outil, protocole et annotation
 
 - **Objectif** : ~300 triplets (hypothèse, passage, position) et des jugements de pertinence pour la recherche, annotés selon `07-evaluation.md`.
-- **Prérequis** : S07 (pour constituer le *pool* de candidats). **Toi** : rédiger 70 à 80 hypothèses équilibrées (voir `07-evaluation.md` §7.1).
+- **Prérequis** : S07 (pour constituer le *pool* de candidats). **Toi** : rédiger 70 à 80 hypothèses (voir `07-evaluation.md` §7.1).
 - **Tâches** : `paroles eval build-pool` (pour chaque hypothèse, union des top 10 BM25, dense et hybride → candidats dédupliqués) ; export vers l'outil d'annotation (**Label Studio** ⚠️ ou une page d'administration maison) ; schéma JSONL ; import ; calcul de l'accord inter-annotateurs (alpha de Krippendorff) ; split dev/test **verrouillé** ; `DATASHEET.md`.
 - **Critères d'acceptation** : au moins 300 triplets de position, 30 % doublement annotés, α ≥ 0,67 (sinon révision du guide et nouvelle passe) ; split test verrouillé (hook) ; datasheet complète.
 - **Tests** : validation du schéma JSONL ; calcul de l'α sur des cas connus.
-- **Risques** : **temps d'annotation sous-estimé** (compter ~15 h) ; biais de l'annotateur unique → second annotateur d'une autre sensibilité sur 30 %.
+- **Risques** : **temps d'annotation sous-estimé** (compter ~15 h) ; biais de l'annotateur unique → second annotateur sur 30 %.
 - **Durée** : 6 h de dev + 15 h d'annotation.
 
 **Prompt Claude Code :**
@@ -290,7 +289,7 @@ Goal: tooling for the v1 evaluation set (I do the annotation myself).
 - Export/import for Label Studio (provide the labeling config XML implementing the guide's labels + flags) — if you think a minimal
   admin page is simpler, propose it in the plan with pros/cons and let me choose.
 - `paroles eval agreement`: Krippendorff's alpha (nominal) + confusion matrix between annotators.
-- `paroles eval split --seed 42 --test-ratio 0.6` stratified by label and political family; write test.jsonl and mark it locked
+- `paroles eval split --seed 42 --test-ratio 0.6` stratified by label and source kind; write test.jsonl and mark it locked
   (a pre-commit/Claude hook must block edits to evals/datasets/*/test.jsonl).
 - DATASHEET.md template filled with what we know.
 ```
@@ -320,15 +319,15 @@ Tests: metric functions on hand-computed examples; reranker contract.
 
 - **Objectif** : un `StanceClassifier` de production évalué contre des baselines, avec des sorties traçables.
 - **Prérequis** : S08, S09 ; clé Mistral ; compte Langfuse UE.
-- **Tâches** : port `StanceClassifier` ; prompt versionné (`prompts/stance_v1.md`) : hypothèse **de l'utilisateur**, passage, contexte, définitions des étiquettes et drapeaux, sortie JSON validée par Pydantic, **span justificatif obligatoirement présent dans le passage** ; adaptateurs Mistral (sortie structurée, température 0, nouvelles tentatives, plafond budgétaire) et NLI (baseline) ; cache `stance_judgment` ; traces Langfuse ; `paroles eval stance` → F1 macro, F1 par classe, matrice de confusion, **taux d'inversion critique** (`supports↔contradicts`), F1 par famille politique ; itération de prompt **sur le split dev uniquement** ; évaluation finale sur test ; ADR-0005.
-- **Critères d'acceptation** : F1 macro sur test publié avec un intervalle de confiance ; inversion critique ≤ 3 % (sinon réglage du seuil et repli `nuanced`) ; écart de F1 entre familles politiques ≤ 0,08 (sinon analyse documentée) ; coût moyen par recherche mesuré ; aucune prose affichée (seulement étiquette, span et confiance).
+- **Tâches** : port `StanceClassifier` ; prompt versionné (`prompts/stance_v1.md`) : hypothèse **de l'utilisateur**, passage, contexte, définitions des étiquettes et drapeaux, sortie JSON validée par Pydantic, **span justificatif obligatoirement présent dans le passage** ; adaptateurs Mistral (sortie structurée, température 0, nouvelles tentatives, plafond budgétaire) et NLI (baseline) ; cache `stance_judgment` ; traces Langfuse ; `paroles eval stance` → F1 macro, F1 par classe, matrice de confusion, **taux d'inversion critique** (`supports↔contradicts`) ; itération de prompt **sur le split dev uniquement** ; évaluation finale sur test ; ADR-0005.
+- **Critères d'acceptation** : F1 macro sur test publié avec un intervalle de confiance ; inversion critique ≤ 3 % (sinon réglage du seuil et repli `nuanced`) ; coût moyen par recherche mesuré ; la sortie du classement est une étiquette, un span et une confiance (la synthèse est produite à S11).
 - **Tests** : validation du JSON (sortie invalide → nouvelle tentative, puis `error`) ; span hors du passage → rejet ; cassettes pour le *smoke eval* de la CI.
 - **Risques** : surapprentissage du prompt sur dev ; dérive du modèle d'API (version datée épinglée, réévaluation à chaque changement).
 - **Durée** : 10 h.
 
 **Prompt Claude Code :**
 ```
-Read CLAUDE.md (principle: the platform never concludes), docs/02-tech-study.md §2.5, docs/07-evaluation.md.
+Read CLAUDE.md (principle 2: everything shown rests on sources), docs/02-tech-study.md §2.5, docs/07-evaluation.md.
 Goal: stance classification with a strict, auditable contract.
 - ports/stance.py: StanceClassifier.classify(hypothesis, passage, context) -> StanceResult(label in {supports, contradicts, nuanced, off_topic},
   flags subset of {reported_speech, irony_suspected, conditional, question, negation_scope}, confidence 0..1, evidence_char_start/end).
@@ -340,18 +339,18 @@ Goal: stance classification with a strict, auditable contract.
   Langfuse tracing), nli_stance.py (zero-shot NLI baseline mapping entailment/contradiction/neutral + relevance threshold).
 - Cache in stance_judgment keyed by (passage_id, hypothesis_hash, engine, engine_version, prompt_version).
 - `paroles eval stance --config ...`: macro-F1, per-class F1, confusion matrix, critical flip rate (supports<->contradicts),
-  per-political-family F1 and max gap, cost/query, latency; bootstrap CIs. Record cassettes for a 30-item smoke subset used in CI.
+  cost/query, latency; bootstrap CIs. Record cassettes for a 30-item smoke subset used in CI.
 Iterate on dev only. When I say "final", run once on test and write ADR-0005 with results and error analysis (10 worst errors, categorized).
 ```
 
 ### S11 · API de recherche par affirmation (SSE) et cache
 
-- **Objectif** : `POST /v1/claims/search` + flux SSE, robustes et économes.
+- **Objectif** : `POST /v1/claims/search` + flux SSE, robustes et économes, avec la synthèse et la conclusion chiffrée (ADR-0010).
 - **Prérequis** : S07, S09, S10.
-- **Tâches** : cas d'usage `SearchClaim` (normalisation, hash, cache, recherche → reranker → classification par lots de 5, en parallèle borné) ; SSE ; limitation de débit par IP ; `method_version` ; statistiques de transparence (examinés, hors sujet, non classés pour cause de budget) ; `noindex` dans les en-têtes ; partage par identifiant opaque.
-- **Critères d'acceptation** : premier résultat en moins de 4 s, tout en moins de 15 s sur le VPS cible (mesuré) ; un second appel identique sort du cache en moins de 500 ms sans appel au LLM ; budget dépassé → résultats « non classés » affichables, pas d'erreur 500.
-- **Tests** : intégration avec un classifieur factice ; test SSE (httpx) ; limitation de débit ; garde budgétaire.
-- **Durée** : 6 h.
+- **Tâches** : cas d'usage `SearchClaim` (normalisation, hash, cache, recherche → reranker → classification par lots de 5, en parallèle borné) ; SSE ; limitation de débit par IP ; `method_version` ; statistiques de transparence (examinés, hors sujet, non classés pour cause de budget) ; **conclusion chiffrée** calculée par le code à partir des étiquettes (côté majoritaire, part en %, nombre de passages « pour », « contre » et « nuancé » ; formule publiée dans la méthodologie ; pas de conclusion sous un minimum de passages classés, fixé en configuration) ; **synthèse** : port `SummaryWriter`, prompt versionné `prompts/summary_v1.md`, rédigée à partir des seuls passages classés, chaque phrase avec ses renvois aux passages, toute citation entre guillemets vérifiée mot pour mot dans un passage (sinon nouvelle tentative, puis pas de synthèse), stockée avec `engine`, `engine_version`, `prompt_version` et les passages utilisés ; `noindex` dans les en-têtes ; partage par identifiant opaque.
+- **Critères d'acceptation** : premier résultat en moins de 4 s, tout en moins de 15 s sur le VPS cible (mesuré) ; un second appel identique sort du cache en moins de 500 ms sans appel au LLM ; budget dépassé → résultats « non classés » affichables, pas d'erreur 500 ; la conclusion ne dépend pas du moteur de synthèse (calculée sans LLM) ; une synthèse qui cite un texte absent des passages ou renvoie à un passage inconnu n'est jamais renvoyée.
+- **Tests** : conclusion sur des cas calculés à la main (dont égalité, aucun passage, sous le minimum) ; vérification des citations et des renvois de la synthèse ; intégration avec un classifieur et un rédacteur de synthèse factices ; test SSE (httpx) ; limitation de débit ; garde budgétaire.
+- **Durée** : 10 h.
 
 **Prompt Claude Code :**
 ```
@@ -362,6 +361,13 @@ Goal: claim search use case + API.
 - POST /v1/claims/search -> 202 {query_id}; GET /v1/claims/{id}/stream (SSE events: passage_classified, progress, done);
   GET /v1/claims/{id} (cached full result). Responses carry X-Method-Version and X-Robots-Tag: noindex.
 - done event includes transparency stats: examined, off_topic, unclassified_budget, coverage per source kind.
+- domain/conclusion.py: pure function labels -> Conclusion(majority_side, share_percent, counts per label) or None under the
+  minimum number of classified passages (settings). Computed by code, never by the LLM. Hand-computed unit tests first.
+- ports/summary.py SummaryWriter.write(hypothesis, passages) -> Summary(sentences[{text, passage_ids}]); adapter mistral_summary.py
+  with adapters/ml/prompts/summary_v1.md (French; use ONLY the given passages; every sentence cites its passage ids).
+  Domain check: every passage id is one of the given passages and every quoted span appears verbatim in a cited passage;
+  otherwise retry once, then no summary. Store engine/engine_version/prompt_version and passage ids; cache per query.
+  SSE events: summary, conclusion (after the last passage_classified).
 - Rate limit per IP (in-DB token bucket or slowapi — justify), budget guard fallback (results with label=unclassified).
 Tests: integration with fake classifier, SSE ordering, cache hit path makes zero classifier calls, budget exhaustion path.
 ```
@@ -372,32 +378,33 @@ Tests: integration with fake classifier, SSE ordering, cache hit path makes zero
 
 ### S12 · Frontend : base et page de recherche
 
-- **Objectif** : choisir une personne, saisir une hypothèse, voir les colonnes **« Va dans ce sens » | « Va contre »** côte à côte, plus « Nuancé » en dessous ou en troisième colonne.
+- **Objectif** : choisir une personne, saisir une hypothèse, voir les colonnes **« Pour » | « Contre »** côte à côte, plus « Nuancé » en dessous, la **synthèse** et la **conclusion chiffrée** (ADR-0010).
 - **Prérequis** : S11.
-- **Tâches** : client API généré ; mise en page, accessibilité (RGAA/WCAG AA) ; sélecteur de personne (autocomplétion) ; formulaire avec le libellé **« Votre hypothèse »** ; consommation du SSE ; carte de passage (extrait, span surligné, date, média, niveau de confiance, lien source horodaté, « voir le contexte ») ; bandeau méthodologique permanent ; **aucun compteur sous forme de ratio ni de verdict** ; boutons « Ce classement me semble faux » et « Signaler ».
-- **Critères d'acceptation** : les deux colonnes sont toujours rendues, même vides (« Aucun passage trouvé dans les sources couvertes »), avec la même largeur ; test E2E Playwright du parcours ; Lighthouse accessibilité ≥ 95 ; le test de neutralité des chaînes passe ; le sous-agent `neutrality-reviewer` a relu les textes.
-- **Tests** : composants (colonnes vides, ordre stable), E2E.
+- **Tâches** : client API généré ; mise en page, accessibilité (RGAA/WCAG AA) ; sélecteur de personne (autocomplétion) ; formulaire de saisie de l'hypothèse ; consommation du SSE ; carte de passage (extrait, span surligné, date, média, niveau de confiance, lien source horodaté, « voir le contexte ») ; bloc conclusion (pourcentage, nombre de passages par colonne, lien vers la formule) ; bloc synthèse (chaque phrase avec ses renvois aux passages) ; bandeau méthodologique permanent ; boutons « Ce classement me semble faux » et « Signaler ».
+- **Critères d'acceptation** : les deux colonnes sont toujours rendues, même vides (« Aucun passage trouvé dans les sources couvertes »), avec la même largeur ; chaque renvoi de la synthèse mène au passage cité ; test E2E Playwright du parcours ; Lighthouse accessibilité ≥ 95.
+- **Tests** : composants (colonnes vides, ordre stable, conclusion, renvois de la synthèse), E2E.
 - **Durée** : 10 h.
 
 **Prompt Claude Code :**
 ```
 Read CLAUDE.md (UI rules), docs/03-architecture.md §3.5. Use the generated API client only.
 Goal: the claim search page in Next.js 16 (App Router, server components by default, Tailwind + shadcn/ui).
-- Route /recherche: person combobox (GET /v1/persons?q=), textarea labeled "Votre hypothèse", submit -> POST then EventSource stream.
-- Layout: two equal columns "Va dans ce sens" | "Va contre", always rendered (empty state text from i18n), "Nuancé" section below.
-  NO totals ratio, NO verdict sentence, NO color implying good/bad (use neutral palette; distinguish columns by icons + headings).
+- Route /recherche: person combobox (GET /v1/persons?q=), hypothesis textarea, submit -> POST then EventSource stream.
+- Layout: two equal columns "Pour" | "Contre", always rendered (empty state text from i18n), "Nuancé" section below.
+  Conclusion block (share in %, counts per column, link to the formula on /methodologie) and summary block (each sentence
+  with links to the passages it cites), both from the summary/conclusion SSE events.
 - PassageCard: excerpt with evidence span highlighted, date, publisher, verification badge, source link with timestamp,
   "Voir le contexte" (expands prev/next + interviewer question), "Ce classement me semble faux", "Signaler".
 - Permanent method banner linking /methodologie, showing method_version and transparency stats.
 - All strings in src/i18n/fr.ts. Page metadata: robots noindex; title must NOT contain the hypothesis.
-Tests: Vitest for empty columns & card; Playwright e2e against the docker stack with the fake classifier.
-After implementing, ask the neutrality-reviewer subagent to review src/i18n/fr.ts and the page, and apply its fixes.
+Tests (written first): Vitest for empty columns, card, conclusion and summary links; Playwright e2e against the docker stack
+with the fake classifier and summary writer.
 ```
 
 ### S13 · Page d'une prise de parole et page méthodologie
 
 - **Objectif** : la traçabilité totale (principe n°4) est visible.
-- **Tâches** : `/parole/[id]` : texte, contexte, source, archives (lien Wayback), niveau de vérification expliqué, **historique des versions** (diff), contributeur (robot ou humain), bouton de droit de réponse ; `/methodologie` générée depuis `docs/methodology.md` plus les métriques et versions servies par `/v1/methodology` ; `/couverture` : nombre de sources et de passages par personne et par famille politique.
+- **Tâches** : `/parole/[id]` : texte, contexte, source, archives (lien Wayback), niveau de vérification expliqué, **historique des versions** (diff), contributeur (robot ou humain), bouton de droit de réponse ; `/methodologie` générée depuis `docs/methodology.md` plus les métriques et versions servies par `/v1/methodology`.
 - **Critères d'acceptation** : depuis n'importe quel passage, on remonte en 2 clics au minimum à la source d'origine **et** à l'archive ; l'historique affiche chaque révision avec son motif.
 - **Durée** : 6 h.
 
@@ -408,20 +415,19 @@ Goal: traceability pages.
 - /parole/[id]: statement text, context, source metadata, archive links, verification level with plain-French explanation,
   contributor (bot or user handle), revisions timeline with text diff and reason, buttons "Droit de réponse" and "Signaler".
 - /methodologie: render docs/methodology.md (MDX or remark) + live data from GET /v1/methodology (model/prompt versions, published metrics, date).
-- /couverture: table of sources/passages per person and per political family, with a caveat paragraph.
-Backend: add GET /v1/methodology and GET /v1/coverage if missing. E2E test: from a search result, reach source + archive in ≤2 clicks.
+Backend: add GET /v1/methodology if missing. E2E test: from a search result, reach source + archive in ≤2 clicks.
 ```
 
 ### S14 · Thèmes et page profil
 
-- **Objectif** : profil = identité, thèmes, frise chronologique ; **aucune « position » calculée**.
-- **Tâches** : `topics.yaml` (~25 thèmes, définitions neutres relues) ; `TopicAssigner` (similarité aux centroïdes + arbitrage LLM, étiquette uniquement) ; évaluation sur 200 passages annotés (F1 micro) ; notebook BERTopic d'exploration ; page `/personne/[id]` : affiliations datées (Wikidata), thèmes (nombre de passages, pas de pourcentage d'opinion), frise filtrable par thème et par période, lien « Interroger cette personne sur une hypothèse ».
-- **Critères d'acceptation** : F1 micro des thèmes ≥ 0,75 sur l'échantillon annoté ; la page profil ne contient aucune formulation de position (test de neutralité) ; temps de rendu serveur < 1 s.
+- **Objectif** : profil = identité, thèmes, frise chronologique.
+- **Tâches** : `topics.yaml` (~25 thèmes, définitions relues) ; `TopicAssigner` (similarité aux centroïdes + arbitrage LLM, étiquette uniquement) ; évaluation sur 200 passages annotés (F1 micro) ; notebook BERTopic d'exploration ; page `/personne/[id]` : affiliations datées (Wikidata), thèmes (nombre de passages), frise filtrable par thème et par période, lien « Interroger cette personne sur une hypothèse ».
+- **Critères d'acceptation** : F1 micro des thèmes ≥ 0,75 sur l'échantillon annoté ; temps de rendu serveur < 1 s.
 - **Durée** : 12 h.
 
 **Prompt Claude Code :**
 ```
-Read CLAUDE.md, docs/02-tech-study.md §2.6, docs/01-hypotheses.md §1.3 (point 1: no computed positions).
+Read CLAUDE.md, docs/02-tech-study.md §2.6.
 Goal: topics + profile page.
 - data/registry/topics.yaml schema (slug, label_fr, definition_fr, examples[]), loader + validation; I will write the content.
 - ports/topics.py TopicAssigner; adapter: cosine similarity between passage embedding and topic centroids (definition + examples),
@@ -429,7 +435,7 @@ Goal: topics + profile page.
 - `paroles eval topics` on evals/datasets/topics_v1 (I annotate 200 passages): micro/macro F1.
 - notebooks/bertopic_exploration.ipynb (BERTopic on a sample) — exploration only, not imported by src.
 - /personne/[id]: Wikidata identity + dated affiliations, topics with passage counts, timeline (cursor-paginated, filters topic/date/source kind),
-  CTA to search with this person preselected. No stance aggregation anywhere.
+  CTA to search with this person preselected.
 ```
 
 ---
@@ -500,7 +506,7 @@ Read CLAUDE.md, docs/07-evaluation.md, evals/results/LEADERBOARD.md.
 Goal: publication-quality README.md (French, with an English summary) and docs/methodology.md.
 Include: problem, non-negotiable principles, what the platform does NOT do, architecture diagram (mermaid), data sources and licenses,
 evaluation results with CIs and error analysis, known limitations and biases (coverage imbalance, ASR errors, LLM drift), how to run (make demo),
-how to contribute (V2 roadmap), licenses. Keep claims strictly supported by results files. Ask the neutrality-reviewer to review.
+how to contribute (V2 roadmap), licenses. Keep claims strictly supported by results files.
 ```
 
 ---

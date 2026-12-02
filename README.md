@@ -5,27 +5,26 @@
 
 `paroles` est une plateforme ouverte, en cours de construction, qui vise à indexer des **prises de parole publiques,
 réelles et sourcées**, de personnalités publiques (la France d'abord). On y saisira une **hypothèse**, et la plateforme
-présentera les passages qui s'y rapportent, chacun avec son contexte et un lien vers sa source d'origine.
+présentera les passages qui vont dans son sens et ceux qui vont contre, chacun avec son contexte et un lien vers sa source
+d'origine, puis une synthèse de ces passages et une conclusion chiffrée.
 
 ## Principes
 
 1. **Uniquement des propos sourcés.** Seuls les mots de la personne sont repris, tels que publiés par leur source et
    toujours reliés à celle-ci (avec l'horodatage pour un audio ou une vidéo). Une paraphrase de journaliste n'est jamais
    une citation. Des erreurs de transcription ou d'attribution restent possibles : elles peuvent être signalées.
-2. **La plateforme ne conclut jamais.** L'affirmation saisie reste « Votre hypothèse ». Les passages sont présentés côte
-   à côte, dans deux colonnes toujours affichées, « Va dans ce sens » et « Va contre », même quand l'une est vide.
-   Pas de verdict, pas de score, pas de ratio, pas de « position » calculée. Chaque étiquette qualifie la relation
-   entre un passage et l'hypothèse, jamais la personne ; elle est produite automatiquement et peut être erronée.
-3. **Neutralité.** Un objectif de couverture équilibrée entre sensibilités politiques, suivi avec une grille de
-   référence, une méthodologie qui sera publique, un code ouvert. Cet objectif ne garantit pas que les sources couvertes
-   soient exhaustives.
-4. **Traçabilité complète.** Chaque prise de parole garde sa source, son archive, son contributeur et l'historique de
+2. **Tout ce qui est affiché repose sur des sources.** Les passages sont classés en deux colonnes, « Pour » et
+   « Contre ». La synthèse est rédigée automatiquement à partir de ces seuls passages, et chacune de ses phrases renvoie
+   aux passages qui la fondent. La conclusion (par exemple « 75 % pour, 9 passages sur 12 ») est calculée à partir du
+   classement des passages : elle mesure les passages trouvés dans les sources couvertes, pas l'opinion de la personne.
+   Le classement est automatique et peut être erroné.
+3. **Traçabilité complète.** Chaque prise de parole garde sa source, son archive, son contributeur et l'historique de
    ses modifications. Chaque résultat produit par un modèle garde le moteur utilisé, sa version et celle du prompt.
-5. **Deux couches de données.** Les données collectées par la plateforme et celles ajoutées par les contributeurs
+4. **Deux couches de données.** Les données collectées par la plateforme et celles ajoutées par les contributeurs
    suivent le même parcours de vérification. Un contenu que la vérification automatique contredit n'est pas publié ;
    un contenu invérifiable est masqué de la recherche par défaut ; un contenu communautaire est publié avec son statut
    de vérification et son contributeur. La vérification automatique n'est pas infaillible.
-6. **Langue d'origine.** Une citation est toujours affichée dans sa langue d'origine. Une traduction automatique est
+5. **Langue d'origine.** Une citation est toujours affichée dans sa langue d'origine. Une traduction automatique est
    signalée comme telle et ne sert jamais de citation.
 
 ## Démarrage rapide (Windows 11)
@@ -99,5 +98,5 @@ Voir [`CONTRIBUTING.md`](CONTRIBUTING.md), le [code de conduite](CODE_OF_CONDUCT
 ---
 
 **In English.** `paroles` (working title) is an open platform, under construction and not yet online, that aims to index
-real, sourced public statements of public figures. A user enters a hypothesis; the platform shows the related passages side by side with
-their context and original source, and never draws a conclusion. Documentation is in French.
+real, sourced public statements of public figures. A user enters a hypothesis; the platform shows the passages for and against it, with
+their context and original source, a summary built only from those passages, and a percentage conclusion. Documentation is in French.

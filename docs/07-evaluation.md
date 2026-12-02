@@ -9,10 +9,8 @@ Trois choses sont évaluées séparément, parce qu'elles échouent séparément
 
 ### Hypothèses (requêtes)
 
-- **70 à 80 hypothèses** rédigées par toi, puis relues par une seconde personne d'une autre sensibilité politique.
-- **Équilibre par construction** :
-  - chaque **famille politique** (6 familles de `persons.yaml`) apparaît dans au moins 10 hypothèses ;
-  - **gabarits symétriques** : pour un thème, on formule l'hypothèse dans les deux sens et pour plusieurs bords (« X est favorable à la hausse du SMIC » et « X est opposé à la hausse du SMIC », appliqués à des personnes de familles différentes) ;
+- **70 à 80 hypothèses** rédigées par toi, puis relues par une seconde personne.
+- **Composition** :
   - au moins 20 % d'hypothèses **sensibles** (violence, immigration, sécurité, laïcité, Europe, retraites…), parce que c'est là que l'erreur coûte le plus ;
   - au moins 15 % d'hypothèses **hors corpus probable** (pour mesurer la capacité à répondre « rien trouvé »).
 - Formulations variées : affirmatives, négatives, avec modalité (« X souhaiterait… »).
@@ -41,7 +39,7 @@ Pour éviter de favoriser un système : **pool = union des top 10** de BM25, du 
 
 ### Accord inter-annotateurs
 
-- **30 % des items doublement annotés** (et 100 % des hypothèses sensibles), dont une partie par un annotateur **d'une autre sensibilité politique**.
+- **30 % des items doublement annotés** (et 100 % des hypothèses sensibles).
 - **Alpha de Krippendorff (nominal)** sur la position ; **kappa de Cohen pondéré** sur la pertinence graduée.
 - Cible : α ≥ 0,67 pour publier (seuil classique pour des conclusions « provisoires ») ; α ≥ 0,80 visé en v2 du jeu. En dessous : on analyse la matrice de confusion entre annotateurs, on révise le guide et on réannote.
 - Les désaccords sont **arbitrés** par discussion ; on garde les deux étiquettes d'origine dans le fichier (`annotations[]`) et l'étiquette arbitrée dans `gold`.
@@ -49,7 +47,7 @@ Pour éviter de favoriser un système : **pool = union des top 10** de BM25, du 
 ### Splits et hygiène
 
 - `dev` (40 %) : itération sur les prompts, les seuils, le choix des modèles. `test` (60 %) : **verrouillé**, évalué **une seule fois** par version de système majeure.
-- Stratification par étiquette, par famille politique et par type de source. **Pas de fuite** : une même hypothèse ne se trouve que dans un seul split.
+- Stratification par étiquette et par type de source. **Pas de fuite** : une même hypothèse ne se trouve que dans un seul split.
 - Les exemples *few-shot* des prompts viennent **exclusivement** de `dev`.
 - `DATASHEET.md` : motivation, composition, processus de collecte, annotateurs (profil, sans identité), limites, licence (CC BY-SA 4.0 pour les annotations ; les textes sont des extraits sous leur licence d'origine).
 
@@ -75,10 +73,11 @@ Pour éviter de favoriser un système : **pool = union des top 10** de BM25, du 
 - **F1 macro** sur `{supports, contradicts, nuanced}` (+ `off_topic` rapporté séparément) ;
 - **taux d'inversion critique** = proportion de `supports` prédits `contradicts` ou l'inverse (**métrique de sécurité n°1**, seuil ≤ 3 %) ;
 - précision par classe forte (`supports`, `contradicts`) : on préfère sous-classer en `nuanced` que se tromper fortement ;
-- **équité** : F1 macro par famille politique et **écart max** (seuil ≤ 0,08), taux d'inversion critique par famille ;
 - calibration (ECE) de la confiance, si elle est affichée ;
 - performance par drapeau (`reported_speech`, `irony_suspected`…) : c'est là que se trouvent les erreurs intéressantes ;
 - coût moyen par recherche et latence.
+
+**Synthèse** (ADR-0010) : relecture manuelle de 30 synthèses du split dev ; part des phrases dont les passages cités soutiennent bien le contenu (fidélité, cible ≥ 95 %) ; la vérification automatique des renvois et des citations mot pour mot est un test unitaire, pas une métrique.
 
 **Bout en bout** (sur 30 hypothèses de test) : proportion de passages affichés dans la bonne colonne parmi ceux affichés (précision affichée) et rappel des passages *gold* pertinents.
 

@@ -42,7 +42,7 @@ paroles/
 │   └── tests/{unit,e2e}/
 ├── data/
 │   ├── registry/
-│   │   ├── persons.yaml           # 30 personnalités, QID, grille d'équilibre
+│   │   ├── persons.yaml           # 30 personnalités, QID
 │   │   ├── publishers.yaml        # éditeurs + trust_tier + liste blanche AV
 │   │   └── topics.yaml            # taxonomie contrôlée versionnée
 │   └── demo/                      # petit jeu de démo (3 personnes) pour `make demo`
@@ -77,7 +77,7 @@ paroles/
 - `strict: true`, `noUncheckedIndexedAccess: true`, `exactOptionalPropertyTypes: true`.
 - Les types d'API viennent **uniquement** du client généré.
 - Composants serveur par défaut ; `"use client"` seulement si nécessaire.
-- Tous les textes d'interface passent par un module de chaînes FR (`src/i18n/fr.ts`), relu par le sous-agent `neutrality-reviewer`.
+- Tous les textes d'interface passent par un module de chaînes FR (`src/i18n/fr.ts`).
 
 ## 4.3 Linting et formatage
 
@@ -175,14 +175,27 @@ forbidden_modules = ["paroles.settings", "paroles.logging"]
 
 ## 4.4 Tests
 
+### Méthode : développement piloté par les tests (TDD, ADR-0010)
+
+Tout le code est écrit en TDD, y compris par Claude Code (skill `/step`) :
+
+1. **Liste des tests dans le plan.** Avant d'écrire du code, le plan d'une étape liste les tests à écrire (fichier, nom, comportement vérifié, unitaire ou intégration) et relie chaque critère d'acceptation à au moins un test. Le mainteneur valide cette liste : c'est la spécification.
+2. **Rouge.** Un test à la fois : on l'écrit, on le lance, et on vérifie qu'il échoue **pour la raison attendue** (l'assertion ou le nom manquant que le test vise, pas une faute de frappe). Un test qui passe tout de suite ne prouve rien.
+3. **Vert.** On écrit le code minimal qui le fait passer, puis on relance la suite rapide.
+4. **Refactorisation**, avec tous les tests au vert.
+5. **Commit vert** : le test et son code partent dans le même commit. On ne commite jamais un test rouge et on ne contourne jamais les hooks. Le rouge et le vert se font dans le même tour de Claude Code : le hook `Stop` refuse de finir un tour avec des tests en échec.
+
+Pas de code de production sans un test en échec qui le demande. Une correction de bug commence par un test qui reproduit le bug. La preuve rouge → vert de chaque test figure dans le résumé de fin d'étape (et dans la description de la PR). La couverture reste mesurée en CI (seuil 80 %), mais c'est un filet, pas l'objectif.
+
+### Niveaux de tests
+
 | Niveau | Outil | Ce qui est testé | Quand |
 |---|---|---|---|
 | Unitaires | pytest + hypothesis | Domaine (machine à états des contributions, normalisation des hypothèses, RRF, segmentation, correspondance approximative), parseurs sur des fixtures réelles | Chaque commit (Stop hook + pre-commit `pytest -m "not slow and not integration"`) |
 | Contrat | pytest paramétré | Chaque adaptateur d'un port passe la même suite (`tests/contract/test_embedder_contract.py` : dimension, normalisation, déterminisme) | CI |
 | Intégration | testcontainers (pgvector/pg18), httpx `AsyncClient` | Migrations aller-retour, dépôts, recherche hybride sur un mini-corpus, API de bout en bout avec un LLM factice | CI |
 | Régression ML | `paroles eval` sur `evals/datasets/*/dev` + **cassettes** | Les métriques ne descendent pas sous les seuils de `evals/thresholds.yaml` (ex. `stance.macro_f1 ≥ 0.70`, `retrieval.recall@20 ≥ 0.85`, `critical_flip_rate ≤ 0.03`) | CI (sous-ensemble *smoke* avec cassettes, déterministe) ; complet en déclenchement manuel ou hebdomadaire |
-| Frontend | Vitest + Testing Library ; Playwright | Composants (affichage côte à côte, absence de verdict) ; parcours E2E recherche → prise de parole → source | CI |
-| Neutralité | test statique | Liste de formulations interdites dans les chaînes FR (« soutient », « est favorable à », « pense que » suivis d'un nom…) | CI |
+| Frontend | Vitest + Testing Library ; Playwright | Composants (colonnes « Pour » / « Contre », conclusion, renvois de la synthèse) ; parcours E2E recherche → prise de parole → source | CI |
 
 **Règle d'or** : les tests unitaires et la CI n'appellent **jamais** une API externe réelle (marqueur `live`). Les LLM et l'ASR sont remplacés par des faux en mémoire ou des cassettes.
 

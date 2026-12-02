@@ -127,7 +127,7 @@ Ensuite, **validation dans l'interface d'administration** : une décision par é
 Règles de conception (non négociables, reprises dans `CLAUDE.md`) :
 - Le prompt traite l'affirmation comme **« l'hypothèse de l'utilisateur »** et classe la relation entre **ce passage** et cette hypothèse, jamais « ce que pense X ».
 - Étiquettes : `supports` | `contradicts` | `nuanced` | `off_topic`, plus des drapeaux : `reported_speech` (la personne cite un adversaire), `irony_suspected`, `conditional`, `question`, `negation_scope`.
-- Sortie : étiquette, confiance et **span justificatif** (positions de caractères dans le passage). **Aucune justification en prose n'est affichée.**
+- Sortie : étiquette, confiance et **span justificatif** (positions de caractères dans le passage). Le classement ne produit pas de justification en prose ; la synthèse d'un résultat est un composant distinct (ADR-0010, S11).
 - Température 0, `prompt_version` stockée, cache sur `(passage_id, hypothesis_hash, model, prompt_version)`.
 - Plafond de dépense mensuel côté application (`LLM_MONTHLY_BUDGET_EUR`), avec repli « résultats non classés » en cas de dépassement.
 

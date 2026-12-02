@@ -1,11 +1,11 @@
 # 0005. Classification de position par LLM (Mistral Small, sortie structurée) avec baselines NLI
 
-- Statut : proposed
+- Statut : proposed (en partie remplacé par ADR-0010 : une synthèse générée est désormais affichée)
 - Date : 2026-11-25
 - Décideur(s) : mainteneur
 
 ## Contexte
-Discours politique nuancé (ironie, discours rapporté, conditionnel) ; principe « ne jamais conclure » ; budget ~5-10 €/mois.
+Discours politique nuancé (ironie, discours rapporté, conditionnel) ; budget ~5-10 €/mois.
 
 ## Options envisagées
 1. **LLM API UE** (Mistral Small) — meilleure gestion du contexte.
@@ -14,7 +14,7 @@ Discours politique nuancé (ironie, discours rapporté, conditionnel) ; principe
 4. LLM ouvert auto-hébergé — infra GPU hors budget.
 
 ## Décision
-Option 1 en production, 2 comme baseline et repli, 4 comme cible « souveraineté » future. Sorties : étiquette + drapeaux + span justificatif, jamais de prose affichée. Version de modèle datée épinglée.
+Option 1 en production, 2 comme baseline et repli, 4 comme cible « souveraineté » future. Sorties : étiquette + drapeaux + span justificatif. Depuis ADR-0010, le LLM rédige aussi une synthèse, fondée sur les seuls passages affichés. Version de modèle datée épinglée.
 
 ## Conséquences
 + Qualité. − Dérive fournisseur (eval hebdomadaire), coût variable (cache + plafond). Résultats test à ajouter après S10.

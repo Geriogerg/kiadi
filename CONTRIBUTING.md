@@ -10,8 +10,8 @@ contient les consignes de travail détaillées du projet). Les trois qui compten
 
 1. **Uniquement des propos sourcés.** Une prise de parole est le mot pour mot de la personne, avec un lien vers la source
    d'origine. Une paraphrase de journaliste n'est jamais une citation.
-2. **La plateforme ne conclut jamais.** Aucun texte, dans l'interface, les prompts, les tests, la documentation ou les
-   messages de commit, ne dit ce qu'une personne pense ou soutient, ni ne donne de verdict, de score ou de ratio.
+2. **Tout ce qui est affiché repose sur des sources.** La synthèse d'un résultat n'utilise que les passages affichés,
+   et la conclusion chiffrée est calculée à partir de leur classement, jamais rédigée librement par un modèle.
 3. **Dépôt public.** Jamais de secret, de donnée personnelle, de corpus brut, de fichier audio ou vidéo, de transcription
    complète d'émission ni d'article de presse complet dans un commit. Les jeux de test utilisent de courts extraits de
    textes sous Licence Ouverte (Etalab) ou des données synthétiques.
@@ -49,11 +49,11 @@ Les tests restent à lancer avec `make test`. L'intégration continue relance to
 
 ## Pull requests
 
-- Une _pull request_ par sujet, avec des tests pour ce qui change. Une correction de bug commence par un test qui échoue.
+- Une _pull request_ par sujet, développée en TDD : pour chaque comportement, le test d'abord (il échoue), puis le code
+  qui le fait passer. Une correction de bug commence par un test qui reproduit le bug.
 - Mettre à jour la documentation concernée. Une décision structurante (nouvelle dépendance importante, choix de modèle,
   principe du schéma) demande un ADR dans `docs/adr/`.
 - Toute nouvelle dépendance est justifiée dans la description.
-- Un changement de texte d'interface ou de prompt est relu sous l'angle de la neutralité.
 
 ## Signaler une erreur sur une source ou une attribution
 
