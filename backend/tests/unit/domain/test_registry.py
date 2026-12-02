@@ -5,22 +5,13 @@ import pytest
 from pydantic import ValidationError
 
 from paroles.domain.enums import DatePrecision, PersonKind, PublisherKind, TrustTier
-from paroles.domain.registry import (
-    BALANCED_FAMILIES,
-    FamilyShortfall,
-    PoliticalFamily,
-    RegistryPerson,
-    RegistryPublisher,
-    balance_shortfalls,
-    family_counts,
-)
+from paroles.domain.registry import RegistryPerson, RegistryPublisher
 
 
 def _person(**overrides: object) -> RegistryPerson:
     data: dict[str, object] = {
         "qid": "Q1234567",
         "display_name": "Personne Exemple",
-        "family": "center",
         "in_mvp_scope": True,
     }
     return RegistryPerson.model_validate(data | overrides)
@@ -43,7 +34,6 @@ def _field(error: ValidationError) -> str:
 def test_person_defaults() -> None:
     person = _person()
 
-    assert person.family is PoliticalFamily.CENTER
     assert person.kind is PersonKind.POLITICIAN
     assert person.country_codes == ("FR",)
     assert person.overrides.match_aliases == ()
@@ -95,8 +85,6 @@ def test_person_refuses_an_invalid_qid(qid: str) -> None:
         ("display_name", ""),
         ("display_name", "   "),
         ("display_name", 12),
-        ("family", "centre"),
-        ("family", None),
         ("in_mvp_scope", "yes"),
         ("in_mvp_scope", 1),
         ("country_codes", []),
@@ -112,7 +100,7 @@ def test_person_refuses_an_invalid_field(field: str, value: object) -> None:
     assert _field(caught.value).split(".")[0] == field
 
 
-@pytest.mark.parametrize("missing", ["qid", "display_name", "family", "in_mvp_scope"])
+@pytest.mark.parametrize("missing", ["qid", "display_name", "in_mvp_scope"])
 def test_person_requires_its_fields(missing: str) -> None:
     data = _person().model_dump(mode="json", exclude={missing, "overrides", "country_codes"})
 
@@ -125,9 +113,18 @@ def test_person_requires_its_fields(missing: str) -> None:
 
 def test_person_refuses_an_unknown_field() -> None:
     with pytest.raises(ValidationError) as caught:
-        _person(familly="center")
+        _person(displayname="Personne Exemple")
 
-    assert _field(caught.value) == "familly"
+    assert _field(caught.value) == "displayname"
+    assert caught.value.errors()[0]["type"] == "extra_forbidden"
+
+
+def test_person_has_no_political_family() -> None:
+    # Persons are not sorted into political families (ADR-0010): the key is refused.
+    with pytest.raises(ValidationError) as caught:
+        _person(family="center")
+
+    assert _field(caught.value) == "family"
     assert caught.value.errors()[0]["type"] == "extra_forbidden"
 
 
@@ -212,64 +209,3 @@ def test_publisher_refuses_an_unknown_field() -> None:
         _publisher(trust="official")
 
     assert _field(caught.value) == "trust"
-
-
-def _one_per_family() -> list[RegistryPerson]:
-    return [
-        _person(qid=f"Q{number}", family=family.value)
-        for number, family in enumerate(PoliticalFamily, start=1)
-    ]
-
-
-def test_family_counts_lists_every_family() -> None:
-    counts = family_counts([_person(), _person(qid="Q2"), _person(qid="Q3", family="right")])
-
-    assert set(counts) == set(PoliticalFamily)
-    assert counts[PoliticalFamily.CENTER] == 2
-    assert counts[PoliticalFamily.RIGHT] == 1
-    assert counts[PoliticalFamily.FAR_RIGHT] == 0
-
-
-def test_balance_holds_when_every_partisan_family_reaches_the_minimum() -> None:
-    assert balance_shortfalls(_one_per_family(), minimum=1) == ()
-
-
-def test_balance_fails_for_a_family_under_the_minimum() -> None:
-    persons = [person for person in _one_per_family() if person.family != PoliticalFamily.RIGHT]
-
-    assert balance_shortfalls(persons, minimum=1) == (
-        FamilyShortfall(family=PoliticalFamily.RIGHT, count=0, minimum=1),
-    )
-
-
-def test_balance_reports_every_family_under_the_minimum() -> None:
-    shortfalls = balance_shortfalls(_one_per_family(), minimum=4)
-
-    assert [shortfall.family for shortfall in shortfalls] == list(BALANCED_FAMILIES)
-    assert {shortfall.count for shortfall in shortfalls} == {1}
-
-
-def test_balance_counts_only_persons_in_mvp_scope() -> None:
-    persons = [
-        person
-        if person.family != PoliticalFamily.LEFT_GREEN
-        else person.model_copy(update={"in_mvp_scope": False})
-        for person in _one_per_family()
-    ]
-
-    assert [shortfall.family for shortfall in balance_shortfalls(persons, minimum=1)] == [
-        PoliticalFamily.LEFT_GREEN
-    ]
-
-
-def test_non_partisan_profiles_have_no_minimum() -> None:
-    persons = [
-        person for person in _one_per_family() if person.family != PoliticalFamily.NON_PARTISAN
-    ]
-
-    assert PoliticalFamily.NON_PARTISAN not in BALANCED_FAMILIES
-    assert balance_shortfalls(persons, minimum=1) == ()
-
-
-def test_a_minimum_of_zero_never_fails() -> None:
-    assert balance_shortfalls([], minimum=0) == ()

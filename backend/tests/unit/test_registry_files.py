@@ -4,20 +4,19 @@ from pathlib import Path
 import pytest
 
 from paroles.adapters.sources.registry_files import load_persons, load_publishers
+from paroles.domain.enums import PersonKind
 from paroles.domain.errors import RegistryError, RegistryIssue
-from paroles.domain.registry import PoliticalFamily
 
 PERSONS = """\
 # a comment
 persons:
   - qid: Q1234567
     display_name: Personne Exemple
-    family: center
     in_mvp_scope: true
   - qid: Q7654321
     display_name: Autre Exemple
-    family: right
     in_mvp_scope: false
+    kind: politician
     country_codes: [FR, BE]
     overrides:
       match_aliases: [A. Exemple]
@@ -52,7 +51,7 @@ def test_load_persons(tmp_path: Path) -> None:
 
     assert [person.qid for person in persons] == ["Q1234567", "Q7654321"]
     assert persons[0].country_codes == ("FR",)
-    assert persons[1].family is PoliticalFamily.RIGHT
+    assert persons[1].kind is PersonKind.POLITICIAN
     assert persons[1].overrides.affiliations[0].org_label == "Parti Exemple"
 
 
@@ -64,15 +63,15 @@ def test_load_publishers(tmp_path: Path) -> None:
 
 
 def test_an_invalid_field_is_reported_with_file_entry_and_field(tmp_path: Path) -> None:
-    path = _write(tmp_path, "persons.yaml", PERSONS.replace("family: right", "family: droite"))
+    path = _write(tmp_path, "persons.yaml", PERSONS.replace("kind: politician", "kind: politicien"))
 
     (issue,) = _issues(path)
 
     assert issue.file == path.as_posix()
     assert issue.entry == "entry 2 (Q7654321)"
-    assert issue.field == "family"
-    assert "radical_left" in issue.message
-    assert str(issue).startswith(f"{path.as_posix()}: entry 2 (Q7654321): family: ")
+    assert issue.field == "kind"
+    assert "politician" in issue.message
+    assert str(issue).startswith(f"{path.as_posix()}: entry 2 (Q7654321): kind: ")
 
 
 def test_every_problem_of_a_file_is_reported_at_once(tmp_path: Path) -> None:
@@ -122,9 +121,7 @@ def test_a_duplicate_domain_is_refused(tmp_path: Path) -> None:
 
 
 def test_an_entry_without_identifier_is_named_by_its_position(tmp_path: Path) -> None:
-    text = (
-        "persons:\n  - display_name: Personne Exemple\n    family: center\n    in_mvp_scope: true\n"
-    )
+    text = "persons:\n  - display_name: Personne Exemple\n    in_mvp_scope: true\n"
 
     (issue,) = _issues(_write(tmp_path, "persons.yaml", text))
 

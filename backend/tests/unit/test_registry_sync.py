@@ -48,7 +48,6 @@ def entry(qid: str = A, name: str = "Personne Exemple", **fields: object) -> Reg
     data: dict[str, object] = {
         "qid": qid,
         "display_name": name,
-        "family": "center",
         "in_mvp_scope": True,
     }
     return RegistryPerson.model_validate(data | fields)

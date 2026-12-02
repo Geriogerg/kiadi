@@ -243,9 +243,7 @@ class FakeDirectory:
 
 
 def _entry(qid: str, name: str) -> RegistryPerson:
-    return RegistryPerson.model_validate(
-        {"qid": qid, "display_name": name, "family": "center", "in_mvp_scope": True}
-    )
+    return RegistryPerson.model_validate({"qid": qid, "display_name": name, "in_mvp_scope": True})
 
 
 ENTRIES = [_entry(A, "Personne Exemple"), _entry(B, "Autre Exemple")]
@@ -390,9 +388,9 @@ async def test_dry_run_leaves_the_database_untouched(
 RECORDED = ("Q5829", "Q12963", "Q3052772")
 PERSONS_YAML = """\
 persons:
-  - {qid: Q5829, display_name: Jean-Luc Mélenchon, family: radical_left, in_mvp_scope: true}
-  - {qid: Q12963, display_name: François Bayrou, family: center, in_mvp_scope: true}
-  - {qid: Q3052772, display_name: Emmanuel Macron, family: center, in_mvp_scope: true}
+  - {qid: Q5829, display_name: Jean-Luc Mélenchon, in_mvp_scope: true}
+  - {qid: Q12963, display_name: François Bayrou, in_mvp_scope: true}
+  - {qid: Q3052772, display_name: Emmanuel Macron, in_mvp_scope: true}
 """
 
 

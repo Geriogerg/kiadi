@@ -21,7 +21,7 @@ from paroles.adapters.sources.registry_files import (
 from paroles.adapters.sources.wikidata import WikidataPersonDirectory
 from paroles.application.registry import PersonSync, SyncAction, SyncReport, sync_registry
 from paroles.domain.errors import DomainError, RegistryError
-from paroles.domain.registry import RegistryPerson, balance_shortfalls, family_counts
+from paroles.domain.registry import RegistryPerson
 from paroles.settings import Settings, get_settings
 
 registry_app = typer.Typer(no_args_is_help=True, help="Registry of persons and publishers.")
@@ -39,10 +39,9 @@ def validate(
         typer.Option("--dir", help="Folder of the registry files (default: from settings)."),
     ] = None,
 ) -> None:
-    """Check persons.yaml and publishers.yaml: fields, duplicates and the balance grid."""
+    """Check persons.yaml and publishers.yaml: fields and duplicates."""
     settings = get_settings()
     folder = directory or settings.registry_dir
-    minimum = settings.registry_min_persons_per_family
     problems: list[str] = []
 
     try:
@@ -50,16 +49,8 @@ def validate(
     except RegistryError as exc:
         problems.extend(str(issue) for issue in exc.issues)
     else:
-        counts = family_counts(persons)
-        in_scope = sum(counts.values())
+        in_scope = sum(person.in_mvp_scope for person in persons)
         typer.echo(f"{PERSONS_FILE}: {len(persons)} persons, {in_scope} in MVP scope")
-        for family, count in counts.items():
-            typer.echo(f"  {family.value}: {count}")
-        problems.extend(
-            f"{(folder / PERSONS_FILE).as_posix()}: family {shortfall.family.value}: "
-            f"{shortfall.count} in MVP scope, the minimum is {shortfall.minimum}"
-            for shortfall in balance_shortfalls(persons, minimum)
-        )
 
     try:
         publishers = load_publishers(folder / PUBLISHERS_FILE)

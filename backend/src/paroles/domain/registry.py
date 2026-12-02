@@ -1,35 +1,15 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Entries of the curated registry (``data/registry/*.yaml``) and the coverage balance rule.
+"""Entries of the curated registry (``data/registry/*.yaml``).
 
-The registry says who and which publishers the bulk imports cover. ``family`` is a coverage
-bucket used to keep the list balanced; it is never shown as a description of a person.
+The registry says who and which publishers the bulk imports cover.
 """
 
-from collections.abc import Iterable
-from dataclasses import dataclass
 from datetime import date
-from enum import StrEnum
 from typing import Annotated, Self
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints, model_validator
 
 from paroles.domain.enums import DatePrecision, PersonKind, PublisherKind, TrustTier
-
-
-class PoliticalFamily(StrEnum):
-    RADICAL_LEFT = "radical_left"
-    LEFT_GREEN = "left_green"
-    CENTER = "center"
-    RIGHT = "right"
-    FAR_RIGHT = "far_right"
-    NON_PARTISAN = "non_partisan"
-
-
-# The minimum per family applies to the partisan families. Non-partisan profiles are a few
-# extra entries (docs/01-hypotheses.md), with no minimum.
-BALANCED_FAMILIES: tuple[PoliticalFamily, ...] = tuple(
-    family for family in PoliticalFamily if family is not PoliticalFamily.NON_PARTISAN
-)
 
 Text = Annotated[str, StringConstraints(min_length=1)]
 # A Wikidata item ID never has a leading zero, which also refuses the template's Q00000.
@@ -84,7 +64,6 @@ class PersonOverrides(_Entry):
 class RegistryPerson(_Entry):
     qid: Qid
     display_name: Text
-    family: PoliticalFamily
     in_mvp_scope: StrictBool
     kind: PersonKind = PersonKind.POLITICIAN
     country_codes: tuple[CountryCode, ...] = Field(default=("FR",), min_length=1)
@@ -98,33 +77,3 @@ class RegistryPublisher(_Entry):
     trust_tier: TrustTier
     allowlisted_for_av: StrictBool = False
     license: Text | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class FamilyShortfall:
-    """A family with fewer persons in scope than the minimum."""
-
-    family: PoliticalFamily
-    count: int
-    minimum: int
-
-
-def family_counts(persons: Iterable[RegistryPerson]) -> dict[PoliticalFamily, int]:
-    """Number of persons in MVP scope for every family, including the empty ones."""
-    counts = dict.fromkeys(PoliticalFamily, 0)
-    for person in persons:
-        if person.in_mvp_scope:
-            counts[person.family] += 1
-    return counts
-
-
-def balance_shortfalls(
-    persons: Iterable[RegistryPerson], minimum: int
-) -> tuple[FamilyShortfall, ...]:
-    """Partisan families that have fewer than ``minimum`` persons in MVP scope."""
-    counts = family_counts(persons)
-    return tuple(
-        FamilyShortfall(family=family, count=counts[family], minimum=minimum)
-        for family in BALANCED_FAMILIES
-        if counts[family] < minimum
-    )

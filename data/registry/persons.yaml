@@ -1,8 +1,6 @@
 # Registry of public figures in MVP scope. Source of truth for who is imported (layer = curated).
 # qid: Wikidata ID (find it on https://www.wikidata.org, the "Q..." next to the name).
-# family: radical_left | left_green | center | right | far_right | non_partisan
-# Balance rule (docs/01-hypotheses.md, test_balance_grid): >= 4 persons per partisan family;
-# non_partisan has no minimum. Check the file with: cd backend && uv run paroles registry validate
+# Check the file with: cd backend && uv run paroles registry validate
 # Optional per person: country_codes (default [FR]), overrides: {match_aliases: [...], affiliations:
 # [{org_label, org_wikidata_qid, role, start_date, end_date, start_precision, end_precision}]}.
 # - match_aliases: other names of the person that YOU have checked. They are the only aliases the
@@ -10,174 +8,126 @@
 # - affiliations: what Wikidata lacks. Dates are written in full (2021-10-01); add
 #   start_precision / end_precision: year (or month) when only that much is known.
 #
-# The list holds 30 persons, six per partisan family, listed in grid order then alphabetically.
-# `family` follows the party of the person, as mapped in docs/01-hypotheses.md; it is a coverage
-# bucket, not a description of the person. The party in the comment is a reading aid, not data:
-# affiliations and their dates come from Wikidata at sync time.
-# - First batch (2026-12-01): people who have announced a candidacy for the 2027 presidential
-#   election, two per family. Being listed here says nothing about who will be on the official ballot.
-# - Second batch (2026-12-02): four more per family, among people who since 2017 have led the State,
-#   a government, a party or a parliamentary group, or held a visible role in Parliament. The balance
-#   between families is checked by a test; the choice of persons inside a family is editorial and
-#   open to discussion (open an issue to propose a change).
-# non_partisan has no entry yet.
+# The list holds 30 persons, sorted by surname. The party in the comment is a reading aid, not
+# data: affiliations and their dates come from Wikidata at sync time.
 persons:
-  # radical_left
-  - qid: Q29575749
-    display_name: Manuel Bompard # La France insoumise
-    family: radical_left
-    in_mvp_scope: true
-    country_codes: [FR]
-  - qid: Q17485936
-    display_name: Éric Coquerel # La France insoumise
-    family: radical_left
-    in_mvp_scope: true
-    country_codes: [FR]
-  - qid: Q109969696
-    display_name: Clémence Guetté # La France insoumise
-    family: radical_left
-    in_mvp_scope: true
-    country_codes: [FR]
-  - qid: Q5829
-    display_name: Jean-Luc Mélenchon # La France insoumise
-    family: radical_left
-    in_mvp_scope: true
-    country_codes: [FR]
-  - qid: Q30343128
-    display_name: Mathilde Panot # La France insoumise
-    family: radical_left
-    in_mvp_scope: true
-    country_codes: [FR]
-  - qid: Q30388733
-    display_name: Fabien Roussel # Parti communiste français
-    family: radical_left
-    in_mvp_scope: true
-    country_codes: [FR]
-
-  # left_green
-  - qid: Q3351018
-    display_name: Olivier Faure # Parti socialiste
-    family: left_green
-    in_mvp_scope: true
-    country_codes: [FR]
-  - qid: Q556149
-    display_name: Raphaël Glucksmann # Place publique
-    family: left_green
-    in_mvp_scope: true
-    country_codes: [FR]
-  - qid: Q157
-    display_name: François Hollande # Parti socialiste
-    family: left_green
-    in_mvp_scope: true
-    country_codes: [FR]
-  - qid: Q21013136
-    display_name: Sandrine Rousseau # Les Écologistes
-    family: left_green
-    in_mvp_scope: true
-    country_codes: [FR]
-  - qid: Q29917987
-    display_name: Marine Tondelier # Les Écologistes
-    family: left_green
-    in_mvp_scope: true
-    country_codes: [FR]
-  - qid: Q29021094
-    display_name: Boris Vallaud # Parti socialiste
-    family: left_green
-    in_mvp_scope: true
-    country_codes: [FR]
-
-  # center
   - qid: Q30339350
     display_name: Gabriel Attal # Renaissance
-    family: center
+    in_mvp_scope: true
+    country_codes: [FR]
+  - qid: Q40655898
+    display_name: Jordan Bardella # Rassemblement national
+    in_mvp_scope: true
+    country_codes: [FR]
+  - qid: Q438465
+    display_name: Michel Barnier # Les Républicains
     in_mvp_scope: true
     country_codes: [FR]
   - qid: Q12963
     display_name: François Bayrou # Mouvement démocrate
-    family: center
-    in_mvp_scope: true
-    country_codes: [FR]
-  - qid: Q20020731
-    display_name: Élisabeth Borne # Renaissance
-    family: center
-    in_mvp_scope: true
-    country_codes: [FR]
-  - qid: Q20089181
-    display_name: Sébastien Lecornu # Renaissance
-    family: center
-    in_mvp_scope: true
-    country_codes: [FR]
-  - qid: Q3052772
-    display_name: Emmanuel Macron # Renaissance
-    family: center
-    in_mvp_scope: true
-    country_codes: [FR]
-  - qid: Q3579995
-    display_name: Édouard Philippe # Horizons
-    family: center
-    in_mvp_scope: true
-    country_codes: [FR]
-
-  # right
-  - qid: Q438465
-    display_name: Michel Barnier # Les Républicains
-    family: right
     in_mvp_scope: true
     country_codes: [FR]
   - qid: Q203793
     display_name: Xavier Bertrand # Les Républicains
-    family: right
     in_mvp_scope: true
     country_codes: [FR]
-  - qid: Q3018298
-    display_name: David Lisnard # Nouvelle Énergie
-    family: right
+  - qid: Q29575749
+    display_name: Manuel Bompard # La France insoumise
     in_mvp_scope: true
     country_codes: [FR]
-  - qid: Q455023
-    display_name: Valérie Pécresse # Les Républicains
-    family: right
-    in_mvp_scope: true
-    country_codes: [FR]
-  - qid: Q2926942
-    display_name: Bruno Retailleau # Les Républicains
-    family: right
-    in_mvp_scope: true
-    country_codes: [FR]
-  - qid: Q984375
-    display_name: Laurent Wauquiez # Les Républicains
-    family: right
-    in_mvp_scope: true
-    country_codes: [FR]
-
-  # far_right
-  - qid: Q40655898
-    display_name: Jordan Bardella # Rassemblement national
-    family: far_right
+  - qid: Q20020731
+    display_name: Élisabeth Borne # Renaissance
     in_mvp_scope: true
     country_codes: [FR]
   - qid: Q21294609
     display_name: Sébastien Chenu # Rassemblement national
-    family: far_right
+    in_mvp_scope: true
+    country_codes: [FR]
+  - qid: Q17485936
+    display_name: Éric Coquerel # La France insoumise
+    in_mvp_scope: true
+    country_codes: [FR]
+  - qid: Q3351018
+    display_name: Olivier Faure # Parti socialiste
+    in_mvp_scope: true
+    country_codes: [FR]
+  - qid: Q556149
+    display_name: Raphaël Glucksmann # Place publique
+    in_mvp_scope: true
+    country_codes: [FR]
+  - qid: Q109969696
+    display_name: Clémence Guetté # La France insoumise
+    in_mvp_scope: true
+    country_codes: [FR]
+  - qid: Q157
+    display_name: François Hollande # Parti socialiste
     in_mvp_scope: true
     country_codes: [FR]
   - qid: Q12927
     display_name: Marine Le Pen # Rassemblement national
-    family: far_right
+    in_mvp_scope: true
+    country_codes: [FR]
+  - qid: Q20089181
+    display_name: Sébastien Lecornu # Renaissance
+    in_mvp_scope: true
+    country_codes: [FR]
+  - qid: Q3018298
+    display_name: David Lisnard # Nouvelle Énergie
+    in_mvp_scope: true
+    country_codes: [FR]
+  - qid: Q3052772
+    display_name: Emmanuel Macron # Renaissance
     in_mvp_scope: true
     country_codes: [FR]
   - qid: Q292458
     display_name: Marion Maréchal # Identité-Libertés
-    family: far_right
+    in_mvp_scope: true
+    country_codes: [FR]
+  - qid: Q5829
+    display_name: Jean-Luc Mélenchon # La France insoumise
+    in_mvp_scope: true
+    country_codes: [FR]
+  - qid: Q30343128
+    display_name: Mathilde Panot # La France insoumise
+    in_mvp_scope: true
+    country_codes: [FR]
+  - qid: Q455023
+    display_name: Valérie Pécresse # Les Républicains
+    in_mvp_scope: true
+    country_codes: [FR]
+  - qid: Q3579995
+    display_name: Édouard Philippe # Horizons
+    in_mvp_scope: true
+    country_codes: [FR]
+  - qid: Q2926942
+    display_name: Bruno Retailleau # Les Républicains
+    in_mvp_scope: true
+    country_codes: [FR]
+  - qid: Q21013136
+    display_name: Sandrine Rousseau # Les Écologistes
+    in_mvp_scope: true
+    country_codes: [FR]
+  - qid: Q30388733
+    display_name: Fabien Roussel # Parti communiste français
     in_mvp_scope: true
     country_codes: [FR]
   - qid: Q46138822
     display_name: Jean-Philippe Tanguy # Rassemblement national
-    family: far_right
+    in_mvp_scope: true
+    country_codes: [FR]
+  - qid: Q29917987
+    display_name: Marine Tondelier # Les Écologistes
+    in_mvp_scope: true
+    country_codes: [FR]
+  - qid: Q29021094
+    display_name: Boris Vallaud # Parti socialiste
+    in_mvp_scope: true
+    country_codes: [FR]
+  - qid: Q984375
+    display_name: Laurent Wauquiez # Les Républicains
     in_mvp_scope: true
     country_codes: [FR]
   - qid: Q288477
     display_name: Éric Zemmour # Reconquête
-    family: far_right
     in_mvp_scope: true
     country_codes: [FR]
