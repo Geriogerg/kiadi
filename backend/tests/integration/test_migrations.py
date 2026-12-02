@@ -2,6 +2,7 @@
 import re
 from datetime import UTC, datetime
 from enum import StrEnum
+from typing import Any
 
 import pytest
 from alembic import command
@@ -164,6 +165,48 @@ def test_migrations_and_models_describe_the_same_schema(engine: Engine) -> None:
         differences = compare_metadata(context, Base.metadata)
 
     assert differences == []
+
+
+GENERATED_COLUMNS = [
+    (table.name, column.name, column)
+    for table in Base.metadata.tables.values()
+    for column in table.columns
+    if column.computed is not None
+]
+_STORED_EXPRESSION = text(
+    "SELECT pg_get_expr(d.adbin, d.adrelid) FROM pg_attrdef d "
+    "JOIN pg_attribute a ON a.attrelid = d.adrelid AND a.attnum = d.adnum "
+    "WHERE d.adrelid = CAST(:table AS regclass) AND a.attname = :column"
+)
+
+
+@pytest.mark.parametrize(("table", "column_name", "column"), GENERATED_COLUMNS, ids=str)
+def test_generated_columns_compute_what_the_models_say(
+    engine: Engine, table: str, column_name: str, column: Any
+) -> None:
+    # Alembic does not compare generated expressions, so the drift test above cannot see a
+    # migration and a model that disagree on one. PostgreSQL rewrites expressions (casts,
+    # parentheses): it renders the model's expression too, on a temporary copy of the table.
+    probe = f"probe_{table}"
+    column_type = column.type.compile(dialect=engine.dialect)
+    expression = str(column.computed.sqltext)
+    with engine.connect() as connection:
+        connection.execute(text(f"CREATE TEMP TABLE {probe} (LIKE {table})"))
+        connection.execute(
+            text(
+                f"ALTER TABLE {probe} ADD COLUMN probe {column_type} "
+                f"GENERATED ALWAYS AS ({expression}) STORED"
+            )
+        )
+        expected = connection.execute(
+            _STORED_EXPRESSION, {"table": probe, "column": "probe"}
+        ).scalar_one()
+        stored = connection.execute(
+            _STORED_EXPRESSION, {"table": table, "column": column_name}
+        ).scalar_one()
+        connection.rollback()
+
+    assert stored == expected
 
 
 @pytest.mark.parametrize(
