@@ -27,7 +27,9 @@
 
 Tu m'as demandé de signaler les mauvaises idées. En voici sept, chacune avec la parade retenue dans le reste du dossier.
 
-1. **« L'évolution de ses positions dans le temps » sur le profil.** Calculer une « position » agrégée revient exactement à conclure, ce que le principe n°2 interdit. *Parade* : le profil montre une **frise de passages par thème**, sans score de position. Pour une hypothèse donnée, on peut montrer la répartition chronologique des passages « dans ce sens / contre / nuancé », mais jamais une courbe « X est de plus en plus favorable à… ».
+> **Mise à jour du 2 décembre 2026 (ADR-0010)** : les points 1 et 2 ci-dessous sont abandonnés. Le résultat d'une recherche affiche une synthèse des passages et une conclusion chiffrée (« 75 % pour, 9 passages sur 12 »), calculée par le code. La neutralité (grille d'équilibre, métriques d'équité) est reportée. Le point 3 (`noindex`, liens opaques) est gardé.
+
+1. **« L'évolution de ses positions dans le temps » sur le profil.** Calculer une « position » agrégée revient exactement à conclure, ce qu'interdisait l'ancien principe n°2 (« la plateforme ne conclut jamais », remplacé par l'ADR-0010). *Parade* : le profil montre une **frise de passages par thème**, sans score de position. Pour une hypothèse donnée, on peut montrer la répartition chronologique des passages « dans ce sens / contre / nuancé », mais jamais une courbe « X est de plus en plus favorable à… ».
 2. **Les compteurs « 12 pour / 3 contre ».** Même affichés côte à côte, des totaux se lisent comme un verdict, et ils dépendent surtout de la couverture des sources. *Parade* : ne pas afficher de ratio, ou seulement le nombre de passages par colonne, avec un avertissement permanent sur la couverture.
 3. **Les pages de résultats indexables.** Une URL du type `/x/soutient-les-violences` indexée par Google, ou une capture d'écran de la page, devient une affirmation diffamatoire attribuée à la plateforme. *Parade* : pages de recherche en `noindex`, affirmation présentée comme « Votre hypothèse », pas de titre de page qui reprend l'affirmation, partage par lien opaque (`/q/8f3a…`) dont l'aperçu social ne reprend pas l'hypothèse.
 4. **X et Instagram dès la conception de la contribution.** Ces plateformes bloquent la récupération automatique (connexion obligatoire), les posts sont supprimables et ce sont les premiers vecteurs de deepfakes. *Parade* : les posts de réseaux sociaux restent au niveau « en attente » tant qu'une archive tierce et une validation humaine n'existent pas. Ils sont hors du MVP.
@@ -42,8 +44,6 @@ Tu m'as demandé de signaler les mauvaises idées. En voici sept, chacune avec l
 - **L'ingestion en masse est une « contribution par un robot »** : les importeurs passent par le même modèle `Contribution → Vérification → Publication` que les humains en V2. C'est ce qui garantit l'accueil de la plateforme collaborative sans réécriture (voir `03-architecture.md` §3.6).
 - **Les modèles d'IA sont des adaptateurs interchangeables**, derrière des interfaces (`Transcriber`, `Embedder`, `Reranker`, `StanceClassifier`, `TopicAssigner`). Chaque sortie stocke `engine`, `engine_version` et `prompt_version`.
 - **Tout ce qui est affiché repose sur des sources** (ADR-0010). Le LLM produit des étiquettes (position, pertinence, thème), des positions de caractères dans le texte (*spans*) et une synthèse rédigée à partir des seuls passages affichés, dont chaque phrase renvoie à ses passages. La conclusion chiffrée est calculée par le code.
-
-> **Mise à jour du 2 décembre 2026 (ADR-0010)** : les points 1 et 2 ci-dessous sont abandonnés. Le résultat d'une recherche affiche une synthèse des passages et une conclusion chiffrée (« 75 % pour, 9 passages sur 12 »), calculée par le code. La neutralité (grille d'équilibre, métriques d'équité) est reportée. Le point 3 (`noindex`, liens opaques) est gardé.
 
 ## 1.5 Évolution du périmètre (26/11/2026)
 

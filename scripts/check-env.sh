@@ -37,5 +37,5 @@ if grep -q $'\r' .claude/hooks/*.sh 2>/dev/null; then
 fi
 
 echo
-if [ "$ko" -eq 0 ]; then echo "All good ($ok checks). Open Claude Code and paste Session 0.0 from docs/prompts/phase-0.md"
-else echo "$ko problem(s). Fix them (see START-HERE.md) and rerun."; exit 1; fi
+if [ "$ko" -eq 0 ]; then echo "All good ($ok checks)."
+else echo "$ko problem(s). Fix them (see docs/ops/windows.md) and rerun."; exit 1; fi

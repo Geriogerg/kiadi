@@ -62,9 +62,9 @@ on the same port. Windows pitfalls: `docs/ops/windows.md`.
 backend/src/paroles/{domain,ports,application,adapters/{db,ml,sources,archive,queue},pipelines,api,worker,cli,community}
 backend/tests/{unit,integration,contract,fixtures,cassettes}   backend/migrations/
 frontend/src/{app,components,lib/api (GENERATED),i18n/fr.ts}
-data/registry/{persons,publishers,topics}.yaml   data/demo/   scripts/ (setup, checks)
-docs/prompts/phase-0.md (session prompts)
-evals/{datasets,annotation,configs,results}       docs/ (architecture, roadmap, adr/, ops/, legal/ …)
+data/registry/{persons,publishers}.yaml   scripts/ (setup, checks)   docs/prompts/phase-0.md (session prompts)
+docs/ (architecture, roadmap, adr/, ops/, legal/ …)
+Later: data/registry/topics.yaml (S14), evals/{datasets,annotation,configs,results} (S08), data/demo/ (S17)
 Makefile   docker-compose.yml (db by default; api/worker under profile "full")   backend/Dockerfile
 ```
 Details: `docs/03-architecture.md` (data model §3.4, API §3.5), `docs/04-quality.md`.

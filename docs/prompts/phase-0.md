@@ -3,7 +3,7 @@
 > **Note (2026-12-02, ADR-0010)**: these prompts are kept as they were run. Since then, the political family, the balance grid (`test_balance_grid`) and the `neutrality-reviewer` subagent have been removed, and TDD is the working method. A retrospective must not treat those parts as criteria.
 
 How to use: for each session, `/clear` → plan mode (Shift+Tab) → paste the block → review the plan → accept → let it work →
-check **Done when** yourself → commit. One session ≈ 30–90 min. Tonight's target: sessions 0.0 → 0.3.
+check **Done when** yourself → commit. One session ≈ 30–90 min.
 
 Common context (already in CLAUDE.md, repeated for safety): native Windows 11, Git Bash shell, Docker Desktop.
 Postgres runs in Docker; API and web run natively for fast reload.

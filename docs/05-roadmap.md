@@ -73,7 +73,7 @@ gantt
   - Modifier un `Statement` via le dépôt crée `revision` n° 2 avec l'auteur et le motif ; une tentative d'`UPDATE revision` avec le rôle applicatif échoue.
   - Toutes les transitions interdites de la machine à états lèvent `InvalidTransition` (test exhaustif généré avec hypothesis).
   - `CHECK (is_direct_quote)` est actif sur `statement`.
-- **Tests** : `test_contribution_state_machine` (property-based), `test_migrations_roundtrip`, `test_revision_written_on_update`, `test_app_role_cannot_mutate_revisions`.
+- **Tests** : `test_contribution_state_machine.py` (property-based), `test_upgrade_downgrade_upgrade_on_a_fresh_database`, `test_update_writes_revision_2_with_author_and_reason`, `test_app_role_cannot` (paramétré : `UPDATE`/`DELETE` sur `revision` et `audit_event`).
 - **Risques** : un schéma trop ambitieux qui ralentit le reste → les tables V2/V3 sont créées mais restent minimales (pas de logique).
 - **Durée** : 8 h.
 

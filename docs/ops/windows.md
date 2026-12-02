@@ -94,3 +94,14 @@ La commande `paroles` écrit toujours en UTF-8, y compris dans Git Bash ou vers 
 ### Shell
 Le projet est prévu pour **Git Bash**. Un autre shell MSYS2 (invite `UCRT64`, `MINGW64`) fonctionne en général, mais
 ce n'est pas l'environnement de référence : en cas de comportement étrange, réessayer dans Git Bash.
+
+### Outils et Claude Code
+- `make`, `uv` ou `pnpm` introuvables : redémarrer VS Code (le `PATH` est relu au démarrage). Toujours absents : relancer
+  `scripts/setup-windows.ps1`. `bash scripts/check-env.sh` vérifie les outils.
+- `Cannot connect to the Docker daemon` : lancer Docker Desktop et attendre « Engine running ».
+- Hook en erreur avec `$'\r': command not found` : les scripts ont des fins de ligne Windows ;
+  `sed -i 's/\r$//' .claude/hooks/*.sh`.
+- Claude Code ne trouve pas Git Bash : ajouter
+  `"env": {"CLAUDE_CODE_GIT_BASH_PATH": "C:\\Program Files\\Git\\bin\\bash.exe"}` dans `%USERPROFILE%\.claude\settings.json`.
+- `pnpm install` ou les tests très lents : exclure le dossier du dépôt de l'analyse de Microsoft Defender
+  (Sécurité Windows → Protection contre les virus et menaces → Exclusions).
