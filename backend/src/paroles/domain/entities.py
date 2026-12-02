@@ -14,12 +14,14 @@ from urllib.parse import urlsplit
 from uuid import UUID
 
 from paroles.domain.contribution import CheckOutcome, ContributionEvent, transition
+from paroles.domain.dates import format_partial_date, truncate
 from paroles.domain.enums import (
     CheckKind,
     CheckResult,
     ContributionKind,
     ContributionStatus,
     DataLayer,
+    DatePrecision,
     OriginKind,
     PersonKind,
     PersonStatus,
@@ -97,7 +99,10 @@ class PersonAffiliation:
 
     For a party, ``org_*`` name the party and ``role`` is ``member``; for a position held,
     ``org_*`` name the position and ``role`` is ``position``. Dates come from an external
-    directory and are stored as given: they are not checked against each other.
+    directory and are not checked against each other.
+
+    A date always comes with its precision. A date known to the year or the month is kept as the
+    first day of that period; show it with ``start_display`` / ``end_display``, never directly.
     """
 
     org_label: str
@@ -106,6 +111,8 @@ class PersonAffiliation:
     start_date: date | None = None
     end_date: date | None = None
     source: str = "wikidata"
+    start_precision: DatePrecision | None = None
+    end_precision: DatePrecision | None = None
 
     def __post_init__(self) -> None:
         _require_text(self.org_label, "org_label")
@@ -114,8 +121,29 @@ class PersonAffiliation:
             self.org_wikidata_qid is None or _WIKIDATA_QID.fullmatch(self.org_wikidata_qid),
             "org_wikidata_qid must look like Q42",
         )
+        for name in ("start", "end"):
+            day: date | None = getattr(self, f"{name}_date")
+            precision: DatePrecision | None = getattr(self, f"{name}_precision")
+            _require(
+                (day is None) == (precision is None),
+                f"{name}_date and {name}_precision go together",
+            )
+            if day is not None and precision is not None:
+                object.__setattr__(self, f"{name}_date", truncate(day, precision))
 
-    def sort_key(self) -> tuple[str, str, str, str, date, date]:
+    def start_display(self) -> str | None:
+        """The start with only its known parts (``2016``, ``2016-04``, ``2016-04-01``)."""
+        if self.start_date is None or self.start_precision is None:
+            return None
+        return format_partial_date(self.start_date, self.start_precision)
+
+    def end_display(self) -> str | None:
+        """The end with only its known parts."""
+        if self.end_date is None or self.end_precision is None:
+            return None
+        return format_partial_date(self.end_date, self.end_precision)
+
+    def sort_key(self) -> tuple[str, str, str, str, date, date, str, str]:
         return (
             self.source,
             self.role or "",
@@ -123,6 +151,8 @@ class PersonAffiliation:
             self.org_label,
             self.start_date or date.min,
             self.end_date or date.max,
+            self.start_precision or "",
+            self.end_precision or "",
         )
 
 

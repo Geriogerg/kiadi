@@ -27,6 +27,14 @@ class PersonStatus(StrEnum):
     REJECTED = "rejected"
 
 
+class DatePrecision(StrEnum):
+    """How much of a stored date is known. What lies beyond it must never be shown."""
+
+    DAY = "day"
+    MONTH = "month"
+    YEAR = "year"
+
+
 class PublisherKind(StrEnum):
     OFFICIAL = "official"
     PARLIAMENT = "parliament"

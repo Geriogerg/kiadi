@@ -23,6 +23,7 @@ from paroles.domain.enums import (
     ContributionKind,
     ContributionStatus,
     DataLayer,
+    DatePrecision,
     OriginKind,
     PersonKind,
     PersonStatus,
@@ -457,8 +458,63 @@ def test_affiliation_invariants(overrides: dict[str, Any], message: str) -> None
         affiliation(**overrides)
 
 
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"start_date": date(2022, 1, 1)},
+        {"end_date": date(2022, 1, 1)},
+        {"start_precision": DatePrecision.YEAR},
+        {"end_precision": DatePrecision.DAY},
+    ],
+)
+def test_affiliation_date_and_precision_go_together(overrides: dict[str, Any]) -> None:
+    with pytest.raises(InvariantViolationError, match="go together"):
+        affiliation(**overrides)
+
+
+@pytest.mark.parametrize(
+    ("precision", "stored", "shown"),
+    [
+        (DatePrecision.DAY, date(2016, 4, 6), "2016-04-06"),
+        (DatePrecision.MONTH, date(2016, 4, 1), "2016-04"),
+        (DatePrecision.YEAR, date(2016, 1, 1), "2016"),
+    ],
+)
+def test_affiliation_never_keeps_or_shows_more_than_is_known(
+    precision: DatePrecision, stored: date, shown: str
+) -> None:
+    value = affiliation(
+        start_date=date(2016, 4, 6),
+        start_precision=precision,
+        end_date=date(2016, 4, 6),
+        end_precision=precision,
+    )
+
+    assert (value.start_date, value.end_date) == (stored, stored)
+    assert (value.start_display(), value.end_display()) == (shown, shown)
+
+
+def test_affiliation_without_dates_shows_none() -> None:
+    assert (affiliation().start_display(), affiliation().end_display()) == (None, None)
+
+
+def test_the_same_date_at_two_precisions_is_not_the_same_affiliation() -> None:
+    exact = affiliation(start_date=date(2016, 1, 1), start_precision=DatePrecision.DAY)
+    vague = affiliation(start_date=date(2016, 1, 1), start_precision=DatePrecision.YEAR)
+
+    assert exact != vague
+    one, other = person(affiliations=(exact, vague)), person(affiliations=(vague, exact))
+    assert one.affiliations == other.affiliations
+    assert len(one.affiliations) == 2
+
+
 def test_affiliation_keeps_dates_as_the_directory_gives_them() -> None:
-    value = affiliation(start_date=date(2022, 1, 1), end_date=date(2021, 1, 1))
+    value = affiliation(
+        start_date=date(2022, 1, 1),
+        start_precision=DatePrecision.DAY,
+        end_date=date(2021, 1, 1),
+        end_precision=DatePrecision.DAY,
+    )
 
     assert value.end_date is not None
     assert value.start_date is not None
@@ -466,8 +522,12 @@ def test_affiliation_keeps_dates_as_the_directory_gives_them() -> None:
 
 
 def test_person_keeps_its_affiliations_in_one_order() -> None:
-    first = affiliation(org_label="Parti A", start_date=date(2010, 1, 1))
-    second = affiliation(org_label="Parti A", start_date=date(2015, 1, 1))
+    first = affiliation(
+        org_label="Parti A", start_date=date(2010, 1, 1), start_precision=DatePrecision.YEAR
+    )
+    second = affiliation(
+        org_label="Parti A", start_date=date(2015, 1, 1), start_precision=DatePrecision.YEAR
+    )
     undated = affiliation(org_label="Parti A")
     manual = affiliation(org_label="Collectif", source="registry")
     seat = affiliation(org_label="Assemblée Exemple", role="position")

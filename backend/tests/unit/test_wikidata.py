@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Wikidata adapter: parser on a recorded-shape fixture, HTTP behaviour on a fake transport."""
+"""Wikidata adapter: parser on a recorded response, HTTP behaviour on a fake transport."""
 
 import json
 import os
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from typing import Any
 from urllib.parse import parse_qs
 
 import httpx
@@ -18,6 +19,7 @@ from paroles.adapters.sources.wikidata import (
     build_query,
     parse_response,
 )
+from paroles.domain.enums import DatePrecision
 from paroles.domain.errors import DirectoryError
 from paroles.ports.person_directory import (
     ROLE_PARTY_MEMBER,
@@ -29,7 +31,7 @@ from paroles.ports.person_directory import (
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "wikidata" / "sparql_persons.json"
 USER_AGENT = "paroles-tests/0 (+https://exemple.example/contact)"
 NOW = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
-A, B = "Q1000001", "Q1000002"
+A, B, C = "Q5829", "Q12963", "Q3052772"  # the persons of the recorded response
 
 
 def _fixture_text() -> str:
@@ -47,10 +49,11 @@ def test_query_lists_the_batch_and_the_properties() -> None:
     query = build_query(["Q1", "Q22"])
 
     assert "VALUES ?person { wd:Q1 wd:Q22 }" in query
-    for expected in ("wdt:P27/wdt:P297", "wdt:P4123", "p:P102", "p:P39", "pq:P580", "pq:P582"):
+    for expected in ("wdt:P27/wdt:P297", "wdt:P4123", "p:P102", "p:P39", "pqv:P580", "pqv:P582"):
         assert expected in query
     assert 'FILTER(LANG(?value) IN ("fr", "mul", "en"))' in query
     assert "wikibase:DeprecatedRank" in query
+    assert query.count("wikibase:timePrecision") == 4  # start and end, parties and positions
 
 
 @pytest.mark.parametrize("qid", ["Q0", "q1", "Q1 } UNION { ?s ?p ?o", "wd:Q1", ""])
@@ -60,53 +63,218 @@ def test_query_refuses_what_is_not_a_qid(qid: str) -> None:
 
 
 # --- Parser -------------------------------------------------------------------------------------
+# The fixture is a real response (see tests/fixtures/wikidata/README.md). Cases it does not hold
+# are built by hand below, with made-up identifiers.
 
 
-def test_parser_reads_the_fixture() -> None:
-    persons = parse_response(json.loads(_fixture_text()))
+def _recorded() -> dict[str, DirectoryPerson]:
+    return parse_response(json.loads(_fixture_text()))
 
-    assert set(persons) == {A, B}
-    assert persons[A] == DirectoryPerson(
-        qid=A,
-        labels={"en": "Example Person", "fr": "Personne Exemple", "mul": "Personne Exemple"},
-        aliases=("Exemple", "P. Exemple"),
-        country_codes=("BE", "FR"),
-        affiliations=(
-            DirectoryAffiliation(
-                "Q2000001", "Parti Exemple", ROLE_PARTY_MEMBER, date(2010, 1, 1), date(2015, 6, 30)
-            ),
-            DirectoryAffiliation("Q2000002", "Second Party", ROLE_PARTY_MEMBER),
-            DirectoryAffiliation(
-                "Q2000003", "Mouvement Exemple", ROLE_PARTY_MEMBER, date(2016, 1, 1)
-            ),
-            DirectoryAffiliation("Q2000004", "Q2000004", ROLE_PARTY_MEMBER),
-            DirectoryAffiliation(
-                "Q3000001",
-                "membre de l'Assemblée Exemple",
-                ROLE_POSITION,
-                date(2017, 6, 21),
-                date(2022, 6, 21),
-            ),
-            DirectoryAffiliation(
-                "Q3000002", "maire d'Exempleville", ROLE_POSITION, date(2008, 3, 16)
-            ),
-        ),
-        an_actor_refs=("PA12345",),
-    )
+
+def _affiliation(person: DirectoryPerson, org_qid: str, start: date | None) -> DirectoryAffiliation:
+    (found,) = [
+        item
+        for item in person.affiliations
+        if item.org_wikidata_qid == org_qid and item.start_date == start
+    ]
+    return found
+
+
+def test_parser_reads_the_recorded_response() -> None:
+    persons = _recorded()
+
+    assert set(persons) == {A, B, C}
+    assert persons[B].labels == {
+        "en": "François Bayrou",
+        "fr": "François Bayrou",
+        "mul": "François Bayrou",
+    }
+    assert persons[B].country_codes == ("FR",)
+    assert "Francois Bayrou" in persons[B].aliases
+    assert [len(persons[qid].affiliations) for qid in (A, B, C)] == [13, 21, 8]
+    assert {item.role for item in persons[B].affiliations} == {ROLE_PARTY_MEMBER, ROLE_POSITION}
 
 
 def test_parser_keeps_a_person_named_only_under_the_multilingual_code() -> None:
-    person = parse_response(json.loads(_fixture_text()))[B]
+    assert _recorded()[A].labels == {"mul": "Jean-Luc Mélenchon"}
 
-    assert person.labels == {"mul": "Autre Exemple"}
+
+def test_parser_reads_the_assembly_references() -> None:
+    persons = _recorded()
+
+    assert persons[A].an_actor_refs == ("PA2150",)
+    # Two identifiers for one person: both are reported, so the caller sees the ambiguity.
+    assert persons[B].an_actor_refs == ("PA125869", "PA410")
+    assert persons[C].an_actor_refs == ()
+
+
+def test_parser_reads_each_date_with_its_precision() -> None:
+    persons = _recorded()
+
+    # Known to the year: Wikidata returns 1 January, the precision says it is not a real day.
+    party = _affiliation(persons[C], "Q170972", date(2006, 1, 1))
+    assert (party.start_precision, party.end_date, party.end_precision) == (
+        DatePrecision.YEAR,
+        date(2009, 1, 1),
+        DatePrecision.YEAR,
+    )
+    # Known to the month.
+    movement = _affiliation(persons[C], "Q23731823", date(2016, 4, 1))
+    assert (movement.start_precision, movement.end_date, movement.end_precision) == (
+        DatePrecision.MONTH,
+        None,
+        None,
+    )
+    # Known to the day, with an end known to the year only.
+    seat = _affiliation(persons[A], "Q14828018", date(1986, 9, 28))
+    assert (seat.start_precision, seat.end_date, seat.end_precision) == (
+        DatePrecision.DAY,
+        date(1995, 1, 1),
+        DatePrecision.YEAR,
+    )
+
+
+def test_parser_keeps_an_undated_statement() -> None:
+    undated = _affiliation(_recorded()[B], "Q2037506", None)
+
+    assert undated.org_label == "Centre démocrate"
+    assert (undated.start_precision, undated.end_date, undated.end_precision) == (None, None, None)
+
+
+def test_parser_never_returns_a_date_without_its_precision() -> None:
+    for person in _recorded().values():
+        for item in person.affiliations:
+            assert (item.start_date is None) == (item.start_precision is None)
+            assert (item.end_date is None) == (item.end_precision is None)
+
+
+PERSON = "Q1000001"
+ENTITY = "http://www.wikidata.org/entity/"
+XSD = "http://www.w3.org/2001/XMLSchema#"
+
+
+def _literal(value: str, **extra: str) -> dict[str, str]:
+    return {"type": "literal", "value": value, **extra}
+
+
+def _fact(kind: str, value: str, **extra: str) -> dict[str, Any]:
+    return {
+        "person": {"type": "uri", "value": f"{ENTITY}{PERSON}"},
+        "kind": _literal(kind),
+        "value": _literal(value, **extra),
+    }
+
+
+def _statement(
+    kind: str = "party",
+    *,
+    statement: str = "s1",
+    org: dict[str, str] | None = None,
+    labels: dict[str, str] | None = None,
+    start: tuple[str, int] | None = None,
+    end: tuple[str, int] | None = None,
+) -> dict[str, Any]:
+    row: dict[str, Any] = {
+        "person": {"type": "uri", "value": f"{ENTITY}{PERSON}"},
+        "kind": _literal(kind),
+        "statement": {"type": "uri", "value": f"{ENTITY}statement/{statement}"},
+        "org": org or {"type": "uri", "value": f"{ENTITY}Q2000001"},
+    }
+    for language, label in (labels or {}).items():
+        row[f"orgLabel{language.capitalize()}"] = _literal(label, **{"xml:lang": language})
+    for name, moment in (("start", start), ("end", end)):
+        if moment:
+            row[name] = _literal(moment[0], datatype=f"{XSD}dateTime")
+            row[f"{name}Precision"] = _literal(str(moment[1]), datatype=f"{XSD}integer")
+    return row
+
+
+def _parse(*rows: dict[str, Any]) -> DirectoryPerson:
+    return parse_response({"results": {"bindings": list(rows)}})[PERSON]
+
+
+@pytest.mark.parametrize(
+    ("level", "expected"),
+    [
+        (14, DatePrecision.DAY),
+        (11, DatePrecision.DAY),
+        (10, DatePrecision.MONTH),
+        (9, DatePrecision.YEAR),
+    ],
+)
+def test_parser_maps_the_wikidata_precision_levels(level: int, expected: DatePrecision) -> None:
+    (item,) = _parse(_statement(start=("2016-01-01T00:00:00Z", level))).affiliations
+
+    assert (item.start_date, item.start_precision) == (date(2016, 1, 1), expected)
+
+
+@pytest.mark.parametrize("level", [8, 7, 0])
+def test_parser_leaves_out_a_date_coarser_than_the_year(level: int) -> None:
+    """A decade or a century is not a date: storing its first day would invent one."""
+    (item,) = _parse(_statement(start=("1980-01-01T00:00:00Z", level))).affiliations
+
+    assert (item.start_date, item.start_precision) == (None, None)
+
+
+def test_parser_leaves_out_a_date_it_cannot_read_or_without_precision() -> None:
+    unreadable = _statement(start=("-0044-03-15T00:00:00Z", 11), end=("not a date", 11))
+    without_precision = _statement(
+        statement="s2",
+        org={"type": "uri", "value": f"{ENTITY}Q2000002"},
+        start=("2016-01-01T00:00:00Z", 11),
+    )
+    del without_precision["startPrecision"]
+
+    first, second = _parse(unreadable, without_precision).affiliations
+
+    for item in (first, second):
+        assert (item.start_date, item.start_precision) == (None, None)
+        assert (item.end_date, item.end_precision) == (None, None)
+
+
+def test_parser_merges_the_rows_of_one_statement() -> None:
+    """A repeated qualifier gives several rows: earliest start, latest end, one affiliation."""
+    rows = [
+        _statement(start=("2012-01-01T00:00:00Z", 9), end=("2015-06-30T00:00:00Z", 11)),
+        _statement(start=("2010-03-01T00:00:00Z", 10), end=("2014-01-01T00:00:00Z", 9)),
+    ]
+
+    (item,) = _parse(*rows).affiliations
+
+    assert (item.start_date, item.start_precision) == (date(2010, 3, 1), DatePrecision.MONTH)
+    assert (item.end_date, item.end_precision) == (date(2015, 6, 30), DatePrecision.DAY)
+
+
+def test_parser_prefers_the_french_name_of_an_organisation_then_falls_back() -> None:
+    rows = [
+        _statement(statement="s1", labels={"fr": "Parti Exemple", "en": "Example Party"}),
+        _statement(
+            statement="s2",
+            org={"type": "uri", "value": f"{ENTITY}Q2000002"},
+            labels={"en": "Second Party"},
+        ),
+        _statement(statement="s3", org={"type": "uri", "value": f"{ENTITY}Q2000003"}),
+    ]
+
+    labels = [item.org_label for item in _parse(*rows).affiliations]
+
+    assert labels == ["Parti Exemple", "Second Party", "Q2000003"]
+
+
+def test_parser_ignores_unknown_values_and_invalid_codes() -> None:
+    person = _parse(
+        _fact("label", "Personne Exemple", **{"xml:lang": "fr"}),
+        _fact("citizenship", "FR"),
+        _fact("citizenship", "fra"),
+        _fact("an_member_id", "12345"),
+        _fact("an_member_id", "PA12345"),
+        # "Unknown value" in Wikidata comes back as a blank node, not as an entity.
+        _statement(org={"type": "bnode", "value": "b0"}),
+    )
+
+    assert person.country_codes == ("FR",)
+    assert person.an_actor_refs == ("PA12345",)
     assert person.affiliations == ()
-    assert person.country_codes == ()
-
-
-def test_parser_reports_every_assembly_reference_so_the_caller_sees_the_ambiguity() -> None:
-    person = parse_response(json.loads(_fixture_text()))[B]
-
-    assert person.an_actor_refs == ("PA111", "PA222")
 
 
 def test_parser_returns_nothing_for_an_empty_result() -> None:
@@ -120,16 +288,6 @@ def test_parser_returns_nothing_for_an_empty_result() -> None:
 def test_parser_refuses_what_is_not_a_sparql_result(payload: object) -> None:
     with pytest.raises(DirectoryError, match="unexpected response"):
         parse_response(payload)
-
-
-def test_parser_ignores_dates_it_cannot_read() -> None:
-    row = json.loads(_fixture_text())["results"]["bindings"][10]
-    row["start"]["value"] = "-0044-03-15T00:00:00Z"
-    row["end"]["value"] = "not a date"
-
-    (affiliation,) = parse_response({"results": {"bindings": [row]}})[A].affiliations
-
-    assert (affiliation.start_date, affiliation.end_date) == (None, None)
 
 
 # --- HTTP ---------------------------------------------------------------------------------------
@@ -175,13 +333,13 @@ async def test_fetch_posts_the_query_and_returns_the_persons() -> None:
 
     persons = await _directory(server).fetch([B, A, A])
 
-    assert set(persons) == {A, B}
+    assert set(persons) == {A, B, C}
     (request,) = server.requests
     assert request.method == "POST"
     assert str(request.url) == ENDPOINT
     assert request.headers["User-Agent"] == USER_AGENT
     assert request.headers["Accept"] == "application/sparql-results+json"
-    assert parse_qs(request.content.decode())["query"] == [build_query([A, B])]
+    assert parse_qs(request.content.decode())["query"] == [build_query(sorted([A, B]))]
 
 
 async def test_fetch_sends_one_query_per_batch() -> None:
@@ -190,7 +348,7 @@ async def test_fetch_sends_one_query_per_batch() -> None:
     await _directory(server, batch_size=1).fetch([A, B])
 
     queries = [parse_qs(request.content.decode())["query"][0] for request in server.requests]
-    assert queries == [build_query([A]), build_query([B])]
+    assert queries == [build_query([qid]) for qid in sorted([A, B])]
 
 
 async def test_fetch_without_qids_asks_nothing() -> None:

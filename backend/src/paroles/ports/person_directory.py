@@ -6,6 +6,8 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Protocol
 
+from paroles.domain.enums import DatePrecision
+
 # Values of ``role`` for the two kinds of affiliation a directory returns.
 ROLE_PARTY_MEMBER = "member"
 ROLE_POSITION = "position"
@@ -20,6 +22,9 @@ class DirectoryAffiliation:
     role: str
     start_date: date | None = None
     end_date: date | None = None
+    # A date always comes with its precision; a date of unknown precision is left out.
+    start_precision: DatePrecision | None = None
+    end_precision: DatePrecision | None = None
 
 
 @dataclass(frozen=True, slots=True)

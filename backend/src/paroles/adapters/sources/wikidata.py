@@ -18,8 +18,11 @@ Properties used (checked on wikidata.org, 2026-12-01):
 Names are read in French, in English and under Wikidata's language code "mul" ("multiple
 languages"): when a name is the same in every language, Wikidata may keep it only there.
 
-Dates are kept as the day Wikidata returns. A date known only to the year or the month comes
-back as the first day of that period; the precision is not stored.
+Dates are read with their precision (``wikibase:timePrecision`` of the full value: 11 day,
+10 month, 9 year). A date known only to the year or the month comes back as the first day of
+that period, so the precision is what tells a real 1 January from "some time that year". A date
+coarser than the year (decade, century) cannot be stored as a date and is left out.
+Source: https://www.mediawiki.org/wiki/Wikibase/Indexing/RDF_Dump_Format#Time
 """
 
 import hashlib
@@ -39,6 +42,7 @@ from tenacity import (
 )
 from tenacity.wait import wait_base
 
+from paroles.domain.enums import DatePrecision
 from paroles.domain.errors import DirectoryError
 from paroles.ports.person_directory import (
     ROLE_PARTY_MEMBER,
@@ -57,6 +61,9 @@ _ENTITY_PREFIX = "http://www.wikidata.org/entity/"
 _ISO_COUNTRY = re.compile(r"^[A-Z]{2}$")
 _AN_MEMBER_ID = re.compile(r"^[1-9][0-9]*$")
 _XSD_DATETIME = "http://www.w3.org/2001/XMLSchema#dateTime"
+# wikibase:timePrecision: 9 year, 10 month, 11 day (12 to 14: hour to second).
+_PRECISION_YEAR = 9
+_PRECISION_MONTH = 10
 _HTTP_TOO_MANY_REQUESTS = 429
 _HTTP_SERVER_ERROR = 500
 
@@ -65,8 +72,14 @@ _AFFILIATION = """\
     ?person p:{prop} ?statement .
     ?statement ps:{prop} ?org ; wikibase:rank ?rank .
     FILTER(?rank != wikibase:DeprecatedRank)
-    OPTIONAL {{ ?statement pq:P580 ?start . }}
-    OPTIONAL {{ ?statement pq:P582 ?end . }}
+    OPTIONAL {{
+      ?statement pqv:P580 ?startNode .
+      ?startNode wikibase:timeValue ?start ; wikibase:timePrecision ?startPrecision .
+    }}
+    OPTIONAL {{
+      ?statement pqv:P582 ?endNode .
+      ?endNode wikibase:timeValue ?end ; wikibase:timePrecision ?endPrecision .
+    }}
     OPTIONAL {{ ?org rdfs:label ?orgLabelFr . FILTER(LANG(?orgLabelFr) = "fr") }}
     OPTIONAL {{ ?org rdfs:label ?orgLabelMul . FILTER(LANG(?orgLabelMul) = "mul") }}
     OPTIONAL {{ ?org rdfs:label ?orgLabelEn . FILTER(LANG(?orgLabelEn) = "en") }}
@@ -75,7 +88,8 @@ _AFFILIATION = """\
 """
 
 _QUERY = """\
-SELECT ?person ?kind ?value ?statement ?org ?orgLabelFr ?orgLabelMul ?orgLabelEn ?start ?end
+SELECT ?person ?kind ?value ?statement ?org ?orgLabelFr ?orgLabelMul ?orgLabelEn
+       ?start ?startPrecision ?end ?endPrecision
 WHERE {{
   VALUES ?person {{ {values} }}
   {{
@@ -138,26 +152,54 @@ def _date(binding: Mapping[str, Any] | None) -> date | None:
         return None
 
 
+def _precision(binding: Mapping[str, Any] | None) -> DatePrecision | None:
+    """The precision of a date; None when it is missing or coarser than the year."""
+    if binding is None:
+        return None
+    try:
+        level = int(str(binding.get("value", "")))
+    except ValueError:
+        return None
+    if level < _PRECISION_YEAR:
+        return None
+    if level == _PRECISION_YEAR:
+        return DatePrecision.YEAR
+    return DatePrecision.MONTH if level == _PRECISION_MONTH else DatePrecision.DAY
+
+
+_Moment = tuple[date, DatePrecision]
+
+
+def _moment(row: Mapping[str, Any], variable: str) -> _Moment | None:
+    """A date with its precision; None unless both can be read."""
+    day = _date(row.get(variable))
+    precision = _precision(row.get(f"{variable}Precision"))
+    return (day, precision) if day and precision else None
+
+
 class _Statement:
     """Rows of one Wikidata statement: a repeated qualifier gives several rows."""
 
     def __init__(self, org_qid: str) -> None:
         self.org_qid = org_qid
         self.labels: dict[str, str] = {}
-        self.starts: set[date] = set()
-        self.ends: set[date] = set()
+        self.starts: set[_Moment] = set()
+        self.ends: set[_Moment] = set()
 
     def add(self, row: Mapping[str, Any]) -> None:
         for language in LANGUAGES:
             label = _text(row.get(f"orgLabel{language.capitalize()}"))
             if label:
                 self.labels[language] = label
-        for dates, variable in ((self.starts, "start"), (self.ends, "end")):
-            day = _date(row.get(variable))
-            if day:
-                dates.add(day)
+        for moments, variable in ((self.starts, "start"), (self.ends, "end")):
+            moment = _moment(row, variable)
+            if moment:
+                moments.add(moment)
 
     def affiliation(self, role: str) -> DirectoryAffiliation:
+        # Several start (or end) dates on one statement: keep the earliest start, the latest end.
+        start = min(self.starts, default=None)
+        end = max(self.ends, default=None)
         return DirectoryAffiliation(
             org_wikidata_qid=self.org_qid,
             org_label=next(
@@ -165,8 +207,10 @@ class _Statement:
                 self.org_qid,
             ),
             role=role,
-            start_date=min(self.starts, default=None),
-            end_date=max(self.ends, default=None),
+            start_date=start[0] if start else None,
+            end_date=end[0] if end else None,
+            start_precision=start[1] if start else None,
+            end_precision=end[1] if end else None,
         )
 
 

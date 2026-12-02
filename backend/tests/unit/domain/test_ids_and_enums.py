@@ -69,6 +69,7 @@ EXPECTED_VALUES = {
     enums.DataLayer: {"curated", "community"},
     enums.PersonKind: {"politician", "scientist", "intellectual", "other"},
     enums.PersonStatus: {"active", "proposed", "rejected"},
+    enums.DatePrecision: {"day", "month", "year"},
     enums.PublisherKind: {
         "official",
         "parliament",

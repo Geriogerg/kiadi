@@ -15,6 +15,7 @@ from paroles.domain.enums import (
     ContributionKind,
     ContributionStatus,
     DataLayer,
+    DatePrecision,
     PersonKind,
     PersonStatus,
     UserKind,
@@ -33,7 +34,13 @@ from paroles.ports.repositories import ChangeContext
 NOW = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
 A, B = "Q1000001", "Q1000002"
 BOT = AppUser(id=uuid7(), kind=UserKind.BOT, handle=REGISTRY_BOT_HANDLE, created_at=NOW)
-PARTY = DirectoryAffiliation("Q2000001", "Parti Exemple", ROLE_PARTY_MEMBER, date(2010, 1, 1))
+PARTY = DirectoryAffiliation(
+    "Q2000001",
+    "Parti Exemple",
+    ROLE_PARTY_MEMBER,
+    start_date=date(2010, 1, 1),
+    start_precision=DatePrecision.YEAR,
+)
 SEAT = DirectoryAffiliation("Q3000001", "membre de l'Assemblée Exemple", ROLE_POSITION)
 
 
@@ -196,6 +203,7 @@ async def test_first_sync_creates_the_person_from_registry_and_directory() -> No
             org_wikidata_qid="Q2000001",
             role="member",
             start_date=date(2010, 1, 1),
+            start_precision=DatePrecision.YEAR,
             source="wikidata",
         ),
         PersonAffiliation(
@@ -306,13 +314,43 @@ async def test_registry_overrides_complete_the_directory() -> None:
     person = store.persons[A]
     assert person.country_codes == ("BE", "CH", "FR")
     assert "Exemple (P.)" in person.aliases
+    # A date typed in the registry is an exact day unless the entry says otherwise.
     assert (
         PersonAffiliation(
-            org_label="Collectif Exemple", start_date=date(2024, 2, 1), source="registry"
+            org_label="Collectif Exemple",
+            start_date=date(2024, 2, 1),
+            start_precision=DatePrecision.DAY,
+            source="registry",
         )
         in person.affiliations
     )
     assert len(person.affiliations) == 3
+
+
+async def test_a_registry_date_can_be_marked_as_known_to_the_year_only() -> None:
+    store = Store()
+    affiliation = {
+        "org_label": "Collectif Exemple",
+        "start_date": "2024-02-01",
+        "start_precision": "year",
+    }
+
+    await sync(store, [entry(overrides={"affiliations": [affiliation]})], FakeDirectory(found()))
+
+    (manual,) = [item for item in store.persons[A].affiliations if item.source == "registry"]
+    assert (manual.start_date, manual.start_precision) == (date(2024, 1, 1), DatePrecision.YEAR)
+    assert manual.start_display() == "2024"
+
+
+async def test_a_change_of_precision_alone_is_a_change() -> None:
+    store = Store()
+    await sync(store, [entry()], FakeDirectory(found()))
+    exact = replace(PARTY, start_precision=DatePrecision.DAY)
+
+    report = await sync(store, [entry()], FakeDirectory(found(affiliations=(exact, SEAT))))
+
+    assert report.results[0].action is SyncAction.UPDATED
+    assert report.results[0].changed_fields == ("affiliations",)
 
 
 @pytest.mark.parametrize("refs", [(), ("PA111", "PA222")])

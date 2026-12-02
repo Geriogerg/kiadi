@@ -68,6 +68,8 @@ def affiliation_to_domain(row: PersonAffiliationRow) -> PersonAffiliation:
         start_date=row.start_date,
         end_date=row.end_date,
         source=row.source,
+        start_precision=row.start_precision,
+        end_precision=row.end_precision,
     )
 
 
@@ -79,6 +81,8 @@ def affiliation_to_row(affiliation: PersonAffiliation) -> PersonAffiliationRow:
         start_date=affiliation.start_date,
         end_date=affiliation.end_date,
         source=affiliation.source,
+        start_precision=affiliation.start_precision,
+        end_precision=affiliation.end_precision,
     )
 
 

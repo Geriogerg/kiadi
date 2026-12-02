@@ -32,3 +32,7 @@ async def test_every_registry_person_is_found_in_wikidata() -> None:
     assert set(found) == set(qids)
     assert all(person.labels for person in found.values())
     assert all(person.affiliations for person in found.values())
+    dated = [item for person in found.values() for item in person.affiliations if item.start_date]
+    # The query really returns the precision of the dates, and more than one level of it.
+    assert all(item.start_precision for item in dated)
+    assert len({item.start_precision for item in dated}) > 1

@@ -13,7 +13,7 @@ from typing import Annotated, Self
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints, model_validator
 
-from paroles.domain.enums import PersonKind, PublisherKind, TrustTier
+from paroles.domain.enums import DatePrecision, PersonKind, PublisherKind, TrustTier
 
 
 class PoliticalFamily(StrEnum):
@@ -52,11 +52,23 @@ class AffiliationOverride(_Entry):
     role: Text | None = None
     start_date: date | None = None
     end_date: date | None = None
+    # A date is written in full in the file; say `year` or `month` when only that much is known
+    # (the rest of the date is then ignored). Without it, the date is taken as an exact day.
+    start_precision: DatePrecision | None = None
+    end_precision: DatePrecision | None = None
 
     @model_validator(mode="after")
     def _dates_in_order(self) -> Self:
         if self.start_date and self.end_date and self.end_date < self.start_date:
             raise ValueError("end_date is before start_date")
+        return self
+
+    @model_validator(mode="after")
+    def _precision_needs_a_date(self) -> Self:
+        if self.start_precision and not self.start_date:
+            raise ValueError("start_precision is set without start_date")
+        if self.end_precision and not self.end_date:
+            raise ValueError("end_precision is set without end_date")
         return self
 
 

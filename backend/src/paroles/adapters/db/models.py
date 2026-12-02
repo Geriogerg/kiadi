@@ -49,6 +49,7 @@ from paroles.domain.enums import (
     ContributionKind,
     ContributionStatus,
     DataLayer,
+    DatePrecision,
     ModerationActionKind,
     OriginKind,
     PersonKind,
@@ -208,6 +209,15 @@ class PersonRow(Base):
 
 class PersonAffiliationRow(Base):
     __tablename__ = "person_affiliation"
+    __table_args__ = (
+        # A date is never stored without saying how much of it is known.
+        CheckConstraint(
+            "(start_date IS NULL) = (start_precision IS NULL)", name="start_precision_with_date"
+        ),
+        CheckConstraint(
+            "(end_date IS NULL) = (end_precision IS NULL)", name="end_precision_with_date"
+        ),
+    )
 
     id: Mapped[UuidPk]
     person_id: Mapped[PersonFk]
@@ -217,6 +227,8 @@ class PersonAffiliationRow(Base):
     start_date: Mapped[date | None]
     end_date: Mapped[date | None]
     source: Mapped[str] = mapped_column(server_default="wikidata")
+    start_precision: Mapped[DatePrecision | None]
+    end_precision: Mapped[DatePrecision | None]
 
 
 class PublisherRow(Base):

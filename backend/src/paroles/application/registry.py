@@ -9,13 +9,13 @@ is traceable like any other. A person whose data did not change is not written a
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, fields, replace
-from datetime import datetime
+from datetime import date, datetime
 from enum import StrEnum
 
 from paroles.application.seed import REGISTRY_BOT_HANDLE
 from paroles.domain.contribution import ContributionEvent
 from paroles.domain.entities import AppUser, Contribution, Person, PersonAffiliation
-from paroles.domain.enums import ContributionKind, DataLayer, PersonStatus
+from paroles.domain.enums import ContributionKind, DataLayer, DatePrecision, PersonStatus
 from paroles.domain.errors import NotFoundError
 from paroles.domain.ids import ContributionId, PersonId, uuid7
 from paroles.domain.registry import RegistryPerson
@@ -64,6 +64,13 @@ def _names(entry: RegistryPerson, found: DirectoryPerson) -> tuple[str, ...]:
     return tuple(sorted(names, key=lambda name: (name.casefold(), name)))
 
 
+def _typed_precision(day: date | None, stated: DatePrecision | None) -> DatePrecision | None:
+    """A date typed in the registry is an exact day unless the entry says otherwise."""
+    if day is None:
+        return None
+    return stated or DatePrecision.DAY
+
+
 def _affiliations(entry: RegistryPerson, found: DirectoryPerson) -> tuple[PersonAffiliation, ...]:
     affiliations = {
         PersonAffiliation(
@@ -73,6 +80,8 @@ def _affiliations(entry: RegistryPerson, found: DirectoryPerson) -> tuple[Person
             start_date=item.start_date,
             end_date=item.end_date,
             source=SOURCE_WIKIDATA,
+            start_precision=item.start_precision,
+            end_precision=item.end_precision,
         )
         for item in found.affiliations
     } | {
@@ -83,6 +92,8 @@ def _affiliations(entry: RegistryPerson, found: DirectoryPerson) -> tuple[Person
             start_date=item.start_date,
             end_date=item.end_date,
             source=SOURCE_REGISTRY,
+            start_precision=_typed_precision(item.start_date, item.start_precision),
+            end_precision=_typed_precision(item.end_date, item.end_precision),
         )
         for item in entry.overrides.affiliations
     }

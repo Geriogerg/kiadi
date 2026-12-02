@@ -4,7 +4,7 @@ from datetime import date
 import pytest
 from pydantic import ValidationError
 
-from paroles.domain.enums import PersonKind, PublisherKind, TrustTier
+from paroles.domain.enums import DatePrecision, PersonKind, PublisherKind, TrustTier
 from paroles.domain.registry import (
     BALANCED_FAMILIES,
     FamilyShortfall,
@@ -149,6 +149,24 @@ def test_affiliation_refuses_an_end_before_its_start() -> None:
         _person(overrides={"affiliations": [affiliation]})
 
     assert _field(caught.value) == "overrides.affiliations.0"
+
+
+@pytest.mark.parametrize("name", ["start", "end"])
+def test_affiliation_refuses_a_precision_without_its_date(name: str) -> None:
+    affiliation = {"org_label": "Parti Exemple", f"{name}_precision": "year"}
+
+    with pytest.raises(ValidationError, match=f"{name}_precision is set without {name}_date"):
+        _person(overrides={"affiliations": [affiliation]})
+
+
+def test_affiliation_accepts_a_precision_and_refuses_an_unknown_one() -> None:
+    affiliation = {"org_label": "Parti Exemple", "start_date": "2020-01-01"}
+
+    person = _person(overrides={"affiliations": [affiliation | {"start_precision": "month"}]})
+    assert person.overrides.affiliations[0].start_precision is DatePrecision.MONTH
+    with pytest.raises(ValidationError) as caught:
+        _person(overrides={"affiliations": [affiliation | {"start_precision": "decade"}]})
+    assert _field(caught.value) == "overrides.affiliations.0.start_precision"
 
 
 def test_affiliation_requires_a_label() -> None:

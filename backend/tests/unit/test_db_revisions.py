@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from paroles.adapters.db.revisions import snapshot
 from paroles.adapters.db.session import create_engine
 from paroles.domain.entities import Contribution, Person, PersonAffiliation
-from paroles.domain.enums import ContributionKind, DataLayer, PersonKind
+from paroles.domain.enums import ContributionKind, DataLayer, DatePrecision, PersonKind
 from paroles.domain.ids import uuid7
 from paroles.settings import Settings
 
@@ -104,7 +104,8 @@ def test_snapshot_holds_the_affiliations_of_a_person() -> None:
                 org_label="Parti Exemple",
                 org_wikidata_qid="Q2000001",
                 role="member",
-                start_date=date(2010, 1, 1),
+                start_date=date(2010, 6, 15),
+                start_precision=DatePrecision.YEAR,
             ),
         ),
     )
@@ -119,6 +120,8 @@ def test_snapshot_holds_the_affiliations_of_a_person() -> None:
             "start_date": "2010-01-01",
             "end_date": None,
             "source": "wikidata",
+            "start_precision": "year",
+            "end_precision": None,
         }
     ]
     assert json.loads(json.dumps(data)) == data

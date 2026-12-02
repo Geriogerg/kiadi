@@ -73,6 +73,59 @@ def test_upgrade_downgrade_upgrade_on_a_fresh_database(database_url: str) -> Non
     assert len(_public_tables(database_url)) == EXPECTED_TABLES
 
 
+def test_existing_affiliation_dates_get_the_coarsest_precision(database_url: str) -> None:
+    """Migration 0005: a date imported without its precision is shown to the year, no finer."""
+    config = alembic_config(database_url)
+    command.upgrade(config, "0004")
+    engine = create_engine(database_url)
+    try:
+        with engine.begin() as connection:
+            person_id = connection.execute(
+                text(
+                    "INSERT INTO person (display_name, kind, layer, wikidata_qid) "
+                    "VALUES ('Personne Exemple', 'other', 'curated', 'Q1234567') RETURNING id"
+                )
+            ).scalar_one()
+            connection.execute(
+                text(
+                    "INSERT INTO person_affiliation (person_id, org_label, start_date, end_date) "
+                    "VALUES (:person, 'Parti A', '2010-06-15', NULL), "
+                    "(:person, 'Parti B', '2011-01-01', '2012-03-04'), "
+                    "(:person, 'Parti C', NULL, NULL)"
+                ),
+                {"person": person_id},
+            )
+
+        command.upgrade(config, "0005")
+        with engine.connect() as connection:
+            rows = connection.execute(
+                text(
+                    "SELECT org_label, start_date::text, start_precision, end_precision "
+                    "FROM person_affiliation ORDER BY org_label"
+                )
+            ).all()
+        # The stored day is kept (a downgrade loses nothing); the precision hides it.
+        assert [tuple(row) for row in rows] == [
+            ("Parti A", "2010-06-15", "year", None),
+            ("Parti B", "2011-01-01", "year", "year"),
+            ("Parti C", None, None, None),
+        ]
+
+        command.downgrade(config, "0004")
+        with engine.connect() as connection:
+            columns = connection.execute(
+                text(
+                    "SELECT column_name FROM information_schema.columns "
+                    "WHERE table_name = 'person_affiliation' AND column_name LIKE '%precision'"
+                )
+            ).all()
+            kept = connection.execute(text("SELECT count(*) FROM person_affiliation")).scalar_one()
+        assert columns == []
+        assert kept == 3
+    finally:
+        engine.dispose()
+
+
 def test_migrations_and_models_describe_the_same_schema(engine: Engine) -> None:
     with engine.connect() as connection:
         context = MigrationContext.configure(

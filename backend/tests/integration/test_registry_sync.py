@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 from sqlalchemy import Engine, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from typer.testing import CliRunner
 
@@ -18,7 +19,7 @@ from paroles.application.registry import SyncAction, SyncReport, sync_registry
 from paroles.application.seed import REGISTRY_BOT_HANDLE, seed_bot_users
 from paroles.cli.main import app as cli
 from paroles.domain.entities import Person, PersonAffiliation
-from paroles.domain.enums import DataLayer, PersonKind
+from paroles.domain.enums import DataLayer, DatePrecision, PersonKind
 from paroles.domain.ids import uuid7
 from paroles.domain.registry import RegistryPerson
 from paroles.ports.person_directory import (
@@ -39,12 +40,16 @@ PARTY = PersonAffiliation(
     org_wikidata_qid="Q2000001",
     role="member",
     start_date=date(2010, 1, 1),
+    start_precision=DatePrecision.YEAR,
     end_date=date(2015, 6, 30),
+    end_precision=DatePrecision.DAY,
 )
 SEAT = PersonAffiliation(
     org_label="membre de l'Assemblée Exemple", org_wikidata_qid="Q3000001", role="position"
 )
-MOVEMENT = PersonAffiliation(org_label="Mouvement Exemple", start_date=date(2016, 1, 1))
+MOVEMENT = PersonAffiliation(
+    org_label="Mouvement Exemple", start_date=date(2016, 4, 1), start_precision=DatePrecision.MONTH
+)
 
 
 @pytest.fixture
@@ -122,8 +127,37 @@ async def test_person_is_stored_and_read_back_with_its_affiliations(
         "start_date": "2010-01-01",
         "end_date": "2015-06-30",
         "source": "wikidata",
+        "start_precision": "year",
+        "end_precision": "day",
     } in snapshot["affiliations"]  # type: ignore[operator]  # JSON list
     assert len(snapshot["affiliations"]) == 3  # type: ignore[arg-type]  # JSON list
+    stored_party = next(item for item in by_id.affiliations if item.org_label == "Parti Exemple")
+    assert (stored_party.start_display(), stored_party.end_display()) == ("2010", "2015-06-30")
+
+
+def test_database_refuses_a_date_without_its_precision(engine: Engine) -> None:
+    with engine.begin() as connection:
+        person_id = connection.execute(
+            text(
+                "INSERT INTO person (display_name, kind, layer, wikidata_qid) "
+                "VALUES ('Personne Exemple', 'other', 'curated', 'Q1234567') RETURNING id"
+            )
+        ).scalar_one()
+    statements = [
+        "INSERT INTO person_affiliation (person_id, org_label, start_date) "
+        "VALUES (:person, 'Parti Exemple', '2010-01-01')",
+        "INSERT INTO person_affiliation (person_id, org_label, end_precision) "
+        "VALUES (:person, 'Parti Exemple', 'year')",
+        "INSERT INTO person_affiliation (person_id, org_label, start_date, start_precision) "
+        "VALUES (:person, 'Parti Exemple', '2010-01-01', 'decade')",
+    ]
+
+    for statement in statements:
+        with (
+            pytest.raises(IntegrityError, match="ck_person_affiliation"),
+            engine.begin() as connection,
+        ):
+            connection.execute(text(statement), {"person": person_id})
 
 
 async def test_changing_another_field_keeps_the_affiliation_rows(
@@ -223,7 +257,11 @@ def _entry(qid: str, name: str) -> RegistryPerson:
 ENTRIES = [_entry(A, "Personne Exemple"), _entry(B, "Autre Exemple")]
 DIRECTORY_PARTY = DirectoryAffiliation("Q2000001", "Parti Exemple", ROLE_PARTY_MEMBER)
 DIRECTORY_SEAT = DirectoryAffiliation(
-    "Q3000001", "membre de l'Assemblée Exemple", ROLE_POSITION, date(2017, 6, 21)
+    "Q3000001",
+    "membre de l'Assemblée Exemple",
+    ROLE_POSITION,
+    start_date=date(2017, 6, 21),
+    start_precision=DatePrecision.DAY,
 )
 
 
@@ -354,10 +392,13 @@ async def test_dry_run_leaves_the_database_untouched(
 
 # --- CLI ----------------------------------------------------------------------------------------
 
-PERSONS_YAML = f"""\
+# The three persons of the recorded Wikidata response, as data/registry/persons.yaml lists them.
+RECORDED = ("Q5829", "Q12963", "Q3052772")
+PERSONS_YAML = """\
 persons:
-  - {{qid: {A}, display_name: Personne Exemple, family: center, in_mvp_scope: true}}
-  - {{qid: {B}, display_name: Autre Exemple, family: right, in_mvp_scope: true}}
+  - {qid: Q5829, display_name: Jean-Luc Mélenchon, family: radical_left, in_mvp_scope: true}
+  - {qid: Q12963, display_name: François Bayrou, family: center, in_mvp_scope: true}
+  - {qid: Q3052772, display_name: Emmanuel Macron, family: center, in_mvp_scope: true}
 """
 
 
@@ -370,7 +411,7 @@ def test_cli_sync_from_a_cached_response(
     registry.mkdir()
     cache.mkdir(parents=True)
     (registry / "persons.yaml").write_text(PERSONS_YAML, encoding="utf-8")
-    key = hashlib.sha256(build_query([A, B]).encode()).hexdigest()[:32]
+    key = hashlib.sha256(build_query(sorted(RECORDED)).encode()).hexdigest()[:32]
     (cache / f"{key}.json").write_text(FIXTURE.read_text(encoding="utf-8"), encoding="utf-8")
     monkeypatch.setenv("PAROLES_DATABASE_URL", migrated_url)
     monkeypatch.delenv("PAROLES_APP_DATABASE_URL", raising=False)
@@ -391,20 +432,36 @@ def test_cli_sync_from_a_cached_response(
     assert "paroles admin seed" in without_bot.output
     assert dry.exit_code == 0, dry.output
     assert "Dry run: nothing is written." in dry.output
-    assert "Summary: 2 created, 0 updated, 0 unchanged, 0 not_found" in dry.output
+    assert "Summary: 3 created, 0 updated, 0 unchanged, 0 not_found" in dry.output
     assert persons_after_dry_run == 0
     assert first.exit_code == 0, first.output
-    assert f"created    {A}" in first.output
-    assert "Personne Exemple (6 affiliations)" in first.output
-    assert "Summary: 2 created, 0 updated, 0 unchanged, 0 not_found" in first.output
+    assert "created    Q5829" in first.output
+    assert "François Bayrou (21 affiliations)" in first.output
+    assert "Summary: 3 created, 0 updated, 0 unchanged, 0 not_found" in first.output
     assert second.exit_code == 0, second.output
-    assert "Summary: 0 created, 0 updated, 2 unchanged, 0 not_found" in second.output
-    assert _count(engine, "person") == 2
-    assert _count(engine, "person_affiliation") == 6
-    assert _count(engine, "revision") == 2
+    assert "Summary: 0 created, 0 updated, 3 unchanged, 0 not_found" in second.output
+    assert _count(engine, "person") == 3
+    assert _count(engine, "person_affiliation") == 13 + 21 + 8
+    assert _count(engine, "revision") == 3
     with engine.connect() as connection:
         refs = connection.execute(
-            text("SELECT wikidata_qid, an_actor_ref FROM person ORDER BY wikidata_qid")
+            text("SELECT wikidata_qid, an_actor_ref FROM person ORDER BY an_actor_ref, 1")
         ).all()
-    # One reference for the first person; two in Wikidata for the second, so none is kept.
-    assert [tuple(row) for row in refs] == [(A, "PA12345"), (B, None)]
+        precisions = connection.execute(
+            text("SELECT DISTINCT start_precision FROM person_affiliation ORDER BY 1")
+        ).scalars()
+        # A date known to the year is stored as 1 January and marked as such.
+        days_kept_beyond_the_year = connection.execute(
+            text(
+                "SELECT count(*) FROM person_affiliation WHERE start_precision = 'year' "
+                "AND to_char(start_date, 'MM-DD') <> '01-01'"
+            )
+        ).scalar_one()
+        assert list(precisions) == ["day", "month", "year", None]
+    # One reference in Wikidata: kept. Two: ambiguous, none is kept. None: nothing to keep.
+    assert [tuple(row) for row in refs] == [
+        ("Q5829", "PA2150"),
+        ("Q12963", None),
+        ("Q3052772", None),
+    ]
+    assert days_kept_beyond_the_year == 0
