@@ -14,7 +14,7 @@
 
 ## 1.2 Hypothèses de travail (à invalider si fausses)
 
-1. **Personnalités du MVP** : 30 personnalités politiques françaises. La liste vit dans `data/registry/persons.yaml`, versionnée, avec leur QID Wikidata ; `paroles registry validate` vérifie le fichier. Elles ne sont pas classées par famille politique : l'équilibre de la liste n'est pas un objectif pour l'instant (ADR-0010).
+1. **Personnalités du MVP** : 30 personnalités politiques françaises. La liste vit dans `data/registry/persons.yaml`, versionnée, avec leur QID Wikidata ; `paroles registry validate` vérifie le fichier. L'équilibre de la liste n'est pas un objectif pour l'instant (ADR-0010).
 2. **Fenêtre temporelle** : 2017 à aujourd'hui, pour limiter le volume et parce que la plupart des 30 personnalités sont actives sur cette période.
 3. **Audio et vidéo au MVP** : 2 à 3 émissions, ~40 à 60 épisodes chacune (et non leurs archives complètes). Ça représente ~150 épisodes × ~60 min, soit ~9 000 min, environ 27 $ de transcription au tarif Voxtral actuel. **Je recommande de privilégier des émissions disponibles en podcast (flux RSS, MP3)** plutôt que YouTube seul (voir `02-tech-study.md` §2.1.4 et `09-risks.md`).
 4. **Utilisateurs du MVP** : lecture seule, sans compte. Seul l'administrateur (toi) se connecte, pour valider les attributions de locuteur et annoter.

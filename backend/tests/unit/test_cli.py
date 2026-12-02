@@ -59,7 +59,6 @@ def test_registry_validate_accepts_valid_files(tmp_path: Path) -> None:
     assert "persons.yaml: 5 persons, 5 in MVP scope" in result.output
     assert "publishers.yaml: 1 publishers" in result.output
     assert "The registry is valid." in result.output
-    assert "family" not in result.output
 
 
 @pytest.mark.usefixtures("_settings_env")

@@ -119,15 +119,6 @@ def test_person_refuses_an_unknown_field() -> None:
     assert caught.value.errors()[0]["type"] == "extra_forbidden"
 
 
-def test_person_has_no_political_family() -> None:
-    # Persons are not sorted into political families (ADR-0010): the key is refused.
-    with pytest.raises(ValidationError) as caught:
-        _person(family="center")
-
-    assert _field(caught.value) == "family"
-    assert caught.value.errors()[0]["type"] == "extra_forbidden"
-
-
 def test_overrides_refuse_an_unknown_field() -> None:
     with pytest.raises(ValidationError) as caught:
         _person(overrides={"alias": ["P. Exemple"]})

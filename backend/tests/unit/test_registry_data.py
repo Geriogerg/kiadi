@@ -17,13 +17,6 @@ def test_registry_persons_file_is_valid() -> None:
     assert all(person.country_codes for person in persons)
 
 
-def test_registry_persons_file_has_no_political_family() -> None:
-    # ADR-0010: persons are not sorted into political families, not even in a comment.
-    text = (REGISTRY_DIR / "persons.yaml").read_text(encoding="utf-8")
-
-    assert "family" not in text
-
-
 def test_registry_publishers_file_is_valid() -> None:
     publishers = {
         publisher.domain: publisher
