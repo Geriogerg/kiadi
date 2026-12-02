@@ -1,0 +1,328 @@
+{
+  "$defs": {
+    "Attribution": {
+      "additionalProperties": false,
+      "description": "How the person was identified as the speaker.",
+      "properties": {
+        "evidence": {
+          "anyOf": [
+            {
+              "maxLength": 2048,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Evidence"
+        },
+        "method": {
+          "$ref": "#/$defs/AttributionMethod"
+        }
+      },
+      "required": [
+        "method"
+      ],
+      "title": "Attribution",
+      "type": "object"
+    },
+    "AttributionMethod": {
+      "enum": [
+        "text_cues",
+        "voiceprint",
+        "metadata",
+        "manual"
+      ],
+      "title": "AttributionMethod",
+      "type": "string"
+    },
+    "Licence": {
+      "description": "What may be republished. Unknown means the entry is refused (docs/11-format-entree.md).",
+      "enum": [
+        "etalab-2.0",
+        "cc-by-4.0",
+        "cc-by-sa-4.0",
+        "cc0-1.0",
+        "all-rights-reserved"
+      ],
+      "title": "Licence",
+      "type": "string"
+    },
+    "Locator": {
+      "additionalProperties": false,
+      "description": "Where the words are in the source: characters of its text, or milliseconds of its media.",
+      "properties": {
+        "char_end": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Char End"
+        },
+        "char_start": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Char Start"
+        },
+        "end_ms": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "End Ms"
+        },
+        "start_ms": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Start Ms"
+        }
+      },
+      "title": "Locator",
+      "type": "object"
+    },
+    "PersonRef": {
+      "additionalProperties": false,
+      "description": "The person, by Wikidata ID only: resolving a name is the adapter's job.",
+      "properties": {
+        "wikidata_qid": {
+          "pattern": "^Q[1-9][0-9]*$",
+          "title": "Wikidata Qid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "wikidata_qid"
+      ],
+      "title": "PersonRef",
+      "type": "object"
+    },
+    "Provenance": {
+      "additionalProperties": false,
+      "properties": {
+        "adapter": {
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+          "title": "Adapter",
+          "type": "string"
+        },
+        "adapter_version": {
+          "maxLength": 2048,
+          "minLength": 1,
+          "title": "Adapter Version",
+          "type": "string"
+        },
+        "retrieved_at": {
+          "format": "date-time",
+          "title": "Retrieved At",
+          "type": "string"
+        },
+        "source_record_id": {
+          "anyOf": [
+            {
+              "maxLength": 2048,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Record Id"
+        }
+      },
+      "required": [
+        "adapter",
+        "adapter_version",
+        "retrieved_at"
+      ],
+      "title": "Provenance",
+      "type": "object"
+    },
+    "SourceKind": {
+      "enum": [
+        "speech_text",
+        "parliament_record",
+        "audio",
+        "video",
+        "press_article",
+        "social_post"
+      ],
+      "title": "SourceKind",
+      "type": "string"
+    },
+    "SourceRef": {
+      "additionalProperties": false,
+      "properties": {
+        "external_id": {
+          "anyOf": [
+            {
+              "maxLength": 2048,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "External Id"
+        },
+        "kind": {
+          "$ref": "#/$defs/SourceKind"
+        },
+        "license": {
+          "$ref": "#/$defs/Licence"
+        },
+        "published_at": {
+          "anyOf": [
+            {
+              "description": "YYYY, YYYY-MM or YYYY-MM-DD: the form gives the precision.",
+              "pattern": "^([0-9]{4})(?:-([0-9]{2})(?:-([0-9]{2}))?)?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "publisher_domain": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Publisher Domain"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "maxLength": 2048,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Title"
+        },
+        "url": {
+          "maxLength": 2048,
+          "minLength": 1,
+          "title": "Url",
+          "type": "string"
+        }
+      },
+      "required": [
+        "url",
+        "kind",
+        "license"
+      ],
+      "title": "SourceRef",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "One statement: the words of one person in one source (``paroles.statement/1``).",
+  "properties": {
+    "attribution": {
+      "$ref": "#/$defs/Attribution"
+    },
+    "format": {
+      "const": "paroles.statement/1",
+      "title": "Format",
+      "type": "string"
+    },
+    "language": {
+      "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{1,8})*$",
+      "title": "Language",
+      "type": "string"
+    },
+    "locator": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Locator"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "person": {
+      "$ref": "#/$defs/PersonRef"
+    },
+    "provenance": {
+      "$ref": "#/$defs/Provenance"
+    },
+    "source": {
+      "$ref": "#/$defs/SourceRef"
+    },
+    "spoken_at": {
+      "anyOf": [
+        {
+          "description": "YYYY, YYYY-MM or YYYY-MM-DD: the form gives the precision.",
+          "pattern": "^([0-9]{4})(?:-([0-9]{2})(?:-([0-9]{2}))?)?$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "text": {
+      "minLength": 1,
+      "title": "Text",
+      "type": "string"
+    }
+  },
+  "required": [
+    "format",
+    "person",
+    "text",
+    "language",
+    "source",
+    "attribution",
+    "provenance"
+  ],
+  "title": "paroles.statement/1",
+  "type": "object"
+}

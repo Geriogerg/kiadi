@@ -6,6 +6,7 @@ import pytest
 from typer.testing import CliRunner
 
 from paroles.cli.main import app
+from paroles.domain.entry_format import json_schema_text
 
 
 def test_version_command_prints_package_version() -> None:
@@ -85,3 +86,10 @@ def test_registry_validate_reports_a_missing_folder(tmp_path: Path) -> None:
     assert result.exit_code == 1
     assert "persons.yaml: file not found" in result.output
     assert "publishers.yaml: file not found" in result.output
+
+
+def test_data_schema_prints_the_published_json_schema() -> None:
+    result = CliRunner().invoke(app, ["data", "schema"])
+
+    assert result.exit_code == 0
+    assert result.stdout == json_schema_text()
