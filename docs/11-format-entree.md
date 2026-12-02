@@ -27,13 +27,16 @@ flowchart LR
 ## 11.2 Le fichier
 
 - Encodage **UTF-8** sans BOM ; une entrée JSON par ligne (JSON Lines) ; les lignes vides sont ignorées.
-- Limites (réglables dans `Settings`, valeurs par défaut) : 1 Mo par ligne, 100 000 caractères pour `text`,
-  profondeur JSON de 5, 2 Go par fichier. Le fichier est lu en flux, jamais chargé en entier.
-- **Tout ou rien à la validation** : `paroles import` valide toutes les lignes avant d'écrire quoi que ce soit.
-  Une seule ligne invalide, et rien n'est importé ; le rapport donne pour chaque erreur le numéro de ligne, le champ
-  et la raison. `--dry-run` s'arrête après la validation.
+- Limites (réglables, `PAROLES_IMPORT_MAX_LINE_BYTES`, `…_TEXT_CHARS`, `…_DEPTH`, `…_FILE_BYTES`) : 1 Mo par ligne,
+  100 000 caractères pour `text`, profondeur JSON de 5, 2 Go par fichier. Le fichier est lu en flux, jamais chargé
+  en entier ; au plus 1 000 erreurs sont rapportées.
+- **Tout ou rien à la validation** : `paroles import` valide toutes les lignes, puis vérifie que chaque personne
+  existe et est active, avant d'écrire quoi que ce soit. Une seule erreur, et rien n'est importé ; le rapport donne
+  pour chaque erreur le numéro de ligne, le champ et la raison. `--dry-run` s'arrête après ces vérifications.
 - L'écriture se fait ensuite par lots validés un à un ; une importation interrompue se relance sans créer de doublon
   (voir 11.5).
+- **Une importation à la fois.** Deux importations simultanées des mêmes sources peuvent se heurter aux index
+  uniques : le lot concerné est annulé et la commande s'arrête, sans doublon ; il suffit de la relancer.
 
 ## 11.3 Une entrée
 
@@ -93,20 +96,28 @@ Tout autre champ est refusé (un champ mal orthographié ne doit pas être ignor
 ## 11.4 Ce que fait le pipeline
 
 1. Valide la ligne (11.3, 11.6) et vérifie que la personne existe et est active.
-2. Crée une `Contribution` de type `add_statement`, dont le contenu (`payload`) est la ligne telle que reçue et
-   `payload_schema_version` la version du format. Contributeur : le compte robot de l'adaptateur (`bot:an`…)
-   pour un import en masse ; l'utilisateur en V2.
-3. Crée ou retrouve la `source`, puis crée la `statement` ; chaque écriture laisse une révision (auteur, motif).
-4. Décide du niveau de vérification et de la visibilité selon l'ADR-0009 (couche, niveau de confiance de l'éditeur
-   d'après le registre, vérifications automatiques).
+2. Crée ou met à jour l'éditeur à partir du registre (s'il y figure), puis crée ou retrouve la `source` (11.5).
+3. Si la prise de parole existe déjà à l'identique : rien. Sinon, crée une `Contribution` `add_statement` (nouvelle
+   entrée) ou `correct_statement` (entrée modifiée à la source), dont le contenu (`payload`) est l'entrée telle que
+   reçue. Contributeur : le compte robot de l'adaptateur (`bot:an`…) pour un import en masse ; l'utilisateur en V2.
+4. Enregistre ses vérifications automatiques (`verification_check`, moteur `paroles-import`) : `schema_valid`,
+   `public_figure` (personne active du registre), `publisher_allowlist` (éditeur présent dans le registre),
+   `duplicate`.
+5. Décide du niveau de vérification et de la visibilité selon l'ADR-0009 : un éditeur officiel du registre donne
+   `official` et public ; un éditeur absent du registre met l'entrée en attente de revue, masquée.
+6. Crée la `statement`, ou la révise si la correction est publiée ; chaque écriture laisse une révision (auteur,
+   motif, contribution). Une importation s'écrit par lots, une transaction par lot.
 
 ## 11.5 Réimporter
 
 - Une source est reconnue par `(source.kind, source.external_id)`, ou par son `url` normalisée sans `external_id`.
 - Une entrée est reconnue par `(source, provenance.source_record_id)`, ou par `(source, empreinte SHA-256 du texte
-  normalisé)` sans `source_record_id`.
+  normalisé)` sans `source_record_id`. Deux index uniques partiels de la table `statement` garantissent cette règle
+  (migration 0008). Sans `source_record_id`, un texte modifié à la source ne peut pas être reconnu : il donne une
+  nouvelle prise de parole.
 - Réimporter une entrée identique ne change rien. Une entrée reconnue dont le contenu a changé (correction à la source)
-  crée une **révision** de la prise de parole existante, jamais un doublon.
+  crée une **révision** de la prise de parole existante, jamais un doublon. Si cette correction est mise en attente de
+  revue, la réimporter à l'identique ne l'ajoute pas une seconde fois à la file.
 - La même citation venue de deux sources différentes donne deux prises de parole, chacune liée à sa source.
   Les regrouper à l'affichage est une question d'interface, pas de données.
 
@@ -123,13 +134,19 @@ Tout autre champ est refusé (un champ mal orthographié ne doit pas être ignor
 
 ## 11.7 Exporter
 
-`paroles export` écrit les prises de parole publiques au même format. Importer un export dans une base vide redonne
-les mêmes données : c'est le test d'aller-retour du format, et la base de la portabilité des données (ODbL).
+`paroles export --out FICHIER` écrit les prises de parole publiques (y compris celles étiquetées invérifiables, qui
+sont publiques) au même format, champs dans l'ordre de
+l'exemple de 11.3. Importer un fichier puis l'exporter redonne le même fichier, octet pour octet (test de bout en
+bout) : c'est le test d'aller-retour du format, et la base de la portabilité des données (ODbL). L'attribution et la
+provenance viennent de la contribution qui a écrit l'état actuel de la prise de parole.
 
 ## 11.8 Versions
 
 - La version est dans `format` (`paroles.statement/1`). Tout changement du format crée une nouvelle version ;
   une version publiée ne change plus et reste lisible par `paroles import`.
+- Le JSON Schema de la v1 est publié dans `docs/schemas/statement-1.json`, généré par
+  `cd backend && uv run paroles data schema > ../docs/schemas/statement-1.json` ; un test vérifie qu'il est identique
+  aux modèles du code.
 - Ajouter une source qui ne rentre pas dans la v1 se discute d'abord : adapter l'adaptateur, sinon une nouvelle
   version du format, avec un ADR.
 

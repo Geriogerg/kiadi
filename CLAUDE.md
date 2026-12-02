@@ -85,7 +85,7 @@ entry of this format through `paroles import`; a source is an adapter that produ
 | API client | `make gen-api` (export OpenAPI → regenerate `frontend/src/lib/api`) |
 | Eval | `uv run paroles eval smoke --cassettes` · `uv run paroles eval stance --config evals/configs/<x>.yaml --split dev` |
 | Registry | `cd backend && uv run paroles registry validate` (checks `data/registry/*.yaml`) · `uv run paroles registry sync [--dry-run] [--refresh]` (persons.yaml + Wikidata → database; needs `make migrate` and `make seed`) |
-| Import (from S03/S04) | `uv run paroles adapt an --zip PATH --out data/seed/an-17.jsonl` (source → entry format) · `uv run paroles import FILE --as bot:an [--dry-run]` (maintainer only) · `uv run paroles export --out FILE` |
+| Import | `uv run paroles import FILE --as bot:an [--dry-run]` (maintainer only; validates the whole file, then the persons) · `uv run paroles export --out FILE` · `uv run paroles data schema` (JSON Schema of the format) · from S04: `uv run paroles adapt an --zip PATH --out data/seed/an-17.jsonl` |
 
 ## Code conventions
 

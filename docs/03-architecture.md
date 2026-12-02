@@ -267,6 +267,7 @@ source 🕓 (
   external_id text,                       -- id vie-publique, id de séance AN, guid RSS…
   publisher_id FK publisher,
   title text, published_at timestamptz, language text DEFAULT 'fr',
+  published_at_precision text,            -- day | month | year, présent ssi published_at (migration 0008)
   license text,                           -- 'etalab-2.0', 'unknown', 'all-rights-reserved'…
   content_hash text,                      -- sha256 du contenu normalisé récupéré
   retrieved_at timestamptz,
@@ -307,9 +308,14 @@ speaker_attribution 🕓 (
 statement 🕓 (                           -- « prise de parole » : intervention continue d'UNE personne dans UNE source
   id uuid PK, source_id FK, person_id FK,
   text text NOT NULL,                     -- verbatim (citation directe uniquement)
+  text_sha256 text NOT NULL,              -- empreinte du texte, calculée par l'application (migration 0008)
+  source_record_id text,                  -- identifiant de l'enregistrement d'origine dans la source
+                                          -- UNIQUE (source_id, source_record_id) si présent, sinon
+                                          -- UNIQUE (source_id, text_sha256) : réimport sans doublon (docs/11 §11.5)
   char_start int, char_end int,           -- position dans le texte source (texte)
   start_ms int, end_ms int,               -- position dans le média (audio/vidéo)
   spoken_at timestamptz,                  -- date de la prise de parole (≠ date de publication)
+  spoken_at_precision text,               -- day | month | year, présent ssi spoken_at ; afficher via spoken_display()
   is_direct_quote boolean NOT NULL DEFAULT true,  -- CHECK (is_direct_quote) au MVP
   attribution_confidence real,
   verification_level verification_level NOT NULL, -- official | auto_verified | human_verified | pending | rejected
