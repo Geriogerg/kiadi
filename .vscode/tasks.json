@@ -1,0 +1,27 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "db",
+      "type": "shell",
+      "command": "make db",
+      "problemMatcher": []
+    },
+    {
+      "label": "api",
+      "type": "shell",
+      "command": "make api",
+      "isBackground": true,
+      "problemMatcher": [],
+      "presentation": { "panel": "dedicated", "group": "dev" }
+    },
+    {
+      "label": "web",
+      "type": "shell",
+      "command": "make web",
+      "isBackground": true,
+      "problemMatcher": [],
+      "presentation": { "panel": "dedicated", "group": "dev" }
+    }
+  ]
+}

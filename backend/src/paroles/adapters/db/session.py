@@ -1,0 +1,49 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Async SQLAlchemy engine and session factory."""
+
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
+
+from paroles.domain.errors import ConfigurationError
+from paroles.settings import Settings
+
+_CONNECT_TIMEOUT_S = 5
+
+
+def create_engine(settings: Settings, *, privileged: bool = False) -> AsyncEngine:
+    """Build the async engine. No connection is opened until first use.
+
+    Args:
+        settings: Application settings.
+        privileged: Connect as the database owner. Only migrations, the seed and the command
+            that enables the application role need it. Everything else (API, worker, imports)
+            connects as the restricted role ``paroles_app``.
+
+    Raises:
+        ConfigurationError: If the restricted role is asked for and not configured. There is
+            no fallback to the owner: that would silently drop the protection of the history.
+    """
+    if privileged:
+        url = settings.database_url
+    elif settings.app_database_url is None:
+        raise ConfigurationError(
+            "PAROLES_APP_DATABASE_URL is not set: the application connects as the restricted "
+            "role paroles_app, never as the database owner. Add it to .env (see .env.example), "
+            "then run `make migrate`."
+        )
+    else:
+        url = settings.app_database_url
+    return create_async_engine(
+        url.get_secret_value(),
+        pool_pre_ping=True,
+        connect_args={"connect_timeout": _CONNECT_TIMEOUT_S},
+    )
+
+
+def create_session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
+    """Build the session factory bound to ``engine``."""
+    return async_sessionmaker(engine, expire_on_commit=False)

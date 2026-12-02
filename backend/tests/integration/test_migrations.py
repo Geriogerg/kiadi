@@ -1,0 +1,553 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+import re
+from datetime import UTC, datetime
+from enum import StrEnum
+
+import pytest
+from alembic import command
+from alembic.autogenerate import compare_metadata
+from alembic.migration import MigrationContext
+from sqlalchemy import CheckConstraint, Engine, create_engine, text
+from sqlalchemy.exc import DBAPIError, IntegrityError
+from sqlalchemy.orm import Session
+
+from paroles.adapters.db import mappers
+from paroles.adapters.db.models import Base, PassageRow, enum_columns
+from paroles.domain.entities import (
+    AppUser,
+    Contribution,
+    Passage,
+    Person,
+    Publisher,
+    Source,
+    Statement,
+    VerificationCheck,
+)
+from paroles.domain.enums import (
+    CheckKind,
+    CheckResult,
+    ContributionKind,
+    ContributionStatus,
+    DataLayer,
+    OriginKind,
+    PersonKind,
+    PublisherKind,
+    SourceKind,
+    TrustTier,
+    UserKind,
+    VerificationLevel,
+    Visibility,
+)
+from paroles.domain.ids import uuid7
+
+from .conftest import alembic_config
+
+pytestmark = pytest.mark.integration
+
+NOW = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
+EXPECTED_TABLES = len(Base.metadata.tables)
+
+
+def _public_tables(url: str) -> set[str]:
+    engine = create_engine(url)
+    try:
+        with engine.connect() as connection:
+            rows = connection.execute(
+                text("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")
+            )
+            return {row[0] for row in rows} - {"alembic_version"}
+    finally:
+        engine.dispose()
+
+
+def test_upgrade_downgrade_upgrade_on_a_fresh_database(database_url: str) -> None:
+    config = alembic_config(database_url)
+
+    command.upgrade(config, "head")
+    assert _public_tables(database_url) == set(Base.metadata.tables)
+
+    command.downgrade(config, "base")
+    assert _public_tables(database_url) == set()
+
+    command.upgrade(config, "head")
+    assert len(_public_tables(database_url)) == EXPECTED_TABLES
+
+
+def test_existing_affiliation_dates_get_the_coarsest_precision(database_url: str) -> None:
+    """Migration 0005: a date imported without its precision is shown to the year, no finer."""
+    config = alembic_config(database_url)
+    command.upgrade(config, "0004")
+    engine = create_engine(database_url)
+    try:
+        with engine.begin() as connection:
+            person_id = connection.execute(
+                text(
+                    "INSERT INTO person (display_name, kind, layer, wikidata_qid) "
+                    "VALUES ('Personne Exemple', 'other', 'curated', 'Q1234567') RETURNING id"
+                )
+            ).scalar_one()
+            connection.execute(
+                text(
+                    "INSERT INTO person_affiliation (person_id, org_label, start_date, end_date) "
+                    "VALUES (:person, 'Parti A', '2010-06-15', NULL), "
+                    "(:person, 'Parti B', '2011-01-01', '2012-03-04'), "
+                    "(:person, 'Parti C', NULL, NULL)"
+                ),
+                {"person": person_id},
+            )
+
+        command.upgrade(config, "0005")
+        with engine.connect() as connection:
+            rows = connection.execute(
+                text(
+                    "SELECT org_label, start_date::text, start_precision, end_precision "
+                    "FROM person_affiliation ORDER BY org_label"
+                )
+            ).all()
+        # The stored day is kept (a downgrade loses nothing); the precision hides it.
+        assert [tuple(row) for row in rows] == [
+            ("Parti A", "2010-06-15", "year", None),
+            ("Parti B", "2011-01-01", "year", "year"),
+            ("Parti C", None, None, None),
+        ]
+
+        command.downgrade(config, "0004")
+        with engine.connect() as connection:
+            columns = connection.execute(
+                text(
+                    "SELECT column_name FROM information_schema.columns "
+                    "WHERE table_name = 'person_affiliation' AND column_name LIKE '%precision'"
+                )
+            ).all()
+            kept = connection.execute(text("SELECT count(*) FROM person_affiliation")).scalar_one()
+        assert columns == []
+        assert kept == 3
+    finally:
+        engine.dispose()
+
+
+def test_existing_aliases_become_search_aliases(database_url: str) -> None:
+    """Migration 0006: what was imported from Wikidata is for search, never for attribution."""
+    config = alembic_config(database_url)
+    command.upgrade(config, "0005")
+    engine = create_engine(database_url)
+    try:
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    "INSERT INTO person (display_name, kind, layer, wikidata_qid, aliases) "
+                    "VALUES ('Personne Exemple', 'other', 'curated', 'Q1234567', "
+                    "ARRAY['P. Exemple', 'Surnom'])"
+                )
+            )
+
+        command.upgrade(config, "0006")
+        with engine.begin() as connection:
+            row = connection.execute(text("SELECT search_aliases, match_aliases FROM person")).one()
+            connection.execute(text("UPDATE person SET match_aliases = ARRAY['Exemple (P.)']"))
+        assert tuple(row) == (["P. Exemple", "Surnom"], [])
+
+        command.downgrade(config, "0005")
+        with engine.connect() as connection:
+            merged = connection.execute(text("SELECT aliases FROM person")).scalar_one()
+        # One column again: the curated name is kept rather than lost.
+        assert merged == ["P. Exemple", "Surnom", "Exemple (P.)"]
+    finally:
+        engine.dispose()
+
+
+def test_migrations_and_models_describe_the_same_schema(engine: Engine) -> None:
+    with engine.connect() as connection:
+        context = MigrationContext.configure(
+            connection, opts={"compare_type": True, "compare_server_default": True}
+        )
+        differences = compare_metadata(context, Base.metadata)
+
+    assert differences == []
+
+
+@pytest.mark.parametrize(
+    ("table", "column", "enum_cls"),
+    enum_columns(),
+    ids=lambda value: getattr(value, "__name__", value),
+)
+def test_enum_check_constraint_lists_exactly_the_domain_values(
+    engine: Engine, table: str, column: str, enum_cls: type[StrEnum]
+) -> None:
+    with engine.connect() as connection:
+        definition = connection.execute(
+            text("SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = :name"),
+            {"name": f"ck_{table}_{column}_enum"},
+        ).scalar_one()
+
+    assert set(re.findall(r"'([a-z_]+)'", definition)) == {member.value for member in enum_cls}
+
+
+def test_enum_column_refuses_an_unknown_value(engine: Engine) -> None:
+    insert = text("INSERT INTO app_user (kind, handle) VALUES (:kind, :handle)")
+    with engine.begin() as connection:
+        for kind in UserKind:
+            prefix = "bot:" if kind is UserKind.BOT else ""
+            connection.execute(insert, {"kind": kind.value, "handle": f"{prefix}h-{kind.value}"})
+
+    with pytest.raises(IntegrityError, match="ck_app_user_kind_enum"), engine.begin() as connection:
+        connection.execute(insert, {"kind": "superuser", "handle": "h-x"})
+
+
+def _entities() -> tuple[
+    AppUser, Person, Publisher, Source, Contribution, Statement, Passage, VerificationCheck
+]:
+    """A consistent set of synthetic entities (no real person, publisher or quote)."""
+    user = AppUser(
+        id=uuid7(), kind=UserKind.HUMAN, handle="exemple_42", created_at=NOW, roles=("reviewer",)
+    )
+    person = Person(
+        id=uuid7(),
+        display_name="Personne Exemple",
+        kind=PersonKind.POLITICIAN,
+        layer=DataLayer.COMMUNITY,
+        wikidata_qid="Q1234567",
+        search_aliases=("P. Exemple",),
+        match_aliases=("Exemple (P.)",),
+        country_codes=("FR",),
+        languages=("fr", "en"),
+        created_by=user.id,
+        public_figure_basis="wikidata",
+    )
+    publisher = Publisher(
+        id=uuid7(),
+        name="Éditeur Exemple",
+        domain="exemple.example",
+        kind=PublisherKind.MEDIA,
+        trust_tier=TrustTier.IDENTIFIED_MEDIA,
+    )
+    source = Source(
+        id=uuid7(),
+        kind=SourceKind.PRESS_ARTICLE,
+        canonical_url="https://exemple.example/article/1",
+        layer=DataLayer.COMMUNITY,
+        origin=OriginKind.CONTRIBUTION,
+        publisher_id=publisher.id,
+        external_id="article-1",
+        title="Titre d'exemple",
+        published_at=NOW,
+        license="all-rights-reserved",
+        retrieved_at=NOW,
+    )
+    contribution = Contribution(
+        id=uuid7(),
+        contributor_id=user.id,
+        kind=ContributionKind.ADD_STATEMENT,
+        payload={"source_url": source.canonical_url, "nested": {"n": 1}},
+        created_at=NOW,
+        status=ContributionStatus.PUBLISHED,
+        decided_at=NOW,
+        decision_reason="automatic checks passed",
+    )
+    statement = Statement(
+        id=uuid7(),
+        source_id=source.id,
+        person_id=person.id,
+        text="Le palais de l'Élysée est un exemple de texte synthétique.",
+        language="fr",
+        layer=DataLayer.COMMUNITY,
+        verification_level=VerificationLevel.AUTO_VERIFIED,
+        visibility=Visibility.PUBLIC,
+        contribution_id=contribution.id,
+        contributor_id=user.id,
+        char_start=10,
+        char_end=68,
+        spoken_at=NOW,
+        attribution_confidence=0.8,
+    )
+    passage = Passage(
+        id=uuid7(),
+        statement_id=statement.id,
+        person_id=person.id,
+        ordinal=0,
+        text=statement.text,
+        language="fr",
+        layer=DataLayer.COMMUNITY,
+        verification_level=VerificationLevel.AUTO_VERIFIED,
+        visibility=Visibility.PUBLIC,
+        char_start=0,
+        char_end=58,
+        spoken_at=NOW,
+    )
+    check = VerificationCheck(
+        id=uuid7(),
+        contribution_id=contribution.id,
+        kind=CheckKind.TEXT_MATCH,
+        result=CheckResult.PASS,
+        engine="fuzzy-match",
+        engine_version="1",
+        created_at=NOW,
+        score=0.8,
+        details={"matched_chars": 58},
+    )
+    return user, person, publisher, source, contribution, statement, passage, check
+
+
+def _store(
+    engine: Engine,
+) -> tuple[AppUser, Person, Publisher, Source, Contribution, Statement, Passage, VerificationCheck]:
+    entities = _entities()
+    user, person, publisher, source, contribution, statement, passage, check = entities
+    with Session(engine) as session, session.begin():
+        for row in (
+            mappers.app_user_to_row(user),
+            mappers.person_to_row(person),
+            mappers.publisher_to_row(publisher),
+            mappers.source_to_row(source),
+            mappers.contribution_to_row(contribution),
+            mappers.statement_to_row(statement),
+            mappers.passage_to_row(passage),
+            mappers.verification_check_to_row(check),
+        ):
+            session.add(row)
+            session.flush()
+    return entities
+
+
+def test_entities_round_trip_through_the_database(engine: Engine) -> None:
+    user, person, publisher, source, contribution, statement, passage, check = _store(engine)
+
+    with Session(engine) as session:
+        loaded = (
+            mappers.app_user_to_domain(session.get_one(mappers.AppUserRow, user.id)),
+            mappers.person_to_domain(session.get_one(mappers.PersonRow, person.id)),
+            mappers.publisher_to_domain(session.get_one(mappers.PublisherRow, publisher.id)),
+            mappers.source_to_domain(session.get_one(mappers.SourceRow, source.id)),
+            mappers.contribution_to_domain(
+                session.get_one(mappers.ContributionRow, contribution.id)
+            ),
+            mappers.statement_to_domain(session.get_one(mappers.StatementRow, statement.id)),
+            mappers.passage_to_domain(session.get_one(mappers.PassageRow, passage.id)),
+            mappers.verification_check_to_domain(
+                session.get_one(mappers.VerificationCheckRow, check.id)
+            ),
+        )
+
+    assert loaded == (user, person, publisher, source, contribution, statement, passage, check)
+    # Enum columns come back as domain enums, not bare strings.
+    assert loaded[5].verification_level is VerificationLevel.AUTO_VERIFIED
+
+
+def test_database_generates_uuid_v7_primary_keys(engine: Engine) -> None:
+    with engine.begin() as connection:
+        generated = connection.execute(
+            text("INSERT INTO app_user (kind, handle) VALUES ('human', 'auto-id') RETURNING id")
+        ).scalar_one()
+
+    assert generated.version == 7
+
+
+def test_paroles_fr_ignores_accents(engine: Engine) -> None:
+    with engine.connect() as connection:
+        matches = connection.execute(
+            text("SELECT to_tsvector('paroles_fr', 'élysée') @@ to_tsquery('paroles_fr', 'elysee')")
+        ).scalar_one()
+        stems = connection.execute(
+            text(
+                "SELECT to_tsvector('paroles_fr', 'les réformes') "
+                "@@ plainto_tsquery('paroles_fr', 'reforme')"
+            )
+        ).scalar_one()
+
+    assert matches is True
+    assert stems is True
+
+
+def test_passage_search_vector_follows_the_passage_language(engine: Engine) -> None:
+    *_, passage, _check = _store(engine)
+    english_id = uuid7()
+    with Session(engine) as session, session.begin():
+        french = session.get_one(PassageRow, passage.id)
+        session.add(
+            PassageRow(
+                id=english_id,
+                statement_id=french.statement_id,
+                person_id=french.person_id,
+                ordinal=1,
+                text="The reforms were announced.",
+                language="en",
+                layer=french.layer,
+                verification_level=french.verification_level,
+                visibility=Visibility.PUBLIC,
+            )
+        )
+
+    find = text(
+        "SELECT id FROM passage WHERE tsv @@ plainto_tsquery(CAST(:config AS regconfig), :q)"
+    )
+    with engine.connect() as connection:
+        french_hits = connection.execute(find, {"config": "paroles_fr", "q": "elysee"}).scalars()
+        assert list(french_hits) == [passage.id]
+        # No English configuration yet: exact words only ("simple"), no stemming.
+        exact = connection.execute(find, {"config": "simple", "q": "reforms"}).scalars()
+        assert list(exact) == [english_id]
+
+
+@pytest.mark.parametrize(
+    ("change", "constraint"),
+    [
+        ("is_direct_quote = false", "ck_statement_is_direct_quote"),
+        ("verification_level = 'pending'", "ck_statement_never_public_unverified"),
+        ("contributor_id = NULL", "ck_statement_community_contributor"),
+        ("start_ms = 2000, end_ms = 1000", "ck_statement_ms_span"),
+        ("char_start = 5, char_end = NULL", "ck_statement_char_span"),
+    ],
+)
+def test_statement_invariants_are_enforced_by_the_database(
+    engine: Engine, change: str, constraint: str
+) -> None:
+    _store(engine)
+
+    with pytest.raises(IntegrityError, match=constraint), engine.begin() as connection:
+        connection.execute(text(f"UPDATE statement SET {change}"))  # noqa: S608 (test constants)
+
+
+def test_passage_copies_follow_the_statement(engine: Engine) -> None:
+    *_, passage, _check = _store(engine)
+    read = text("SELECT visibility, verification_level, is_searchable FROM passage WHERE id = :id")
+
+    with engine.begin() as connection:
+        assert connection.execute(read, {"id": passage.id}).one() == (
+            "public",
+            "auto_verified",
+            True,
+        )
+        connection.execute(text("UPDATE statement SET visibility = 'hidden_moderated'"))
+
+    with engine.connect() as connection:
+        hidden = connection.execute(read, {"id": passage.id}).one()
+    # Hiding the statement hides its passages in the same statement: nothing stays searchable.
+    assert hidden == ("hidden_moderated", "auto_verified", False)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "visibility = 'hidden_moderated'",
+        "verification_level = 'official'",
+        "layer = 'curated'",
+        "person_id = uuidv7()",
+    ],
+)
+def test_passage_copies_cannot_diverge_from_the_statement(engine: Engine, change: str) -> None:
+    _store(engine)
+
+    with pytest.raises(IntegrityError, match="fk_passage_"), engine.begin() as connection:
+        connection.execute(text(f"UPDATE passage SET {change}"))  # noqa: S608 (test constants)
+
+
+def test_passage_is_searchable_cannot_be_written(engine: Engine) -> None:
+    _store(engine)
+
+    with pytest.raises(DBAPIError, match="generated"), engine.begin() as connection:
+        connection.execute(text("UPDATE passage SET is_searchable = true"))
+
+
+def test_embedding_always_names_its_model(engine: Engine) -> None:
+    _store(engine)
+
+    with (
+        pytest.raises(IntegrityError, match="ck_passage_embedding_names_its_model"),
+        engine.begin() as connection,
+    ):
+        connection.execute(text("UPDATE passage SET embedding_model = 'some-model'"))
+
+
+@pytest.mark.parametrize(
+    ("statement", "constraint"),
+    [
+        (
+            "INSERT INTO app_user (kind, handle) VALUES ('human', 'bot:imposteur')",
+            "ck_app_user_bot_prefix",
+        ),
+        (
+            "INSERT INTO app_user (kind, handle) VALUES ('human', 'Avec Espace')",
+            "ck_app_user_handle_format",
+        ),
+        (
+            "INSERT INTO source (kind, canonical_url, origin, layer) "
+            "VALUES ('audio', '', 'contribution', 'community')",
+            "ck_source_canonical_url_http",
+        ),
+        (
+            "INSERT INTO transcript_segment (transcript_id, ordinal, start_ms, end_ms, text) "
+            "VALUES (uuidv7(), 0, 500, 500, 'x')",
+            "ck_transcript_segment_ms_span",
+        ),
+    ],
+)
+def test_other_domain_invariants_are_enforced_by_the_database(
+    engine: Engine, statement: str, constraint: str
+) -> None:
+    with pytest.raises(IntegrityError, match=constraint), engine.begin() as connection:
+        connection.execute(text(statement))
+
+
+def test_database_and_models_have_the_same_check_constraints(engine: Engine) -> None:
+    """Alembic's comparison ignores CHECK constraints, so compare their names here."""
+    expected = set()
+    for table in Base.metadata.tables.values():
+        for constraint in table.constraints:
+            if isinstance(constraint, CheckConstraint):
+                prefix = f"ck_{table.name}_"
+                expected.add(prefix + str(constraint.name).removeprefix(prefix))
+
+    with engine.connect() as connection:
+        actual = set(
+            connection.execute(
+                text(
+                    "SELECT conname FROM pg_constraint "
+                    "WHERE contype = 'c' AND connamespace = 'public'::regnamespace"
+                )
+            ).scalars()
+        )
+
+    assert actual == expected
+
+
+def test_person_without_qid_must_be_proposed(engine: Engine) -> None:
+    insert = text(
+        "INSERT INTO person (display_name, kind, layer, status) "
+        "VALUES ('Personne Exemple', 'other', 'community', :status)"
+    )
+    with engine.begin() as connection:
+        connection.execute(insert, {"status": "proposed"})
+
+    with (
+        pytest.raises(IntegrityError, match="ck_person_qid_unless_proposed"),
+        engine.begin() as connection,
+    ):
+        connection.execute(insert, {"status": "active"})
+
+
+def test_expected_indexes_exist(engine: Engine) -> None:
+    with engine.connect() as connection:
+        indexes = dict(
+            connection.execute(
+                text("SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'passage'")
+            ).all()
+        )
+        unindexed_foreign_keys = connection.execute(
+            text(
+                """
+                SELECT c.conrelid::regclass::text || '.' || a.attname
+                FROM pg_constraint c
+                JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1]
+                WHERE c.contype = 'f'
+                  AND c.connamespace = 'public'::regnamespace
+                  AND NOT EXISTS (
+                      SELECT 1 FROM pg_index i
+                      WHERE i.indrelid = c.conrelid AND i.indkey[0] = c.conkey[1]
+                  )
+                """
+            )
+        ).scalars()
+
+        assert "USING gin (tsv)" in indexes["ix_passage_tsv"]
+        assert "(person_id, spoken_at)" in indexes["ix_passage_person_id_spoken_at"]
+        assert list(unindexed_foreign_keys) == []

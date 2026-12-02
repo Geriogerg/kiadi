@@ -1,0 +1,79 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+import pytest
+from pydantic import ValidationError
+
+from paroles.settings import Settings, get_settings
+
+DB_URL = "postgresql+psycopg://user:not-a-real-password@localhost:5432/paroles_test"
+
+
+@pytest.fixture(autouse=True)
+def _clean_settings_cache():
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
+
+
+def test_settings_loads_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PAROLES_ENV", "test")
+    monkeypatch.setenv("PAROLES_DATABASE_URL", DB_URL)
+    monkeypatch.setenv("PAROLES_LOG_LEVEL", "DEBUG")
+    monkeypatch.setenv("PAROLES_API_CORS_ORIGINS", '["http://localhost:3000"]')
+
+    settings = Settings(_env_file=None)
+
+    assert settings.env == "test"
+    assert settings.database_url.get_secret_value() == DB_URL
+    assert settings.log_level == "DEBUG"
+    assert settings.api_cors_origins == ["http://localhost:3000"]
+
+
+def test_settings_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("PAROLES_ENV", "PAROLES_LOG_LEVEL", "PAROLES_API_CORS_ORIGINS"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("PAROLES_DATABASE_URL", DB_URL)
+
+    settings = Settings(_env_file=None)
+
+    assert settings.env == "dev"
+    assert settings.log_level == "INFO"
+    assert settings.api_cors_origins == []
+
+
+def test_secret_is_hidden_in_repr_and_dump(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PAROLES_DATABASE_URL", DB_URL)
+
+    settings = Settings(_env_file=None)
+
+    assert "not-a-real-password" not in repr(settings)
+    assert "not-a-real-password" not in str(settings.database_url)
+    assert "not-a-real-password" not in settings.model_dump_json()
+
+
+def test_database_url_is_required(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("PAROLES_DATABASE_URL", raising=False)
+
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)
+
+
+def test_invalid_env_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PAROLES_DATABASE_URL", DB_URL)
+    monkeypatch.setenv("PAROLES_ENV", "staging")
+
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)
+
+
+def test_unprefixed_variables_are_ignored(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PAROLES_DATABASE_URL", DB_URL)
+    monkeypatch.setenv("LOG_LEVEL", "DEBUG")
+    monkeypatch.delenv("PAROLES_LOG_LEVEL", raising=False)
+
+    assert Settings(_env_file=None).log_level == "INFO"
+
+
+def test_get_settings_is_cached(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PAROLES_DATABASE_URL", DB_URL)
+
+    assert get_settings() is get_settings()

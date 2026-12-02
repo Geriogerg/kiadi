@@ -56,7 +56,11 @@ Open **`docs/prompts/phase-0.md`**. For each session:
 5. Check the **Done when** list yourself, then commit (Claude commits; you can also run `git log --oneline`).
 
 Tonight: **Session 0.0 → 0.3** (orientation, Python backend, database + API, website).
+Before session 0.2's checks: `cp .env.example .env` and set two passwords, letters and digits only: the owner's
+(the same one in `POSTGRES_PASSWORD` and in `PAROLES_DATABASE_URL`) and the application role's (the same one in
+`POSTGRES_APP_PASSWORD` and in `PAROLES_APP_DATABASE_URL`). Then `make db`, `make migrate`, `make seed`.
 Result: `make db`, `make api` and `make web` running; http://localhost:8000/healthz and http://localhost:3000 respond.
+Ports already taken, `503` on `/healthz`, or other Windows surprises: see `docs/ops/windows.md`.
 
 ## Where everything is
 
@@ -65,10 +69,9 @@ Result: `make db`, `make api` and `make web` running; http://localhost:8000/heal
 | `CLAUDE.md` | Project rules that Claude Code reads every session |
 | `.claude/` | Hooks (protection, formatting, checks), reviewer agents, `/step` `/adr` `/eval` commands |
 | `docs/prompts/phase-0.md` | Prompts for the sessions tonight and this week |
-| `docs/01…10-*.md` | Full framing document (architecture, roadmap, evaluation, legal, risks, licences) |
+| `docs/01…10-*.md` | Full framing document (architecture, roadmap, evaluation, legal, risks, licences): the single source of truth |
 | `docs/adr/` | Architecture decisions (0001–0009) |
 | `data/registry/` | Public figures and publishers (fill `persons.yaml` before session 0.8) |
-| `CADRAGE.md` | Everything above in one document |
 
 ## Common problems
 
@@ -77,5 +80,7 @@ Result: `make db`, `make api` and `make web` running; http://localhost:8000/heal
 | `make`, `uv` or `pnpm` not found | Restart VS Code (PATH refresh). Still missing → rerun `setup-windows.ps1` |
 | "Cannot connect to the Docker daemon" | Start Docker Desktop and wait for "Engine running" |
 | Hook error `$'\r': command not found` | `sed -i 's/\r$//' .claude/hooks/*.sh` |
+| `ports are not available` / `WinError 10013` | Port taken (often by a local PostgreSQL or a running `make api`): see `docs/ops/windows.md` |
+| `/healthz` → `503` with the db running | `password authentication failed` in `docker compose logs db`: see `docs/ops/windows.md` |
 | Very slow `pnpm install` or tests | Windows Security → Virus & threat protection → Exclusions → add `C:\code` |
 | Claude drifts or the session gets long | Esc, `/clear`, paste the same prompt with "only do the first N bullets" |

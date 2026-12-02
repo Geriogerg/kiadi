@@ -1,0 +1,26 @@
+name: Proposition
+description: Une amélioration ou une nouvelle fonctionnalité
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Avant de proposer : la plateforme ne conclut jamais sur une personne (pas de verdict, de score, de ratio
+        ni de « position » agrégée). Une proposition qui demande l'un de ces éléments ne pourra pas être retenue.
+  - type: textarea
+    id: need
+    attributes:
+      label: Le besoin
+      description: Le problème à résoudre, du point de vue de la personne qui utilise la plateforme.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: La proposition
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Autres solutions envisagées

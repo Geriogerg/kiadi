@@ -46,40 +46,21 @@ gantt
 
 ### S00 · Amorçage du dépôt et de l'outillage
 
-- **Objectif** : un dépôt vide mais « professionnel », où `make up`, `make test` et `make lint` fonctionnent et la CI est verte.
-- **Prérequis** : Docker, uv, pnpm, Node 22, un dépôt GitHub créé. `CLAUDE.md` et `docs/` de ce dossier copiés à la racine.
-- **Tâches** : arborescence du §4.1 ; `backend/pyproject.toml` (configuration du §4.3) ; `src/paroles/` avec les sous-paquets vides et un `__init__.py` ; `settings.py` ; FastAPI minimal avec `/healthz` ; `docker-compose.yml` (db `pgvector/pgvector:pg18`, api, worker factice, web) ; Next.js 16 vide en TypeScript strict ; `Makefile` ; pre-commit ; `ci.yml` ; `.env.example` ; `LICENSE` (AGPL-3.0) ; ADR 0001 à 0008 recopiés ; `.claude/` (settings, hooks, agents, skills) recopié et testé.
+- **Objectif** : un dépôt vide mais « professionnel », où `make db` + `make api`, `make test` et `make lint` fonctionnent et la CI est verte.
+- **Prérequis** : Docker, uv, pnpm, Node 24, un dépôt GitHub créé. `CLAUDE.md` et `docs/` de ce dossier copiés à la racine.
+- **Tâches** : arborescence du §4.1 ; `backend/pyproject.toml` (configuration du §4.3) ; `src/paroles/` avec les sous-paquets vides et un `__init__.py` ; `settings.py` ; FastAPI minimal avec `/healthz` ; `docker-compose.yml` (db `pgvector/pgvector:pg18` par défaut ; api, worker factice et web sous le profil « full ») ; Next.js 16 vide en TypeScript strict ; `Makefile` ; pre-commit ; `ci.yml` ; `.env.example` ; `LICENSE` (AGPL-3.0) ; ADR 0001 à 0008 recopiés ; `.claude/` (settings, hooks, agents, skills) recopié et testé.
 - **Fichiers** : `Makefile`, `docker-compose.yml`, `backend/pyproject.toml`, `backend/src/paroles/{settings.py,api/app.py}`, `frontend/*`, `.github/workflows/ci.yml`, `.pre-commit-config.yaml`, `.claude/**`.
 - **Critères d'acceptation** :
-  - `make up` démarre les 4 services ; `curl localhost:8000/healthz` renvoie `{"status":"ok","db":"ok"}`.
+  - `make db` puis `make api` (en natif) : `curl localhost:8000/healthz` renvoie `{"status":"ok","db":"ok"}`, et `503` `{"status":"degraded","db":"error"}` quand la base est arrêtée. `make up-full` démarre db, api et worker dans Docker.
   - `make lint` (ruff, mypy strict, lint-imports, eslint, tsc) passe sans erreur.
-  - `make test` passe (au moins 1 test unitaire et 1 test d'intégration qui démarre Postgres via testcontainers).
+  - `make test` (rapide, sans Docker) et `make test-int` (avec au moins 1 test d'intégration qui démarre Postgres via testcontainers) passent.
   - La CI GitHub est verte sur `main`.
   - Modifier un `.py` via Claude Code déclenche le hook de formatage (visible dans le transcript).
 - **Tests** : `test_settings_loads_from_env`, `test_healthz_reports_db_status` (intégration).
 - **Risques** : versions incompatibles (torch et Python 3.13) → isoler `ml` en extra optionnel ; temps passé sur Docker Desktop.
 - **Durée** : 6 h.
 
-**Prompt Claude Code :**
-```
-Read CLAUDE.md and docs/04-quality.md (sections 4.1 to 4.5) first.
-Goal: bootstrap the monorepo skeleton exactly as described in docs/04-quality.md §4.1, with working tooling.
-Constraints:
-- Backend: single uv project in backend/, package src/paroles with empty subpackages
-  domain, ports, application, adapters/{db,ml,sources,archive,queue}, pipelines, api, worker, cli.
-  Use the pyproject config from docs/04-quality.md §4.3 (ruff, mypy strict, pytest markers, import-linter contracts).
-  Dependencies: add only what S00 needs (fastapi, uvicorn, pydantic-settings, sqlalchemy[asyncio], psycopg, structlog, typer;
-  dev: pytest, pytest-asyncio, testcontainers[postgres], mypy, ruff, import-linter, pre-commit). Do NOT add ML deps yet.
-- settings.py: pydantic-settings Settings class, all config via env vars, SecretStr for secrets. Write .env.example.
-- FastAPI app factory with GET /healthz returning {"status":"ok","db":"ok|error"} (real SELECT 1).
-- docker-compose.yml: db (pgvector/pgvector:pg18, healthcheck), api (uvicorn --reload, mounts backend), worker (placeholder loop),
-  web (Next.js 16 dev). Makefile targets: up, down, logs, test, test-int, lint, fmt, typecheck, gen-api.
-- frontend/: Next.js 16 App Router, TypeScript strict (noUncheckedIndexedAccess, exactOptionalPropertyTypes), ESLint, Prettier, Vitest.
-- .pre-commit-config.yaml and .github/workflows/ci.yml per docs/04-quality.md §4.5 (skip e2e job for now).
-- Verify .claude/settings.json hooks run (they call scripts in .claude/hooks/); make scripts executable.
-First produce a plan listing every file you will create. Then implement in small commits (Conventional Commits).
-Done when: make up works, make lint and make test pass, and you have shown me the output of each.
-```
+**Prompt Claude Code :** remplacé par les sessions 0.1 à 0.4 de `docs/prompts/phase-0.md` (développement natif sous Windows : Postgres dans Docker, API et web en natif).
 
 ### S01 · Modèle de domaine, schéma et historique des versions
 
@@ -119,8 +100,12 @@ Plan first, then implement in small commits. Update docs/03-architecture.md if y
 - **Objectif** : 30 personnalités chargées avec leurs QID, alias, affiliations datées et identifiants AN.
 - **Prérequis** : S01 ; **toi** : établir `persons.yaml` (liste et grille d'équilibre) avant la session.
 - **Tâches** : schéma Pydantic de `persons.yaml` ; adaptateur Wikidata (SPARQL, avec cache disque) : libellés, alias, partis P102 avec qualificatifs de début et de fin, fonctions P39, identifiant AN (⚠️ vérifier la propriété Wikidata de l'identifiant de député AN) ; commande `paroles registry sync` idempotente ; test de la grille d'équilibre (nombre de personnes par famille ≥ seuil).
-- **Fichiers** : `data/registry/persons.yaml`, `adapters/sources/wikidata.py`, `application/registry.py`, `cli/registry.py`.
-- **Critères d'acceptation** : `paroles registry sync` crée 30 `person` ; relancé, il crée 0 doublon et une révision seulement en cas de changement ; chaque personne a au moins une affiliation datée ; `test_balance_grid` échoue si une famille a moins de 4 personnes.
+- **Fichiers** : `data/registry/persons.yaml`, `domain/registry.py` (schémas et règle d'équilibre), `adapters/sources/registry_files.py` (lecture des YAML), `adapters/sources/wikidata.py`, `application/registry.py`, `cli/registry.py`.
+- **Fait (session 0.8)** : schémas de `persons.yaml` et `publishers.yaml`, chargement avec erreurs localisées (fichier, entrée, champ), `paroles registry validate`, `test_balance_grid`.
+- **Fait (session 0.9)** : port `PersonDirectory`, adaptateur Wikidata (une requête SPARQL par lot, cache disque, nouvelles tentatives), cas d'usage `application/registry.py`, `paroles registry sync [--dry-run] [--refresh]`, affiliations rattachées à la personne et à son historique (migration `0004`), compte `bot:registry`. Identifiant AN : propriété Wikidata **P4123** (vérifiée sur wikidata.org/wiki/Property:P4123).
+- **Fait (2 décembre 2026)** : `persons.yaml` compte 30 personnes, 6 par famille partisane (aucun profil non partisan pour l'instant) ; le seuil par défaut passe à 4. Synchronisation réelle : 30 `person`, chacune avec au moins une affiliation datée ; relancée, elle ne change rien.
+- **Fait (session 0.10, nettoyage de la phase 0)** : précision des dates d'affiliation (migration `0005`) ; alias séparés en `search_aliases` et `match_aliases` (migration `0006`) ; connexion de l'application, des imports et des tests avec le rôle `paroles_app`, sans repli sur le propriétaire ; fixture Wikidata enregistrée (3 fiches réelles) ; `docs/legal/retention.md` ; suppression de `CADRAGE.md`.
+- **Critères d'acceptation** : `paroles registry sync` crée 30 `person` ; relancé, il crée 0 doublon et une révision seulement en cas de changement ; chaque personne a au moins une affiliation datée ; `test_balance_grid` échoue si une famille partisane a moins de 4 personnes (le test applique le minimum publié, 4, quel que soit l'environnement ; `paroles registry validate` lit le seuil `PAROLES_REGISTRY_MIN_PERSONS_PER_FAMILY`, 4 par défaut ; les profils non partisans n'ont pas de minimum).
 - **Tests** : parseur SPARQL sur une réponse JSON enregistrée (fixture), idempotence (intégration), grille d'équilibre.
 - **Risques** : Wikidata incomplet sur les dates de parti → complément manuel dans le YAML (champ `overrides`).
 - **Durée** : 4 h.
@@ -500,7 +485,7 @@ Goal: deployment + one-command local demo.
 - Backups: nightly pg_dump | age-encrypt | upload to S3-compatible bucket, 7 daily + 4 weekly retention; scripts/restore.sh and docs/ops/restore.md;
   a CI job that restores the latest demo dump into a fresh container and runs smoke queries.
 - .github/workflows/deploy.yml on tags v*: build+push to GHCR, SSH deploy, run migrate, check /healthz, rollback on failure.
-- `make demo`: fetch demo dump from GitHub release assets, start stack with STANCE_ENGINE=nli (or replay cassettes), print URL.
+- `make demo`: fetch demo dump from GitHub release assets, start stack with PAROLES_STANCE_ENGINE=nli (or replay cassettes), print URL.
 ```
 
 ### S18 · Publication des évaluations et README « portfolio »
@@ -658,7 +643,7 @@ Goal: bridging-based validation of contributions.
 
 ## Suivi
 
-- [ ] S00 · [ ] S01 · [ ] S02 · [ ] S03 · [ ] S04 · [ ] S05 · [ ] S06
+- [x] S00 · [x] S01 · [x] S02 · [ ] S03 · [ ] S04 · [ ] S05 · [ ] S06
 - [ ] S07 · [ ] S08 · [ ] S09 · [ ] S10 · [ ] S11
 - [ ] S12 · [ ] S13 · [ ] S14
 - [ ] S15 · [ ] S16 · [ ] S17 · [ ] S18 → **Démo MVP**

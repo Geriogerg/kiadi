@@ -58,7 +58,7 @@ Phase 0, sub-step 0.2 (part of roadmap S00). Plan first. Native Windows + Git Ba
 Goal: Postgres in Docker, API running natively, /healthz checking the DB for real.
 - docker-compose.yml at repo root:
   - db: image pgvector/pgvector:pg18 (verify the tag exists; otherwise propose the closest official pgvector image for PG 18),
-    named volume, healthcheck (pg_isready), port 5432, credentials from .env. Runs by default.
+    named volume, healthcheck (pg_isready), port 5432 (POSTGRES_PORT override), credentials from .env. Runs by default.
   - api and worker: build from backend/Dockerfile (uv-based, non-root), under compose profile "full" only (CI / prod-like runs).
 - paroles/adapters/db/session.py: async SQLAlchemy engine + session factory from Settings (no models yet).
 - paroles/api/app.py: create_app() factory, CORS from settings, request logging with request_id,
@@ -70,9 +70,10 @@ Goal: Postgres in Docker, API running natively, /healthz checking the DB for rea
   up-full (compose --profile full up -d), down, logs, test (fast: -m "not slow and not integration and not ml and not live"),
   test-int, lint, fmt, typecheck, psql.
 - .vscode/tasks.json with tasks "db", "api", "web" (web can be a placeholder until 0.3).
-- Add testcontainers[postgres] (dev, justify). tests/integration/test_healthz.py starts pgvector Postgres via testcontainers
+- Add testcontainers[postgres] and httpx (dev, justify). tests/integration/test_healthz.py starts pgvector Postgres via testcontainers
   (works with Docker Desktop on Windows; document any needed env var in docs/ops/windows.md) and checks ok and db-down paths.
-Done when: `make db`, then `make api` in another terminal, `curl -s localhost:8000/healthz` -> ok; stopping db -> 503;
+Done when: `make db`, then `make api` in another terminal, `curl -s localhost:8000/healthz` -> ok; stopping db -> 503
+(if 5432/8000 are taken: POSTGRES_PORT in .env, `make api API_PORT=8001`; see docs/ops/windows.md);
 make lint, make test, make test-int pass. Show outputs. Commit.
 ```
 
@@ -95,7 +96,6 @@ Then ask the neutrality-reviewer subagent to review src/i18n/fr.ts and the home 
 Done when: http://localhost:3000 renders, make lint and pnpm test pass. Commit.
 ```
 
-**Tonight's target reached.** `git push -u origin phase0/bootstrap`
 
 ## Session 0.4: pre-commit, CI, licences (end of S00)
 
@@ -110,6 +110,11 @@ Phase 0, sub-step 0.4 (end of roadmap S00). Plan first.
 - Verify Claude Code hooks: editing a .py triggers formatting; writing to .env is blocked (attempt it, show the block, don't bypass).
 - Tick S00 in docs/05-roadmap.md "Suivi".
 Done when: `pre-commit run --all-files` is clean; CI green after I push. Commit.
+- The repo is public: add CONTRIBUTING.md (French; DCO sign-off `git commit -s`, Conventional Commits, how to run checks),
+  CODE_OF_CONDUCT.md (Contributor Covenant), SECURITY.md (report via GitHub private vulnerability reporting, no public issues
+  for security), .github/ISSUE_TEMPLATE/ (bug, feature, source-correction) and a pull request template with the checklist
+  "tests pass / docs updated / ADR if structural / neutrality-reviewer run if UI or prompts changed".
+- CI: add a gitleaks job on every push and PR.
 ```
 
 ## Session 0.5: domain model (S01, part 1)
@@ -117,7 +122,8 @@ Done when: `pre-commit run --all-files` is clean; CI green after I push. Commit.
 ```
 Phase 0, sub-step 0.5 (roadmap S01 part 1). New branch phase0/domain. Plan first; tests FIRST for the state machine.
 Goal: pure domain layer — no SQLAlchemy, no I/O. Read docs/03-architecture.md §3.4, §3.6, §3.7 and ADR-0009.
-- domain/ids.py: typed IDs (NewType over UUID) + uuid7 generator (stdlib if available in 3.13, else tiny tested impl or justified dep).
+- domain/ids.py: typed IDs (NewType over UUID) + small tested uuid7 generator
+  (Python 3.13 has no uuid.uuid7(); no new dependency; DB default is PG 18 uuidv7(), see docs/03-architecture.md §3.4).
 - domain/enums.py: StrEnum for every enum in §3.4 and §3.7, incl. data_layer (curated|community), verification_level
   (official, auto_verified, quote_found_unrated_source, unverifiable, human_verified, pending, rejected), visibility, source_kind,
   publisher_kind, trust_tier, stance_label, contribution_kind, contribution_status, check_kind, check_result,
@@ -138,7 +144,8 @@ Phase 0, sub-step 0.6 (roadmap S01 part 2). Plan first.
 - Add alembic + pgvector (python) deps (justify). backend/alembic.ini + migrations/ using the async engine from Settings.
 - adapters/db/models.py: SQLAlchemy 2 typed ORM for EVERY table in docs/03-architecture.md §3.4 + §3.7 additions
   (layer, language, country_codes, person.status, created_by; user_stats as TODO view). uuid PKs, timestamptz, JSONB, text[],
-  halfvec(1024) passage.embedding, tsvector passage.tsv, Postgres ENUMs mirroring domain enums.
+  halfvec(1024) passage.embedding, tsvector passage.tsv, enum columns as text + CHECK
+  constraints generated from the domain StrEnums (no native Postgres ENUM types, see docs/03-architecture.md §3.4).
 - Migration 0001_initial: extensions vector, unaccent, pg_trgm; FTS config `paroles_fr` (french + unaccent); all tables, FK indexes,
   GIN on passage.tsv, btree (person_id, spoken_at); HNSW deferred to S07 (TODO comment).
 - adapters/db/mappers.py: ORM <-> domain (domain stays ORM-free; import-linter passes).
@@ -156,7 +163,7 @@ Phase 0, sub-step 0.7 (roadmap S01 part 3). Plan first.
 - adapters/db/repositories.py: for versioned entities (person, publisher, source, statement, speaker_attribution) every create/update
   writes a `revision` row (full JSON snapshot, number, author_id, contribution_id, reason) in the SAME transaction; missing author/reason raises.
 - audit_event writer for sensitive actions.
-- Migration 0002: role paroles_app, least privilege; REVOKE UPDATE, DELETE on revision and audit_event. Optional app-role DSN in Settings + .env.example.
+- Migration 0002: role paroles_app, least privilege; REVOKE UPDATE, DELETE on revision and audit_event. App-role DSN in Settings + .env.example (optional at first; needed by the application since session 0.10).
 - Idempotent `paroles admin seed`: bot users bot:vie-publique, bot:an, bot:podcast.
 Tests (integration): update -> revision 2 with author+reason; as paroles_app UPDATE revision fails; seed twice -> no duplicates;
 public-read helper never returns hidden rows.
@@ -165,15 +172,16 @@ Ask schema-reviewer. Tick S01. Commit, push, PR.
 
 ## Session 0.8: registry (S02, part 1)
 
-Before: fill `data/registry/persons.yaml` with ~5 people (template already in the file).
+Before: fill `data/registry/persons.yaml` with ~5 people, at least one per partisan family (template already in the file).
 
 ```
 Phase 0, sub-step 0.8 (roadmap S02 part 1). New branch phase0/registry. Plan first.
-- Pydantic schemas for data/registry/persons.yaml (qid ^Q\d+$, display_name, family enum, in_mvp_scope, country_codes default ["FR"],
-  overrides{aliases, affiliations}) and data/registry/publishers.yaml (domain, name, kind, trust_tier, allowlisted_for_av, license).
+- Pydantic schemas for data/registry/persons.yaml (qid ^Q[1-9]\d*$, display_name, family enum, in_mvp_scope, country_codes default ["FR"],
+  overrides{match_aliases, affiliations}) and data/registry/publishers.yaml (domain, name, kind, trust_tier, allowlisted_for_av, license).
   Loader with clear errors (file + entry + field).
 - publishers.yaml already lists vie-publique.fr and assemblee-nationale.fr — validate them.
-- test_balance_grid: fails if a family has fewer than N persons; N from settings (default 4, set 1 for now with a TODO).
+- test_balance_grid: fails if a partisan family has fewer than N persons (non_partisan has no minimum); N from settings
+  (default 4; it was 1 until the list reached 30 persons).
 - `paroles registry validate` CLI.
 Done when: validate passes on my file, tests green. Commit.
 ```
@@ -190,5 +198,29 @@ Phase 0, sub-step 0.9 (roadmap S02 part 2). Plan first.
   revisions only on actual change.
 - `paroles registry sync [--dry-run]` printing a diff summary.
 Tests: parser on recorded SPARQL JSON fixture (no network); idempotency integration test; @pytest.mark.live test skipped by default.
+Notes: names are also read under Wikidata's language code "mul"; the sync runs as the bot account bot:registry
+(created by `paroles admin seed`); affiliations are part of the person and of its revisions.
 Done when: real sync creates N persons with affiliations; rerun = 0 changes. Tick S02. Commit, push, PR.
+```
+
+## Session 0.10: Phase 0 cleanup
+
+```
+Phase 0 cleanup, session 0.10. New branch phase0/cleanup. Plan first.
+1. Delete CADRAGE.md (docs/ is the single source of truth); fix any references to it.
+2. Date precision: add start_precision/end_precision (enum day|month|year, from Wikidata time precision 11/10/9) to person_affiliation;
+   migration; display helpers must never show a fake day/month. Tests.
+3. Aliases: split into `search_aliases` (Wikidata, unfiltered, search only) and `match_aliases` (curated in persons.yaml overrides only).
+   Document in CLAUDE.md and docs/03-architecture.md that automatic speaker attribution may use ONLY display_name, match_aliases
+   and official IDs (AN acteurRef, etc.). Tests.
+4. Dev runs as least privilege: the app/API/tests connect as paroles_app; migrations and seed run as owner. Update .env.example keys
+   (placeholders only), Makefile, docs/ops/windows.md. All tests must pass under paroles_app.
+5. Replace the synthetic Wikidata fixture with a real recorded response for 2-3 QIDs. Clarify in CLAUDE.md: Wikidata (CC0, public figures)
+   and Etalab-licensed excerpts are allowed in fixtures; forbidden are secrets, contributors' personal data, copyrighted full texts/audio.
+6. Create docs/legal/retention.md from the retention table in docs/08-legal-checklist.md (marked "à valider par un juriste").
+7. Node 24 everywhere in docs.
+Notes: the branch starts from phase0/registry (main held no code yet). The cached Wikidata responses do not hold the precision,
+so migration 0005 marks existing dates as known to the year and the next `paroles registry sync` reads the real precision.
+.env.example is edited by the maintainer (Claude Code may not read or write .env files).
+Done when: make lint, make test, make test-int pass; CI green; open a PR to main.
 ```

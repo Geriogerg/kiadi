@@ -1,0 +1,77 @@
+# Dev: `make db` starts only Postgres; the API and the web app run natively.
+# `make up-full` (profile "full") also runs api, worker and web in containers (CI / prod-like).
+# Credentials come from .env at the repository root (see .env.example).
+name: paroles
+
+x-backend: &backend
+  build:
+    context: ./backend
+  profiles: ["full"]
+  environment:
+    PAROLES_ENV: ${PAROLES_ENV:-dev}
+    PAROLES_LOG_LEVEL: ${PAROLES_LOG_LEVEL:-INFO}
+    PAROLES_API_CORS_ORIGINS: ${PAROLES_API_CORS_ORIGINS:-[]}
+    # Inside the compose network the database host is "db", not localhost.
+    PAROLES_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-paroles}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-paroles}
+    # The API and the worker connect as the restricted role. Its password is the one of
+    # PAROLES_APP_DATABASE_URL; `make migrate` (run natively, as the owner) sets it in the database.
+    # Not marked as required (`:?`): compose reads this line for `make db` too, which does not
+    # need it. Left empty, the api container cannot log in and /healthz answers 503.
+    PAROLES_APP_DATABASE_URL: postgresql+psycopg://paroles_app:${POSTGRES_APP_PASSWORD:-}@db:5432/${POSTGRES_DB:-paroles}
+  depends_on:
+    db:
+      condition: service_healthy
+  restart: unless-stopped
+
+services:
+  db:
+    image: pgvector/pgvector:pg18
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-paroles}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (copy .env.example)}
+      POSTGRES_DB: ${POSTGRES_DB:-paroles}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      # PostgreSQL 18 images keep their data under /var/lib/postgresql/<major>/, so mount the parent directory.
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
+
+  api:
+    <<: *backend
+    command: ["uvicorn", "paroles.api.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]
+    ports:
+      - "127.0.0.1:${API_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  worker:
+    <<: *backend
+    command: ["paroles", "worker-placeholder"]
+
+  web:
+    build:
+      context: ./frontend
+    profiles: ["full"]
+    ports:
+      - "127.0.0.1:${WEB_PORT:-3000}:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    restart: unless-stopped
+
+volumes:
+  pgdata:

@@ -22,12 +22,29 @@ Project codename: `paroles` (final name TBD).
 6. **Multilingual by design**: quotes are always shown in their original language (`statement.language`); machine translations
    are labeled and never used as quotes.
 
+## Public repository
+
+- The GitHub repository is PUBLIC from day one: everything committed is public forever (including history).
+  Never commit secrets, API keys, real e-mails/IPs, personal data of contributors or private individuals, raw corpora,
+  audio/video, full broadcast transcripts or full press articles.
+- Test fixtures may hold: Wikidata data about public figures (CC0), short excerpts of Etalab-licensed texts
+  (vie-publique.fr, Assemblée nationale), and synthetic data. They never hold secrets, contributors' personal data,
+  copyrighted full texts or audio. Each fixture folder has a README saying where its data comes from.
+- Never put personal information about contributors or annotators in the repo (use pseudonyms in DATASHEET.md).
+
 ## Dev environment (maintainer)
 
 Native **Windows 11**, VS Code, **Git Bash** as shell (no WSL), Docker Desktop. Postgres runs in Docker (`make db`);
 API (`make api`) and web (`make web`) run natively for fast reload; `make up-full` runs everything in Docker (CI/prod-like).
 All scripts and Makefile recipes must work in Git Bash on Windows AND on Linux CI: forward slashes, LF line endings
 (`.gitattributes`), venv python at `backend/.venv/Scripts/python.exe` on Windows. Phase 0 prompts: `docs/prompts/phase-0.md`.
+Config lives in `.env` (copy of `.env.example`; app variables prefixed `PAROLES_`). Use `127.0.0.1`, not `localhost`, in
+`PAROLES_DATABASE_URL`. Two database roles, also in dev: `PAROLES_DATABASE_URL` is the owner (migrations, seed only);
+`PAROLES_APP_DATABASE_URL` is the restricted role `paroles_app` used by the API, the worker, the imports and the tests.
+There is no fallback to the owner: without it the application refuses to start. `make migrate` applies the migrations
+and lets the role log in. Busy ports: `POSTGRES_PORT` / `API_PORT` in `.env`, `make api API_PORT=8001`. Native API only via
+`make api` (needs `--reload` for the asyncio loop psycopg requires). `make api` and `make up-full` are alternatives, not both
+on the same port. Windows pitfalls: `docs/ops/windows.md`.
 
 ## Stack (versions pinned by `backend/uv.lock` and `frontend/pnpm-lock.yaml`)
 
@@ -46,7 +63,8 @@ backend/tests/{unit,integration,contract,fixtures,cassettes}   backend/migration
 frontend/src/{app,components,lib/api (GENERATED),i18n/fr.ts}
 data/registry/{persons,publishers,topics}.yaml   data/demo/   scripts/ (setup, checks)
 docs/prompts/phase-0.md (session prompts)
-evals/{datasets,annotation,configs,results}       docs/ (architecture, roadmap, adr/ …)
+evals/{datasets,annotation,configs,results}       docs/ (architecture, roadmap, adr/, ops/, legal/ …)
+Makefile   docker-compose.yml (db by default; api/worker under profile "full")   backend/Dockerfile
 ```
 Details: `docs/03-architecture.md` (data model §3.4, API §3.5), `docs/04-quality.md`.
 
@@ -55,13 +73,14 @@ Details: `docs/03-architecture.md` (data model §3.4, API §3.5), `docs/04-quali
 | Task | Command |
 |---|---|
 | Install | `cd backend && uv sync --all-groups` · `cd frontend && pnpm install` |
-| Run stack | `make db` then `make api` (:8000) and `make web` (:3000) in separate terminals · `make up-full` (all in Docker) · `make demo` (later) |
+| Run stack | `make db`, `make migrate` and `make seed` (first time and after a new migration), then `make api` (:8000, `API_PORT=` to change) and `make web` (:3000) in separate terminals · `make up-full` (all in Docker, instead of `make api`) · `make down` · `make help` · `make demo` (later) |
 | Tests (fast) | `make test` (= `uv run pytest -m "not slow and not integration and not ml and not live"`) |
-| Tests (all CI) | `make test-int` · frontend `pnpm test` · e2e `pnpm e2e` |
+| Tests (all CI) | `make test-int` (= all except `ml`/`live`, starts Postgres via testcontainers) · frontend `pnpm test` · e2e `pnpm e2e` |
 | Lint/type | `make lint` (ruff check, ruff format --check, mypy --strict, lint-imports, eslint, tsc) · `make fmt` |
-| DB | `make migrate` · new migration: `uv run alembic revision --autogenerate -m "..."` (always review the diff) |
+| DB | `make migrate` (migrations, then enables the `paroles_app` role with the password of `PAROLES_APP_DATABASE_URL`; both as the owner) · `make seed` (bot accounts, as the owner) · new migration: `cd backend && uv run alembic revision --autogenerate -m "..." --rev-id 000N` (always review the diff; a test fails if models and migrations drift) |
 | API client | `make gen-api` (export OpenAPI → regenerate `frontend/src/lib/api`) |
 | Eval | `uv run paroles eval smoke --cassettes` · `uv run paroles eval stance --config evals/configs/<x>.yaml --split dev` |
+| Registry | `cd backend && uv run paroles registry validate` (checks `data/registry/*.yaml` and the balance grid) · `uv run paroles registry sync [--dry-run] [--refresh]` (persons.yaml + Wikidata → database; needs `make migrate` and `make seed`) |
 | Ingest | `uv run paroles ingest vie-publique --since 2017-01-01 --limit 100 --dry-run` |
 
 ## Code conventions
@@ -72,6 +91,13 @@ Details: `docs/03-architecture.md` (data model §3.4, API §3.5), `docs/04-quali
 - Config only via `paroles.settings.Settings`; never read `os.environ` elsewhere. Secrets are `SecretStr`, never logged.
 - Errors: domain exceptions in `paroles.domain.errors`; adapters translate third-party exceptions.
 - Every write to a versioned entity goes through its repository (writes a `revision` in the same transaction).
+- Application code connects as `paroles_app` (`create_engine(settings)`). `privileged=True` (the owner) is reserved to
+  migrations, the seed and `paroles admin enable-app-role`. Integration tests run as `paroles_app` too.
+- Speaker attribution may match a speaker label ONLY against `Person.attribution_names()` (the `display_name` and the
+  curated `match_aliases` from `persons.yaml`) and official IDs (`an_actor_ref`, `senat_ref`). `search_aliases` are
+  Wikidata's unfiltered aliases (nicknames, misspellings): search only, never attribution, never shown as a name.
+- A date known to the year or the month is stored with its precision. Never output `start_date` / `end_date` directly:
+  use `start_display()` / `end_display()` (`domain/dates.py`), which return `2016`, `2016-04` or `2016-04-01`.
 - New ML engine = new adapter + contract test + eval run + ADR. Prompts live in `adapters/ml/prompts/*.md`, versioned.
 - Conventional Commits (`feat(search): …`). Small, atomic commits.
 
@@ -93,6 +119,8 @@ Details: `docs/03-architecture.md` (data model §3.4, API §3.5), `docs/04-quali
 - Do not download media from YouTube on the server, nor store audio/video files (temp only, deleted after transcription).
 - Do not store full press articles publicly; only the person's direct quote + link (+ private snapshot in V2).
 - Do not bypass the Contribution pipeline to insert statements (bulk imports are bot contributions).
+- Do not attribute a statement to a person from an unchecked name (`search_aliases`), nor show a day or a month that
+  the source did not state.
 - Do not add verdict/score/ratio UI, "X thinks/supports…" wording, or SEO-indexable claim pages (`noindex`, neutral titles).
 - Do not edit `frontend/src/lib/api/` by hand, nor applied Alembic migrations (create a new one).
 - Do not introduce microservices, Kubernetes, Redis or a second datastore without an accepted ADR.

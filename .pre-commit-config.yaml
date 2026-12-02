@@ -1,0 +1,53 @@
+# Install once: cd backend && uv run pre-commit install
+# Local hooks call uv / pnpm directly (no `bash -c`): on Windows, `bash` can resolve to the WSL launcher.
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.6
+    hooks:
+      - id: ruff-check
+        args: [--fix]
+      - id: ruff-format
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-yaml
+        exclude: ^frontend/pnpm-lock\.yaml$ # multi-document file written by pnpm
+      - id: check-toml
+      - id: end-of-file-fixer
+        exclude: ^(LICENSE|frontend/AGENTS\.md)$
+      - id: trailing-whitespace
+        args: [--markdown-linebreak-ext=md]
+        exclude: ^LICENSE$
+      - id: check-added-large-files
+        args: [--maxkb=1024]
+      - id: detect-private-key
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.0
+    hooks:
+      - id: gitleaks
+  - repo: local
+    hooks:
+      - id: mypy
+        name: mypy (strict)
+        entry: uv run --directory backend mypy src
+        language: system
+        pass_filenames: false
+        files: ^backend/src/.*\.py$
+      - id: lint-imports
+        name: import-linter
+        entry: uv run --directory backend lint-imports
+        language: system
+        pass_filenames: false
+        files: ^backend/src/.*\.py$
+      - id: frontend-lint
+        name: eslint
+        entry: pnpm --dir frontend lint
+        language: system
+        pass_filenames: false
+        files: ^frontend/.*\.(ts|tsx|mjs|mts)$
+      - id: frontend-typecheck
+        name: tsc
+        entry: pnpm --dir frontend typecheck
+        language: system
+        pass_filenames: false
+        files: ^frontend/.*\.(ts|tsx|mts)$

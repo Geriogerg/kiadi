@@ -9,6 +9,7 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 .pytest_cache/
+.hypothesis/
 .coverage
 coverage.xml
 htmlcov/
@@ -21,6 +22,17 @@ out/
 data/cache/
 data/raw/
 *.parquet
+# audio/video never committed (public repo)
+*.mp3
+*.mp4
+*.m4a
+*.wav
+*.flac
+*.ogg
+*.opus
+*.webm
+*.mkv
+*.mov
 # OS / editors
 .DS_Store
 Thumbs.db

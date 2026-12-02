@@ -19,7 +19,7 @@ Mise en œuvre : fichier `LICENSE` (texte complet), en-têtes SPDX (`# SPDX-Lice
 | CC0 / Licence Ouverte | Réutilisation maximale, y compris dans des bases fermées : on perd la garantie que les améliorations reviennent à la communauté. |
 
 **Attention, point clé** : nous ne pouvons licencier que **ce qui nous appartient** (la structure, la sélection, les métadonnées, les attributions, les étiquettes, les liens). **Les propos eux-mêmes restent sous leur régime propre** : Licence Ouverte pour vie-publique et l'AN ; droits du diffuseur pour les extraits d'émissions (courte citation) ; droit voisin pour la presse. D'où un fichier `DATA_LICENSE.md` qui précise :
-- la base (schéma, sélection, métadonnées, attributions, étiquettes de thème et de position, liens) : **ODbL 1.0** ;
+- la base (schéma, sélection, métadonnées, attributions, étiquettes de thème, étiquettes de relation entre un passage et une hypothèse, liens) : **ODbL 1.0** ;
 - les contenus produits par la plateforme ou les contributeurs (contexte rédigé, métadonnées) : **DbCL 1.0** ;
 - les extraits de discours et d'émissions : **régime de la source**, indiqué sur chaque enregistrement (`source.license`) ; les dumps publics **excluent** les textes dont la licence ne permet pas la redistribution (seulement les identifiants, les horodatages et les URL).
 

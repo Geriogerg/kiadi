@@ -10,4 +10,4 @@
 | 0006 | [File de tâches Procrastinate (PostgreSQL)](0006-procrastinate-file-taches.md) | proposed | 2026-11-25 |
 | 0007 | [Frontend Next.js 16 auto-hébergé, client API généré](0007-frontend-nextjs.md) | proposed | 2026-11-25 |
 | 0008 | [Licences : AGPL-3.0 (code), ODbL 1.0 + DbCL (base), CC BY-SA 4.0 (docs, annotations)](0008-licences.md) | proposed | 2026-11-25 |
-| 0009 | [Deux couches de données (collectées et communautaires) et politique de publication](0009-deux-couches-de-donnees.md) | proposed | 2026-11-26 |
+| 0009 | [Deux couches de données (collectées et communautaires) et politique de publication](0009-deux-couches-de-donnees.md) | accepted | 2026-11-26 |

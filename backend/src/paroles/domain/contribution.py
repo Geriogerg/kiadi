@@ -1,0 +1,186 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Contribution life cycle and publication decision. Pure functions, no I/O.
+
+Every statement enters through a contribution, whether it comes from a bulk-import bot or from
+a user. The state machine is the diagram of docs/03-architecture.md §3.6; the publication
+decision is the matrix of ADR-0009.
+"""
+
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from enum import StrEnum
+from types import MappingProxyType
+
+from paroles.domain.enums import (
+    CheckKind,
+    CheckResult,
+    ContributionStatus,
+    DataLayer,
+    TrustTier,
+    VerificationLevel,
+    Visibility,
+)
+from paroles.domain.errors import InvalidTransition
+
+# --- State machine -----------------------------------------------------------------------------
+
+
+class ContributionEvent(StrEnum):
+    START_AUTO_CHECKS = "start_auto_checks"
+    WITHDRAW = "withdraw"
+    AUTO_REJECT = "auto_reject"
+    AUTO_PUBLISH = "auto_publish"
+    SEND_TO_REVIEW = "send_to_review"
+    APPROVE = "approve"
+    REJECT = "reject"
+    DISPUTE = "dispute"
+    DISMISS_DISPUTE = "dismiss_dispute"
+    HIDE = "hide"
+
+
+_S = ContributionStatus
+_E = ContributionEvent
+
+TRANSITIONS: Mapping[tuple[ContributionStatus, ContributionEvent], ContributionStatus] = (
+    MappingProxyType(
+        {
+            (_S.SUBMITTED, _E.START_AUTO_CHECKS): _S.AUTO_CHECKING,
+            (_S.SUBMITTED, _E.WITHDRAW): _S.WITHDRAWN,
+            (_S.AUTO_CHECKING, _E.AUTO_REJECT): _S.AUTO_REJECTED,
+            (_S.AUTO_CHECKING, _E.AUTO_PUBLISH): _S.PUBLISHED,
+            (_S.AUTO_CHECKING, _E.SEND_TO_REVIEW): _S.AWAITING_REVIEW,
+            (_S.AWAITING_REVIEW, _E.APPROVE): _S.PUBLISHED,
+            (_S.AWAITING_REVIEW, _E.REJECT): _S.REJECTED,
+            (_S.PUBLISHED, _E.DISPUTE): _S.UNDER_DISPUTE,
+            (_S.UNDER_DISPUTE, _E.DISMISS_DISPUTE): _S.PUBLISHED,
+            (_S.UNDER_DISPUTE, _E.HIDE): _S.HIDDEN_MODERATED,
+        }
+    )
+)
+
+TERMINAL_STATUSES: frozenset[ContributionStatus] = frozenset(ContributionStatus) - {
+    status for status, _ in TRANSITIONS
+}
+
+
+def transition(status: ContributionStatus, event: ContributionEvent) -> ContributionStatus:
+    """Return the status reached by applying ``event`` to ``status``.
+
+    Raises:
+        InvalidTransition: If the diagram has no such arrow.
+    """
+    try:
+        return TRANSITIONS[(status, event)]
+    except KeyError:
+        raise InvalidTransition(status, event) from None
+
+
+def allowed_events(status: ContributionStatus) -> frozenset[ContributionEvent]:
+    """Return the events that ``status`` accepts."""
+    return frozenset(event for (source, event) in TRANSITIONS if source is status)
+
+
+# --- Publication decision (ADR-0009) -----------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class CheckOutcome:
+    """The part of a verification check that the publication decision needs."""
+
+    kind: CheckKind
+    result: CheckResult
+
+
+@dataclass(frozen=True, slots=True)
+class PublicationDecision:
+    """Outcome of the automatic checks for one contribution."""
+
+    status: ContributionStatus
+    verification_level: VerificationLevel
+    visibility: Visibility
+
+    @property
+    def event(self) -> ContributionEvent:
+        """The state machine event that moves ``auto_checking`` to ``status``."""
+        return _EVENT_FOR_STATUS[self.status]
+
+
+_EVENT_FOR_STATUS: Mapping[ContributionStatus, ContributionEvent] = MappingProxyType(
+    {
+        _S.AUTO_REJECTED: _E.AUTO_REJECT,
+        _S.AWAITING_REVIEW: _E.SEND_TO_REVIEW,
+        _S.PUBLISHED: _E.AUTO_PUBLISH,
+    }
+)
+
+_REFUSED = PublicationDecision(
+    _S.AUTO_REJECTED, VerificationLevel.REJECTED, Visibility.HIDDEN_PENDING
+)
+_HELD_FOR_REVIEW = PublicationDecision(
+    _S.AWAITING_REVIEW, VerificationLevel.PENDING, Visibility.HIDDEN_PENDING
+)
+
+
+def _published(level: VerificationLevel) -> PublicationDecision:
+    return PublicationDecision(_S.PUBLISHED, level, Visibility.PUBLIC)
+
+
+# A failure of one of these refuses the contribution: no usable source URL or an uploaded file
+# (schema), a private individual, or content that is already there.
+_REFUSAL_CHECKS = frozenset({CheckKind.SCHEMA_VALID, CheckKind.PUBLIC_FIGURE, CheckKind.DUPLICATE})
+# A failure of one of these contradicts the contribution: the source is readable and says
+# something else, or the speaker is someone else.
+_CONTRADICTION_CHECKS = frozenset(
+    {CheckKind.TEXT_MATCH, CheckKind.ASR_MATCH, CheckKind.SPEAKER_IDENTITY}
+)
+_QUOTE_MATCH_CHECKS = frozenset({CheckKind.TEXT_MATCH, CheckKind.ASR_MATCH})
+
+
+def decide_publication(
+    layer: DataLayer, trust_tier: TrustTier, checks: Iterable[CheckOutcome]
+) -> PublicationDecision:
+    """Apply the ADR-0009 publication matrix to the results of the automatic checks.
+
+    Rules, first match wins:
+
+    1. A refusal check failed -> refused.
+    2. A contradiction check failed -> not published, review queue.
+    3. A check asks for review, or the schema check did not pass -> review queue (fail closed).
+    4. Curated layer: official source with every check passed -> published as ``official``;
+       anything else -> review queue.
+    5. Community layer:
+       - quote found, archive created, known publisher -> published as ``auto_verified``;
+       - quote found otherwise -> published as ``quote_found_unrated_source``;
+       - quote could not be checked -> published as ``unverifiable``. Such content keeps
+         ``visibility=public`` and is excluded from default search by its verification level.
+
+    A contradicted contribution is never published, whatever the layer or the publisher.
+    """
+    outcomes = tuple(checks)
+    failed = {outcome.kind for outcome in outcomes if outcome.result is CheckResult.FAIL}
+    passed = {outcome.kind for outcome in outcomes if outcome.result is CheckResult.PASS} - failed
+
+    if failed & _REFUSAL_CHECKS:
+        return _REFUSED
+    needs_review = any(outcome.result is CheckResult.NEEDS_REVIEW for outcome in outcomes)
+    if failed & _CONTRADICTION_CHECKS or needs_review or CheckKind.SCHEMA_VALID not in passed:
+        return _HELD_FOR_REVIEW
+    if layer is DataLayer.CURATED:
+        all_passed = all(outcome.result is CheckResult.PASS for outcome in outcomes)
+        return _decide_curated(trust_tier, all_passed=all_passed)
+    return _decide_community(trust_tier, passed)
+
+
+def _decide_curated(trust_tier: TrustTier, *, all_passed: bool) -> PublicationDecision:
+    if trust_tier is TrustTier.OFFICIAL and all_passed:
+        return _published(VerificationLevel.OFFICIAL)
+    return _HELD_FOR_REVIEW
+
+
+def _decide_community(trust_tier: TrustTier, passed: set[CheckKind]) -> PublicationDecision:
+    if not passed & _QUOTE_MATCH_CHECKS:
+        return _published(VerificationLevel.UNVERIFIABLE)
+    known_publisher = trust_tier is not TrustTier.UNVERIFIED
+    if known_publisher and CheckKind.ARCHIVE_CREATED in passed:
+        return _published(VerificationLevel.AUTO_VERIFIED)
+    return _published(VerificationLevel.QUOTE_FOUND_UNRATED_SOURCE)

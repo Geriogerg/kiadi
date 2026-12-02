@@ -67,15 +67,17 @@ paroles/
 ├── adapters/      # Implémentations concrètes des ports
 │   ├── db/        #   SQLAlchemy (modèles ORM, dépôts), requêtes de recherche hybride
 │   ├── ml/        #   voxtral.py, whisperx.py, qwen3_embedder.py, bge_reranker.py, mistral_stance.py, nli_stance.py
-│   ├── sources/   #   vie_publique.py, assemblee_nationale.py, rss_podcast.py, wikidata.py
+│   ├── sources/   #   vie_publique.py, assemblee_nationale.py, rss_podcast.py, wikidata.py, registry_files.py (lecture de data/registry)
 │   ├── archive/   #   wayback.py, internal_snapshot.py
 │   └── queue/     #   procrastinate_queue.py
 ├── pipelines/     # Étapes idempotentes : fetch → parse → segment → attribute → embed → index → classify_topics
-├── api/           # FastAPI : routeurs, schémas Pydantic (DTO), dépendances, gestion d'erreurs
+├── api/           # FastAPI : routeurs, schémas Pydantic (DTO), dépendances (`deps.py` : seul endroit où l'API
+│                  # branche des adaptateurs), erreurs `application/problem+json` (RFC 9457), journal des requêtes
 ├── worker/        # Point d'entrée Procrastinate, déclaration des tâches (fines enveloppes autour d'application/)
 ├── community/     # (V3) bridging.py, reputation.py
 ├── cli/           # Typer : `paroles ingest …`, `paroles media fetch …`, `paroles eval …`, `paroles admin …`
-└── settings.py    # pydantic-settings, toute la configuration par variables d'environnement
+├── settings.py    # pydantic-settings : toute la configuration, variables préfixées `PAROLES_` (+ fichier `.env`)
+└── logging.py     # structlog en JSON, masquage des champs contenant key/token/password/secret
 ```
 
 **Règles de dépendance** (vérifiées par `import-linter` en CI) :
@@ -84,8 +86,9 @@ paroles/
 - `application` → `domain`, `ports`.
 - `adapters`, `pipelines` → `domain`, `ports`, `application`.
 - `api`, `worker`, `cli` → tout le reste, mais `api` n'importe **jamais** un adaptateur ML directement : il passe par l'injection de dépendances (`api/deps.py`).
+- `domain`, `ports` et `application` n'importent ni `settings` ni `logging` : la configuration leur est passée par injection.
 
-Conséquence : changer de transcripteur, d'embedder ou de LLM se fait par une ligne de configuration (`STANCE_ENGINE=mistral|nli|openweights`) et un adaptateur, sans toucher au métier.
+Conséquence : changer de transcripteur, d'embedder ou de LLM se fait par une ligne de configuration (`PAROLES_STANCE_ENGINE=mistral|nli|openweights`) et un adaptateur, sans toucher au métier.
 
 | Composant | Responsabilité | Ne fait pas |
 |---|---|---|
@@ -149,7 +152,7 @@ sequenceDiagram
 
 ### 3.3.4 Indexation
 
-- `passage.tsv` : `to_tsvector('paroles_fr', unaccent(text))` (configuration FTS française personnalisée), avec un index GIN.
+- `passage.tsv` : colonne générée, `to_tsvector('paroles_fr', text)` pour le français (la configuration `paroles_fr` applique `unaccent` puis la racinisation française : « elysee » trouve « Élysée »), avec un index GIN.
 - `passage.embedding` : `halfvec(1024)`, index HNSW (`m=16`, `ef_construction=64`), cosinus.
 - `passage.embedding_model` : nom du modèle et révision. Une ré-indexation = une nouvelle colonne ou une nouvelle table selon l'ADR, **jamais** un mélange de modèles dans un même index.
 
@@ -185,26 +188,56 @@ Tâche nocturne et incrémentale : similarité entre l'embedding du passage et l
 ## 3.4 Modèle de données
 
 > Notation : PK = clé primaire, FK = clé étrangère. Identifiants en `uuid` v7 (triables dans le temps). Tous les horodatages en `timestamptz` UTC. Les tables marquées 🕓 sont **versionnées** (voir §3.4.9).
+>
+> **Ce schéma est indicatif ; le fichier `backend/src/paroles/adapters/db/models.py` fait foi.** Écarts de détail avec les extraits ci-dessous : les nombres notés `real` sont stockés en `double precision` (une valeur relue est égale à la valeur écrite) ; les invariants du domaine sont repris en contraintes `CHECK` (texte non vide, ratios entre 0 et 1, URL `http(s)` pour une source, préfixe `bot:` réservé aux robots, cible obligatoire pour une correction…) ; chaque clé étrangère a un index ; rien n'est supprimé en cascade.
+>
+> **Identifiants** : valeur par défaut `uuidv7()` de PostgreSQL 18 sur les colonnes PK ; `domain/ids.py` fournit un petit générateur testé pour les identifiants créés avant l'insertion (Python 3.13 n'a pas `uuid.uuid7()`, arrivé en 3.14). Pas de dépendance supplémentaire.
+>
+> **Énumérations** : les types notés `xxx_kind`, `xxx_status`, etc. sont des colonnes `text` avec une contrainte `CHECK`, générée à partir des `StrEnum` du domaine. Pas de type `ENUM` natif PostgreSQL : on ne peut pas en retirer une valeur, et une valeur ajoutée n'est pas utilisable dans la même transaction, alors que ce vocabulaire évolue encore.
 
 ### 3.4.1 Personnes et éditeurs
 
 ```sql
 person 🕓 (
   id uuid PK,
-  wikidata_qid text UNIQUE NOT NULL,      -- ex. Q12345 ; source d'autorité
+  wikidata_qid text UNIQUE,               -- ex. Q12345 ; source d'autorité. NULL seulement si status = 'proposed' (§3.7.2) :
+                                          -- CHECK (wikidata_qid IS NOT NULL OR status = 'proposed')
   display_name text NOT NULL,
-  aliases text[] NOT NULL DEFAULT '{}',   -- graphies, noms d'usage
+  search_aliases text[] NOT NULL DEFAULT '{}',  -- autres noms selon Wikidata, non filtrés : recherche seulement
+  match_aliases text[] NOT NULL DEFAULT '{}',   -- autres noms vérifiés à la main (persons.yaml) : attribution
   an_actor_ref text UNIQUE,               -- identifiant AN « PAxxxx »
   senat_ref text UNIQUE,
   kind person_kind NOT NULL,              -- politician | scientist | intellectual | other
   is_in_mvp_scope boolean NOT NULL DEFAULT false,
   created_at, updated_at
 )
-person_affiliation (                     -- partis, groupes, fonctions, bornés dans le temps (depuis Wikidata)
+person_affiliation (                     -- partis et fonctions, bornés dans le temps quand les dates sont connues
   id uuid PK, person_id FK, org_wikidata_qid text, org_label text,
-  role text,                              -- member | president | minister_of_x …
-  start_date date, end_date date, source text DEFAULT 'wikidata'
+  role text,                              -- 'member' : org = le parti (Wikidata P102) ; 'position' : org = la fonction (P39)
+  start_date date, end_date date,
+  start_precision date_precision,         -- day | month | year ; présent si et seulement si la date l'est (CHECK)
+  end_precision date_precision,
+  source text DEFAULT 'wikidata'          -- 'wikidata' | 'registry' (complément manuel, champ `overrides` de persons.yaml)
 )
+-- Les affiliations font partie de la personne : elles figurent dans chaque instantané `revision` de `person`,
+-- et un changement d'affiliation écrit une révision de la personne. Les lignes de `person_affiliation` ne sont
+-- qu'une projection de l'état courant, remplacée quand l'ensemble change (d'où le droit DELETE, migration 0004).
+-- Précision des dates (migration 0005) : Wikidata renvoie une date connue à l'année près sous la forme du 1er janvier.
+-- Chaque date est donc enregistrée avec sa précision (wikibase:timePrecision : 11 jour, 10 mois, 9 année) et ramenée
+-- au premier jour de la période connue. Une date plus vague que l'année (décennie, siècle) n'est pas enregistrée.
+-- On n'affiche jamais `start_date` ou `end_date` directement : `PersonAffiliation.start_display()` / `end_display()`
+-- (`domain/dates.py`) rendent « 2016 », « 2016-04 » ou « 2016-04-01 », et c'est cette forme que l'API renverra.
+-- L'ordre début/fin n'est pas contrôlé. Les lignes importées avant la migration ont reçu la précision `year`
+-- (la plus prudente) jusqu'à la synchronisation suivante.
+--
+-- Deux sortes d'alias (migration 0006), à ne jamais confondre :
+--   `search_aliases` : libellés et alias de Wikidata, tels quels (surnoms, fautes d'orthographe compris). Ils aident
+--                      un visiteur à trouver une personne et ne servent à rien d'autre ; on ne les affiche pas comme noms.
+--   `match_aliases`  : noms vérifiés par un mainteneur (`overrides.match_aliases` de persons.yaml).
+-- RÈGLE : l'attribution automatique d'un propos à une personne ne peut s'appuyer que sur `display_name`, `match_aliases`
+-- et les identifiants officiels (`an_actor_ref`, `senat_ref`). Le code passe par `Person.attribution_names()`.
+-- Les instantanés `revision` écrits avant ces migrations gardent leur forme d'origine (clé `aliases`, pas de
+-- précision) : l'historique n'est jamais réécrit, tout code qui relit d'anciens instantanés accepte les deux formes.
 publisher 🕓 (                           -- éditeur ou diffuseur d'une source
   id uuid PK, name text, domain text UNIQUE, wikidata_qid text,
   kind publisher_kind,                    -- official | parliament | media | podcast | social_platform | other
@@ -238,7 +271,8 @@ source_archive (
 )
 transcript (
   id uuid PK, source_id FK, engine text, engine_version text,
-  diarization_engine text, created_at, raw jsonb -- réponse brute (traçabilité)
+  diarization_engine text, diarization_engine_version text,
+  created_at, raw jsonb                   -- réponse brute (traçabilité)
 )
 transcript_segment (
   id uuid PK, transcript_id FK, ordinal int, speaker_label text,
@@ -248,6 +282,8 @@ speaker_attribution 🕓 (
   id uuid PK, transcript_id FK, speaker_label text, person_id FK NULL,
   role speaker_role,                      -- subject | interviewer | other_guest | unknown
   method text,                            -- text_cues | voiceprint | metadata | manual
+  engine text, engine_version text, prompt_version text,  -- obligatoires quand la méthode est un modèle
+                                          -- (text_cues, voiceprint)
   confidence real, evidence jsonb,
   status attribution_status,              -- proposed | validated | rejected
   validated_by FK app_user NULL, validated_at
@@ -267,7 +303,9 @@ statement 🕓 (                           -- « prise de parole » : interventi
   attribution_confidence real,
   verification_level verification_level NOT NULL, -- official | auto_verified | human_verified | pending | rejected
   visibility visibility NOT NULL,         -- public | hidden_pending | hidden_moderated | removed_legal
-  contribution_id FK contribution,        -- d'où elle vient (y compris l'import par robot)
+  contribution_id FK contribution NOT NULL,  -- d'où elle vient (y compris l'import par robot)
+  contributor_id FK app_user,             -- dénormalisé depuis la contribution ; obligatoire si layer = community
+                                          -- (« Ajoutée par @pseudo », retrait en masse des contributions d'un compte)
   current_revision int NOT NULL DEFAULT 1
 )
 context_turn (                            -- tours d'autres locuteurs (questions, interruptions) qui donnent le contexte
@@ -278,11 +316,25 @@ passage (
   id uuid PK, statement_id FK, ordinal int,
   text text NOT NULL, char_start int, char_end int, start_ms int, end_ms int,
   prev_passage_id uuid, next_passage_id uuid,
-  tsv tsvector,                           -- GIN
+  tsv tsvector,                           -- GIN ; colonne générée : configuration `paroles_fr` si language = 'fr'
+                                          -- ou 'fr-…', `simple` sinon (en attendant les autres langues)
   embedding halfvec(1024),                -- HNSW
   embedding_model text,
-  person_id uuid NOT NULL, spoken_at timestamptz,  -- dénormalisés pour filtrer la recherche
-  is_searchable boolean NOT NULL          -- = statement.visibility = 'public'
+  -- Copies des valeurs de la prise de parole, pour filtrer la recherche sans jointure :
+  person_id uuid NOT NULL,
+  layer data_layer NOT NULL,              -- curated | community
+  verification_level verification_level NOT NULL,  -- la recherche par défaut ajoute verification_level <> 'unverifiable'
+                                          -- (levé par l'option « Inclure les non vérifiées »)
+  visibility visibility NOT NULL,
+  is_searchable boolean,                  -- colonne générée : visibility = 'public' ; filtre de TOUTES les routes de lecture
+  spoken_at timestamptz,                  -- copie tenue à jour par le dépôt de statement
+  FOREIGN KEY (statement_id, person_id, layer, verification_level, visibility)
+    REFERENCES statement (id, person_id, layer, verification_level, visibility) ON UPDATE CASCADE,
+                                          -- PostgreSQL propage toute modification de la prise de parole à ses passages
+                                          -- et refuse une copie divergente : masquer une prise de parole masque ses
+                                          -- passages dans la même instruction (clé étrangère, pas un déclencheur).
+  UNIQUE (statement_id, ordinal),
+  CHECK ((embedding IS NULL) = (embedding_model IS NULL))  -- un vecteur nomme toujours son modèle
 )
 topic (id uuid PK, slug text UNIQUE, label_fr text, definition_fr text, parent_id uuid NULL, taxonomy_version text)
 passage_topic (passage_id FK, topic_id FK, score real, method_version text, PRIMARY KEY (passage_id, topic_id))
@@ -314,7 +366,8 @@ stance_feedback (                         -- « Ce classement me semble faux »
 ```sql
 contribution (
   id uuid PK, contributor_id FK app_user,  -- le robot d'import est un app_user de kind=bot
-  kind contribution_kind,                 -- add_source | add_statement | correct_statement | fix_attribution | add_context
+  kind contribution_kind,                 -- add_person | add_source | add_statement | correct_statement | fix_attribution | add_context
+                                          -- add_person : aussi utilisé par `registry sync` (contribution du robot)
   payload jsonb NOT NULL,                 -- validé par un schéma Pydantic versionné (payload_schema_version)
   payload_schema_version int,
   status contribution_status,             -- voir la machine à états §3.6
@@ -325,6 +378,7 @@ verification_check (
   id uuid PK, contribution_id FK,
   kind check_kind,                        -- url_reachable | text_match | asr_match | archive_created
                                           -- | duplicate | publisher_allowlist | speaker_identity | schema_valid
+                                          -- | public_figure (échoue pour une personne privée)
   result check_result,                    -- pass | fail | needs_review | error
   score real, details jsonb, engine text, engine_version text, created_at
 )
@@ -343,8 +397,8 @@ review_vote (
   helpful boolean, reasons text[], created_at,
   UNIQUE (contribution_id, voter_id)
 )
-rater_factor (user_id FK, model_run_id FK, intercept real, factor real)     -- sorties de la factorisation (V3)
-contribution_score (contribution_id FK, model_run_id FK, intercept real, factor real, status_proposed text)
+rater_factor (user_id FK, scoring_run_id FK, intercept real, factor real)   -- sorties de la factorisation (V3)
+contribution_score (contribution_id FK, scoring_run_id FK, intercept real, factor real, status_proposed text)
 scoring_run (id uuid PK, algo_version text, params jsonb, started_at, finished_at, stats jsonb)
 reputation (user_id PK FK, contributor_score real, rater_helpfulness real, privileges text[], updated_at)
 ```
@@ -355,7 +409,8 @@ reputation (user_id PK FK, contributor_score real, rater_helpfulness real, privi
 report (                                  -- notification de contenu (DSA art. 16) ou signalement simple
   id uuid PK, target_type text, target_id uuid,
   category report_category,               -- defamation | wrong_attribution | out_of_context | not_a_quote
-                                          -- | privacy | copyright | other_illegal | other
+                                          -- | privacy | private_person | fake_or_deepfake | copyright
+                                          -- | other_illegal | other
   explanation text NOT NULL,
   reporter_name text, reporter_email_encrypted bytea,   -- requis pour certaines catégories (DSA art. 16.2)
   good_faith_declared boolean,
@@ -389,9 +444,13 @@ pipeline_step (id uuid PK, entity_type text, entity_id uuid, step text, status t
 ### 3.4.9 Historique des versions et audit
 
 - **`revision`** (en ajout seul) : `(entity_type, entity_id, revision, data jsonb, author_id, contribution_id NULL, reason text, created_at)`, avec `PRIMARY KEY (entity_type, entity_id, revision)`. Chaque écriture sur une table 🕓 passe par le dépôt applicatif, qui écrit l'instantané **dans la même transaction**. Pourquoi pas des déclencheurs SQL : on garde l'auteur et le motif, et on teste plus facilement en Python.
-- **`audit_event`** (en ajout seul) : actions sensibles (connexions d'administrateur, modération, changements de configuration ML, exports).
-- Droits SQL : le rôle applicatif n'a **pas** `UPDATE` ni `DELETE` sur `revision` et `audit_event`.
-- Suppression pour raison légale (`removed_legal`) : on retire le texte des instantanés publics, mais on garde une trace minimale (identifiant, motif, date) pour justifier la décision.
+- **`audit_event`** (en ajout seul) : `(id, actor_id NULL, action, target_type, target_id, details jsonb, created_at)` ; actions sensibles (connexions d'administrateur, modération, changements de configuration ML, exports).
+- **Écriture** : un dépôt d'entité versionnée exige un `ChangeContext` (auteur, motif, contribution éventuelle) ; sans auteur ou sans motif, l'écriture est refusée. L'entité et sa révision sont envoyées ensemble dans la transaction de l'unité de travail (`SqlUnitOfWork`), qui n'enregistre rien sans `commit()` explicite. Une mise à jour qui ne change rien n'écrit pas de révision. La ligne est verrouillée et relue avant comparaison : deux mises à jour simultanées reçoivent des numéros consécutifs. Pour une prise de parole, une mise à jour préparée à partir d'une version périmée (`current_revision` différent de celui en base) est refusée ; pour les autres entités, la dernière écriture l'emporte.
+- **Limite assumée** : cette garantie repose sur le passage par les dépôts. La base n'empêche pas une écriture SQL directe sur une table versionnée sans révision ; aucun code applicatif n'écrit ces tables en dehors des dépôts.
+- **Droits SQL** (migration `0002`) : l'API, le worker, les imports (`paroles registry sync`) et les tests d'intégration se connectent avec le rôle `paroles_app` (`PAROLES_APP_DATABASE_URL`), en développement comme en production. Il n'y a **pas de repli** sur le propriétaire : sans cette URL, l'application refuse de démarrer. Seules les migrations, `paroles admin seed` et `paroles admin enable-app-role` utilisent l'URL du propriétaire (`PAROLES_DATABASE_URL`). Ce rôle peut lire, insérer et modifier les tables ordinaires ; sur `revision` et `audit_event` il peut seulement **insérer et lire** (ni `UPDATE`, ni `DELETE`, ni `TRUNCATE`) ; il ne supprime que dans `claim_query` et `pipeline_step` (purges prévues) et dans `person_affiliation` (projection de la personne, migration `0004`) ; il ne peut ni créer ni supprimer de table. Le rôle est créé sans mot de passe et sans droit de connexion : `paroles admin enable-app-role` (lancée par `make migrate`, avec le propriétaire) lui donne le mot de passe de `PAROLES_APP_DATABASE_URL`. Le mot de passe est haché côté client (SCRAM-SHA-256) : il ne circule pas en clair. Si le serveur journalise les instructions (`log_statement = ddl` ou `all`), son journal contient ce hachage, pas le mot de passe : traiter ce journal comme sensible. Toute migration qui crée une table doit lui donner ses droits (un test le vérifie).
+- Suppression pour raison légale (`removed_legal`) : on retire le texte des instantanés publics, mais on garde une trace minimale (identifiant, motif, date) pour justifier la décision. Comme l'application ne peut jamais réécrire l'historique, ce caviardage de `revision.data` sera une opération d'administration distincte, exécutée avec le rôle propriétaire et elle-même consignée dans `audit_event` (livrée avec la modération, S15).
+- Comptes robots : `paroles admin seed` crée `bot:vie-publique`, `bot:an`, `bot:podcast` et `bot:registry` s'ils n'existent pas (commande relançable sans effet).
+- **Registre → base** (`paroles registry sync`) : pour chaque entrée de `persons.yaml`, le nom affiché, la famille et le périmètre viennent du registre ; Wikidata apporte les autres noms (libellés et alias en français, en anglais et sous le code `mul`, rangés dans `search_aliases` ; `match_aliases` ne vient que du registre), la nationalité (P27 → code ISO), les partis (P102) et fonctions (P39) avec leurs dates et la précision de chacune (P580, P582), et l'identifiant de député (P4123, d'où `an_actor_ref` = « PA » + valeur, seulement si Wikidata en donne un seul). Chaque personne créée ou modifiée est une contribution `add_person` de `bot:registry`, publiée d'office (entrée du registre validé, avec fiche Wikidata), et référencée par la révision. Il n'y a pas de type distinct pour une mise à jour : une contribution `add_person` **avec une cible** (`target_type = 'person'`) est une mise à jour d'une personne existante par le registre ; son contenu (`origin = registry_sync`, `changed_fields`) permet de la distinguer d'une création. Une personne inchangée n'écrit rien : ni contribution, ni révision. Tout le lot est écrit dans une seule transaction ; `--dry-run` fait le même travail puis l'annule. Les réponses brutes de Wikidata sont gardées 24 h dans `data/cache/wikidata/` (hors dépôt) ; `--refresh` force une nouvelle requête.
 
 ## 3.5 API principales (`/v1`, JSON, OpenAPI généré)
 
@@ -428,9 +487,9 @@ Conventions : pagination par curseur, erreurs au format `application/problem+jso
 stateDiagram-v2
     [*] --> submitted
     submitted --> auto_checking
-    auto_checking --> auto_rejected: échec bloquant (pas de source, texte absent…)
-    auto_checking --> published: trust_tier=official ET toutes les vérifications passent
-    auto_checking --> awaiting_review: sinon
+    auto_checking --> auto_rejected: refus (pas d'URL, fichier téléversé, personne privée, doublon)
+    auto_checking --> published: selon la matrice de l'ADR-0009
+    auto_checking --> awaiting_review: contradiction, doute ou cas non prévu
     awaiting_review --> published: décision humaine (V2) / algorithme de pont (V3)
     awaiting_review --> rejected
     published --> under_dispute: signalement recevable
@@ -441,6 +500,11 @@ stateDiagram-v2
     rejected --> [*]
 ```
 
+   Implémentation : `domain/contribution.py`. `transition(statut, événement)` applique le diagramme (événements `start_auto_checks`, `withdraw`, `auto_reject`, `auto_publish`, `send_to_review`, `approve`, `reject`, `dispute`, `dismiss_dispute`, `hide`) et lève `InvalidTransition` sinon. `decide_publication(layer, trust_tier, vérifications)` applique la matrice de l'ADR-0009 et renvoie le statut, le niveau de vérification et la visibilité. Règles, la première qui s'applique l'emporte :
+   1. `schema_valid`, `public_figure` ou `duplicate` en échec → refusée ;
+   2. `text_match`, `asr_match` ou `speaker_identity` en échec (contradiction), une vérification qui demande une revue, ou `schema_valid` non réussie → file de revue, jamais publiée ;
+   3. couche collectée : source `official` et toutes les vérifications réussies → publiée au niveau `official` ; sinon file de revue (par exemple un podcast, dont l'attribution est validée par une personne) ;
+   4. couche communautaire : citation trouvée, archive créée et éditeur connu (`trust_tier` ≠ `unverified`) → `auto_verified` ; citation trouvée sinon → `quote_found_unrated_source` ; citation non vérifiable → `unverifiable`, publiée avec `visibility = public` et écartée de la recherche par défaut par son niveau de vérification.
 3. **Les vérifications sont des plugins** (`ports.VerificationCheck`) : la V2 ajoute `text_match` et `asr_match` sans modifier le flux.
 4. **Les tables `app_user`, `review_vote`, `reputation`, `report`, `right_of_reply` et `revision` existent dès le MVP** (migrations initiales). La V2/V3 ajoute des routes et de l'interface, pas un nouveau schéma.
 5. **Le niveau de confiance et la visibilité sont des champs de premier ordre** de `statement`, déjà filtrés par toutes les requêtes de lecture du MVP (`is_searchable`). Ajouter des contributions « en attente » ne change aucune requête.
