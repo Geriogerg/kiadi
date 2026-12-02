@@ -100,28 +100,30 @@ Conséquence : changer de transcripteur, d'embedder ou de LLM se fait par une li
 
 ## 3.3 Flux de données
 
-### 3.3.1 Ingestion (texte : vie-publique, AN)
+### 3.3.1 Ingestion (format d'entrée unique, ADR-0011)
+
+Toute prise de parole entre sous forme d'**entrée au format `paroles.statement/1`** (`docs/11-format-entree.md`).
+Une source est un **adaptateur** qui lit l'original et écrit des entrées ; il n'écrit jamais en base.
 
 ```mermaid
 sequenceDiagram
-    participant CLI as CLI / Cron
+    participant AD as Adaptateur (paroles adapt an …)
+    participant F as Fichier JSON Lines
+    participant CLI as paroles import
     participant Q as File (Procrastinate)
     participant W as Worker
     participant DB as PostgreSQL
-    CLI->>Q: defer ingest_batch(source=vie_publique, since=…)
-    Q->>W: ingest_batch
-    W->>W: fetch (HTTP, ETag/If-Modified-Since) + checksum
-    W->>DB: INSERT ingestion_run, raw_document (hash, url, license)
-    W->>W: parse → turns (locuteur, texte) / filtre persons.yaml
-    W->>DB: Contribution(bot) → auto-checks → Source + Statement (niveau "official")
-    W->>Q: defer segment(statement_ids)
+    AD->>F: entrées paroles.statement/1 (personne par QID, provenance)
+    CLI->>CLI: valide tout le fichier (tout ou rien)
+    CLI->>DB: Contribution(bot) par entrée → vérifications → Source + Statement (+ révision)
+    CLI->>Q: defer segment(statement_ids)
     Q->>W: segment → Passages (+ ordinal, prev/next)
     W->>Q: defer embed(passage_ids) / defer assign_topics(passage_ids)
 ```
 
 Points clés :
-- **Idempotence** : clé naturelle `(source_kind, external_id)` ; on relance sans doublon ; `content_hash` détecte les modifications à la source (et crée une nouvelle `revision`).
-- **Tours de parole** : un « discours » vie-publique de type *entretien* contient les questions du journaliste. Le parseur produit des **tours** (`Turn(speaker_raw, text)`), et seuls les tours de la personne deviennent des `Statement`. Les questions sont conservées comme **contexte** (`context_role = "interviewer"`).
+- **Idempotence** : une source est reconnue par `(source_kind, external_id)` (ou son URL), une prise de parole par son identifiant d'origine (ou l'empreinte de son texte) ; on relance sans doublon, et une entrée modifiée à la source crée une nouvelle `revision` (`docs/11-format-entree.md` §11.5).
+- **Tours de parole** : une source à plusieurs intervenants (entretien, débat) mélange les mots de la personne et ceux des autres. C'est l'**adaptateur** qui sépare les tours (`Turn(speaker_raw, text)`) : seuls les tours de la personne deviennent des entrées ; les autres (questions, interruptions, présidence de séance) ne sont jamais des prises de parole.
 
 ### 3.3.2 Transcription (audio)
 

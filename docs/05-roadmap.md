@@ -17,7 +17,7 @@
 | Phase | Étapes | Effort | Semaines (15 h/sem.) |
 |---|---|---|---|
 | 0. Fondations | S00 à S02 | ~18 h | 1 à 2 |
-| 1. Ingestion | S03 à S06 | ~40 h | 3 à 5 |
+| 1. Format d'entrée et jeu de départ | S03, S04, S06 | ~22 h | 3 à 4 |
 | 2. Recherche et ML | S07 à S11 | ~50 h (dont ~15 h d'annotation) | 6 à 9 |
 | 3. Interface | S12 à S14 | ~28 h | 10 à 11 |
 | 4. Mise en ligne du MVP | S15 à S18 | ~20 h | 12 à 13 (+ marge → **démo vers la semaine 16**) |
@@ -30,8 +30,8 @@ gantt
     axisFormat  S%W
     section Fondations
     S00-S02 :a1, 2026-12-01, 14d
-    section Ingestion
-    S03-S06 :a2, after a1, 21d
+    section Format et jeu de départ
+    S03-S06 :a2, after a1, 14d
     section Recherche & ML
     S07-S11 :a3, after a2, 28d
     section Interface
@@ -126,104 +126,80 @@ Use a recorded SPARQL JSON fixture in tests; no live network in tests (mark any 
 
 ---
 
-## Phase 1 : ingestion
+## Phase 1 : format d'entrée et jeu de départ
 
-### S03 · Importeur vie-publique.fr (avec segmentation en tours de parole)
+ADR-0011 : un seul format d'entrée pour toutes les données et un jeu de départ réel (Assemblée nationale, 17ᵉ législature) ; les autres sources (vie-publique, audio) sont reportées après le MVP, section « Sources ».
 
-- **Objectif** : importer les discours des 30 personnalités depuis 2017, avec **uniquement leurs propres mots** comme `Statement`.
-- **Prérequis** : S02. Lire la spécification DILA (`Specifications-datagouv-referentiel-discours_V1_*.pdf`) et inspecter 20 entrées réelles (déclarations, entretiens, conférences de presse).
-- **Tâches** : téléchargement de `vp_discours.json` (ETag, checksum) ; modèle Pydantic d'une entrée ; **correspondance des intervenants** (champ d'intervenants ⚠️ ou titre « Déclaration de M. X… »), puis résolution vers `person` par alias ; **segmentation des entretiens en tours** (heuristiques sur les marqueurs de question des journalistes, noms en capitales, « Q - » ⚠️ à confirmer sur les données) ; création `Contribution(bot)` → vérifications → `Source` + `Statement` + `ContextTurn` ; rapport d'import (compteurs, cas non résolus en CSV pour revue).
-- **Fichiers** : `adapters/sources/vie_publique.py`, `pipelines/ingest_text.py`, `domain/turns.py`, `cli/ingest.py`, `tests/fixtures/vie_publique/*.json`.
+### S03 · Format d'entrée v1 et import
+
+- **Objectif** : un seul chemin d'entrée pour toutes les prises de parole : le format `paroles.statement/1` (`docs/11-format-entree.md`, ADR-0011), validé en entier, importé par le pipeline de contribution, exportable à l'identique.
+- **Prérequis** : S02 ; ADR-0011 accepté.
+- **Tâches** : modèles Pydantic du format (champs inconnus refusés, dates partielles avec leur précision, règles Unicode de §11.6) et JSON Schema généré, versionné dans le dépôt ; migration : précision de `statement.spoken_at` et de `source.published_at`, clé d'idempotence d'une prise de parole (identifiant d'origine ou empreinte du texte) ; lecture en flux avec les limites de §11.2 ; cas d'usage d'import (validation complète, puis écriture par lots, une `Contribution` `add_statement` par ligne au nom d'un compte robot, niveau de confiance tiré du registre des éditeurs) ; `paroles import <fichier> --as <robot> [--dry-run]` avec un rapport (lignes, créées, inchangées, révisées, erreurs par ligne et par champ) ; `paroles export` au même format.
+- **Fichiers** : `domain/entry_format.py`, `adapters/sources/jsonl_reader.py`, `application/import_statements.py`, `application/export_statements.py`, `cli/data.py`, `migrations/versions/0008_*.py`, `docs/schemas/statement-1.json`, `tests/fixtures/entry_format/` (fichiers valides et invalides, personnes fictives).
 - **Critères d'acceptation** :
-  - Sur 30 entrées de test annotées à la main (fixtures), la segmentation des tours atteint **≥ 95 %** de tours correctement attribués (personne ou intervieweur).
-  - **0** question de journaliste stockée comme `Statement` sur les fixtures.
-  - Un réimport ne crée aucun doublon ; une entrée modifiée à la source crée une révision.
-  - Le rapport liste les discours à plusieurs intervenants non résolus.
-- **Tests** : parseur (unitaire, paramétré par fixture), idempotence (intégration), propriété : la concaténation des tours égale le texte source normalisé (aucune perte de texte).
-- **Risques** : **le plus gros risque de qualité de données du MVP**. Format des entretiens hétérogène → règles plus file « à revoir » ; ne jamais deviner.
+  - Un fichier valide s'importe ; le réimporter ne change rien ; une ligne modifiée crée une révision, jamais un doublon.
+  - Une seule ligne invalide et rien n'est écrit ; chaque erreur donne la ligne, le champ et la raison.
+  - Un champ de confiance (`verification_level`, `layer`, `visibility`) dans le fichier est refusé.
+  - Aller-retour : import dans une base vide puis export redonne les mêmes entrées.
+  - Chaque règle de sécurité de §11.6 a son test (fichier hostile : HTML, caractères de direction et de largeur nulle, lignes trop longues, profondeur excessive).
+  - Le JSON Schema versionné est identique à celui généré par les modèles.
+- **Tests** : unitaires sur le format (valides, invalides, paramétrés) ; fuzzing du validateur avec hypothesis (aucune entrée ne le fait planter, seules des erreurs de validation) ; intégration : import, réimport, révision, tout-ou-rien, aller-retour.
+- **Risques** : un format fixé trop tôt → le tester sur l'échantillon de l'Assemblée (S04) avant de le figer, et sur les métadonnées de vie-publique pour vérifier qu'une source de discours y entrerait.
 - **Durée** : 10 h.
 
 **Prompt Claude Code :**
 ```
-Read CLAUDE.md (non-negotiable principles!), docs/03-architecture.md §3.3.1.
-Goal: import vie-publique.fr public speeches for in-scope persons since 2017, storing ONLY the person's own words as Statements.
-Step 1 (do this before coding the parser): download a sample of the DILA JSON (or use tests/fixtures/vie_publique/ if I already put files there),
-print the schema, and show me 5 interview-type entries so we agree on turn-segmentation heuristics. STOP and wait for my confirmation.
-Step 2: implement
-- adapters/sources/vie_publique.py: download with ETag/If-Modified-Since, sha256, Pydantic model of an entry.
-- domain/turns.py: pure function segment_turns(text, speakers) -> list[Turn(speaker_raw, role, text, char_start, char_end)].
-  Never guess: ambiguous segments get role=unknown and are excluded from Statements but kept as context.
-- pipelines/ingest_text.py: for each entry, create a bot Contribution -> run checks (schema_valid, duplicate, publisher_allowlist)
-  -> Source(kind=speech_text, license='etalab-2.0') + Statements (person's turns only, verification_level=official) + ContextTurns.
-- CLI: `paroles ingest vie-publique --since 2017-01-01 [--limit N] [--dry-run]` producing a report (counts + unresolved CSV).
-Tests: parametrized fixtures with hand-labeled expected turns (I will label ~30; create the fixture format and 5 examples),
-property test: concatenation of turns == normalized source text; idempotency integration test.
-Acceptance: >=95% correct turns on fixtures, zero interviewer questions stored as Statement.
+Read CLAUDE.md, docs/11-format-entree.md (the contract), ADR-0011, ADR-0009 and docs/03-architecture.md §3.4 and §3.6.
+Goal: the single ingestion path. Every statement enters as one JSON Lines entry of format paroles.statement/1.
+- domain/entry_format.py: Pydantic models (extra="forbid"), partial dates -> (date, DatePrecision), Unicode rules of §11.6,
+  closed lists (source kind, licence, attribution method). Generate docs/schemas/statement-1.json; a test compares it.
+- Migration 0008: spoken_at_precision on statement, published_at_precision on source (same CHECKs as person_affiliation),
+  and an idempotency key per statement (source + source_record_id, else source + sha256 of the normalized text).
+- adapters/sources/jsonl_reader.py: streaming reader with the limits of §11.2 (from Settings), errors with line numbers.
+- application/import_statements.py: validate the WHOLE file first (all-or-nothing), then write in batches through the
+  Contribution pipeline (add_statement, bot contributor given by --as, publisher trust from publishers.yaml only).
+  Re-import identical -> no change; changed -> revision; never a duplicate.
+- application/export_statements.py + `paroles export`: public statements in the same format (round trip).
+- cli: `paroles import FILE --as bot:an [--dry-run]`, `paroles export --out FILE`; report counts and errors.
+TDD: list the tests in the plan; hostile-file tests for every rule of §11.6; hypothesis fuzzing of the validator.
+Fixtures use fictional persons only (never invented words attributed to a real person).
 ```
 
-### S04 · Importeur des comptes rendus de l'Assemblée nationale
+### S04 · Adaptateur de référence : Assemblée nationale (17ᵉ législature) → jeu de départ
 
-- **Objectif** : interventions en séance publique des personnalités qui sont députés (ou ministres qui répondent).
-- **Prérequis** : S02, S03 (réutilise le pipeline texte).
-- **Tâches** : téléchargement des comptes rendus XML (data.assemblee-nationale.fr, format Syceron ⚠️ ; sinon le XML de la DILA) ; parseur (orateurs `acteurRef`, interruptions, mentions du type « Applaudissements » exclues du texte de la personne mais gardées en contexte) ; correspondance `acteurRef` → `person.an_actor_ref` ; date de séance et ancre URL vers le compte rendu.
-- **Fichiers** : `adapters/sources/assemblee_nationale.py`, `tests/fixtures/an/*.xml`.
-- **Critères d'acceptation** : sur 3 séances de fixture, 100 % des interventions des personnes concernées sont importées, sans aucune didascalie dans `Statement.text` ; chaque `Statement` a une URL qui ouvre le compte rendu au bon endroit (ancre) quand elle existe.
-- **Tests** : parseur sur fixtures ; comparaison facultative avec ParlaMint-FR sur une séance commune (test `slow`).
-- **Risques** : changements de format entre législatures → parseurs versionnés par législature.
-- **Durée** : 8 h.
-
-**Prompt Claude Code :**
-```
-Read CLAUDE.md and docs/03-architecture.md. Reuse pipelines/ingest_text.py from S03.
-Goal: import French National Assembly plenary records (comptes rendus) for in-scope persons, 17th legislature first, then 16th and 15th.
-- First, inspect the official open-data XML (data.assemblee-nationale.fr; fall back to DILA's echanges.dila.gouv.fr XML + XSD)
-  using a fixture I place in tests/fixtures/an/. Show me the structure of one speech element before writing the parser.
-- Parser: speakers via actor reference (PAxxxx), map to person.an_actor_ref; strip stage directions (applause, interruptions)
-  from the person's text but store them as ContextTurn(role=other); keep sitting date and a deep-link URL/anchor.
-- Version parsers per legislature if formats differ (strategy pattern).
-Tests: fixtures for 3 sittings with expected speech counts per person; no stage direction text inside Statement.text.
-```
-
-### S05 · Pipeline audio : récupération locale, Voxtral, attribution des locuteurs, validation
-
-- **Objectif** : transcrire ~150 épisodes et obtenir des `Statement` attribués **et validés par un humain**.
-- **Prérequis** : S01, S02 ; clé API Mistral ; choix des 2 ou 3 émissions (**podcasts de préférence**) dans `publishers.yaml`.
-- **Tâches** : port `Transcriber` et adaptateur Voxtral (diarisation, horodatage au mot, découpage si > 3 h) ; adaptateur factice pour les tests ; CLI locale `paroles media fetch --feed <rss> --since …` (+ `--youtube <url>` via yt-dlp, **en local seulement**) qui transcrit puis envoie à `POST /admin/transcripts` ; suppression de l'audio ; tâche `attribute_speakers` (indices LLM + métadonnées ; empreinte vocale en option derrière un drapeau) ; page d'administration minimale (FastAPI + HTMX, ou une page Next.js protégée) pour valider ; `materialize_statements` après validation.
-- **Fichiers** : `ports/transcriber.py`, `adapters/ml/voxtral.py`, `adapters/sources/rss_podcast.py`, `cli/media.py`, `application/speaker_attribution.py`, `api/routes/admin_transcripts.py`.
+- **Objectif** : produire le jeu de départ réel du produit en convertissant les comptes rendus de la 17ᵉ législature au format d'entrée, puis l'importer. C'est aussi le modèle de tout futur adaptateur.
+- **Prérequis** : S03.
+- **Tâches** : lecture en flux de l'archive Syceron (`syseron.xml.zip`, téléchargement reprenable) avec un parseur XML sans entités externes (`defusedxml`, dépendance à justifier) ; une prise de parole = les paragraphes consécutifs d'un même orateur sur un même point, **sans** interruptions, didascalies ni propos de la présidence de séance (gardés seulement comme contexte) ; orateur `id_acteur` (`PA` + identifiant P4123) → personne du registre par `an_actor_ref`, les autres orateurs étant comptés et ignorés ; `spoken_at` = date de la séance (précision jour) ; `start_ms` = attribut `stime` ; URL du compte rendu ⚠️ (forme à vérifier sur le site) ; `paroles adapt an --zip … --out …` puis `paroles import … --as bot:an`.
+- **Fichiers** : `adapters/sources/an_syceron.py`, `cli/data.py`, `tests/fixtures/an/` (extraits courts de 2 séances, licence Etalab, avec README).
 - **Critères d'acceptation** :
-  - Un épisode de test passe de bout en bout : audio → transcription stockée (`raw` conservé) → attributions proposées → validées → `Statement` avec `start_ms` et `end_ms`.
-  - Aucun `Statement` n'est publié tant qu'une attribution n'est pas `validated`.
-  - Le lien source généré ouvre le média au bon horodatage (±2 s).
-  - Le coût est journalisé par épisode (minutes × tarif) dans `ingestion_run.stats`.
-- **Tests** : contrat `Transcriber` (adaptateurs factice et Voxtral sur cassette) ; attribution sur une transcription enregistrée ; règle « pas de publication sans validation ».
-- **Risques** : chevauchements dans les débats ; blocage YouTube (d'où l'exécution locale) ; coût ASR → `--max-minutes` et confirmation interactive.
-- **Durée** : 14 h.
+  - Sur les 2 séances de fixture : nombre attendu de prises de parole par personne ; aucune interruption, didascalie ni propos de présidence dans `text` ; toutes les lignes produites passent la validation du format.
+  - La conversion complète de la 17ᵉ législature tourne et donne un rapport (séances, prises de parole par personne, orateurs ignorés).
+  - L'import du jeu complet est idempotent (second import : 0 changement).
+  - Le jeu produit reste hors du dépôt (`data/seed/`, ignoré par git).
+- **Tests** : parseur sur fixtures (unitaire) ; adaptateur → validation du format ; import du résultat des fixtures (intégration).
+- **Risques** : formats différents selon les législatures → un adaptateur par version de format si besoin ; débats parlementaires très différents des entretiens (voir ADR-0011).
+- **Durée** : 6 h.
 
 **Prompt Claude Code :**
 ```
-Read CLAUDE.md, docs/02-tech-study.md §2.1 and docs/03-architecture.md §3.3.2.
-Goal: audio pipeline producing human-validated, speaker-attributed Statements. The server must NEVER download from YouTube.
-1) ports/transcriber.py: Transcriber protocol -> Transcript(segments with speaker_label, start_ms, end_ms, words[]).
-   adapters/ml/voxtral.py (Mistral API, diarization + word timestamps; split files > 3h; record engine/version/raw JSON)
-   and adapters/ml/fake_transcriber.py. Contract test suite both must pass (Voxtral via recorded cassette).
-2) cli/media.py: `paroles media fetch --feed URL --since DATE [--max-minutes N] [--youtube URL]` runs on my LOCAL machine:
-   downloads audio to a temp dir (feed enclosure; yt-dlp only for --youtube), transcribes, POSTs to /admin/transcripts
-   with source metadata, deletes audio. Ask for confirmation showing estimated cost before transcribing.
-3) application/speaker_attribution.py: propose SpeakerAttribution per speaker label using (a) LLM text cues with structured output
-   returning evidence spans that MUST exist verbatim in the transcript (reject otherwise), (b) episode guest metadata.
-   Voiceprint matching behind a feature flag only (stub interface, not implemented now).
-4) Admin UI (protected, minimal): list transcripts, show each speaker's 3 longest segments + proposed person + evidence,
-   buttons validate / change person / mark interviewer / unknown. On validation -> materialize Statements (+ ContextTurns for others).
-Rule to test: no Statement from a transcript is public until all its subject speakers are validated.
+Read CLAUDE.md, docs/11-format-entree.md and ADR-0011. The adapter only produces entry-format lines; it never writes to the DB.
+Goal: convert the 17th-legislature Syceron archive into paroles.statement/1 entries for registry persons, then import them.
+- First show me the structure of one speech (paragraphe: id_acteur, code_grammaire, roledebat, stime, texte) from the fixture
+  and the rule you propose for "one statement" (consecutive paragraphs of one speaker on one agenda point). Wait for my OK.
+- adapters/sources/an_syceron.py: stream the zip, parse with defusedxml (justify the dependency), skip interruptions,
+  stage directions and the chair's procedural speech; map id_acteur to person.an_actor_ref; date = sitting day (precision day);
+  start_ms from stime; provenance adapter=an-syceron, source_record_id = id_syceron of the first paragraph.
+- cli: `paroles adapt an --zip PATH --out data/seed/an-17.jsonl` with a report; resumable download command optional.
+Tests: fixtures of 2 trimmed sittings with expected statements per person; no interruption text in any statement; every line validates.
 ```
 
 ### S06 · Segmentation en passages et contexte
 
 - **Objectif** : découper toutes les `Statement` en `Passage` recherchables, avec un contexte reconstituable.
-- **Prérequis** : S03 à S05.
-- **Tâches** : segmenteur de phrases FR (spaCy `fr_core_news_sm` ou pysbd ⚠️ à comparer sur 50 exemples) ; regroupement en passages de 60 à 180 mots, sans couper les phrases ; chaînage précédent/suivant ; dénormalisation de `person_id` et `spoken_at` ; correspondance caractère → milliseconde pour l'audio (via les horodatages des mots) ; endpoint `GET /v1/statements/{id}` avec le contexte.
-- **Critères d'acceptation** : couverture de 100 % du texte de chaque `Statement` (propriété : la concaténation des passages redonne le texte) ; aucun passage de plus de 250 mots ; pour l'audio, `start_ms` de chaque passage à ±1 s du premier mot.
-- **Tests** : propriétés (hypothesis) sur des textes générés ; fixtures audio.
+- **Prérequis** : S04 (jeu de départ importé).
+- **Tâches** : segmenteur de phrases FR (spaCy `fr_core_news_sm` ou pysbd ⚠️ à comparer sur 50 exemples) ; regroupement en passages de 60 à 180 mots, sans couper les phrases ; chaînage précédent/suivant ; dénormalisation de `person_id` et `spoken_at` ; chaque passage reprend le `start_ms` de sa prise de parole (la correspondance caractère → milliseconde au mot près attend les horodatages au mot de l'audio, S05, reporté) ; endpoint `GET /v1/statements/{id}` avec le contexte (prises de parole voisines de la même source).
+- **Critères d'acceptation** : couverture de 100 % du texte de chaque `Statement` (propriété : la concaténation des passages redonne le texte) ; aucun passage de plus de 250 mots.
+- **Tests** : propriétés (hypothesis) sur des textes générés ; extraits du jeu de départ.
 - **Durée** : 6 h.
 
 **Prompt Claude Code :**
@@ -232,8 +208,9 @@ Read CLAUDE.md and docs/03-architecture.md §3.3.3.
 Goal: deterministic segmentation of Statements into Passages (60–180 words, sentence-aligned, no overlap, prev/next links).
 - Compare spaCy fr_core_news_sm sentencizer vs pysbd on tests/fixtures/sentences_fr.txt (50 tricky sentences I provide:
   abbreviations like "M.", "art. 49.3", quotes, ellipses). Pick one, record the comparison in an ADR via /adr.
-- Pure function in domain or pipelines (no DB) + pipeline step + task. For audio statements, map passage char offsets to ms using word timestamps.
-- GET /v1/statements/{id}: statement, passages, previous/next context (N=2 passages), the last interviewer turn before it, source, archives.
+- Pure function in domain or pipelines (no DB) + pipeline step + task. Passages keep their statement's start_ms
+  (word-level ms mapping waits for the audio pipeline, S05, postponed by ADR-0011).
+- GET /v1/statements/{id}: statement, passages, previous/next context (N=2 passages, neighbouring statements of the same source), source, archives.
 Property tests: concat(passages) == statement.text (normalized whitespace); max length; offsets monotonic.
 ```
 
@@ -515,6 +492,84 @@ how to contribute (V2 roadmap), licenses. Keep claims strictly supported by resu
 
 ---
 
+## Sources (après le MVP, ADR-0011)
+
+Chaque nouvelle source est un **adaptateur** qui produit des entrées au format `paroles.statement/1` (`docs/11-format-entree.md`) ; aucune n'écrit directement en base.
+
+### S05 · Pipeline audio : récupération locale, Voxtral, attribution des locuteurs, validation
+
+> **Reporté (ADR-0011).** Le numéro est gardé. Les prises de parole validées entreront par le format `paroles.statement/1` (méthode d'attribution `manual` après validation).
+
+
+- **Objectif** : transcrire ~150 épisodes et obtenir des `Statement` attribués **et validés par un humain**.
+- **Prérequis** : S01, S02 ; clé API Mistral ; choix des 2 ou 3 émissions (**podcasts de préférence**) dans `publishers.yaml`.
+- **Tâches** : port `Transcriber` et adaptateur Voxtral (diarisation, horodatage au mot, découpage si > 3 h) ; adaptateur factice pour les tests ; CLI locale `paroles media fetch --feed <rss> --since …` (+ `--youtube <url>` via yt-dlp, **en local seulement**) qui transcrit puis envoie à `POST /admin/transcripts` ; suppression de l'audio ; tâche `attribute_speakers` (indices LLM + métadonnées ; empreinte vocale en option derrière un drapeau) ; page d'administration minimale (FastAPI + HTMX, ou une page Next.js protégée) pour valider ; `materialize_statements` après validation.
+- **Fichiers** : `ports/transcriber.py`, `adapters/ml/voxtral.py`, `adapters/sources/rss_podcast.py`, `cli/media.py`, `application/speaker_attribution.py`, `api/routes/admin_transcripts.py`.
+- **Critères d'acceptation** :
+  - Un épisode de test passe de bout en bout : audio → transcription stockée (`raw` conservé) → attributions proposées → validées → `Statement` avec `start_ms` et `end_ms`.
+  - Aucun `Statement` n'est publié tant qu'une attribution n'est pas `validated`.
+  - Le lien source généré ouvre le média au bon horodatage (±2 s).
+  - Le coût est journalisé par épisode (minutes × tarif) dans `ingestion_run.stats`.
+- **Tests** : contrat `Transcriber` (adaptateurs factice et Voxtral sur cassette) ; attribution sur une transcription enregistrée ; règle « pas de publication sans validation ».
+- **Risques** : chevauchements dans les débats ; blocage YouTube (d'où l'exécution locale) ; coût ASR → `--max-minutes` et confirmation interactive.
+- **Durée** : 14 h.
+
+**Prompt Claude Code :**
+```
+Read CLAUDE.md, docs/02-tech-study.md §2.1 and docs/03-architecture.md §3.3.2.
+Goal: audio pipeline producing human-validated, speaker-attributed Statements. The server must NEVER download from YouTube.
+1) ports/transcriber.py: Transcriber protocol -> Transcript(segments with speaker_label, start_ms, end_ms, words[]).
+   adapters/ml/voxtral.py (Mistral API, diarization + word timestamps; split files > 3h; record engine/version/raw JSON)
+   and adapters/ml/fake_transcriber.py. Contract test suite both must pass (Voxtral via recorded cassette).
+2) cli/media.py: `paroles media fetch --feed URL --since DATE [--max-minutes N] [--youtube URL]` runs on my LOCAL machine:
+   downloads audio to a temp dir (feed enclosure; yt-dlp only for --youtube), transcribes, POSTs to /admin/transcripts
+   with source metadata, deletes audio. Ask for confirmation showing estimated cost before transcribing.
+3) application/speaker_attribution.py: propose SpeakerAttribution per speaker label using (a) LLM text cues with structured output
+   returning evidence spans that MUST exist verbatim in the transcript (reject otherwise), (b) episode guest metadata.
+   Voiceprint matching behind a feature flag only (stub interface, not implemented now).
+4) Admin UI (protected, minimal): list transcripts, show each speaker's 3 longest segments + proposed person + evidence,
+   buttons validate / change person / mark interviewer / unknown. On validation -> materialize Statements (+ ContextTurns for others).
+Rule to test: no Statement from a transcript is public until all its subject speakers are validated.
+```
+
+### S31 · Importeur vie-publique.fr (avec segmentation en tours de parole)
+
+> **Reporté (ADR-0011).** Le fichier `vp_discours.json` de la DILA ne contient que des métadonnées ; les textes ne sont que sur le site, qui bloque les clients automatisés. Préalable : un accès aux textes accordé par la DILA. L'importeur sera un adaptateur qui produit des entrées au format `paroles.statement/1`, sans écrire directement en base.
+
+
+- **Objectif** : importer les discours des 30 personnalités depuis 2017, avec **uniquement leurs propres mots** comme `Statement`.
+- **Prérequis** : S02. Lire la spécification DILA (`Specifications-datagouv-referentiel-discours_V1_*.pdf`) et inspecter 20 entrées réelles (déclarations, entretiens, conférences de presse).
+- **Tâches** : téléchargement de `vp_discours.json` (ETag, checksum) ; modèle Pydantic d'une entrée ; **correspondance des intervenants** (champ d'intervenants ⚠️ ou titre « Déclaration de M. X… »), puis résolution vers `person` par alias ; **segmentation des entretiens en tours** (heuristiques sur les marqueurs de question des journalistes, noms en capitales, « Q - » ⚠️ à confirmer sur les données) ; création `Contribution(bot)` → vérifications → `Source` + `Statement` + `ContextTurn` ; rapport d'import (compteurs, cas non résolus en CSV pour revue).
+- **Fichiers** : `adapters/sources/vie_publique.py`, `pipelines/ingest_text.py`, `domain/turns.py`, `cli/ingest.py`, `tests/fixtures/vie_publique/*.json`.
+- **Critères d'acceptation** :
+  - Sur 30 entrées de test annotées à la main (fixtures), la segmentation des tours atteint **≥ 95 %** de tours correctement attribués (personne ou intervieweur).
+  - **0** question de journaliste stockée comme `Statement` sur les fixtures.
+  - Un réimport ne crée aucun doublon ; une entrée modifiée à la source crée une révision.
+  - Le rapport liste les discours à plusieurs intervenants non résolus.
+- **Tests** : parseur (unitaire, paramétré par fixture), idempotence (intégration), propriété : la concaténation des tours égale le texte source normalisé (aucune perte de texte).
+- **Risques** : **le plus gros risque de qualité de données du MVP**. Format des entretiens hétérogène → règles plus file « à revoir » ; ne jamais deviner.
+- **Durée** : 10 h.
+
+**Prompt Claude Code :**
+```
+Read CLAUDE.md (non-negotiable principles!), docs/03-architecture.md §3.3.1.
+Goal: import vie-publique.fr public speeches for in-scope persons since 2017, storing ONLY the person's own words as Statements.
+Step 1 (do this before coding the parser): download a sample of the DILA JSON (or use tests/fixtures/vie_publique/ if I already put files there),
+print the schema, and show me 5 interview-type entries so we agree on turn-segmentation heuristics. STOP and wait for my confirmation.
+Step 2: implement
+- adapters/sources/vie_publique.py: download with ETag/If-Modified-Since, sha256, Pydantic model of an entry.
+- domain/turns.py: pure function segment_turns(text, speakers) -> list[Turn(speaker_raw, role, text, char_start, char_end)].
+  Never guess: ambiguous segments get role=unknown and are excluded from Statements but kept as context.
+- pipelines/ingest_text.py: for each entry, create a bot Contribution -> run checks (schema_valid, duplicate, publisher_allowlist)
+  -> Source(kind=speech_text, license='etalab-2.0') + Statements (person's turns only, verification_level=official) + ContextTurns.
+- CLI: `paroles ingest vie-publique --since 2017-01-01 [--limit N] [--dry-run]` producing a report (counts + unresolved CSV).
+Tests: parametrized fixtures with hand-labeled expected turns (I will label ~30; create the fixture format and 5 examples),
+property test: concatenation of turns == normalized source text; idempotency integration test.
+Acceptance: >=95% correct turns on fixtures, zero interviewer questions stored as Statement.
+```
+
+---
+
 ## V2 : couche communautaire (contribution + vérification automatique qui étiquette)
 
 > Politique de publication : ADR-0009 et `03-architecture.md` §3.7. La vérification **étiquette** (auto_verified, quote_found_unrated_source, unverifiable) et **ne bloque que les contradictions**. Ajouter à S20 : `POST /v1/persons` (ajout par QID Wikidata, statut `proposed` sans QID), profil public `GET /v1/users/{handle}`, interrupteur « Inclure les contributions non vérifiées » dans la recherche (S24).
@@ -653,10 +708,11 @@ Goal: bridging-based validation of contributions.
 
 ## Suivi
 
-- [x] S00 · [x] S01 · [x] S02 · [ ] S03 · [ ] S04 · [ ] S05 · [ ] S06
+- [x] S00 · [x] S01 · [x] S02 · [ ] S03 · [ ] S04 · [ ] S06
 - [ ] S07 · [ ] S08 · [ ] S09 · [ ] S10 · [ ] S11
 - [ ] S12 · [ ] S13 · [ ] S14
 - [ ] S15 · [ ] S16 · [ ] S17 · [ ] S18 → **Démo MVP**
 - [ ] S19 … S25 → **V2**
 - [ ] S26 … S29 → **V3**
 - [ ] S30 → **international**
+- [ ] S05 · [ ] S31 → **sources après le MVP** (ADR-0011)

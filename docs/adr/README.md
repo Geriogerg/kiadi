@@ -12,3 +12,4 @@
 | 0008 | [Licences : AGPL-3.0 (code), ODbL 1.0 + DbCL (base), CC BY-SA 4.0 (docs, annotations)](0008-licences.md) | proposed | 2026-11-25 |
 | 0009 | [Deux couches de données (collectées et communautaires) et politique de publication](0009-deux-couches-de-donnees.md) | accepted | 2026-11-26 |
 | 0010 | [Résultat avec synthèse et conclusion chiffrée ; neutralité reportée ; TDD](0010-resultat-avec-synthese-et-conclusion.md) | accepted | 2026-12-02 |
+| 0011 | [Format d'entrée unique des données, jeu de départ Assemblée nationale, import réservé au mainteneur](0011-format-entree-unique-jeu-assemblee.md) | proposed | 2026-12-02 |

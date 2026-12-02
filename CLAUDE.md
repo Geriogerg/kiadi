@@ -69,6 +69,8 @@ Later: data/registry/topics.yaml (S14), evals/{datasets,annotation,configs,resul
 Makefile   docker-compose.yml (db by default; api/worker under profile "full")   backend/Dockerfile
 ```
 Details: `docs/03-architecture.md` (data model §3.4, API §3.5), `docs/04-quality.md`.
+Data entry contract: `docs/11-format-entree.md` (format `paroles.statement/1`, ADR-0011). Every statement enters as one
+entry of this format through `paroles import`; a source is an adapter that produces entries, never a writer to the database.
 
 ## Commands
 
@@ -83,7 +85,7 @@ Details: `docs/03-architecture.md` (data model §3.4, API §3.5), `docs/04-quali
 | API client | `make gen-api` (export OpenAPI → regenerate `frontend/src/lib/api`) |
 | Eval | `uv run paroles eval smoke --cassettes` · `uv run paroles eval stance --config evals/configs/<x>.yaml --split dev` |
 | Registry | `cd backend && uv run paroles registry validate` (checks `data/registry/*.yaml`) · `uv run paroles registry sync [--dry-run] [--refresh]` (persons.yaml + Wikidata → database; needs `make migrate` and `make seed`) |
-| Ingest | `uv run paroles ingest vie-publique --since 2017-01-01 --limit 100 --dry-run` |
+| Import (from S03/S04) | `uv run paroles adapt an --zip PATH --out data/seed/an-17.jsonl` (source → entry format) · `uv run paroles import FILE --as bot:an [--dry-run]` (maintainer only) · `uv run paroles export --out FILE` |
 
 ## Code conventions
 
@@ -122,7 +124,11 @@ Details: `docs/03-architecture.md` (data model §3.4, API §3.5), `docs/04-quali
 - Do not modify `evals/datasets/*/test.jsonl` (locked) or tune prompts/thresholds on the test split.
 - Do not download media from YouTube on the server, nor store audio/video files (temp only, deleted after transcription).
 - Do not store full press articles publicly; only the person's direct quote + link (+ private snapshot in V2).
-- Do not bypass the Contribution pipeline to insert statements (bulk imports are bot contributions).
+- Do not bypass the Contribution pipeline to insert statements (bulk imports are bot contributions), nor write statements
+  from anything but a validated `paroles.statement/1` entry. An entry never sets `verification_level`, `layer` or `visibility`.
+- Do not put invented words of a real person anywhere (fixtures, examples, demos): synthetic text uses fictional persons.
+- Do not open bulk import to the public before V2, nor deploy a public site before the legal checklist is done
+  (`docs/08-legal-checklist.md`; a password-protected staging only, ADR-0011).
 - Do not attribute a statement to a person from an unchecked name (`search_aliases`), nor show a day or a month that
   the source did not state.
 - Do not let the LLM write the conclusion or quote anything that is not verbatim in a displayed passage.
