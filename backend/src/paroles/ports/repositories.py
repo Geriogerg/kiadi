@@ -17,6 +17,7 @@ from paroles.domain.entities import (
     Person,
     Publisher,
     Source,
+    SpeakerAttribution,
     Statement,
 )
 from paroles.domain.enums import SourceKind
@@ -26,6 +27,7 @@ from paroles.domain.ids import (
     PersonId,
     PublisherId,
     SourceId,
+    SpeakerAttributionId,
     StatementId,
     UserId,
 )
@@ -101,6 +103,18 @@ class StatementRepository(Protocol):
         ...
 
 
+class SpeakerAttributionRepository(Protocol):
+    async def get(self, attribution_id: SpeakerAttributionId) -> SpeakerAttribution | None: ...
+    async def add(
+        self, attribution: SpeakerAttribution, context: ChangeContext
+    ) -> SpeakerAttribution: ...
+    async def update(
+        self, attribution: SpeakerAttribution, context: ChangeContext
+    ) -> SpeakerAttribution:
+        """Store the new state (a validation, a correction); writes a revision only on change."""
+        ...
+
+
 class ContributionRepository(Protocol):
     async def get(self, contribution_id: ContributionId) -> Contribution | None: ...
     async def add(self, contribution: Contribution) -> Contribution: ...
@@ -134,6 +148,7 @@ class UnitOfWork(Protocol):
     publishers: PublisherRepository
     sources: SourceRepository
     statements: StatementRepository
+    speaker_attributions: SpeakerAttributionRepository
     contributions: ContributionRepository
     users: UserRepository
     audit: AuditLog

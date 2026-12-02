@@ -12,6 +12,7 @@ from paroles.adapters.db.repositories import (
     SqlPersonRepository,
     SqlPublisherRepository,
     SqlSourceRepository,
+    SqlSpeakerAttributionRepository,
     SqlStatementRepository,
     SqlUserRepository,
 )
@@ -21,6 +22,7 @@ from paroles.ports.repositories import (
     PersonRepository,
     PublisherRepository,
     SourceRepository,
+    SpeakerAttributionRepository,
     StatementRepository,
     UserRepository,
 )
@@ -33,6 +35,7 @@ class SqlUnitOfWork:
     publishers: PublisherRepository
     sources: SourceRepository
     statements: StatementRepository
+    speaker_attributions: SpeakerAttributionRepository
     contributions: ContributionRepository
     users: UserRepository
     audit: AuditLog
@@ -50,6 +53,7 @@ class SqlUnitOfWork:
         self.publishers = SqlPublisherRepository(session)
         self.sources = SqlSourceRepository(session)
         self.statements = SqlStatementRepository(session)
+        self.speaker_attributions = SqlSpeakerAttributionRepository(session)
         self.contributions = SqlContributionRepository(session)
         self.users = SqlUserRepository(session)
         self.audit = SqlAuditLog(session)

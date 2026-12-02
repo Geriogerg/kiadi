@@ -24,6 +24,7 @@ from paroles.adapters.db.models import (
     PersonRow,
     PublisherRow,
     SourceRow,
+    SpeakerAttributionRow,
     StatementRow,
 )
 from paroles.adapters.db.revisions import next_revision_number, record_revision, snapshot
@@ -33,6 +34,7 @@ from paroles.domain.entities import (
     Person,
     Publisher,
     Source,
+    SpeakerAttribution,
     Statement,
 )
 from paroles.domain.enums import SourceKind, VerificationLevel, Visibility
@@ -42,6 +44,7 @@ from paroles.domain.ids import (
     PersonId,
     PublisherId,
     SourceId,
+    SpeakerAttributionId,
     StatementId,
     UserId,
 )
@@ -287,6 +290,32 @@ class SqlStatementRepository(_VersionedRepository[Statement, StatementRow]):
             .values(spoken_at=stored.spoken_at)
         )
         return stored
+
+
+class SqlSpeakerAttributionRepository(
+    _VersionedRepository[SpeakerAttribution, SpeakerAttributionRow]
+):
+    def __init__(self, session: AsyncSession) -> None:
+        super().__init__(
+            session,
+            entity_type="speaker_attribution",
+            row_cls=SpeakerAttributionRow,
+            to_domain=mappers.speaker_attribution_to_domain,
+            to_row=mappers.speaker_attribution_to_row,
+        )
+
+    async def get(self, attribution_id: SpeakerAttributionId) -> SpeakerAttribution | None:
+        return await self._get(attribution_id)
+
+    async def add(
+        self, attribution: SpeakerAttribution, context: ChangeContext
+    ) -> SpeakerAttribution:
+        return await self._add(attribution, attribution.id, context)
+
+    async def update(
+        self, attribution: SpeakerAttribution, context: ChangeContext
+    ) -> SpeakerAttribution:
+        return await self._update(attribution, attribution.id, context)
 
 
 class SqlContributionRepository:

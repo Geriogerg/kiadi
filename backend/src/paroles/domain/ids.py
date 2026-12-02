@@ -18,6 +18,8 @@ PassageId = NewType("PassageId", UUID)
 ContributionId = NewType("ContributionId", UUID)
 VerificationCheckId = NewType("VerificationCheckId", UUID)
 UserId = NewType("UserId", UUID)
+TranscriptId = NewType("TranscriptId", UUID)
+SpeakerAttributionId = NewType("SpeakerAttributionId", UUID)
 
 _MAX_TIMESTAMP_MS = (1 << 48) - 1
 _VERSION_7 = 0x7

@@ -16,6 +16,8 @@ from uuid import UUID
 from paroles.domain.contribution import CheckOutcome, ContributionEvent, transition
 from paroles.domain.dates import format_partial_date, truncate
 from paroles.domain.enums import (
+    AttributionMethod,
+    AttributionStatus,
     CheckKind,
     CheckResult,
     ContributionKind,
@@ -27,6 +29,7 @@ from paroles.domain.enums import (
     PersonStatus,
     PublisherKind,
     SourceKind,
+    SpeakerRole,
     TrustTier,
     UserKind,
     VerificationLevel,
@@ -39,7 +42,9 @@ from paroles.domain.ids import (
     PersonId,
     PublisherId,
     SourceId,
+    SpeakerAttributionId,
     StatementId,
+    TranscriptId,
     UserId,
     VerificationCheckId,
 )
@@ -61,6 +66,8 @@ _KINDS_WITH_TARGET = frozenset(
         ContributionKind.ADD_CONTEXT,
     }
 )
+# Attributions made by a person or read from the source's metadata involve no model.
+_METHODS_WITHOUT_ENGINE = frozenset({AttributionMethod.MANUAL, AttributionMethod.METADATA})
 
 
 def _require(condition: object, message: str) -> None:
@@ -354,6 +361,42 @@ class Passage:
     def in_default_search(self) -> bool:
         """Unverifiable content is searchable only when the user opts in (ADR-0009)."""
         return self.is_searchable and self.verification_level is not VerificationLevel.UNVERIFIABLE
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SpeakerAttribution:
+    """Who a speaker label of a transcript is. Versioned: a change keeps its author and reason."""
+
+    id: SpeakerAttributionId
+    transcript_id: TranscriptId
+    speaker_label: str
+    role: SpeakerRole
+    method: AttributionMethod
+    person_id: PersonId | None = None
+    engine: str | None = None
+    engine_version: str | None = None
+    prompt_version: str | None = None
+    confidence: float | None = None
+    evidence: Mapping[str, object] = field(default_factory=dict)
+    status: AttributionStatus = AttributionStatus.PROPOSED
+    validated_by: UserId | None = None
+    validated_at: datetime | None = None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "evidence", MappingProxyType(dict(self.evidence)))
+        _require_text(self.speaker_label, "speaker_label")
+        _require(
+            self.method in _METHODS_WITHOUT_ENGINE
+            or bool((self.engine or "").strip() and (self.engine_version or "").strip()),
+            f"a {self.method.value} attribution names its engine and engine_version",
+        )
+        _require_ratio(self.confidence, "confidence")
+        _require_aware(self.validated_at, "validated_at")
+        _require(
+            self.status is not AttributionStatus.VALIDATED
+            or (self.validated_by is not None and self.validated_at is not None),
+            "a validated attribution names who validated it, and when",
+        )
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

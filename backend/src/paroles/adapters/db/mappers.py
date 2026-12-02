@@ -14,6 +14,7 @@ from paroles.adapters.db.models import (
     PersonRow,
     PublisherRow,
     SourceRow,
+    SpeakerAttributionRow,
     StatementRow,
     VerificationCheckRow,
 )
@@ -25,6 +26,7 @@ from paroles.domain.entities import (
     PersonAffiliation,
     Publisher,
     Source,
+    SpeakerAttribution,
     Statement,
     VerificationCheck,
 )
@@ -34,7 +36,9 @@ from paroles.domain.ids import (
     PersonId,
     PublisherId,
     SourceId,
+    SpeakerAttributionId,
     StatementId,
+    TranscriptId,
     UserId,
     VerificationCheckId,
 )
@@ -253,6 +257,44 @@ def passage_to_row(passage: Passage) -> PassageRow:
         prev_passage_id=passage.prev_passage_id,
         next_passage_id=passage.next_passage_id,
         spoken_at=passage.spoken_at,
+    )
+
+
+def speaker_attribution_to_domain(row: SpeakerAttributionRow) -> SpeakerAttribution:
+    return SpeakerAttribution(
+        id=SpeakerAttributionId(row.id),
+        transcript_id=TranscriptId(row.transcript_id),
+        speaker_label=row.speaker_label,
+        role=row.role,
+        method=row.method,
+        person_id=None if row.person_id is None else PersonId(row.person_id),
+        engine=row.engine,
+        engine_version=row.engine_version,
+        prompt_version=row.prompt_version,
+        confidence=row.confidence,
+        evidence=row.evidence,
+        status=row.status,
+        validated_by=None if row.validated_by is None else UserId(row.validated_by),
+        validated_at=row.validated_at,
+    )
+
+
+def speaker_attribution_to_row(attribution: SpeakerAttribution) -> SpeakerAttributionRow:
+    return SpeakerAttributionRow(
+        id=attribution.id,
+        transcript_id=attribution.transcript_id,
+        speaker_label=attribution.speaker_label,
+        role=attribution.role,
+        method=attribution.method,
+        person_id=attribution.person_id,
+        engine=attribution.engine,
+        engine_version=attribution.engine_version,
+        prompt_version=attribution.prompt_version,
+        confidence=attribution.confidence,
+        evidence=dict(attribution.evidence),
+        status=attribution.status,
+        validated_by=attribution.validated_by,
+        validated_at=attribution.validated_at,
     )
 
 

@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from paroles.adapters.db.models import AuditEventRow, PassageRow, RevisionRow
+from paroles.adapters.db.models import AuditEventRow, PassageRow, RevisionRow, TranscriptRow
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.application.seed import BOT_HANDLES, seed_bot_users
 from paroles.domain.entities import (
@@ -17,9 +17,12 @@ from paroles.domain.entities import (
     Person,
     Publisher,
     Source,
+    SpeakerAttribution,
     Statement,
 )
 from paroles.domain.enums import (
+    AttributionMethod,
+    AttributionStatus,
     ContributionKind,
     ContributionStatus,
     DataLayer,
@@ -27,13 +30,14 @@ from paroles.domain.enums import (
     PersonKind,
     PublisherKind,
     SourceKind,
+    SpeakerRole,
     TrustTier,
     UserKind,
     VerificationLevel,
     Visibility,
 )
 from paroles.domain.errors import ChangeContextError, ConflictError, NotFoundError
-from paroles.domain.ids import uuid7
+from paroles.domain.ids import TranscriptId, uuid7
 from paroles.ports.repositories import ChangeContext
 
 pytestmark = pytest.mark.integration
@@ -324,6 +328,87 @@ async def test_statement_date_change_reaches_its_passages(
     assert passage.spoken_at == later
     assert passage.visibility is Visibility.HIDDEN_MODERATED
     assert passage.is_searchable is False
+
+
+async def _stored_transcript(
+    uow: SqlUnitOfWork, session_factory: async_sessionmaker[AsyncSession], author: AppUser
+) -> TranscriptId:
+    source = a_source(kind=SourceKind.AUDIO, external_id=str(uuid7()))
+    async with uow:
+        await uow.sources.add(source, ChangeContext(author_id=author.id, reason="podcast feed"))
+        await uow.commit()
+    transcript_id = TranscriptId(uuid7())
+    async with session_factory() as session, session.begin():
+        session.add(
+            TranscriptRow(
+                id=transcript_id,
+                source_id=source.id,
+                engine="asr-exemple",
+                engine_version="1",
+                raw={},
+            )
+        )
+    return transcript_id
+
+
+def a_proposal(transcript_id: TranscriptId, **overrides: Any) -> SpeakerAttribution:
+    values: dict[str, Any] = {
+        "id": uuid7(),
+        "transcript_id": transcript_id,
+        "speaker_label": "SPEAKER_01",
+        "role": SpeakerRole.SUBJECT,
+        "method": AttributionMethod.TEXT_CUES,
+        "engine": "llm-exemple",
+        "engine_version": "2026-11",
+        "prompt_version": "attribution_v1",
+        "confidence": 0.7,
+        "evidence": {"cue": "présentation par l'animateur"},
+    }
+    return SpeakerAttribution(**(values | overrides))
+
+
+async def test_speaker_attribution_is_versioned(
+    uow: SqlUnitOfWork, session_factory: async_sessionmaker[AsyncSession], author: AppUser
+) -> None:
+    transcript_id = await _stored_transcript(uow, session_factory, author)
+    person = a_person()
+    async with uow:
+        await uow.persons.add(person, ChangeContext(author_id=author.id, reason="registry sync"))
+        proposal = await uow.speaker_attributions.add(
+            a_proposal(transcript_id, person_id=person.id),
+            ChangeContext(author_id=author.id, reason="proposed from text cues"),
+        )
+        await uow.commit()
+    validated = replace(
+        proposal, status=AttributionStatus.VALIDATED, validated_by=author.id, validated_at=NOW
+    )
+    validation = ChangeContext(author_id=author.id, reason="checked by listening at 12:30")
+
+    async with uow:
+        await uow.speaker_attributions.update(validated, validation)
+        await uow.speaker_attributions.update(validated, validation)  # unchanged: no revision
+        await uow.commit()
+
+    async with uow:
+        assert await uow.speaker_attributions.get(proposal.id) == validated
+    revisions = await _revisions(session_factory, proposal.id)
+    assert [r.entity_type for r in revisions] == ["speaker_attribution"] * 2
+    assert [r.data["status"] for r in revisions] == ["proposed", "validated"]
+    assert revisions[1].author_id == author.id
+    assert revisions[1].reason == "checked by listening at 12:30"
+
+
+async def test_speaker_attribution_write_without_change_context_is_refused(
+    uow: SqlUnitOfWork, session_factory: async_sessionmaker[AsyncSession], author: AppUser
+) -> None:
+    transcript_id = await _stored_transcript(uow, session_factory, author)
+
+    async with uow:
+        with pytest.raises(ChangeContextError):
+            await uow.speaker_attributions.add(a_proposal(transcript_id), None)  # type: ignore[arg-type]
+        await uow.commit()
+
+    assert await _count(session_factory, "speaker_attribution") == 0
 
 
 # --- Public reads ----------------------------------------------------------------------------

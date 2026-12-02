@@ -14,10 +14,13 @@ from paroles.domain.entities import (
     PersonAffiliation,
     Publisher,
     Source,
+    SpeakerAttribution,
     Statement,
     VerificationCheck,
 )
 from paroles.domain.enums import (
+    AttributionMethod,
+    AttributionStatus,
     CheckKind,
     CheckResult,
     ContributionKind,
@@ -29,6 +32,7 @@ from paroles.domain.enums import (
     PersonStatus,
     PublisherKind,
     SourceKind,
+    SpeakerRole,
     TrustTier,
     UserKind,
     VerificationLevel,
@@ -561,3 +565,64 @@ def test_person_keeps_its_affiliations_in_one_order() -> None:
     assert one == other
     assert one.affiliations == (manual, undated, first, second, seat)
     assert Person.ordered([second, first]) == (first, second)
+
+
+# --- Speaker attribution ---------------------------------------------------------------------
+
+
+def attribution(**overrides: Any) -> SpeakerAttribution:
+    values: dict[str, Any] = {
+        "id": uuid7(),
+        "transcript_id": uuid7(),
+        "speaker_label": "SPEAKER_01",
+        "person_id": uuid7(),
+        "role": SpeakerRole.SUBJECT,
+        "method": AttributionMethod.TEXT_CUES,
+        "engine": "llm-exemple",
+        "engine_version": "2026-11",
+        "prompt_version": "attribution_v1",
+        "confidence": 0.8,
+        "evidence": {"cue": "présentation par l'animateur"},
+    }
+    return SpeakerAttribution(**(values | overrides))
+
+
+def test_attribution_starts_as_a_proposal_and_freezes_its_evidence() -> None:
+    built = attribution()
+
+    assert built.status is AttributionStatus.PROPOSED
+    with pytest.raises(TypeError):
+        built.evidence["cue"] = "autre"  # type: ignore[index]
+
+
+@pytest.mark.parametrize("method", [AttributionMethod.MANUAL, AttributionMethod.METADATA])
+def test_manual_or_metadata_attribution_needs_no_engine(method: AttributionMethod) -> None:
+    built = attribution(method=method, engine=None, engine_version=None, prompt_version=None)
+
+    assert built.engine is None
+
+
+def test_validated_attribution_names_who_validated_it() -> None:
+    built = attribution(status=AttributionStatus.VALIDATED, validated_by=uuid7(), validated_at=NOW)
+
+    assert built.status is AttributionStatus.VALIDATED
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"speaker_label": " "}, "speaker_label must not be empty"),
+        ({"engine": None}, "names its engine"),
+        ({"method": AttributionMethod.VOICEPRINT, "engine_version": " "}, "names its engine"),
+        ({"confidence": 1.5}, "between 0 and 1"),
+        ({"status": AttributionStatus.VALIDATED}, "names who validated it"),
+        (
+            {"status": AttributionStatus.VALIDATED, "validated_by": uuid7()},
+            "names who validated it",
+        ),
+        ({"validated_at": NAIVE}, "timezone-aware"),
+    ],
+)
+def test_attribution_invariants(overrides: dict[str, Any], message: str) -> None:
+    with pytest.raises(InvariantViolationError, match=message):
+        attribution(**overrides)
