@@ -79,8 +79,9 @@ def validate(
 async def _sync(
     settings: Settings, persons: tuple[RegistryPerson, ...], *, dry_run: bool, refresh: bool
 ) -> SyncReport:
-    # A maintainer command: it connects as the database owner, like the other admin commands.
-    engine = create_engine(settings, privileged=True)
+    # An import like any other: it goes through contributions and revisions, as the
+    # restricted application role.
+    engine = create_engine(settings)
     user_agent = f"paroles/{package_version('paroles')} (+{settings.contact_url})"
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(60.0)) as client:

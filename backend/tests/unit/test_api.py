@@ -26,6 +26,7 @@ def app() -> FastAPI:
         _env_file=None,
         env="test",
         database_url="postgresql+psycopg://user:unused@localhost:1/unused",
+        app_database_url="postgresql+psycopg://paroles_app:unused@localhost:1/unused",
         api_cors_origins=[ORIGIN],
     )
     app = create_app(settings)

@@ -7,9 +7,11 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from paroles.adapters.db.revisions import snapshot
+from paroles.adapters.db.roles import app_role_password
 from paroles.adapters.db.session import create_engine
 from paroles.domain.entities import Contribution, Person, PersonAffiliation
 from paroles.domain.enums import ContributionKind, DataLayer, DatePrecision, PersonKind
+from paroles.domain.errors import ConfigurationError
 from paroles.domain.ids import uuid7
 from paroles.settings import Settings
 
@@ -78,11 +80,37 @@ def test_engine_uses_the_restricted_role_when_configured() -> None:
     assert _user(create_engine(settings, privileged=True)) == "owner"
 
 
-def test_engine_falls_back_to_the_owner_url() -> None:
+def test_engine_never_falls_back_to_the_owner_url() -> None:
     settings = Settings(_env_file=None, database_url=OWNER_URL)
 
-    assert _user(create_engine(settings)) == "owner"
+    with pytest.raises(ConfigurationError, match="PAROLES_APP_DATABASE_URL is not set") as caught:
+        create_engine(settings)
+
+    assert "unused" not in str(caught.value)
+    assert _user(create_engine(settings, privileged=True)) == "owner"
     assert "unused" not in repr(settings)
+
+
+@pytest.mark.parametrize(
+    ("url", "message"),
+    [
+        ("postgresql+psycopg://owner:secret-value@127.0.0.1:1/db", "must connect as the role"),
+        ("postgresql+psycopg://paroles_app@127.0.0.1:1/db", "has no password"),
+        ("not a url secret-value", "is not a database URL"),
+    ],
+)
+def test_app_role_password_refuses_a_wrong_url_without_showing_it(url: str, message: str) -> None:
+    with pytest.raises(ConfigurationError, match=message) as caught:
+        app_role_password(url)
+
+    assert "secret-value" not in str(caught.value)
+    assert caught.value.__cause__ is None
+
+
+def test_app_role_password_reads_an_encoded_password() -> None:
+    url = "postgresql+psycopg://paroles_app:p%40ss%2Fword@127.0.0.1:1/db"
+
+    assert app_role_password(url) == "p@ss/word"
 
 
 def test_snapshot_refuses_a_field_type_it_does_not_know() -> None:

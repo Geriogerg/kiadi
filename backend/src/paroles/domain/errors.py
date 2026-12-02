@@ -27,6 +27,10 @@ class ChangeContextError(DomainError):
     """A versioned entity was written without saying who changes it or why."""
 
 
+class ConfigurationError(DomainError):
+    """A setting is missing or wrong for what was asked. The message never holds a secret."""
+
+
 class NotFoundError(DomainError):
     """The entity to change does not exist."""
 

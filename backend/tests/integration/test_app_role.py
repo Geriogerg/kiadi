@@ -1,14 +1,14 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """The application role can add to the history and the audit log, never rewrite them."""
 
-from collections.abc import Iterator
 from dataclasses import replace
 from datetime import UTC, datetime
 
 import pytest
-from sqlalchemy import Engine, create_engine, make_url, text
-from sqlalchemy.exc import ProgrammingError
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy import Engine, create_engine, text
+from sqlalchemy.exc import OperationalError, ProgrammingError
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from testcontainers.community.postgres import PostgresContainer
 from typer.testing import CliRunner
 
 from paroles.adapters.db.models import Base
@@ -20,19 +20,17 @@ from paroles.domain.enums import DataLayer, PersonKind
 from paroles.domain.ids import uuid7
 from paroles.ports.repositories import ChangeContext
 
+from .conftest import APP_ROLE, as_app_role, create_app_role
+
 pytestmark = pytest.mark.integration
 
-APP_ROLE = "paroles_app"
-APP_PASSWORD = "test-only-not-a-secret"
 NOW = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
 
 
 @pytest.fixture
-def app_engine(engine: Engine, migrated_url: str) -> Iterator[Engine]:
-    """Engine connected as ``paroles_app``, with one user and one revision already stored."""
+def app_engine(engine: Engine) -> Engine:
+    """The engine of the application role, with one user and one revision already stored."""
     with engine.begin() as connection:
-        # An operator enables the role once; the migration creates it without login.
-        connection.execute(text(f"ALTER ROLE {APP_ROLE} LOGIN PASSWORD '{APP_PASSWORD}'"))
         user_id = connection.execute(
             text("INSERT INTO app_user (kind, handle) VALUES ('human', 'exemple_42') RETURNING id")
         ).scalar_one()
@@ -44,10 +42,7 @@ def app_engine(engine: Engine, migrated_url: str) -> Iterator[Engine]:
             {"author": user_id},
         )
         connection.execute(text("INSERT INTO audit_event (action) VALUES ('test.event')"))
-    app_url = make_url(migrated_url).set(username=APP_ROLE, password=APP_PASSWORD)
-    app_engine = create_engine(app_url)
-    yield app_engine
-    app_engine.dispose()
+    return engine
 
 
 @pytest.mark.parametrize(
@@ -128,6 +123,7 @@ def test_app_role_has_privileges_on_every_table(engine: Engine) -> None:
 def test_cli_seed_is_idempotent(
     engine: Engine, migrated_url: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # The seed is one of the few commands that run as the owner: it needs no application URL.
     monkeypatch.setenv("PAROLES_DATABASE_URL", migrated_url)
     monkeypatch.delenv("PAROLES_APP_DATABASE_URL", raising=False)
     runner = CliRunner()
@@ -144,9 +140,88 @@ def test_cli_seed_is_idempotent(
         assert list(handles) == sorted(BOT_HANDLES)
 
 
-def test_fixture_really_connects_as_the_application_role(app_engine: Engine) -> None:
-    with app_engine.connect() as connection:
+def test_fixtures_really_connect_as_the_application_role(
+    engine: Engine, owner_engine: Engine, postgres_server: PostgresContainer
+) -> None:
+    with engine.connect() as connection:
         assert connection.execute(text("SELECT current_user")).scalar_one() == APP_ROLE
+    with owner_engine.connect() as connection:
+        assert (
+            connection.execute(text("SELECT current_user")).scalar_one() == postgres_server.username
+        )
+
+
+async def test_sessions_really_connect_as_the_application_role(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    async with session_factory() as session:
+        assert await session.scalar(text("SELECT current_user")) == APP_ROLE
+
+
+def test_application_role_has_no_elevated_attribute(engine: Engine) -> None:
+    with engine.connect() as connection:
+        attributes = connection.execute(
+            text(
+                "SELECT rolsuper, rolcreaterole, rolcreatedb, rolbypassrls, rolreplication "
+                "FROM pg_roles WHERE rolname = current_user"
+            )
+        ).one()
+
+    assert tuple(attributes) == (False, False, False, False, False)
+
+
+def test_cli_enables_the_application_role_with_the_configured_password(
+    migrated_url: str, postgres_server: PostgresContainer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    other_password = "another-test-only-password"
+    other_url = as_app_role(migrated_url, other_password)
+    monkeypatch.setenv("PAROLES_DATABASE_URL", migrated_url)
+    monkeypatch.setenv("PAROLES_APP_DATABASE_URL", other_url)
+    try:
+        result = CliRunner().invoke(cli, ["admin", "enable-app-role"])
+        again = CliRunner().invoke(cli, ["admin", "enable-app-role"])
+
+        assert result.exit_code == 0, result.output
+        assert again.exit_code == 0, again.output
+        assert other_password not in result.output
+        engine = create_engine(other_url)
+        try:
+            with engine.connect() as connection:
+                assert connection.execute(text("SELECT current_user")).scalar_one() == APP_ROLE
+        finally:
+            engine.dispose()
+        # The former password no longer opens a session.
+        former = create_engine(as_app_role(migrated_url))
+        try:
+            with pytest.raises(OperationalError), former.connect():
+                pass
+        finally:
+            former.dispose()
+    finally:
+        create_app_role(postgres_server)  # the role is shared by the whole test session
+
+
+@pytest.mark.parametrize(
+    ("app_url", "message"),
+    [
+        (None, "PAROLES_APP_DATABASE_URL is not set"),
+        ("postgresql+psycopg://owner:x@127.0.0.1:1/db", "must connect as the role paroles_app"),
+        ("postgresql+psycopg://paroles_app@127.0.0.1:1/db", "has no password"),
+    ],
+)
+def test_cli_refuses_to_enable_the_role_from_a_wrong_setting(
+    migrated_url: str, monkeypatch: pytest.MonkeyPatch, app_url: str | None, message: str
+) -> None:
+    monkeypatch.setenv("PAROLES_DATABASE_URL", migrated_url)
+    if app_url is None:
+        monkeypatch.delenv("PAROLES_APP_DATABASE_URL", raising=False)
+    else:
+        monkeypatch.setenv("PAROLES_APP_DATABASE_URL", app_url)
+
+    result = CliRunner().invoke(cli, ["admin", "enable-app-role"])
+
+    assert result.exit_code == 1
+    assert message in result.output
 
 
 def test_app_role_privileges_are_exactly_the_intended_ones(engine: Engine) -> None:
@@ -175,37 +250,33 @@ def test_app_role_privileges_are_exactly_the_intended_ones(engine: Engine) -> No
 
 
 async def test_repositories_work_as_the_application_role(
-    app_engine: Engine, engine: Engine
+    session_factory: async_sessionmaker[AsyncSession], engine: Engine
 ) -> None:
     """The real write paths (row lock, revision, audit, seed) need no more than the role has."""
-    async_engine = create_async_engine(app_engine.url)
-    factory = async_sessionmaker(async_engine, expire_on_commit=False)
-    try:
-        assert await seed_bot_users(SqlUnitOfWork(factory), now=lambda: NOW) == list(BOT_HANDLES)
-        async with SqlUnitOfWork(factory) as uow:
-            bot = await uow.users.get_by_handle("bot:an")
-            assert bot is not None
-            context = ChangeContext(author_id=bot.id, reason="registry sync")
-            person = Person(
-                id=uuid7(),
-                display_name="Personne Exemple",
-                kind=PersonKind.POLITICIAN,
-                layer=DataLayer.CURATED,
-                wikidata_qid="Q7654321",
-                affiliations=(PersonAffiliation(org_label="Parti Exemple", role="member"),),
-            )
-            await uow.persons.add(person, context)
-            # Replacing the affiliations deletes rows of person_affiliation (migration 0004).
-            renamed = replace(
-                person,
-                display_name="Personne Renommée",
-                affiliations=(PersonAffiliation(org_label="Autre Parti", role="member"),),
-            )
-            await uow.persons.update(renamed, context)
-            await uow.audit.record("person.renamed", actor_id=bot.id, target_id=person.id)
-            await uow.commit()
-    finally:
-        await async_engine.dispose()
+    factory = session_factory
+    assert await seed_bot_users(SqlUnitOfWork(factory), now=lambda: NOW) == list(BOT_HANDLES)
+    async with SqlUnitOfWork(factory) as uow:
+        bot = await uow.users.get_by_handle("bot:an")
+        assert bot is not None
+        context = ChangeContext(author_id=bot.id, reason="registry sync")
+        person = Person(
+            id=uuid7(),
+            display_name="Personne Exemple",
+            kind=PersonKind.POLITICIAN,
+            layer=DataLayer.CURATED,
+            wikidata_qid="Q7654321",
+            affiliations=(PersonAffiliation(org_label="Parti Exemple", role="member"),),
+        )
+        await uow.persons.add(person, context)
+        # Replacing the affiliations deletes rows of person_affiliation (migration 0004).
+        renamed = replace(
+            person,
+            display_name="Personne Renommée",
+            affiliations=(PersonAffiliation(org_label="Autre Parti", role="member"),),
+        )
+        await uow.persons.update(renamed, context)
+        await uow.audit.record("person.renamed", actor_id=bot.id, target_id=person.id)
+        await uow.commit()
 
     with engine.connect() as connection:
         numbers = connection.execute(

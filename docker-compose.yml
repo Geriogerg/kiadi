@@ -13,6 +13,11 @@ x-backend: &backend
     PAROLES_API_CORS_ORIGINS: ${PAROLES_API_CORS_ORIGINS:-[]}
     # Inside the compose network the database host is "db", not localhost.
     PAROLES_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-paroles}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-paroles}
+    # The API and the worker connect as the restricted role. Its password is the one of
+    # PAROLES_APP_DATABASE_URL; `make migrate` (run natively, as the owner) sets it in the database.
+    # Not marked as required (`:?`): compose reads this line for `make db` too, which does not
+    # need it. Left empty, the api container cannot log in and /healthz answers 503.
+    PAROLES_APP_DATABASE_URL: postgresql+psycopg://paroles_app:${POSTGRES_APP_PASSWORD:-}@db:5432/${POSTGRES_DB:-paroles}
   depends_on:
     db:
       condition: service_healthy

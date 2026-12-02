@@ -9,20 +9,28 @@ from testcontainers.community.postgres import PostgresContainer
 from paroles.api.app import create_app
 from paroles.settings import Settings
 
-pytestmark = pytest.mark.integration
+from .conftest import APP_ROLE, POSTGRES_IMAGE, as_app_role, create_app_role
 
-POSTGRES_IMAGE = "pgvector/pgvector:pg18"
+pytestmark = pytest.mark.integration
 
 
 @pytest.fixture
 def postgres() -> Iterator[PostgresContainer]:
+    # Its own server: the test stops it.
     with PostgresContainer(POSTGRES_IMAGE, driver="psycopg") as container:
+        create_app_role(container)
         yield container
 
 
 @pytest.fixture
 async def app(postgres: PostgresContainer) -> AsyncIterator[FastAPI]:
-    settings = Settings(_env_file=None, env="test", database_url=postgres.get_connection_url())
+    owner_url = postgres.get_connection_url()
+    settings = Settings(
+        _env_file=None,
+        env="test",
+        database_url=owner_url,
+        app_database_url=as_app_role(owner_url),
+    )
     app = create_app(settings)
     yield app
     await app.state.engine.dispose()
@@ -36,10 +44,11 @@ async def client(app: FastAPI) -> AsyncIterator[httpx.AsyncClient]:
 
 
 async def test_healthz_reports_db_status(
-    postgres: PostgresContainer, client: httpx.AsyncClient
+    postgres: PostgresContainer, app: FastAPI, client: httpx.AsyncClient
 ) -> None:
     up = await client.get("/healthz")
 
+    assert app.state.engine.url.username == APP_ROLE
     assert up.status_code == 200
     assert up.json() == {"status": "ok", "db": "ok"}
 

@@ -12,10 +12,12 @@ import structlog
 import typer
 
 from paroles import eventloop
+from paroles.adapters.db.roles import APP_ROLE, app_role_password, enable_app_role
 from paroles.adapters.db.session import create_engine, create_session_factory
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.application.seed import seed_bot_users
 from paroles.cli.registry import registry_app
+from paroles.domain.errors import ConfigurationError
 from paroles.logging import configure_logging
 from paroles.settings import get_settings
 
@@ -62,7 +64,7 @@ def worker_placeholder(
 
 
 async def _seed() -> list[str]:
-    # Admin commands connect as the database owner.
+    # The seed runs as the database owner, like the migrations.
     engine = create_engine(get_settings(), privileged=True)
     try:
         uow = SqlUnitOfWork(create_session_factory(engine))
@@ -79,3 +81,31 @@ def seed() -> None:
         typer.echo(f"Created: {', '.join(created)}")
     else:
         typer.echo("Nothing to do: all bot accounts already exist.")
+
+
+async def _enable_app_role(password: str) -> None:
+    engine = create_engine(get_settings(), privileged=True)
+    try:
+        await enable_app_role(engine, password)
+    finally:
+        await engine.dispose()
+
+
+@admin_app.command("enable-app-role")
+def enable_app_role_command() -> None:
+    """Let the restricted role log in with the password of PAROLES_APP_DATABASE_URL.
+
+    Runs as the database owner, after the migrations. Safe to run again (it sets the same
+    password). The password is never printed.
+    """
+    app_url = get_settings().app_database_url
+    try:
+        if app_url is None:
+            raise ConfigurationError(  # noqa: TRY301 (one place reports every case)
+                "PAROLES_APP_DATABASE_URL is not set: add it to .env (see .env.example)"
+            )
+        eventloop.run(_enable_app_role(app_role_password(app_url.get_secret_value())))
+    except ConfigurationError as exc:
+        typer.echo(f"The role {APP_ROLE} was not enabled: {exc}", err=True)
+        raise typer.Exit(code=1) from None
+    typer.echo(f"The role {APP_ROLE} can log in with the password of PAROLES_APP_DATABASE_URL.")

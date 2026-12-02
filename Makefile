@@ -19,10 +19,10 @@ db: ## Start Postgres in Docker and wait until it is healthy
 db-down: ## Stop Postgres (data is kept)
 	$(COMPOSE) stop db
 
-migrate: ## Apply database migrations (alembic upgrade head)
-	cd backend && uv run alembic upgrade head
+migrate: ## Apply database migrations, then let the app role log in (both as the owner)
+	cd backend && uv run alembic upgrade head && uv run paroles admin enable-app-role
 
-seed: ## Create the import bot accounts (safe to run again)
+seed: ## Create the import bot accounts as the owner (safe to run again)
 	cd backend && uv run paroles admin seed
 
 api: ## Run the API natively with reload (http://localhost:8000, or API_PORT=...)

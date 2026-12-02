@@ -2,7 +2,7 @@
 """Persons with affiliations and the registry sync, against a real database."""
 
 import hashlib
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from typer.testing import CliRunner
 
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
@@ -29,6 +29,7 @@ from paroles.ports.person_directory import (
     DirectoryPerson,
 )
 from paroles.ports.repositories import ChangeContext
+from paroles.settings import get_settings
 
 pytestmark = pytest.mark.integration
 
@@ -50,13 +51,6 @@ SEAT = PersonAffiliation(
 MOVEMENT = PersonAffiliation(
     org_label="Mouvement Exemple", start_date=date(2016, 4, 1), start_precision=DatePrecision.MONTH
 )
-
-
-@pytest.fixture
-async def session_factory(migrated_url: str) -> AsyncIterator[async_sessionmaker[AsyncSession]]:
-    engine = create_async_engine(migrated_url)
-    yield async_sessionmaker(engine, expire_on_commit=False)
-    await engine.dispose()
 
 
 @pytest.fixture
@@ -403,7 +397,11 @@ persons:
 
 
 def test_cli_sync_from_a_cached_response(
-    engine: Engine, migrated_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    engine: Engine,
+    migrated_url: str,
+    app_url: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The whole command without network: the Wikidata response is already in the cache."""
     registry = tmp_path / "registry"
@@ -416,6 +414,12 @@ def test_cli_sync_from_a_cached_response(
     monkeypatch.setenv("PAROLES_DATABASE_URL", migrated_url)
     monkeypatch.delenv("PAROLES_APP_DATABASE_URL", raising=False)
     monkeypatch.setenv("PAROLES_CACHE_DIR", str(tmp_path / "cache"))
+    # Without the restricted role the import refuses to run: it never falls back to the owner.
+    as_owner_only = CliRunner().invoke(cli, ["registry", "sync", "--dir", str(registry)])
+    assert as_owner_only.exit_code == 1
+    assert "PAROLES_APP_DATABASE_URL is not set" in as_owner_only.output
+    get_settings.cache_clear()
+    monkeypatch.setenv("PAROLES_APP_DATABASE_URL", app_url)
     # Unreachable on purpose: the test fails if the command tries the network.
     monkeypatch.setenv("PAROLES_WIKIDATA_ENDPOINT", "http://127.0.0.1:1/sparql")
     runner = CliRunner()
