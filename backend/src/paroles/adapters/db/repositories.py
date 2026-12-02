@@ -365,6 +365,23 @@ class SqlContributionRepository:
         row = await self._session.get(ContributionRow, contribution_id)
         return None if row is None else mappers.contribution_to_domain(row)
 
+    async def pending_correction(
+        self, statement_id: StatementId, payload: Mapping[str, object]
+    ) -> Contribution | None:
+        row = await self._session.scalar(
+            select(ContributionRow)
+            .where(
+                ContributionRow.kind == ContributionKind.CORRECT_STATEMENT,
+                ContributionRow.target_type == "statement",
+                ContributionRow.target_id == statement_id,
+                ContributionRow.status == ContributionStatus.AWAITING_REVIEW,
+                # jsonb equality: the same keys and values, whatever their order.
+                ContributionRow.payload == dict(payload),
+            )
+            .limit(1)
+        )
+        return None if row is None else mappers.contribution_to_domain(row)
+
     async def current_for_statement(
         self, statement_id: StatementId, created_by: ContributionId
     ) -> Contribution | None:

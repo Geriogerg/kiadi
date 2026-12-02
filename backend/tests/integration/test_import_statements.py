@@ -378,3 +378,21 @@ async def test_export_follows_a_correction(
     await importer.run(numbered(corrected), contributor_handle="bot:an")
 
     assert await _export(session_factory) == [corrected.to_json_dict()]
+
+
+async def test_rerunning_a_held_correction_adds_nothing(
+    importer: ImportStatements, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    unknown = {"publisher_domain": "inconnu.example"}
+    await importer.run(numbered(entry(source=unknown)), contributor_handle="bot:an")
+    changed = entry(source=unknown, text="Texte corrigé, en attente de revue.")
+    await importer.run(numbered(changed), contributor_handle="bot:an")
+    contributions = await _count(session_factory, "contribution")
+    checks = await _count(session_factory, "verification_check")
+
+    report = await importer.run(numbered(changed), contributor_handle="bot:an")
+
+    # The same correction is already waiting for review: it is not queued a second time.
+    assert report.held_for_review == 1
+    assert await _count(session_factory, "contribution") == contributions == 2
+    assert await _count(session_factory, "verification_check") == checks

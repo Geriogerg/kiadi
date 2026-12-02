@@ -361,6 +361,13 @@ class ContributionRow(Base):
     __tablename__ = "contribution"
     __table_args__ = (
         CheckConstraint("(target_type IS NULL) = (target_id IS NULL)", name="target_pair"),
+        # Corrections of an entity are looked up by their target (migration 0009).
+        Index(
+            "ix_contribution_target_type_target_id",
+            "target_type",
+            "target_id",
+            postgresql_where=sql("target_id IS NOT NULL"),
+        ),
         CheckConstraint(
             "kind NOT IN ('correct_statement', 'fix_attribution', 'add_context') "
             "OR target_id IS NOT NULL",

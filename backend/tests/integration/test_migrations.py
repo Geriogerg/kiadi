@@ -697,7 +697,10 @@ def test_expected_indexes_exist(engine: Engine) -> None:
     with engine.connect() as connection:
         indexes = dict(
             connection.execute(
-                text("SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'passage'")
+                text(
+                    "SELECT indexname, indexdef FROM pg_indexes "
+                    "WHERE tablename IN ('passage', 'contribution')"
+                )
             ).all()
         )
         unindexed_foreign_keys = connection.execute(
@@ -718,4 +721,7 @@ def test_expected_indexes_exist(engine: Engine) -> None:
 
         assert "USING gin (tsv)" in indexes["ix_passage_tsv"]
         assert "(person_id, spoken_at)" in indexes["ix_passage_person_id_spoken_at"]
+        # Corrections of an entity are looked up by their target (import, export).
+        target = indexes["ix_contribution_target_type_target_id"]
+        assert "(target_type, target_id) WHERE (target_id IS NOT NULL)" in target
         assert list(unindexed_foreign_keys) == []

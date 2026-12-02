@@ -132,6 +132,12 @@ class SpeakerAttributionRepository(Protocol):
 
 class ContributionRepository(Protocol):
     async def get(self, contribution_id: ContributionId) -> Contribution | None: ...
+    async def pending_correction(
+        self, statement_id: StatementId, payload: Mapping[str, object]
+    ) -> Contribution | None:
+        """A correction of the statement with this payload that still awaits review."""
+        ...
+
     async def current_for_statement(
         self, statement_id: StatementId, created_by: ContributionId
     ) -> Contribution | None:

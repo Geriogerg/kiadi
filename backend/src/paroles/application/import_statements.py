@@ -195,6 +195,10 @@ class ImportStatements:
         )
         if existing is not None and _described(existing, entry, person, source) == existing:
             return Outcome.UNCHANGED
+        if existing is not None and await uow.contributions.pending_correction(
+            existing.id, entry.to_json_dict()
+        ):
+            return Outcome.HELD_FOR_REVIEW  # already in the review queue: not queued twice
 
         contribution, checks = self._contribution(entry, bot, existing, publisher_id)
         decision = decide_publication(
