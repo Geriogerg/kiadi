@@ -1,6 +1,6 @@
 # 0011. Format d'entrée unique des données, jeu de départ Assemblée nationale, import réservé au mainteneur
 
-- Statut : proposed
+- Statut : accepted
 - Date : 2026-12-02
 - Décideur(s) : mainteneur
 
