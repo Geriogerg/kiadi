@@ -1,0 +1,215 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Assemblée nationale Syceron adapter (roadmap S04). Fictional speakers and invented text only."""
+
+from datetime import UTC, date, datetime
+
+import pytest
+
+from paroles.adapters.sources.an_syceron import SyceronAdapter
+from paroles.domain.entry_format import Licence, PartialDate
+from paroles.domain.enums import AttributionMethod, DatePrecision, SourceKind
+from paroles.domain.errors import SourceReadError
+
+NS = "http://schemas.assemblee-nationale.fr/referentiel"
+UID = "CRSANR5L17S9999O1N001"
+ACTORS = {"PA000001": "Q100000001", "PA000002": "Q100000002"}
+RETRIEVED = datetime(2026, 12, 2, 10, 0, tzinfo=UTC)
+
+
+def para(
+    syceron: int,
+    text: str,
+    *,
+    actor: str | None = "PA000001",
+    code: str = "PAROLE_GENERIQUE",
+    role: str = "",
+    point: int = 1,
+    stime: float | None = None,
+) -> str:
+    attrs = (
+        f'valeur_ptsodj="{point}" ordinal_prise="1" id_syceron="{syceron}" code_grammaire="{code}"'
+    )
+    if actor:
+        attrs += f' id_acteur="{actor}"'
+    if role:
+        attrs += f' roledebat="{role}"'
+    timed = "" if stime is None else f' stime="{stime}"'
+    return f"<paragraphe {attrs}><orateurs/><texte{timed}>{text}</texte></paragraphe>"
+
+
+def sitting(*paragraphs: str) -> bytes:
+    return (
+        f'<?xml version="1.0" encoding="UTF-8"?><compteRendu xmlns="{NS}"><uid>{UID}</uid>'
+        "<metadonnees><dateSeance>20261126090000000</dateSeance>"
+        "<dateSeanceJour>jeudi 26 novembre 2026</dateSeanceJour>"
+        "<numSeanceJour>1</numSeanceJour><legislature>17</legislature></metadonnees>"
+        f'<contenu><point valeur_ptsodj="1">{"".join(paragraphs)}</point></contenu></compteRendu>'
+    ).encode()
+
+
+def adapter() -> SyceronAdapter:
+    return SyceronAdapter(ACTORS, retrieved_at=RETRIEVED)
+
+
+def texts(xml: bytes) -> list[tuple[str, str]]:
+    return [(entry.person.wikidata_qid, entry.text) for entry in adapter().sitting(xml)]
+
+
+# 1
+def test_a_speech_cut_by_interruptions_is_one_statement() -> None:
+    xml = sitting(
+        para(1, "Début du discours.", stime=100.5),
+        para(2, "Très bien !", actor="PA000002", code="INTERRUPTION_1_10", stime=110),
+        para(3, "Suite du discours.", stime=115),
+        para(4, "La parole est à M. Bruno Exemple.", actor="PA000009", role="president"),
+    )
+
+    assert texts(xml) == [("Q100000001", "Début du discours.\nSuite du discours.")]
+
+
+# 2
+def test_interruptions_are_never_statements() -> None:
+    xml = sitting(
+        para(1, "Très bien !", actor="PA000002", code="INTERRUPTION_1_10"),
+        para(2, "C'est faux !", code="INTERRUPTION_1_10"),
+    )
+
+    assert texts(xml) == []
+
+
+# 3
+def test_the_chair_and_procedure_are_never_statements() -> None:
+    xml = sitting(
+        para(1, "La séance est ouverte.", role="president", code="OUV_SEAN_2_1"),
+        para(2, "La parole est à Mme Alice Exemple.", role="president"),
+        para(3, "Je mets aux voix l'amendement no 1.", code="SCRUT_PUB_ADT_1_1"),
+    )
+
+    assert texts(xml) == []
+
+
+# 4
+def test_stage_directions_are_removed_other_italics_kept() -> None:
+    xml = sitting(
+        para(
+            1,
+            "Bravo.<italique>(Applaudissements sur les bancs du groupe EX.)</italique>"
+            " Je cite <italique>Ma Chanson</italique>.",
+        ),
+        para(2, "<italique>(Mêmes mouvements.)</italique>", actor=None, code="VOTE_ENS_PPR_S_2_50"),
+        para(3, "Et je conclus."),
+    )
+
+    # The stage direction alone in its paragraph does not cut the speech either.
+    assert texts(xml) == [("Q100000001", "Bravo. Je cite Ma Chanson.\nEt je conclus.")]
+
+
+# 5
+def test_line_breaks_and_superscripts_stay_text() -> None:
+    xml = sitting(
+        para(1, "\n          L'article 1<exposant>er</exposant><br/>et la suite\n        "),
+    )
+
+    assert texts(xml) == [("Q100000001", "L'article 1er\net la suite")]
+
+
+# 6
+def test_another_speaker_or_agenda_point_ends_a_statement() -> None:
+    xml = sitting(
+        para(1, "Alice, premier point."),
+        para(2, "Bruno, premier point.", actor="PA000002"),
+        para(3, "Alice, encore le premier point."),
+        para(4, "Alice, second point.", point=2),
+    )
+
+    assert texts(xml) == [
+        ("Q100000001", "Alice, premier point."),
+        ("Q100000002", "Bruno, premier point."),
+        ("Q100000001", "Alice, encore le premier point."),
+        ("Q100000001", "Alice, second point."),
+    ]
+
+
+# 7
+def test_only_registry_speakers_give_entries_and_the_rest_are_counted() -> None:
+    reader = adapter()
+
+    entries = reader.sitting(
+        sitting(
+            para(1, "Un orateur hors registre.", actor="PA000003"),
+            para(2, "Alice parle.", actor="PA000001"),
+            para(3, "Encore hors registre.", actor="PA000004"),
+            para(4, "Toujours le même.", actor="PA000004", point=2),
+        )
+    )
+
+    assert [entry.person.wikidata_qid for entry in entries] == ["Q100000001"]
+    assert reader.report.entries_by_person == {"Q100000001": 1}
+    assert reader.report.skipped_speakers == {"PA000003": 1, "PA000004": 2}
+    assert reader.report.sittings == 1
+
+
+# 8
+def test_an_entry_carries_its_sitting() -> None:
+    [entry] = adapter().sitting(sitting(para(4239899, "Alice parle.")))
+
+    assert entry.language == "fr"
+    assert entry.spoken_at == PartialDate(date(2026, 11, 26), DatePrecision.DAY)
+    assert (
+        entry.source.url == f"https://www.assemblee-nationale.fr/dyn/17/comptes-rendus/seance/{UID}"
+    )
+    assert entry.source.kind is SourceKind.PARLIAMENT_RECORD
+    assert entry.source.external_id == UID
+    assert entry.source.title == "Compte rendu de la première séance du jeudi 26 novembre 2026"
+    assert entry.source.publisher_domain == "assemblee-nationale.fr"
+    assert entry.source.license is Licence.ETALAB_2_0
+    assert entry.attribution.method is AttributionMethod.METADATA
+    assert entry.attribution.evidence == "id_acteur=PA000001"
+    assert entry.provenance.adapter == "an-syceron"
+    assert entry.provenance.adapter_version == "1"
+    assert entry.provenance.source_record_id == "4239899"
+    assert entry.provenance.retrieved_at == RETRIEVED
+
+
+# 9
+def test_the_locator_runs_from_the_first_paragraph_to_the_next_speaker() -> None:
+    timed, untimed = adapter().sitting(
+        sitting(
+            para(1, "Alice parle.", stime=100.5),
+            para(2, "Bravo !", actor="PA000002", code="INTERRUPTION_1_10", stime=110),
+            para(3, "Alice continue.", stime=115),
+            para(4, "<italique>(Applaudissements.)</italique>", actor=None, code="X_2_1"),
+            para(5, "La parole est à M. Bruno Exemple.", role="president", stime=130.25),
+            para(6, "Bruno parle, et la séance s'arrête là.", actor="PA000002", stime=140),
+        )
+    )
+
+    assert timed.locator is not None
+    assert (timed.locator.start_ms, timed.locator.end_ms) == (100_500, 130_250)
+    # Nothing timed after the last statement: no end, so no locator rather than half of one.
+    assert untimed.locator is None
+
+
+# 10
+def test_invisible_characters_are_removed_and_counted() -> None:
+    reader = adapter()
+
+    [entry] = reader.sitting(sitting(para(1, "Alice" + chr(0x200B) + " parle.")))
+
+    assert entry.text == "Alice parle."
+    assert reader.report.removed_characters == 1
+
+
+# 13
+@pytest.mark.parametrize(
+    "xml",
+    [
+        b'<?xml version="1.0"?><!DOCTYPE x [<!ENTITY e SYSTEM "file:///etc/passwd">]>'
+        b"<compteRendu>&e;</compteRendu>",
+        b"<compteRendu><uid>broken",
+    ],
+    ids=["external_entity", "malformed"],
+)
+def test_unsafe_or_broken_xml_is_refused(xml: bytes) -> None:
+    with pytest.raises(SourceReadError):
+        adapter().sitting(xml)

@@ -1,0 +1,259 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Adapter of the Assemblée nationale plenary records (Syceron XML) to ``paroles.statement/1``.
+
+Roadmap S04, ADR-0011. The adapter only produces entries; ``paroles import`` writes them. A
+statement is the consecutive ``PAROLE_GENERIQUE`` paragraphs of one speaker (never the chair) on
+one agenda point. Other speakers' interruptions and paragraphs holding only a stage direction are
+skipped and do not end it; any other paragraph does. Interruptions, the chair and procedure never
+become statements. Speakers are matched by their official ID (``id_acteur`` = ``an_actor_ref``)
+only, never by name.
+
+The XML is parsed with defusedxml: external entities and entity expansion are refused.
+"""
+
+import re
+import zipfile
+from collections import Counter
+from collections.abc import Iterator, Mapping
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+from xml.etree.ElementTree import Element, ParseError
+
+from defusedxml import DefusedXmlException
+from defusedxml.ElementTree import fromstring
+
+from paroles.domain.entry_format import FORMAT_V1, EntryV1
+from paroles.domain.errors import SourceReadError
+
+ADAPTER = "an-syceron"
+ADAPTER_VERSION = "1"
+_NS = "{http://schemas.assemblee-nationale.fr/referentiel}"
+_SPEECH = "PAROLE_GENERIQUE"
+_INTERRUPTION = "INTERRUPTION"
+_CHAIR = "president"
+_RECORD_URL = "https://www.assemblee-nationale.fr/dyn/{legislature}/comptes-rendus/seance/{uid}"
+_ORDINALS = {1: "première", 2: "deuxième", 3: "troisième", 4: "quatrième"}
+# Layout whitespace of the XML (never the non-breaking spaces of French typography).
+_LAYOUT = re.compile(r"[ \t\r\n]+")
+_STAGE_DIRECTION = re.compile(r"^\(.*\)$", re.DOTALL)
+# Invisible characters the entry format refuses (docs/11-format-entree.md §11.6).
+_INVISIBLE = frozenset(
+    {
+        *range(0x00, 0x09),
+        *range(0x0B, 0x20),
+        *range(0x7F, 0xA0),
+        0x061C,
+        0x200B,
+        0x200C,
+        0x200D,
+        0x200E,
+        0x200F,
+        *range(0x202A, 0x202F),
+        *range(0x2066, 0x206A),
+        0xFEFF,
+    }
+)
+_SHORT_WORDS = 10
+
+
+@dataclass(slots=True)
+class AdapterReport:
+    sittings: int = 0
+    entries_by_person: Counter[str] = field(default_factory=Counter)
+    skipped_speakers: Counter[str] = field(default_factory=Counter)
+    removed_characters: int = 0
+    short_statements: int = 0  # fewer than 10 words: kept, counted to decide later
+
+
+@dataclass(slots=True)
+class _Speech:
+    actor: str
+    point: str
+    record_id: str
+    start: float | None
+    parts: list[str] = field(default_factory=list)
+
+
+def _tag(element: Element) -> str:
+    return element.tag.removeprefix(_NS)
+
+
+def _flat(text: str | None) -> str:
+    return "" if text is None else _LAYOUT.sub(" ", text)
+
+
+def _is_stage_direction(element: Element) -> bool:
+    return bool(_STAGE_DIRECTION.match("".join(element.itertext()).strip()))
+
+
+def _pieces(element: Element) -> Iterator[str]:
+    """The words of a ``texte`` element: ``br`` is a line break, stage directions are left out."""
+    yield _flat(element.text)
+    for child in element:
+        tag = _tag(child)
+        if tag == "br":
+            yield "\n"
+        elif not (tag == "italique" and _is_stage_direction(child)):
+            yield from _pieces(child)
+        yield _flat(child.tail)
+
+
+def _clean_lines(raw: str) -> str:
+    lines = (_LAYOUT.sub(" ", line).strip() for line in raw.split("\n"))
+    return "\n".join(line for line in lines if line)
+
+
+class SyceronAdapter:
+    """Turns Syceron sittings into entries for the persons of ``actor_to_qid``."""
+
+    def __init__(self, actor_to_qid: Mapping[str, str], *, retrieved_at: datetime) -> None:
+        self._actor_to_qid = actor_to_qid
+        self._retrieved_at = retrieved_at
+        self.report = AdapterReport()
+
+    def archive(self, path: Path) -> Iterator[EntryV1]:
+        """Every sitting of a ``syseron.xml.zip``, in the order of the archive."""
+        try:
+            archive = zipfile.ZipFile(path)
+        except (OSError, zipfile.BadZipFile) as exc:
+            raise SourceReadError(f"{path} is not a readable zip archive") from exc
+        with archive:
+            for info in archive.infolist():
+                if info.filename.endswith(".xml"):
+                    yield from self.sitting(archive.read(info))
+
+    def sitting(self, xml: bytes) -> list[EntryV1]:
+        try:
+            root = fromstring(xml)
+        except (DefusedXmlException, ParseError) as exc:
+            raise SourceReadError(f"unsafe or malformed sitting XML: {exc}") from exc
+        uid = self._text(root, "uid")
+        meta = root.find(f"{_NS}metadonnees")
+        if meta is None:
+            raise SourceReadError(f"sitting {uid} has no metadonnees")
+        self.report.sittings += 1
+        context = {
+            "uid": uid,
+            "day": self._text(meta, "dateSeance")[:8],
+            "legislature": self._text(meta, "legislature"),
+            "title": self._title(meta),
+        }
+        entries: list[EntryV1] = []
+        current: _Speech | None = None
+        for paragraph in root.iter(f"{_NS}paragraphe"):
+            text_element = paragraph.find(f"{_NS}texte")
+            stime = None if text_element is None else text_element.get("stime")
+            if self._skipped(paragraph, text_element):
+                continue
+            actor = paragraph.get("id_acteur", "")
+            point = paragraph.get("valeur_ptsodj", "")
+            is_speech = (
+                paragraph.get("code_grammaire") == _SPEECH
+                and paragraph.get("roledebat") != _CHAIR
+                and bool(actor)
+            )
+            if (
+                current is not None
+                and is_speech
+                and (actor, point) == (current.actor, current.point)
+            ):
+                current.parts.append(self._words(text_element))
+                continue
+            if current is not None:
+                entries.extend(self._entry(current, end=stime, **context))
+                current = None
+            if is_speech:
+                current = _Speech(
+                    actor=actor,
+                    point=point,
+                    record_id=paragraph.get("id_syceron", ""),
+                    start=None if stime is None else float(stime),
+                    parts=[self._words(text_element)],
+                )
+        if current is not None:
+            entries.extend(self._entry(current, end=None, **context))
+        return entries
+
+    # --- Paragraphs ----------------------------------------------------------------------------
+
+    @staticmethod
+    def _skipped(paragraph: Element, text_element: Element | None) -> bool:
+        """Interruptions and paragraphs holding only a stage direction do not end a speech."""
+        if paragraph.get("code_grammaire", "").startswith(_INTERRUPTION):
+            return True
+        if paragraph.get("id_acteur") or text_element is None:
+            return False
+        children = list(text_element)
+        return (
+            len(children) == 1
+            and _tag(children[0]) == "italique"
+            and _is_stage_direction(children[0])
+            and not _flat(text_element.text).strip()
+        )
+
+    def _words(self, text_element: Element | None) -> str:
+        if text_element is None:
+            return ""
+        raw = "".join(_pieces(text_element))
+        kept = "".join(ch for ch in raw if ord(ch) not in _INVISIBLE or ch == "\n")
+        self.report.removed_characters += len(raw) - len(kept)
+        return _clean_lines(kept)
+
+    # --- Entries -------------------------------------------------------------------------------
+
+    def _entry(
+        self, speech: _Speech, *, end: str | None, uid: str, day: str, legislature: str, title: str
+    ) -> list[EntryV1]:
+        qid = self._actor_to_qid.get(speech.actor)
+        if qid is None:
+            self.report.skipped_speakers[speech.actor] += 1
+            return []
+        text = "\n".join(part for part in speech.parts if part)
+        if not text:
+            return []
+        locator = None
+        if speech.start is not None and end is not None and float(end) > speech.start:
+            locator = {"start_ms": round(speech.start * 1000), "end_ms": round(float(end) * 1000)}
+        entry = EntryV1.model_validate(
+            {
+                "format": FORMAT_V1,
+                "person": {"wikidata_qid": qid},
+                "text": text,
+                "language": "fr",
+                "spoken_at": f"{day[:4]}-{day[4:6]}-{day[6:8]}",
+                "source": {
+                    "url": _RECORD_URL.format(legislature=legislature, uid=uid),
+                    "kind": "parliament_record",
+                    "external_id": uid,
+                    "title": title,
+                    "publisher_domain": "assemblee-nationale.fr",
+                    "license": "etalab-2.0",
+                },
+                "locator": locator,
+                "attribution": {"method": "metadata", "evidence": f"id_acteur={speech.actor}"},
+                "provenance": {
+                    "adapter": ADAPTER,
+                    "adapter_version": ADAPTER_VERSION,
+                    "source_record_id": speech.record_id,
+                    "retrieved_at": self._retrieved_at,
+                },
+            }
+        )
+        self.report.entries_by_person[qid] += 1
+        if len(text.split()) < _SHORT_WORDS:
+            self.report.short_statements += 1
+        return [entry]
+
+    @staticmethod
+    def _text(parent: Element, tag: str) -> str:
+        value = parent.findtext(f"{_NS}{tag}")
+        if not value:
+            raise SourceReadError(f"the sitting has no {tag}")
+        return value.strip()
+
+    @classmethod
+    def _title(cls, meta: Element) -> str:
+        number = int(cls._text(meta, "numSeanceJour"))
+        ordinal = _ORDINALS.get(number, f"{number}e")
+        return f"Compte rendu de la {ordinal} séance du {cls._text(meta, 'dateSeanceJour')}"
