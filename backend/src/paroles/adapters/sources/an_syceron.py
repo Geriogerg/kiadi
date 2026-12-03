@@ -254,6 +254,9 @@ class SyceronAdapter:
 
     @classmethod
     def _title(cls, meta: Element) -> str:
-        number = int(cls._text(meta, "numSeanceJour"))
-        ordinal = _ORDINALS.get(number, f"{number}e")
-        return f"Compte rendu de la {ordinal} séance du {cls._text(meta, 'dateSeanceJour')}"
+        number = cls._text(meta, "numSeanceJour")  # 1, 2, 3... or "Unique"
+        day = cls._text(meta, "dateSeanceJour")
+        if not number.isdigit():
+            return f"Compte rendu de la séance {number.lower()} du {day}"
+        ordinal = _ORDINALS.get(int(number), f"{number}e")
+        return f"Compte rendu de la {ordinal} séance du {day}"

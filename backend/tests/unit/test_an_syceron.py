@@ -39,12 +39,12 @@ def para(
     return f"<paragraphe {attrs}><orateurs/><texte{timed}>{text}</texte></paragraphe>"
 
 
-def sitting(*paragraphs: str) -> bytes:
+def sitting(*paragraphs: str, number: str = "1") -> bytes:
     return (
         f'<?xml version="1.0" encoding="UTF-8"?><compteRendu xmlns="{NS}"><uid>{UID}</uid>'
         "<metadonnees><dateSeance>20261126090000000</dateSeance>"
         "<dateSeanceJour>jeudi 26 novembre 2026</dateSeanceJour>"
-        "<numSeanceJour>1</numSeanceJour><legislature>17</legislature></metadonnees>"
+        f"<numSeanceJour>{number}</numSeanceJour><legislature>17</legislature></metadonnees>"
         f'<contenu><point valeur_ptsodj="1">{"".join(paragraphs)}</point></contenu></compteRendu>'
     ).encode()
 
@@ -173,6 +173,13 @@ def test_an_entry_carries_its_sitting() -> None:
     assert entry.provenance.retrieved_at == RETRIEVED
 
 
+# 8b: found on the real archive (50 sittings of the 17th legislature are the only one of their day)
+def test_the_only_sitting_of_a_day_is_titled_as_such() -> None:
+    [entry] = adapter().sitting(sitting(para(1, "Alice parle."), number="Unique"))
+
+    assert entry.source.title == "Compte rendu de la séance unique du jeudi 26 novembre 2026"
+
+
 # 9
 def test_the_locator_runs_from_the_first_paragraph_to_the_next_speaker() -> None:
     timed, untimed = adapter().sitting(
@@ -263,3 +270,27 @@ def test_every_sitting_of_a_zip_is_read_in_order(tmp_path: Path) -> None:
     )
     assert reader.report.sittings == 2
     assert reader.report.entries_by_person == {"Q100000001": 2, "Q100000002": 2}
+
+
+REAL_ARCHIVE = (
+    Path(__file__).resolve().parents[3] / "data" / "raw" / "an" / "17" / "syseron.xml.zip"
+)
+
+
+class _EverySpeaker(dict[str, str]):
+    """Maps any speaker to one placeholder, in memory only: the test checks the conversion."""
+
+    def get(self, key: str, default: str | None = None) -> str:  # type: ignore[override]  # any key maps
+        return "Q1"
+
+
+# 16
+@pytest.mark.slow
+@pytest.mark.skipif(not REAL_ARCHIVE.exists(), reason="local archive data/raw/an/17 not downloaded")
+def test_the_real_17th_legislature_archive_converts() -> None:
+    reader = SyceronAdapter(_EverySpeaker(), retrieved_at=RETRIEVED)
+
+    count = sum(1 for _ in reader.archive(REAL_ARCHIVE))  # each entry is validated when built
+
+    assert reader.report.sittings > 600
+    assert count > 10_000
