@@ -2,13 +2,16 @@
 """`paroles import` and `paroles export` end to end. Fictional person and publisher only."""
 
 import json
+import zipfile
 from pathlib import Path
 from typing import Any
 
 import pytest
 from sqlalchemy import Engine, text
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from typer.testing import CliRunner
 
+from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.cli.main import app as cli
 
 pytestmark = pytest.mark.integration
@@ -105,3 +108,94 @@ def test_import_then_export(
     assert exported.exit_code == 0, exported.output
     assert "2 statements exported" in exported.output
     assert out.read_text(encoding="utf-8") == entries.read_text(encoding="utf-8")
+
+
+# --- S04: the Assemblée adapter --------------------------------------------------------------
+
+AN_FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "an"
+AN_PUBLISHERS_YAML = """\
+publishers:
+  - domain: assemblee-nationale.fr
+    name: Assemblée nationale
+    kind: parliament
+    trust_tier: official
+    allowlisted_for_av: true
+    license: etalab-2.0
+"""
+
+
+def _add_person(engine: Engine, qid: str, actor_ref: str | None, status: str = "active") -> None:
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO person "
+                "(display_name, kind, layer, wikidata_qid, an_actor_ref, status) "
+                "VALUES ('Personne Exemple', 'politician', 'curated', :qid, :ref, :status)"
+            ),
+            {"qid": qid, "ref": actor_ref, "status": status},
+        )
+
+
+# 14
+async def test_actor_refs_map_active_persons_only(
+    engine: Engine, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    _add_person(engine, "Q100000001", "PA000001")
+    _add_person(engine, "Q100000002", "PA000002", status="proposed")
+    _add_person(engine, "Q100000003", None)
+
+    async with SqlUnitOfWork(session_factory) as uow:
+        refs = await uow.persons.actor_refs()
+
+    assert refs == {"PA000001": "Q100000001"}
+
+
+# 15
+def test_adapt_an_then_import_twice(
+    engine: Engine,
+    migrated_url: str,
+    app_url: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    registry = tmp_path / "registry"
+    registry.mkdir()
+    (registry / "publishers.yaml").write_text(AN_PUBLISHERS_YAML, encoding="utf-8")
+    monkeypatch.setenv("PAROLES_DATABASE_URL", migrated_url)
+    monkeypatch.setenv("PAROLES_APP_DATABASE_URL", app_url)
+    monkeypatch.setenv("PAROLES_REGISTRY_DIR", str(registry))
+    runner = CliRunner()
+    assert runner.invoke(cli, ["admin", "seed"]).exit_code == 0
+    _add_person(engine, "Q100000001", "PA000001")
+    _add_person(engine, "Q100000002", "PA000002")
+    archive = tmp_path / "syseron.xml.zip"
+    with zipfile.ZipFile(archive, "w") as written:
+        for fixture in sorted(AN_FIXTURES.glob("*.xml")):
+            written.write(fixture, arcname=f"xml/compteRendu/{fixture.name}")
+    out = tmp_path / "seed" / "an-17.jsonl"
+
+    adapted = runner.invoke(
+        cli,
+        [
+            "adapt",
+            "an",
+            "--zip",
+            str(archive),
+            "--out",
+            str(out),
+            "--retrieved-at",
+            "2026-12-02T10:00:00+00:00",
+        ],
+    )
+    first = runner.invoke(cli, ["import", str(out), "--as", "bot:an"])
+    second = runner.invoke(cli, ["import", str(out), "--as", "bot:an"])
+
+    assert adapted.exit_code == 0, adapted.output
+    assert "2 sittings, 4 statements written to" in adapted.output
+    assert "Q100000001: 2" in adapted.output
+    assert "Speakers not in the registry: 1 (1 statements skipped)" in adapted.output
+    assert len(out.read_text(encoding="utf-8").splitlines()) == 4
+    assert first.exit_code == 0, first.output
+    assert "4 entries: 4 created" in first.output
+    assert "4 entries: 0 created, 4 unchanged" in second.output
+    assert _count(engine, "statement") == 4

@@ -16,6 +16,7 @@ from paroles.adapters.db.roles import APP_ROLE, app_role_password, enable_app_ro
 from paroles.adapters.db.session import create_engine, create_session_factory
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.application.seed import seed_bot_users
+from paroles.cli.adapt import adapt_app
 from paroles.cli.data import data_app, export_entries, import_entries
 from paroles.cli.registry import registry_app
 from paroles.domain.errors import ConfigurationError
@@ -27,6 +28,7 @@ admin_app = typer.Typer(no_args_is_help=True, help="Administration commands.")
 app.add_typer(admin_app, name="admin")
 app.add_typer(registry_app, name="registry")
 app.add_typer(data_app, name="data")
+app.add_typer(adapt_app, name="adapt")
 app.command("import")(import_entries)
 app.command("export")(export_entries)
 

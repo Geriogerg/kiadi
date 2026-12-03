@@ -190,6 +190,16 @@ class SqlPersonRepository(_VersionedRepository[Person, PersonRow]):
     async def get_by_wikidata_qid(self, qid: str) -> Person | None:
         return await self._one(PersonRow.wikidata_qid == qid)
 
+    async def actor_refs(self) -> Mapping[str, str]:
+        rows = await self._session.execute(
+            select(PersonRow.an_actor_ref, PersonRow.wikidata_qid).where(
+                PersonRow.status == PersonStatus.ACTIVE,
+                PersonRow.an_actor_ref.is_not(None),
+                PersonRow.wikidata_qid.is_not(None),
+            )
+        )
+        return {ref: qid for ref, qid in rows if ref and qid}
+
     async def add(self, person: Person, context: ChangeContext) -> Person:
         return await self._add(person, person.id, context)
 
