@@ -178,7 +178,7 @@ Fixtures use fictional persons only (never invented words attributed to a real p
   - L'import du jeu complet est idempotent (second import : 0 changement).
   - Le jeu produit reste hors du dépôt (`data/seed/`, ignoré par git).
 - **Tests** : parseur sur fixtures (unitaire) ; adaptateur → validation du format ; import du résultat des fixtures (intégration).
-- **Fait (3 décembre 2026)** : adaptateur `an-syceron` et `paroles adapt an` (règle « une prise de parole », présidence reconnue aussi par son titre, URL du compte rendu vérifiée, ancre `#id_syceron`) ; `defusedxml` ; test `slow` sur l'archive réelle locale. Conversion complète de la 17ᵉ législature : 681 séances, 1 936 prises de parole pour 17 personnes, 101 de moins de 10 mots. Le test sur les données réelles a révélé deux défauts, corrigés avec un test : les séances « uniques » (50) et la présidence sans `roledebat` (environ 55 000 paragraphes). Voir `docs/11-format-entree.md` §11.10.
+- **Fait (3 décembre 2026)** : adaptateur `an-syceron` et `paroles adapt an` (règle « une prise de parole », présidence reconnue aussi par son titre, URL du compte rendu vérifiée, ancre `#id_syceron`) ; `defusedxml` ; test `slow` sur l'archive réelle locale. Conversion complète de la 17ᵉ législature : 681 séances, 1 936 prises de parole pour 17 personnes, 101 de moins de 10 mots. Le test sur les données réelles a révélé deux défauts, corrigés avec un test : les séances « uniques » (50) et la présidence sans `roledebat` (environ 55 000 paragraphes). Voir `docs/11-format-entree.md` §11.10. Import du jeu complet dans la base de développement : 1 936 créées (2 min), puis second import : 0 créée, 1 936 inchangées.
 - **Risques** : formats différents selon les législatures → un adaptateur par version de format si besoin ; débats parlementaires très différents des entretiens (voir ADR-0011).
 - **Durée** : 6 h.
 
@@ -710,7 +710,7 @@ Goal: bridging-based validation of contributions.
 
 ## Suivi
 
-- [x] S00 · [x] S01 · [x] S02 · [x] S03 · [ ] S04 · [ ] S06
+- [x] S00 · [x] S01 · [x] S02 · [x] S03 · [x] S04 · [ ] S06
 - [ ] S07 · [ ] S08 · [ ] S09 · [ ] S10 · [ ] S11
 - [ ] S12 · [ ] S13 · [ ] S14
 - [ ] S15 · [ ] S16 · [ ] S17 · [ ] S18 → **Démo MVP**
