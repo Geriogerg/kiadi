@@ -155,3 +155,34 @@ provenance viennent de la contribution qui a écrit l'état actuel de la prise d
 - **Import en masse** (`paroles import`) : réservé au mainteneur, en ligne de commande, jusqu'à la V2 (ADR-0011).
 - **Contribution unitaire** d'un utilisateur : V2 seulement, avec les comptes, la modération et la vérification
   automatique (S19 à S25).
+
+## 11.10 Adaptateurs
+
+Un adaptateur lit une source et écrit des entrées ; il n'écrit jamais en base (il peut seulement lire quelles
+personnes existent). Chacun a sa commande `paroles adapt <source>`, ses tests sur des fixtures synthétiques, et un
+test `slow` sur les données réelles locales quand elles existent.
+
+### `an-syceron` : comptes rendus de séance de l'Assemblée nationale (S04)
+
+`paroles adapt an --zip syseron.xml.zip --out data/seed/an-17.jsonl [--retrieved-at DATE]` (archive par législature
+sur `data.assemblee-nationale.fr`, Licence Ouverte).
+
+- **Une prise de parole** = les paragraphes `PAROLE_GENERIQUE` consécutifs d'un même orateur, sur un même point de
+  l'ordre du jour (`valeur_ptsodj`). Les interruptions des autres députés et les paragraphes qui ne contiennent qu'une
+  didascalie ne la coupent pas ; tout autre paragraphe la termine.
+- **Jamais une prise de parole** : les interruptions (`INTERRUPTION_*`), y compris celles d'une personne du registre ;
+  la présidence de séance ; la procédure (votes, sort des amendements, ouverture et suspension).
+- **Présidence de séance** : reconnue par `roledebat="president"` **ou** par le titre de l'orateur
+  (« Mme la présidente », « M. le président ») ; sur la 17ᵉ législature, environ 55 000 paragraphes de présidence n'ont
+  pas l'attribut `roledebat`.
+- **Texte** : les didascalies entre parenthèses en italique sont retirées, les autres italiques gardées ; `<br/>`
+  donne un saut de ligne ; les exposants restent du texte (« 1er ») ; les espaces de mise en page du XML disparaissent,
+  les espaces insécables restent ; les caractères invisibles sont retirés et comptés.
+- **Personne** : uniquement par `id_acteur`, égal à `person.an_actor_ref` (`PA` + identifiant Wikidata P4123) ; les
+  autres orateurs sont comptés et ignorés. Une personne avec deux identifiants dans Wikidata n'en a aucun en base :
+  elle n'a pas d'entrée (ambiguïté laissée au mainteneur).
+- **Source** : `https://www.assemblee-nationale.fr/dyn/<législature>/comptes-rendus/seance/<uid>` (vérifié : la page
+  du compte rendu s'ouvre) ; chaque intervention y a une ancre `#<id_syceron>`, qui est le `source_record_id` de
+  l'entrée. Date : le jour de la séance (précision jour). Repère : `start_ms` du premier paragraphe à `end_ms` du
+  paragraphe suivant (attribut `stime`, en secondes depuis le début de la vidéo de la séance).
+- **Aucune longueur minimale** : les interventions de moins de 10 mots sont gardées et comptées dans le rapport.

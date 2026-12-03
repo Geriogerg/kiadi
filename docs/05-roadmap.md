@@ -171,13 +171,14 @@ Fixtures use fictional persons only (never invented words attributed to a real p
 - **Objectif** : produire le jeu de départ réel du produit en convertissant les comptes rendus de la 17ᵉ législature au format d'entrée, puis l'importer. C'est aussi le modèle de tout futur adaptateur.
 - **Prérequis** : S03.
 - **Tâches** : lecture en flux de l'archive Syceron (`syseron.xml.zip`, téléchargement reprenable) avec un parseur XML sans entités externes (`defusedxml`, dépendance à justifier) ; une prise de parole = les paragraphes consécutifs d'un même orateur sur un même point, **sans** interruptions, didascalies ni propos de la présidence de séance (gardés seulement comme contexte) ; orateur `id_acteur` (`PA` + identifiant P4123) → personne du registre par `an_actor_ref`, les autres orateurs étant comptés et ignorés ; `spoken_at` = date de la séance (précision jour) ; `start_ms` = attribut `stime` ; URL du compte rendu ⚠️ (forme à vérifier sur le site) ; `paroles adapt an --zip … --out …` puis `paroles import … --as bot:an`.
-- **Fichiers** : `adapters/sources/an_syceron.py`, `cli/data.py`, `tests/fixtures/an/` (extraits courts de 2 séances, licence Etalab, avec README).
+- **Fichiers** : `adapters/sources/an_syceron.py`, `cli/adapt.py`, `tests/fixtures/an/` (2 séances **synthétiques** à la structure exacte, orateurs et textes inventés, avec README : une séance réelle aurait obligé les tests à attribuer les mots d'un député à un identifiant fictif).
 - **Critères d'acceptation** :
-  - Sur les 2 séances de fixture : nombre attendu de prises de parole par personne ; aucune interruption, didascalie ni propos de présidence dans `text` ; toutes les lignes produites passent la validation du format.
+  - Sur les 2 séances de fixture (synthétiques, décision du mainteneur) : nombre attendu de prises de parole par personne ; aucune interruption, didascalie ni propos de présidence dans `text` ; toutes les lignes produites passent la validation du format.
   - La conversion complète de la 17ᵉ législature tourne et donne un rapport (séances, prises de parole par personne, orateurs ignorés).
   - L'import du jeu complet est idempotent (second import : 0 changement).
   - Le jeu produit reste hors du dépôt (`data/seed/`, ignoré par git).
 - **Tests** : parseur sur fixtures (unitaire) ; adaptateur → validation du format ; import du résultat des fixtures (intégration).
+- **Fait (3 décembre 2026)** : adaptateur `an-syceron` et `paroles adapt an` (règle « une prise de parole », présidence reconnue aussi par son titre, URL du compte rendu vérifiée, ancre `#id_syceron`) ; `defusedxml` ; test `slow` sur l'archive réelle locale. Conversion complète de la 17ᵉ législature : 681 séances, 1 936 prises de parole pour 17 personnes, 101 de moins de 10 mots. Le test sur les données réelles a révélé deux défauts, corrigés avec un test : les séances « uniques » (50) et la présidence sans `roledebat` (environ 55 000 paragraphes). Voir `docs/11-format-entree.md` §11.10.
 - **Risques** : formats différents selon les législatures → un adaptateur par version de format si besoin ; débats parlementaires très différents des entretiens (voir ADR-0011).
 - **Durée** : 6 h.
 
