@@ -32,6 +32,9 @@ _NS = "{http://schemas.assemblee-nationale.fr/referentiel}"
 _SPEECH = "PAROLE_GENERIQUE"
 _INTERRUPTION = "INTERRUPTION"
 _CHAIR = "president"
+# The chair is often marked only by its title in the record, without roledebat (about 55 000
+# paragraphs of the 17th legislature): "Mme la présidente", "M. le président".
+_CHAIR_TITLE = re.compile(r"^(M\.|Mme)\s+(le|la)\s+président(e)?$", re.IGNORECASE)
 _RECORD_URL = "https://www.assemblee-nationale.fr/dyn/{legislature}/comptes-rendus/seance/{uid}"
 _ORDINALS = {1: "première", 2: "deuxième", 3: "troisième", 4: "quatrième"}
 # Layout whitespace of the XML (never the non-breaking spaces of French typography).
@@ -150,7 +153,7 @@ class SyceronAdapter:
             point = paragraph.get("valeur_ptsodj", "")
             is_speech = (
                 paragraph.get("code_grammaire") == _SPEECH
-                and paragraph.get("roledebat") != _CHAIR
+                and not self._is_chair(paragraph)
                 and bool(actor)
             )
             if (
@@ -176,6 +179,13 @@ class SyceronAdapter:
         return entries
 
     # --- Paragraphs ----------------------------------------------------------------------------
+
+    @staticmethod
+    def _is_chair(paragraph: Element) -> bool:
+        if paragraph.get("roledebat") == _CHAIR:
+            return True
+        title = paragraph.findtext(f"{_NS}orateurs/{_NS}orateur/{_NS}nom") or ""
+        return bool(_CHAIR_TITLE.match(title.strip()))
 
     @staticmethod
     def _skipped(paragraph: Element, text_element: Element | None) -> bool:

@@ -27,6 +27,7 @@ def para(
     role: str = "",
     point: int = 1,
     stime: float | None = None,
+    speaker: str | None = None,
 ) -> str:
     attrs = (
         f'valeur_ptsodj="{point}" ordinal_prise="1" id_syceron="{syceron}" code_grammaire="{code}"'
@@ -36,7 +37,12 @@ def para(
     if role:
         attrs += f' roledebat="{role}"'
     timed = "" if stime is None else f' stime="{stime}"'
-    return f"<paragraphe {attrs}><orateurs/><texte{timed}>{text}</texte></paragraphe>"
+    speakers = (
+        "<orateurs/>"
+        if speaker is None
+        else f"<orateurs><orateur><nom>{speaker}</nom><qualite/></orateur></orateurs>"
+    )
+    return f"<paragraphe {attrs}>{speakers}<texte{timed}>{text}</texte></paragraphe>"
 
 
 def sitting(*paragraphs: str, number: str = "1") -> bytes:
@@ -88,6 +94,18 @@ def test_the_chair_and_procedure_are_never_statements() -> None:
     )
 
     assert texts(xml) == []
+
+
+# 3b: found on the real archive (about 55 000 chair paragraphs carry no roledebat attribute)
+@pytest.mark.parametrize("chair", ["Mme la présidente", "M. le président"])
+def test_the_chair_is_known_by_its_title_even_without_roledebat(chair: str) -> None:
+    xml = sitting(
+        para(1, "La parole est à M. Bruno Exemple.", speaker=chair),
+        para(2, "Quel est l'avis du gouvernement ?", speaker=chair),
+        para(3, "Alice parle, depuis son banc.", speaker="Mme Alice Exemple"),
+    )
+
+    assert texts(xml) == [("Q100000001", "Alice parle, depuis son banc.")]
 
 
 # 4
