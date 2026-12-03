@@ -1,0 +1,28 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<compteRendu xmlns="http://schemas.assemblee-nationale.fr/referentiel">
+  <uid>CRSANR5L17S9999O1N002</uid>
+  <metadonnees>
+    <dateSeance>20261126150000000</dateSeance>
+    <dateSeanceJour>jeudi 26 novembre 2026</dateSeanceJour>
+    <numSeanceJour>2</numSeanceJour>
+    <numSeance>2</numSeance>
+    <legislature>17</legislature>
+    <session>Session ordinaire 2026-2027</session>
+  </metadonnees>
+  <contenu>
+    <point nivpoint="1" valeur_ptsodj="1" ordinal_prise="1" code_grammaire="TITRE_TEXTE_DISCUSSION" id_syceron="9000101" valeur="">
+      <paragraphe valeur_ptsodj="1" ordinal_prise="1" id_acteur="PA000009" code_grammaire="PAROLE_GENERIQUE" id_syceron="9000102" valeur="" roledebat="president">
+        <orateurs><orateur><nom>M. le président</nom><id>9</id><qualite/></orateur></orateurs>
+        <texte stime="300.00">La parole est à Mme Alice Exemple.</texte>
+      </paragraphe>
+      <paragraphe valeur_ptsodj="1" ordinal_prise="1" id_acteur="PA000001" code_grammaire="PAROLE_GENERIQUE" id_syceron="9000103" valeur="">
+        <orateurs><orateur><nom>Mme Alice Exemple (EX)</nom><id>1</id><qualite/></orateur></orateurs>
+        <texte stime="310.00">Dans la seconde séance, Alice Exemple dit encore des mots inventés.</texte>
+      </paragraphe>
+      <paragraphe valeur_ptsodj="1" ordinal_prise="1" id_acteur="PA000009" code_grammaire="SUSP_SEANCE_1_1" id_syceron="9000104" valeur="" roledebat="president">
+        <orateurs><orateur><nom>M. le président</nom><id>9</id><qualite/></orateur></orateurs>
+        <texte stime="340.00">La séance est suspendue.</texte>
+      </paragraphe>
+    </point>
+  </contenu>
+</compteRendu>

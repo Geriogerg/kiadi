@@ -1,12 +1,14 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Assemblée nationale Syceron adapter (roadmap S04). Fictional speakers and invented text only."""
 
+import zipfile
 from datetime import UTC, date, datetime
+from pathlib import Path
 
 import pytest
 
 from paroles.adapters.sources.an_syceron import SyceronAdapter
-from paroles.domain.entry_format import Licence, PartialDate
+from paroles.domain.entry_format import EntryV1, Licence, PartialDate
 from paroles.domain.enums import AttributionMethod, DatePrecision, SourceKind
 from paroles.domain.errors import SourceReadError
 
@@ -213,3 +215,51 @@ def test_invisible_characters_are_removed_and_counted() -> None:
 def test_unsafe_or_broken_xml_is_refused(xml: bytes) -> None:
     with pytest.raises(SourceReadError):
         adapter().sitting(xml)
+
+
+FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "an"
+FIRST, SECOND = "CRSANR5L17S9999O1N001", "CRSANR5L17S9999O1N002"
+
+
+# 11
+def test_every_fixture_entry_validates_and_holds_only_speech() -> None:
+    reader = adapter()
+
+    entries = reader.sitting((FIXTURES / f"{FIRST}.xml").read_bytes())
+
+    assert [(entry.person.wikidata_qid, entry.text) for entry in entries] == [
+        (
+            "Q100000001",
+            "Ces mots sont inventés pour le test : Alice Exemple ouvre son propos\n"
+            "sur deux lignes.\n"
+            "Elle cite l'article 1er et la chanson Ma Chanson.\n"
+            "Alice Exemple termine son propos.",
+        ),
+        ("Q100000002", "Bruno Exemple répond, avec des mots inventés eux aussi."),
+        ("Q100000002", "Sur le second point, Bruno Exemple reprend la parole."),
+    ]
+    assert [
+        None if entry.locator is None else (entry.locator.start_ms, entry.locator.end_ms)
+        for entry in entries
+    ] == [(930_500, 975_250), (980_000, 1_000_000), (1_100_000, 1_200_000)]
+    assert reader.report.skipped_speakers == {"PA000003": 1}
+    for entry in entries:
+        assert EntryV1.model_validate(entry.to_json_dict()) == entry
+
+
+# 12
+def test_every_sitting_of_a_zip_is_read_in_order(tmp_path: Path) -> None:
+    archive = tmp_path / "syseron.xml.zip"
+    with zipfile.ZipFile(archive, "w") as written:
+        for uid in (FIRST, SECOND):
+            written.write(FIXTURES / f"{uid}.xml", arcname=f"xml/compteRendu/{uid}.xml")
+    reader = adapter()
+
+    entries = list(reader.archive(archive))
+
+    assert [entry.source.external_id for entry in entries] == [FIRST, FIRST, FIRST, SECOND]
+    assert (
+        entries[-1].source.title == "Compte rendu de la deuxième séance du jeudi 26 novembre 2026"
+    )
+    assert reader.report.sittings == 2
+    assert reader.report.entries_by_person == {"Q100000001": 2, "Q100000002": 2}

@@ -1,0 +1,103 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<compteRendu xmlns="http://schemas.assemblee-nationale.fr/referentiel">
+  <uid>CRSANR5L17S9999O1N001</uid>
+  <seanceRef>RUANR5L17S9999IDS00001</seanceRef>
+  <sessionRef>SCR5A2027O1</sessionRef>
+  <metadonnees>
+    <dateSeance>20261126090000000</dateSeance>
+    <dateSeanceJour>jeudi 26 novembre 2026</dateSeanceJour>
+    <numSeanceJour>1</numSeanceJour>
+    <numSeance>1</numSeance>
+    <typeAssemblee>AN</typeAssemblee>
+    <legislature>17</legislature>
+    <session>Session ordinaire 2026-2027</session>
+  </metadonnees>
+  <contenu>
+    <quantiemes>
+      <journee>Première séance du jeudi 26 novembre 2026</journee>
+      <session>Session ordinaire 2026-2027</session>
+    </quantiemes>
+    <ouvertureSeance nivpoint="1" valeur_ptsodj="0" ordinal_prise="1" code_grammaire="OUV_SEAN_1_1" id_syceron="9000001" valeur="">
+      <orateurs/>
+      <texte>Présidence de Mme Claire Exemple<br/> vice-présidente</texte>
+      <paragraphe valeur_ptsodj="0" ordinal_prise="1" id_acteur="PA000009" code_grammaire="OUV_SEAN_2_1" id_syceron="9000002" valeur="" roledebat="president">
+        <orateurs>
+          <orateur>
+            <nom>Mme la présidente</nom>
+            <id>9</id>
+            <qualite/>
+          </orateur>
+        </orateurs>
+        <texte stime="900.00">La séance est ouverte.</texte>
+      </paragraphe>
+      <paragraphe valeur_ptsodj="0" ordinal_prise="1" code_grammaire="OUV_SEAN_2_2" id_syceron="9000003" valeur="">
+        <orateurs/>
+        <texte>
+          <italique>(La séance est ouverte à neuf heures.)</italique>
+        </texte>
+      </paragraphe>
+    </ouvertureSeance>
+    <point nivpoint="1" valeur_ptsodj="1" ordinal_prise="1" code_grammaire="TITRE_TEXTE_DISCUSSION" id_syceron="9000004" valeur="">
+      <paragraphe valeur_ptsodj="1" ordinal_prise="1" id_acteur="PA000009" code_grammaire="PAROLE_GENERIQUE" id_syceron="9000005" valeur="" roledebat="president">
+        <orateurs><orateur><nom>Mme la présidente</nom><id>9</id><qualite/></orateur></orateurs>
+        <texte stime="920.00">La parole est à Mme Alice Exemple.</texte>
+      </paragraphe>
+      <paragraphe valeur_ptsodj="1" ordinal_prise="1" id_acteur="PA000001" code_grammaire="PAROLE_GENERIQUE" id_syceron="9000006" valeur="">
+        <orateurs><orateur><nom>Mme Alice Exemple (EX)</nom><id>1</id><qualite/></orateur></orateurs>
+        <texte stime="930.50">Ces mots sont inventés pour le test : Alice Exemple ouvre son propos<br/>sur deux lignes.</texte>
+      </paragraphe>
+      <paragraphe valeur_ptsodj="1" ordinal_prise="1" id_acteur="PA000002" code_grammaire="INTERRUPTION_1_10" id_syceron="9000007" valeur="">
+        <orateurs><orateur><nom>M. Bruno Exemple</nom><id>2</id><qualite/></orateur></orateurs>
+        <texte stime="940.00">Très bien !</texte>
+      </paragraphe>
+      <paragraphe valeur_ptsodj="1" ordinal_prise="1" id_acteur="PA000001" code_grammaire="PAROLE_GENERIQUE" id_syceron="9000008" valeur="">
+        <orateurs><orateur><nom>Mme Alice Exemple (EX)</nom><id>1</id><qualite/></orateur></orateurs>
+        <texte stime="945.00">Elle cite l'article 1<exposant>er</exposant> et la chanson <italique>Ma Chanson</italique>. <italique>(Applaudissements sur les bancs du groupe EX.)</italique></texte>
+      </paragraphe>
+      <paragraphe valeur_ptsodj="1" ordinal_prise="1" code_grammaire="VOTE_ENS_PPR_S_2_50" id_syceron="9000009" valeur=" ">
+        <orateurs/>
+        <texte>
+          <italique>(Mêmes mouvements.)</italique>
+        </texte>
+      </paragraphe>
+      <paragraphe valeur_ptsodj="1" ordinal_prise="1" id_acteur="PA000001" code_grammaire="PAROLE_GENERIQUE" id_syceron="9000010" valeur="">
+        <orateurs><orateur><nom>Mme Alice Exemple (EX)</nom><id>1</id><qualite/></orateur></orateurs>
+        <texte stime="960.00">Alice Exemple termine son propos.</texte>
+      </paragraphe>
+      <paragraphe valeur_ptsodj="1" ordinal_prise="1" id_acteur="PA000009" code_grammaire="PAROLE_GENERIQUE" id_syceron="9000011" valeur="" roledebat="president">
+        <orateurs><orateur><nom>Mme la présidente</nom><id>9</id><qualite/></orateur></orateurs>
+        <texte stime="975.25">La parole est à M. Bruno Exemple.</texte>
+      </paragraphe>
+      <paragraphe valeur_ptsodj="1" ordinal_prise="1" id_acteur="PA000002" code_grammaire="PAROLE_GENERIQUE" id_syceron="9000012" valeur="">
+        <orateurs><orateur><nom>M. Bruno Exemple (EX)</nom><id>2</id><qualite/></orateur></orateurs>
+        <texte stime="980.00">Bruno Exemple répond, avec des mots inventés eux aussi.</texte>
+      </paragraphe>
+      <paragraphe valeur_ptsodj="1" ordinal_prise="1" id_acteur="PA000003" code_grammaire="PAROLE_GENERIQUE" id_syceron="9000013" valeur="">
+        <orateurs><orateur><nom>M. Denis Horsregistre (EX)</nom><id>3</id><qualite/></orateur></orateurs>
+        <texte stime="1000.00">Un orateur absent du registre parle à son tour.</texte>
+      </paragraphe>
+      <paragraphe valeur_ptsodj="1" ordinal_prise="1" id_acteur="PA000009" code_grammaire="SCRUT_PUB_ADT_1_1" id_syceron="9000014" valeur="" roledebat="president">
+        <orateurs><orateur><nom>Mme la présidente</nom><id>9</id><qualite/></orateur></orateurs>
+        <texte stime="1010.00">Je mets aux voix l'amendement no 1.</texte>
+      </paragraphe>
+      <paragraphe valeur_ptsodj="1" ordinal_prise="1" code_grammaire="ADOP_ADT_1_1" id_syceron="9000015" valeur="">
+        <orateurs/>
+        <texte>
+          <italique>(L'amendement no 1 est adopté.)</italique>
+        </texte>
+      </paragraphe>
+    </point>
+    <point nivpoint="1" valeur_ptsodj="2" ordinal_prise="2" code_grammaire="TITRE_TEXTE_DISCUSSION" id_syceron="9000016" valeur="">
+      <paragraphe valeur_ptsodj="2" ordinal_prise="2" id_acteur="PA000002" code_grammaire="PAROLE_GENERIQUE" id_syceron="9000017" valeur="">
+        <orateurs><orateur><nom>M. Bruno Exemple (EX)</nom><id>2</id><qualite/></orateur></orateurs>
+        <texte stime="1100.00">Sur le second point, Bruno Exemple reprend la parole.</texte>
+      </paragraphe>
+    </point>
+    <finSeance nivpoint="1" valeur_ptsodj="3" code_grammaire="FIN_SEAN_1_1" id_syceron="9000018" valeur="">
+      <paragraphe valeur_ptsodj="3" ordinal_prise="3" id_acteur="PA000009" code_grammaire="FIN_SEAN_2_1" id_syceron="9000019" valeur="" roledebat="president">
+        <orateurs><orateur><nom>Mme la présidente</nom><id>9</id><qualite/></orateur></orateurs>
+        <texte stime="1200.00">La séance est levée.</texte>
+      </paragraphe>
+    </finSeance>
+  </contenu>
+</compteRendu>
