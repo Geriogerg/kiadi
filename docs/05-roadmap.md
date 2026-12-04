@@ -107,6 +107,7 @@ Plan first, then implement in small commits. Update docs/03-architecture.md if y
 - **Fait (2 décembre 2026)** : `persons.yaml` compte 30 personnes. Synchronisation réelle : 30 `person`, chacune avec au moins une affiliation datée ; relancée, elle ne change rien.
 - **Fait (session 0.10, nettoyage de la phase 0)** : précision des dates d'affiliation (migration `0005`) ; alias séparés en `search_aliases` et `match_aliases` (migration `0006`) ; connexion de l'application, des imports et des tests avec le rôle `paroles_app`, sans repli sur le propriétaire ; fixture Wikidata enregistrée (3 fiches réelles) ; `docs/legal/retention.md` ; suppression de `CADRAGE.md`.
 - **Modifié (2 décembre 2026, ADR-0010)** : plus de famille politique dans `persons.yaml` ni de grille d'équilibre (`test_balance_grid`, `PAROLES_REGISTRY_MIN_PERSONS_PER_FAMILY` supprimés) ; les 30 personnes sont gardées, triées par nom.
+- **Modifié (4 décembre 2026)** : François Bayrou retiré du registre (Wikidata lui donne deux identifiants Assemblée nationale, donc aucune prise de parole ne pouvait lui être attribuée) ; `persons.yaml` compte 29 personnes.
 - **Critères d'acceptation** : `paroles registry sync` crée 30 `person` ; relancé, il crée 0 doublon et une révision seulement en cas de changement ; chaque personne a au moins une affiliation datée.
 - **Tests** : parseur SPARQL sur une réponse JSON enregistrée (fixture), idempotence (intégration).
 - **Risques** : Wikidata incomplet sur les dates de parti → complément manuel dans le YAML (champ `overrides`).
@@ -540,7 +541,7 @@ Rule to test: no Statement from a transcript is public until all its subject spe
 > **Reporté (ADR-0011).** Le fichier `vp_discours.json` de la DILA ne contient que des métadonnées ; les textes ne sont que sur le site, qui bloque les clients automatisés. Préalable : un accès aux textes accordé par la DILA. L'importeur sera un adaptateur qui produit des entrées au format `paroles.statement/1`, sans écrire directement en base.
 
 
-- **Objectif** : importer les discours des 30 personnalités depuis 2017, avec **uniquement leurs propres mots** comme `Statement`.
+- **Objectif** : importer les discours des personnalités du registre depuis 2017, avec **uniquement leurs propres mots** comme `Statement`.
 - **Prérequis** : S02. Lire la spécification DILA (`Specifications-datagouv-referentiel-discours_V1_*.pdf`) et inspecter 20 entrées réelles (déclarations, entretiens, conférences de presse).
 - **Tâches** : téléchargement de `vp_discours.json` (ETag, checksum) ; modèle Pydantic d'une entrée ; **correspondance des intervenants** (champ d'intervenants ⚠️ ou titre « Déclaration de M. X… »), puis résolution vers `person` par alias ; **segmentation des entretiens en tours** (heuristiques sur les marqueurs de question des journalistes, noms en capitales, « Q - » ⚠️ à confirmer sur les données) ; création `Contribution(bot)` → vérifications → `Source` + `Statement` + `ContextTurn` ; rapport d'import (compteurs, cas non résolus en CSV pour revue).
 - **Fichiers** : `adapters/sources/vie_publique.py`, `pipelines/ingest_text.py`, `domain/turns.py`, `cli/ingest.py`, `tests/fixtures/vie_publique/*.json`.

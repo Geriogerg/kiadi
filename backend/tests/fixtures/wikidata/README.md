@@ -4,9 +4,10 @@
 and stored as returned (only the line endings are normalised). The query is the one built by
 `paroles.adapters.sources.wikidata.build_query` for three items: Q5829, Q12963 and Q3052772.
 
-Wikidata's structured data is published under CC0, and the three persons are public figures
-listed in `data/registry/persons.yaml`. They were picked for what their data lets the tests
-check, not for who they are:
+Wikidata's structured data is published under CC0, and the three persons are public figures.
+Q5829 and Q3052772 are listed in `data/registry/persons.yaml`; Q12963 was removed from it on
+2026-12-04 (its two National Assembly IDs) and stays here as the test case for that ambiguity.
+They were picked for what their data lets the tests check, not for who they are:
 
 - Q5829: the name exists only under the language code `mul`; dates known to the day and to the
   year; one National Assembly ID.

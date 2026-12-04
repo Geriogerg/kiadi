@@ -14,7 +14,7 @@ Trois choses sont évaluées séparément, parce qu'elles échouent séparément
   - au moins 20 % d'hypothèses **sensibles** (violence, immigration, sécurité, laïcité, Europe, retraites…), parce que c'est là que l'erreur coûte le plus ;
   - au moins 15 % d'hypothèses **hors corpus probable** (pour mesurer la capacité à répondre « rien trouvé »).
 - Formulations variées : affirmatives, négatives, avec modalité (« X souhaiterait… »).
-- **Corpus du jeu v1** : le jeu de départ (comptes rendus de la 17ᵉ législature de l'Assemblée nationale, ADR-0011). Les hypothèses portent sur les personnes qui y ont des prises de parole (17 sur 30 au 3 décembre 2026). C'est un style de débat parlementaire, différent des entretiens : les mesures devront être revues quand d'autres sources arriveront.
+- **Corpus du jeu v1** : le jeu de départ (comptes rendus de la 17ᵉ législature de l'Assemblée nationale, ADR-0011). Les hypothèses portent sur les personnes qui y ont des prises de parole (17 sur 29 au 3 décembre 2026). C'est un style de débat parlementaire, différent des entretiens : les mesures devront être revues quand d'autres sources arriveront.
 
 ### Candidats (pooling)
 

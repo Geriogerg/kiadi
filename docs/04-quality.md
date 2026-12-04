@@ -42,7 +42,7 @@ paroles/
 │   └── tests/{unit,e2e}/
 ├── data/
 │   ├── registry/
-│   │   ├── persons.yaml           # 30 personnalités, QID
+│   │   ├── persons.yaml           # 29 personnalités, QID
 │   │   ├── publishers.yaml        # éditeurs + trust_tier + liste blanche AV
 │   │   └── topics.yaml            # taxonomie contrôlée versionnée (S14)
 │   ├── raw/                       # archives brutes téléchargées (AN) — ignoré par git

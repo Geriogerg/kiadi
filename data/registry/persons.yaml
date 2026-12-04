@@ -8,8 +8,10 @@
 # - affiliations: what Wikidata lacks. Dates are written in full (2021-10-01); add
 #   start_precision / end_precision: year (or month) when only that much is known.
 #
-# The list holds 30 persons, sorted by surname. The party in the comment is a reading aid, not
-# data: affiliations and their dates come from Wikidata at sync time.
+# The list holds 29 persons, sorted by surname. François Bayrou was removed on 2026-12-04: Wikidata
+# gives him two National Assembly IDs, so no statement could be attributed to him. The party in
+# the comment is a reading aid, not data: affiliations and their dates come from Wikidata at sync
+# time.
 persons:
   - qid: Q30339350
     display_name: Gabriel Attal # Renaissance
@@ -21,10 +23,6 @@ persons:
     country_codes: [FR]
   - qid: Q438465
     display_name: Michel Barnier # Les Républicains
-    in_mvp_scope: true
-    country_codes: [FR]
-  - qid: Q12963
-    display_name: François Bayrou # Mouvement démocrate
     in_mvp_scope: true
     country_codes: [FR]
   - qid: Q203793

@@ -7,7 +7,7 @@ from paroles.adapters.sources.registry_files import load_persons, load_publisher
 from paroles.domain.enums import TrustTier
 
 REGISTRY_DIR = Path(__file__).resolve().parents[3] / "data" / "registry"
-MVP_PERSONS = 30
+MVP_PERSONS = 29
 
 
 def test_registry_persons_file_is_valid() -> None:
