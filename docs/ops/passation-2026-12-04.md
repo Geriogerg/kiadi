@@ -13,6 +13,9 @@ Une nouvelle session Claude peut la lire pour reprendre le fil.
 > - Windows n'est plus pris en charge (même jour) : `docs/ops/windows.md` et `scripts/setup-windows.ps1` sont supprimés.
 > - Prérequis de S06 (même jour) : les 50 phrases difficiles sont écrites (synthétiques,
 >   `backend/tests/fixtures/sentences/sentences_fr.txt`) ; S06 se passe de file de tâches (voir la roadmap).
+> - Plus de branches (même jour) : `phase1` a été intégrée à `main` par avance rapide, sans pull request, puis supprimée.
+>   Tout se fait désormais sur `main` (roadmap §5.0). Les mentions de `phase1` et de sa pull request ci-dessous sont caduques.
+> - Jeu de départ reconstruit sur le Mac (même jour) : 1 948 prises de parole pour 17 personnes (archive plus récente).
 > - Le reste de la note décrit l'état au moment du départ de l'ancien poste ; il n'est pas réécrit.
 
 ## 1. L'état en une minute

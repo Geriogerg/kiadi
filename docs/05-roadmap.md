@@ -3,7 +3,7 @@
 ## 5.0 Mode d'emploi
 
 - **Capacité** : ~15 h/semaine. Les estimations incluent les tests et la relecture, mais pas les imprévus. Compte **+30 % de marge**.
-- **Une étape = une branche = une PR** (même seul : la PR déclenche la CI et garde un historique lisible).
+- **Tout se fait sur `main`** (décision du 4 décembre 2026 : un seul développeur, pas de branche ni de PR pour éviter les confusions). Une étape = une suite de petits commits verts sur `main`, poussés quand l'étape est terminée ; la CI tourne à chaque `push`. Les _pull requests_ restent pour les contributions extérieures (V2).
 - **Protocole pour chaque étape avec Claude Code** (repris par la skill `/step`) :
   1. Lance Claude Code en **mode plan** (`Shift+Tab` ×2) et colle le prompt de l'étape.
   2. Relis le plan : périmètre, fichiers, et surtout la **liste des tests** (nom et comportement attendu de chacun) : c'est la spécification de l'étape. Corrige-le avant d'accepter.

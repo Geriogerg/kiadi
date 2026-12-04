@@ -95,7 +95,7 @@ Pour éviter de favoriser un système : **pool = union des top 10** de BM25, du 
 
 - `paroles eval <task> --config evals/configs/<name>.yaml --split dev|test` → `evals/results/<YYYY-MM-DD>_<git-sha>_<config>.json` (métriques, IC, versions exactes des modèles et prompts, hash du jeu, coût).
 - `LEADERBOARD.md` régénéré automatiquement (tableau par tâche, meilleure configuration en gras, lien vers le JSON).
-- **CI** : `eval smoke` à chaque PR (30 items, cassettes, déterministe) ; échec si la régression dépasse les seuils de `evals/thresholds.yaml`.
+- **CI** : `eval smoke` à chaque `push` et chaque _pull request_ (30 items, cassettes, déterministe) ; échec si la régression dépasse les seuils de `evals/thresholds.yaml`.
 - **Hebdomadaire** (workflow manuel ou cron) : eval complète sur dev avec les vraies API, pour détecter la **dérive du fournisseur** (même version annoncée, comportement différent).
 - **Chaque changement de modèle ou de prompt en production** exige un résultat sur `test` et un ADR (ou une mise à jour de l'ADR-0005).
 - La page `/methodologie` affiche les **métriques de la version en production**, avec leur date.

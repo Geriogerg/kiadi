@@ -190,7 +190,7 @@ Tout le code est écrit en TDD, y compris par Claude Code (skill `/step`) :
 4. **Refactorisation**, avec tous les tests au vert.
 5. **Commit vert** : le test et son code partent dans le même commit. On ne commite jamais un test rouge et on ne contourne jamais les hooks. Le rouge et le vert se font dans le même tour de Claude Code : le hook `Stop` refuse de finir un tour avec des tests en échec.
 
-Pas de code de production sans un test en échec qui le demande. Une correction de bug commence par un test qui reproduit le bug. La preuve rouge → vert de chaque test figure dans le résumé de fin d'étape (et dans la description de la PR). La couverture reste mesurée en CI (seuil 80 %), mais c'est un filet, pas l'objectif.
+Pas de code de production sans un test en échec qui le demande. Une correction de bug commence par un test qui reproduit le bug. La preuve rouge → vert de chaque test figure dans le résumé de fin d'étape. La couverture reste mesurée en CI (seuil 80 %), mais c'est un filet, pas l'objectif.
 
 ### Niveaux de tests
 

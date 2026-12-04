@@ -36,7 +36,7 @@ Dans VS Code : ouvre le dépôt, lance Claude Code (extension ou terminal intég
 2. **Mode plan** systématique pour les étapes ; tu valides le plan, c'est là que tu as le plus d'effet sur la qualité. Le plan contient la **liste des tests** (nom et comportement attendu) : c'est la spécification de l'étape, relis-la en priorité.
 3. **TDD** : Claude écrit chaque test avant le code, le lance et montre qu'il échoue pour la bonne raison, puis écrit le code minimal qui le fait passer. Le rouge et le vert se font dans le même tour (le hook `Stop` refuse de finir un tour avec des tests en échec) ; chaque commit est vert et contient le test avec son code. Le résumé de fin d'étape liste chaque test avec sa preuve rouge → vert.
 4. Les étapes qui ont une étape « STOP » (S04, puis S31 quand vie-publique reviendra) : tu fournis les fixtures ou validations demandées. C'est voulu : ce sont les points où une erreur d'interprétation des données coûte le plus cher.
-5. Fin d'étape : PR GitHub, CI verte, merge. Ne commence pas l'étape suivante sur une CI rouge.
+5. Fin d'étape : `git push` sur `main` (pas de branche ni de PR), puis CI verte (`gh run list --branch main --limit 1`). Ne commence pas l'étape suivante sur une CI rouge.
 6. Mémoire : si tu corriges Claude sur une convention récurrente, ajoute une ligne dans `CLAUDE.md`, section *Working rules* ou *Do NOT* (garde-le court : moins de 150 lignes).
 
 ## 6.4 Points d'attention

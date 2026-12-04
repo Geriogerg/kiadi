@@ -37,7 +37,8 @@ commit :
 cd backend && uv run pre-commit install
 ```
 
-Les tests restent à lancer avec `make test`. L'intégration continue relance tout sur chaque _pull request_.
+Les tests restent à lancer avec `make test`. L'intégration continue relance tout à chaque `push` et sur chaque
+_pull request_.
 
 ## Commits
 
@@ -49,6 +50,8 @@ Les tests restent à lancer avec `make test`. L'intégration continue relance to
 
 ## Pull requests
 
+- Le mainteneur travaille seul et commite directement sur `main`, sans branche ni _pull request_. Les règles
+  ci-dessous valent pour ses commits comme pour une contribution extérieure.
 - Une _pull request_ par sujet, développée en TDD : pour chaque comportement, le test d'abord (il échoue), puis le code
   qui le fait passer. Une correction de bug commence par un test qui reproduit le bug.
 - Mettre à jour la documentation concernée. Une décision structurante (nouvelle dépendance importante, choix de modèle,

@@ -106,6 +106,7 @@ entry of this format through `paroles import`; a source is an adapter that produ
   use `start_display()` / `end_display()` (`domain/dates.py`), which return `2016`, `2016-04` or `2016-04-01`.
 - New ML engine = new adapter + contract test + eval run + ADR. Prompts live in `adapters/ml/prompts/*.md`, versioned.
 - Conventional Commits (`feat(search): …`). Small, atomic commits.
+- **Main only** (since 2026-12-04): one developer, so no feature branches and no PRs. Commit on `main`; push when asked.
 
 ## Working rules
 
@@ -143,4 +144,4 @@ entry of this format through `paroles import`; a source is an adapter that produ
 - Hooks: auto-format + lint on edited Python/TS files; fast checks on Stop; edits to `.env*` and locked test sets are blocked.
 - Subagents: `ml-evaluator` (run evals, compare to baseline), `schema-reviewer` (migrations, traceability).
 - Skills: `/step S07` (run a roadmap step with the standard TDD protocol), `/adr "title"`, `/eval stance dev`,
-  `/retro phase1` (read-only review of a branch or phase against the roadmap and the phase prompts).
+  `/retro 1` (read-only review of a phase or a commit range against the roadmap and the phase prompts).

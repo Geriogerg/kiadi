@@ -22,7 +22,7 @@ Execute roadmap step $ARGUMENTS with test-driven development (TDD).
       A test that passes at once proves nothing: fix the test, or tell me the behaviour already exists.
    b. **Green**: write the minimal production code that makes it pass. Run the test, then the fast suite.
    c. **Refactor**: clean up code and tests with every test green.
-   d. Commit the test with its code (Conventional Commit). Every commit is green; never commit a red test, never
+   d. Commit the test with its code on `main` (Conventional Commit; no feature branch, no PR). Every commit is green; never commit a red test, never
       use `--no-verify`. Red and green happen in the same turn: the Stop hook refuses to end a turn with failing tests.
    No production code without a failing test that asks for it. A bug found on the way: first a test that reproduces it.
    If the plan proves wrong (a test is impossible, a behaviour is missing), stop and propose the change to the test list.
@@ -33,3 +33,4 @@ Execute roadmap step $ARGUMENTS with test-driven development (TDD).
 8. Update docs (architecture/quality/evaluation as relevant), write an ADR with /adr for any decision, and tick $ARGUMENTS in docs/05-roadmap.md.
 9. Summarize: what was done, the test list with its red → green evidence (one line per test), what remains,
    follow-up issues to open.
+10. When I approve, `git push` to `main` and check the CI run (`gh run list --branch main --limit 1`).

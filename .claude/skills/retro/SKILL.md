@@ -1,12 +1,12 @@
 ---
 name: retro
-description: Read-only retrospective of a branch or a phase (e.g. /retro phase1, /retro phase0/cleanup, /retro 0). Compares the work to docs/05-roadmap.md and docs/prompts/<phase>.md, lists done / not done with evidence, weak points, deviations from CLAUDE.md, doc drift and the decisions the maintainer must take. Never changes code.
-argument-hint: [branch or phase, e.g. phase1 | phase0/cleanup | 2]
+description: Read-only retrospective of a phase or a commit range on main (e.g. /retro 1, /retro phase1, /retro ef67baf..HEAD). Compares the work to docs/05-roadmap.md and docs/prompts/<phase>.md, lists done / not done with evidence, weak points, deviations from CLAUDE.md, doc drift and the decisions the maintainer must take. Never changes code.
+argument-hint: [phase or commit range, e.g. 1 | phase1 | ef67baf..HEAD]
 disable-model-invocation: true
 allowed-tools: Bash(git status), Bash(git log:*), Bash(git diff:*), Bash(git show:*), Bash(git branch:*), Bash(git merge-base:*), Bash(git rev-parse:*), Bash(make lint), Bash(make test), Bash(make test-int), Bash(pnpm test), Bash(gh pr list:*), Bash(gh pr view:*), Bash(gh pr checks:*), Bash(gh run list:*)
 ---
 
-Retrospective of: $ARGUMENTS (empty = the current branch).
+Retrospective of: $ARGUMENTS (empty = the phase in progress in `docs/05-roadmap.md`). All work is on `main` (no branches).
 
 Review the work **with fresh eyes**: do not trust commit messages, PR descriptions, earlier summaries in this conversation
 or ticked boxes. A claim counts as done only with evidence you produced or read yourself (code, test, command output).
@@ -25,14 +25,15 @@ a more independent review, and carry on.
 ## 1. Resolve the scope
 
 - Phase given (`phase1`, `phase-1`, `1`): phase N = the "Phase N" section of `docs/05-roadmap.md` (all its steps `Sxx`) and
-  `docs/prompts/phase-N.md`. Code under review = the branches named like `phaseN*` (`git branch -a`), else what is on `main`.
-- Branch given (`phase1`, `phase0/cleanup`, …): commits = `git log --oneline main..<branch>`, diff = `git diff main...<branch>`
-  (`--stat` first, then the files that matter). Infer the phase and steps from the branch name, the commits and the files touched.
-  If the branch is already merged (empty range), use its merge commit / PR (`gh pr list --state merged --head <branch>`).
-- Current branch: also include uncommitted changes (`git status`, `git diff`), flagged as **uncommitted**.
-- If `docs/prompts/phase-N.md` does not exist, say so and use the roadmap only. If the argument matches neither a branch nor a
-  phase, stop and tell me what exists.
-- State the resolved scope at the top of the report: branch(es), commit range, steps, sessions, files changed count.
+  `docs/prompts/phase-N.md`. Code under review = what is on `main`. Commit range: from the first commit of the phase
+  (find it with `git log --oneline` and the step ids, dates and files of the roadmap's "Fait" notes) to `HEAD`.
+  Before 2026-12-04, phases were developed on branches since merged into `main`; their history is in `main` too.
+- Commit range given (`ef67baf..HEAD`): commits = `git log --oneline <range>`, diff = `git diff <range>` (`--stat` first,
+  then the files that matter). Infer the steps from the commits and the files touched.
+- Always include uncommitted changes (`git status`, `git diff`), flagged as **uncommitted**.
+- If `docs/prompts/phase-N.md` does not exist, say so and use the roadmap only. If the argument matches neither a phase nor a
+  commit range, stop and tell me what exists.
+- State the resolved scope at the top of the report: commit range, steps, sessions, files changed count.
 
 ## 2. Gather the reference
 
@@ -49,7 +50,7 @@ Build the checklist: one line per acceptance criterion / "Done when" item / numb
 - Read the code, tests, migrations and docs that each checklist item points to. Search for the tests the roadmap names.
 - Run `make lint` and `make test`. Run `make test-int` if DB code, migrations or adapters are in scope (needs Docker; if Docker
   is not running, say "not run: Docker unavailable" — do not start it). Run `cd frontend && pnpm test` if frontend is in scope.
-- CI: `gh pr checks` / `gh run list --branch <branch> --limit 5` if `gh` is available; otherwise "CI status unknown".
+- CI: `gh run list --branch main --limit 5` if `gh` is available; otherwise "CI status unknown".
 - Criteria that need a manual or live action (real Wikidata sync, `curl` on a running API, a screenshot): do not perform them;
   mark them **needs manual check** and give me the exact command to run.
 - Quote evidence precisely: `file:line`, test name, command + the relevant lines of its output (pass/fail counts, errors).
@@ -66,7 +67,7 @@ Build the checklist: one line per acceptance criterion / "Done when" item / numb
 - **CLAUDE.md principles**: facts only, everything shown rests on sources (summary built from displayed passages only,
   quotes verbatim, conclusion computed by code — ADR-0010), traceability (revisions on versioned writes, `engine`/`engine_version`/`prompt_version` on ML outputs),
   `is_searchable` filtering on read routes, two data layers, original-language quotes.
-- **TDD**: the step's tests were written before the code (red shown in the session or the PR, then green); every
+- **TDD**: the step's tests were written before the code (red shown in the session or the commits, then green); every
   acceptance criterion has a test or a stated manual check; no production code without a test that asks for it.
 - **Conventions**: hexagonal imports, mypy strict / no bare `type: ignore`, config only via `Settings`, secrets as `SecretStr`,
   app connects as `paroles_app` (no owner fallback), attribution only via `attribution_names()` and official IDs, date precision
