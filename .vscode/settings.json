@@ -1,15 +1,6 @@
 {
   "files.eol": "\n",
-  "terminal.integrated.profiles.windows": {
-    "Git Bash (Git for Windows)": {
-      "path": "C:\\Program Files\\Git\\bin\\bash.exe",
-      "args": ["--login", "-i"],
-      "env": { "MSYSTEM": "MINGW64", "CHERE_INVOKING": "1" },
-      "icon": "terminal-bash"
-    }
-  },
-  "terminal.integrated.defaultProfile.windows": "Git Bash (Git for Windows)",
-  "python.defaultInterpreterPath": "${workspaceFolder}/backend/.venv/Scripts/python.exe",
+  "python.defaultInterpreterPath": "${workspaceFolder}/backend/.venv/bin/python",
   "editor.formatOnSave": true,
   "[python]": { "editor.defaultFormatter": "charliermarsh.ruff" }
 }

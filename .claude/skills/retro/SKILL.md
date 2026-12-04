@@ -75,7 +75,7 @@ Build the checklist: one line per acceptance criterion / "Done when" item / numb
   `lib/api` or locked test splits.
 - **Public repo hygiene**: secrets, real e-mails/IPs, personal data, full press texts, audio, fixtures without a README.
 - **Doc drift**: docs that the change made wrong or incomplete (`CLAUDE.md` commands and map, `docs/03-architecture.md`,
-  `docs/04-quality.md`, `docs/ops/dev.md`, `docs/ops/windows.md`, `.env.example` keys vs `Settings`, `Makefile help`, ADR index), missing ADR for a
+  `docs/04-quality.md`, `docs/ops/dev.md`, `.env.example` keys vs `Settings`, `Makefile help`, ADR index), missing ADR for a
   decision taken in the code, step done but not ticked (or ticked but not done), roadmap text that no longer matches reality.
 
 ## 6. Report (in this order, concise, no padding)

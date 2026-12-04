@@ -5,13 +5,13 @@ The database URL comes from ``paroles.settings`` (never from alembic.ini). Tests
 override it with ``config.attributes["database_url"]``.
 """
 
+import asyncio
 from logging.config import fileConfig
 
 from alembic import context
 from sqlalchemy import Connection
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from paroles import eventloop
 from paroles.adapters.db.models import Base
 from paroles.settings import get_settings
 
@@ -64,4 +64,4 @@ def _run_offline() -> None:
 if context.is_offline_mode():
     _run_offline()
 else:
-    eventloop.run(_run_online())
+    asyncio.run(_run_online())

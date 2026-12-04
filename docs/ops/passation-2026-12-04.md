@@ -10,6 +10,7 @@ Une nouvelle session Claude peut la lire pour reprendre le fil.
 > - Au §5, les étapes 1, 2 et 8 sont propres à Windows. Sur le Mac, l'installation et la reconstruction du jeu de
 >   départ sont décrites dans [`dev.md`](dev.md) (étape 6 du §5 reprise telle quelle).
 > - Les conversations et la mémoire Claude de l'ancien poste n'ont pas été copiées : cette note en tient lieu.
+> - Windows n'est plus pris en charge (même jour) : `docs/ops/windows.md` et `scripts/setup-windows.ps1` sont supprimés.
 > - Le reste de la note décrit l'état au moment du départ de l'ancien poste ; il n'est pas réécrit.
 
 ## 1. L'état en une minute

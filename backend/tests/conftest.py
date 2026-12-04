@@ -1,21 +1,10 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-import asyncio
-import sys
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Iterator
 
 import pytest
 import structlog
 
 from paroles.settings import Settings, get_settings
-
-
-def pytest_asyncio_loop_factories(
-    config: pytest.Config, item: pytest.Item
-) -> Mapping[str, Callable[[], asyncio.AbstractEventLoop]]:
-    """psycopg's async mode cannot run on Windows' default ProactorEventLoop."""
-    if sys.platform == "win32":
-        return {"selector": asyncio.SelectorEventLoop}
-    return {"default": asyncio.new_event_loop}
 
 
 @pytest.fixture(scope="session", autouse=True)

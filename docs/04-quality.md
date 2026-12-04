@@ -62,8 +62,7 @@ paroles/
     ├── 11-format-entree.md        # contrat du format d'entrée paroles.statement/1 (ADR-0011)
     ├── schemas/statement-1.json   # JSON Schema du format, généré et vérifié par un test
     ├── methodology.md             # publique (FR), servie par le site (S13)
-    ├── ops/dev.md                 # environnement de développement (tous systèmes), jeu de départ
-    ├── ops/windows.md             # pièges propres à Windows (Git Bash, 127.0.0.1, boucle asyncio)
+    ├── ops/dev.md                 # environnement de développement (macOS, Linux), jeu de départ
     ├── legal/retention.md         # durées de conservation (à valider par un juriste)
     ├── prompts/phase-0.md         # prompts des sessions de la phase 0
     └── adr/0000-template.md …
@@ -177,8 +176,6 @@ source_modules = ["paroles.domain", "paroles.ports", "paroles.application"]
 forbidden_modules = ["paroles.settings", "paroles.logging"]
 ```
 
-> Sous Windows, les tests asynchrones tournent sur une `SelectorEventLoop` (hook `pytest_asyncio_loop_factories` dans `tests/conftest.py`) : psycopg en mode asynchrone ne fonctionne pas avec la boucle par défaut de Windows.
-
 > ⚠️ Les versions ne sont pas épinglées dans ce document : `uv add` choisit les dernières, et `uv.lock` les fige. Mise à jour mensuelle avec `uv lock --upgrade` et Renovate.
 
 ## 4.4 Tests
@@ -216,7 +213,7 @@ Pas de code de production sans un test en échec qui le demande. Une correction 
 - `gitleaks` (détection de secrets) ;
 - des hooks locaux, lancés seulement quand les fichiers concernés changent : `mypy --strict`, `import-linter`, `eslint`, `tsc`.
 
-Les hooks locaux appellent `uv run --directory backend …` et `pnpm --dir frontend …` directement, sans `bash -c` : sous Windows, `bash` peut désigner le lanceur WSL plutôt que Git Bash. Installation : `cd backend && uv run pre-commit install`. Mise à jour des versions : `uv run pre-commit autoupdate`.
+Les hooks locaux appellent `uv run --directory backend …` et `pnpm --dir frontend …` directement, sans `bash -c`. Installation : `cd backend && uv run pre-commit install`. Mise à jour des versions : `uv run pre-commit autoupdate`.
 
 `.github/workflows/ci.yml` : voir le fichier (il fait foi). Trois tâches, sur chaque `push` et chaque *pull request*, avec annulation des exécutions devenues obsolètes :
 

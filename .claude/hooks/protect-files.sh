@@ -5,8 +5,6 @@ set -euo pipefail
 
 INPUT="$(cat)"
 FILE_PATH="$(printf '%s' "$INPUT" | jq -r '.tool_input.file_path // empty')"
-# Windows (Git Bash): normalize C:\path\to\file -> C:/path/to/file so patterns match
-FILE_PATH="${FILE_PATH//\\//}"
 [ -z "$FILE_PATH" ] && exit 0
 
 case "$FILE_PATH" in

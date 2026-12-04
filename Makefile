@@ -1,4 +1,4 @@
-# Works with GNU make from Git Bash on Windows and on Linux. Recipes stay POSIX sh: forward slashes only.
+# Works with make on macOS and on Linux (CI). Recipes stay POSIX sh.
 .DEFAULT_GOAL := help
 
 COMPOSE := docker compose

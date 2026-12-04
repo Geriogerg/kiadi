@@ -33,4 +33,4 @@ body:
     attributes:
       label: Environnement
       description: Système, shell, et commit concerné (`git rev-parse --short HEAD`).
-      placeholder: Windows 11, Git Bash, commit abc1234
+      placeholder: macOS 15, zsh, commit abc1234

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Root Typer application (`paroles ...`)."""
 
+import asyncio
 import io
 import sys
 import time
@@ -11,7 +12,6 @@ from typing import Annotated
 import structlog
 import typer
 
-from paroles import eventloop
 from paroles.adapters.db.roles import APP_ROLE, app_role_password, enable_app_role
 from paroles.adapters.db.session import create_engine, create_session_factory
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
@@ -36,8 +36,7 @@ app.command("export")(export_entries)
 @app.callback()
 def main() -> None:
     """Maintainer command-line interface for paroles."""
-    # Names carry accents. Outside a real console (Git Bash, a pipe), Python on Windows would
-    # write them in the legacy code page; always write UTF-8 instead.
+    # Names carry accents: always write UTF-8, whatever the locale of the terminal or the pipe.
     for stream in (sys.stdout, sys.stderr):
         if isinstance(stream, io.TextIOWrapper):
             stream.reconfigure(encoding="utf-8")
@@ -82,7 +81,7 @@ async def _seed() -> list[str]:
 @admin_app.command()
 def seed() -> None:
     """Create the import bot accounts if they are missing. Safe to run again."""
-    created = eventloop.run(_seed())
+    created = asyncio.run(_seed())
     if created:
         typer.echo(f"Created: {', '.join(created)}")
     else:
@@ -110,7 +109,7 @@ def enable_app_role_command() -> None:
             raise ConfigurationError(  # noqa: TRY301 (one place reports every case)
                 "PAROLES_APP_DATABASE_URL is not set: add it to .env (see .env.example)"
             )
-        eventloop.run(_enable_app_role(app_role_password(app_url.get_secret_value())))
+        asyncio.run(_enable_app_role(app_role_password(app_url.get_secret_value())))
     except ConfigurationError as exc:
         typer.echo(f"The role {APP_ROLE} was not enabled: {exc}", err=True)
         raise typer.Exit(code=1) from None

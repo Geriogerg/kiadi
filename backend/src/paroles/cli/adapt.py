@@ -5,6 +5,7 @@ An adapter never writes to the database (ADR-0011): it reads, at most, which per
 writes a JSON Lines file that `paroles import` then validates and imports.
 """
 
+import asyncio
 import json
 from collections.abc import Mapping
 from datetime import UTC, datetime
@@ -13,7 +14,6 @@ from typing import Annotated
 
 import typer
 
-from paroles import eventloop
 from paroles.adapters.db.session import create_engine, create_session_factory
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.adapters.sources.an_syceron import SyceronAdapter
@@ -65,7 +65,7 @@ def assemblee_nationale(
     """Assemblée nationale plenary records (Syceron) to paroles.statement/1 entries."""
     settings = get_settings()
     try:
-        actor_refs = eventloop.run(_actor_refs(settings))
+        actor_refs = asyncio.run(_actor_refs(settings))
         adapter = SyceronAdapter(actor_refs, retrieved_at=_retrieved_at(archive, retrieved_at))
         out.parent.mkdir(parents=True, exist_ok=True)
         count = 0

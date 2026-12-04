@@ -1,8 +1,7 @@
 # Environnement de développement
 
-Poste du mainteneur : **macOS** (depuis le 4 décembre 2026 ; Windows 11 auparavant). Les mêmes commandes `make`
-fonctionnent sous macOS, sous Linux (CI) et sous Windows avec Git Bash ; les particularités de Windows sont dans
-[`windows.md`](windows.md).
+Poste de développement : **macOS** (depuis le 4 décembre 2026). Les mêmes commandes `make` fonctionnent sous Linux,
+en CI. Windows n'est plus pris en charge (décision du 4 décembre 2026).
 
 Postgres tourne dans Docker ; l'API et le site tournent en natif pour un rechargement rapide.
 
@@ -88,8 +87,8 @@ Le conteneur Postgres est commun aux deux modes. En natif, toujours lancer l'API
 ## Pièges connus
 
 ### `127.0.0.1`, pas `localhost`, dans `PAROLES_DATABASE_URL`
-Règle du projet, quel que soit le système. La raison vient de Windows (voir [`windows.md`](windows.md)), mais
-l'adresse IPv4 fonctionne partout.
+Règle du projet : l'adresse IPv4 évite qu'une connexion essaie d'abord `localhost` en IPv6 (`::1`), où le Postgres
+de Docker peut ne pas écouter ; `/healthz` (délai de 3 secondes) répondrait alors `503` alors que la base fonctionne.
 
 ### Ports déjà pris (5432 ou 8000)
 Un autre PostgreSQL occupe parfois le port 5432 ; d'autres logiciels occupent parfois le port 8000. Pour voir qui

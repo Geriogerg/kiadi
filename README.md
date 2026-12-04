@@ -30,11 +30,10 @@ d'origine, puis une synthèse de ces passages et une conclusion chiffrée.
 
 ## Démarrage rapide
 
-Le poste de référence est un Mac avec Docker ; les mêmes commandes fonctionnent sous Linux et sous Windows (Git Bash).
+Le poste de référence est un Mac avec Docker ; les mêmes commandes fonctionnent sous Linux.
 Postgres tourne dans Docker ; l'API et le site tournent en natif.
 
 1. Installer Docker, uv, Node 24, pnpm et jq (sous macOS : `brew install uv jq`, Node par un gestionnaire de versions).
-   Sous Windows : voir [`docs/ops/windows.md`](docs/ops/windows.md).
 
 2. À la racine du dépôt :
 
@@ -80,7 +79,7 @@ cd frontend && pnpm test
 | [`docs/10-licensing.md`](docs/10-licensing.md) | Choix des licences |
 | [`docs/11-format-entree.md`](docs/11-format-entree.md) | Format d'entrée des données (`paroles.statement/1`) |
 | [`docs/adr/`](docs/adr/) | Décisions d'architecture |
-| [`docs/ops/`](docs/ops/) | Environnement de développement, Windows |
+| [`docs/ops/`](docs/ops/) | Environnement de développement |
 
 ## Contribuer
 

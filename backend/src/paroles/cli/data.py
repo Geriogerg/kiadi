@@ -5,6 +5,7 @@
 bot account, until V2. The file is validated whole before anything is written.
 """
 
+import asyncio
 import json
 from datetime import UTC, datetime
 from importlib.metadata import version as package_version
@@ -13,7 +14,6 @@ from typing import Annotated, Any
 
 import typer
 
-from paroles import eventloop
 from paroles.adapters.db.session import create_engine, create_session_factory
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.adapters.sources.jsonl_reader import ReadLimits, iter_entries, validate_file
@@ -99,7 +99,7 @@ def import_entries(
     if not checked.is_valid:
         _refuse(checked.errors, truncated=checked.truncated)
     try:
-        errors, report = eventloop.run(
+        errors, report = asyncio.run(
             _import(settings, path, limits, contributor=contributor, dry_run=dry_run)
         )
     except RegistryError as exc:
@@ -141,7 +141,7 @@ def export_entries(
     """Export the public statements as paroles.statement/1 entries."""
     settings = get_settings()
     try:
-        count = eventloop.run(_export(settings, out))
+        count = asyncio.run(_export(settings, out))
     except DomainError as exc:
         typer.echo(f"Export stopped: {exc}", err=True)
         raise typer.Exit(code=1) from None

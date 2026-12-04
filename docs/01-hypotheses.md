@@ -21,7 +21,7 @@
 5. **Volume de requêtes de la démo** : moins de 2 000 recherches par affirmation par mois. Au-delà, le cache et le plafond de dépense LLM prennent le relais.
 6. **Personne morale** : au lancement public, l'éditeur est une association loi 1901 ou une micro-entreprise. Ça compte pour le DSA (exemptions des micro et petites entreprises) et pour la désignation d'un directeur de la publication (LCEN). **À trancher avant la mise en ligne publique** ; voir `08-legal-checklist.md`.
 7. **Pas de stockage de vidéos ni d'audio** au-delà du traitement : l'audio est téléchargé temporairement, transcrit, puis supprimé. On ne conserve que la transcription horodatée et le lien vers la source.
-8. **L'outil de développement est Claude Code dans VS Code**, sur un poste sans GPU (un Mac depuis le 4 décembre 2026, Windows 11 auparavant), avec Docker disponible.
+8. **L'outil de développement est Claude Code dans VS Code**, sur un Mac sans GPU (depuis le 4 décembre 2026 ; Windows n'est plus pris en charge), avec Docker disponible.
 
 ## 1.3 Ce que je remets en question dans ton cahier des charges
 

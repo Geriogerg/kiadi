@@ -1,5 +1,5 @@
 # Install once: cd backend && uv run pre-commit install
-# Local hooks call uv / pnpm directly (no `bash -c`): on Windows, `bash` can resolve to the WSL launcher.
+# Local hooks call uv / pnpm directly (no `bash -c`).
 repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.17.6

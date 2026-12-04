@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Registry commands (`paroles registry ...`)."""
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 from importlib.metadata import version as package_version
 from pathlib import Path
@@ -9,7 +10,6 @@ from typing import Annotated
 import httpx
 import typer
 
-from paroles import eventloop
 from paroles.adapters.db.session import create_engine, create_session_factory
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.adapters.sources.registry_files import (
@@ -124,7 +124,7 @@ def sync(
     folder = directory or settings.registry_dir
     try:
         persons = load_persons(folder / PERSONS_FILE)
-        report = eventloop.run(_sync(settings, persons, dry_run=dry_run, refresh=refresh))
+        report = asyncio.run(_sync(settings, persons, dry_run=dry_run, refresh=refresh))
     except RegistryError as exc:
         for issue in exc.issues:
             typer.echo(str(issue), err=True)

@@ -42,6 +42,6 @@ Dans VS Code : ouvre le dépôt, lance Claude Code (extension ou terminal intég
 ## 6.4 Points d'attention
 
 - Le hook `Stop` lance des tests : garde le marqueur `slow` pour tout test de plus de 2 s, sinon chaque fin de tour devient lente.
-- Les hooks utilisent `jq` : installe-le (`brew install jq` / `apt install jq` / `winget install jqlang.jq`). Sous Windows, les hooks tournent dans Git Bash, pas dans WSL (`docs/ops/windows.md`).
+- Les hooks utilisent `jq` : installe-le (`brew install jq` sous macOS, `apt install jq` sous Linux).
 - `allowed-tools` d'une skill ne vaut que pour le tour où elle est invoquée.
 - Avant de lancer une éval « live », le sous-agent `ml-evaluator` demande une confirmation, parce que ça coûte de l'argent.
