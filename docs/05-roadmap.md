@@ -200,8 +200,8 @@ Tests: fixtures of 2 trimmed sittings with expected statements per person; no in
 ### S06 · Segmentation en passages et contexte
 
 - **Objectif** : découper toutes les `Statement` en `Passage` recherchables, avec un contexte reconstituable.
-- **Prérequis** : S04 (jeu de départ importé).
-- **Tâches** : segmenteur de phrases FR (spaCy `fr_core_news_sm` ou pysbd ⚠️ à comparer sur 50 exemples) ; regroupement en passages de 60 à 180 mots, sans couper les phrases ; chaînage précédent/suivant ; dénormalisation de `person_id` et `spoken_at` ; chaque passage reprend le `start_ms` de sa prise de parole (la correspondance caractère → milliseconde au mot près attend les horodatages au mot de l'audio, S05, reporté) ; endpoint `GET /v1/statements/{id}` avec le contexte (prises de parole voisines de la même source).
+- **Prérequis** : S04 (jeu de départ importé dans la base) ; les 50 phrases difficiles de `backend/tests/fixtures/sentences/sentences_fr.txt` (prêtes, synthétiques). Pas de file de tâches : la segmentation tourne dans l'import et dans une commande de rattrapage, lancées à la main (Procrastinate arrivera avec la première tâche qui ne peut pas attendre la fin d'une commande).
+- **Tâches** : segmenteur de phrases FR (spaCy `fr_core_news_sm` ou pysbd ⚠️ à comparer sur les 50 cas) ; regroupement en passages de 60 à 180 mots, sans couper les phrases ; chaînage précédent/suivant ; dénormalisation de `person_id` et `spoken_at` ; chaque passage reprend le `start_ms` de sa prise de parole (la correspondance caractère → milliseconde au mot près attend les horodatages au mot de l'audio, S05, reporté) ; endpoint `GET /v1/statements/{id}` avec le contexte (prises de parole voisines de la même source).
 - **Critères d'acceptation** : couverture de 100 % du texte de chaque `Statement` (propriété : la concaténation des passages redonne le texte) ; aucun passage de plus de 250 mots.
 - **Tests** : propriétés (hypothesis) sur des textes générés ; extraits du jeu de départ.
 - **Durée** : 6 h.
@@ -210,9 +210,10 @@ Tests: fixtures of 2 trimmed sittings with expected statements per person; no in
 ```
 Read CLAUDE.md and docs/03-architecture.md §3.3.3.
 Goal: deterministic segmentation of Statements into Passages (60–180 words, sentence-aligned, no overlap, prev/next links).
-- Compare spaCy fr_core_news_sm sentencizer vs pysbd on tests/fixtures/sentences_fr.txt (50 tricky sentences I provide:
-  abbreviations like "M.", "art. 49.3", quotes, ellipses). Pick one, record the comparison in an ADR via /adr.
-- Pure function in domain or pipelines (no DB) + pipeline step + task. Passages keep their statement's start_ms
+- Compare spaCy fr_core_news_sm sentencizer vs pysbd on backend/tests/fixtures/sentences/sentences_fr.txt (50 synthetic cases,
+  format in its README: abbreviations like "M.", "art. 49.3", quotes, ellipses). Pick one, record the comparison in an ADR via /adr.
+- Pure function in domain or pipelines (no DB) + pipeline step, run by `paroles import` for new statements and by a
+  backfill command for statements already in the DB. No task queue (Procrastinate is not installed yet). Passages keep their statement's start_ms
   (word-level ms mapping waits for the audio pipeline, S05, postponed by ADR-0011).
 - GET /v1/statements/{id}: statement, passages, previous/next context (N=2 passages, neighbouring statements of the same source), source, archives.
 Property tests: concat(passages) == statement.text (normalized whitespace); max length; offsets monotonic.

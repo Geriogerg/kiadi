@@ -1,0 +1,205 @@
+# Tricky French sentence boundaries, to compare sentence segmenters (S06). Synthetic text, fictional persons.
+# Format: cases are separated by one blank line. Each line of a case is one expected sentence.
+# The input text of a case is its lines joined with one space. Lines starting with "#" are comments.
+
+# 01 civility abbreviation inside a sentence
+Je remercie M. Fontanelle pour son rapport.
+Il a beaucoup travaillé.
+
+# 02 plural civility abbreviations
+MM. Varenne et Lacombe ont déposé un amendement.
+Mmes Aubrac et Sorel l'ont cosigné.
+
+# 03 article number with a dot
+Le Gouvernement engage sa responsabilité sur le fondement de l'art. 49.3 de la Constitution.
+Nous le regrettons.
+
+# 04 code article with letters and hyphen
+L'article L. 218-2 du code est modifié.
+La commission a donné un avis favorable.
+
+# 05 ellipsis character at the end
+Nous attendions des moyens…
+Ils ne sont jamais venus.
+
+# 06 three dots at the end
+Vous nous promettiez la réforme...
+Où est-elle ?
+
+# 07 ellipsis inside a sentence
+Ce texte… comment dire… manque d'ambition.
+Nous voterons contre.
+
+# 08 quoted sentence with its own full stop
+Le rapporteur a écrit : « La mesure est nécessaire. »
+Je partage cet avis.
+
+# 09 question inside quotes, sentence continues
+« Qui paiera ? » demandent les maires de nos communes.
+La réponse tarde.
+
+# 10 exclamation inside quotes, sentence continues
+« Assez ! » a crié le public des tribunes.
+Le calme est revenu.
+
+# 11 decimal comma and percent
+Le déficit atteint 5,4 % du PIB.
+C'est trop.
+
+# 12 decimal point in a version number
+La version 2.1 du logiciel est prête.
+Elle sera déployée demain.
+
+# 13 etc. followed by a new sentence
+Nous parlons des écoles, des hôpitaux, des routes, etc.
+Le budget ne suffit pas.
+
+# 14 etc. inside a sentence
+Les écoles, les hôpitaux, etc. manquent de personnel.
+Il faut agir.
+
+# 15 cf. reference
+Voyez le rapport annuel (cf. p. 12).
+Les chiffres sont clairs.
+
+# 16 numero abbreviation
+L'amendement n° 1234 est retiré.
+Je passe au suivant.
+
+# 17 time of day
+La séance reprend à 14 h 30.
+Elle se termine à 20 h.
+
+# 18 ordinal and abbreviated month
+Le décret du 1er janv. 2025 s'applique.
+Il a été publié au Journal officiel.
+
+# 19 initial of a first name
+J. Martinel a présidé la commission.
+Elle a rendu ses conclusions.
+
+# 20 dotted acronym
+L'O.N.U. a été saisie.
+Elle n'a pas répondu.
+
+# 21 acronym at the end of a sentence
+Ce dossier relève de l'O.N.U.
+Nous attendons sa décision.
+
+# 22 Monsieur le Président at the end
+Je vous remercie, monsieur le président.
+Je serai bref.
+
+# 23 address followed by a question
+Monsieur le ministre, que comptez-vous faire ?
+Les agriculteurs attendent.
+
+# 24 several question marks in a row
+Pourquoi ?
+Pour qui ?
+Avec quel argent ?
+
+# 25 interrobang
+Vous osez dire cela ?!
+C'est incroyable.
+
+# 26 repeated exclamation marks
+C'est un scandale !!!
+Je demande une suspension.
+
+# 27 semicolon is not a boundary
+Le texte est prêt ; il sera examiné mardi.
+Nous serons présents.
+
+# 28 colon is not a boundary
+Trois priorités : l'école, la santé, le logement.
+Le reste viendra ensuite.
+
+# 29 sentence starting with a digit
+Nous avons voté trois lois.
+2025 sera une année décisive.
+
+# 30 URL with dots
+Le texte est en ligne sur www.example.fr depuis ce matin.
+Chacun peut le lire.
+
+# 31 century in Roman numerals with abbreviation
+Cette règle date du XIXe s. et doit changer.
+Personne ne la défend.
+
+# 32 page and volume abbreviations
+Le rapport, vol. 2, chap. 3, le montre bien.
+Je vous invite à le lire.
+
+# 33 Dr abbreviation without a dot
+Le Dr Berthier a été auditionné.
+Son témoignage était précis.
+
+# 34 Saint abbreviation with hyphen
+La ville de St-Aubin-des-Prés est concernée.
+Le maire nous a écrit.
+
+# 35 parenthesis with a full sentence inside
+Le texte a été adopté (la gauche a voté contre).
+Il part au Sénat.
+
+# 36 parenthesised sentence with its own full stop
+Le texte a été adopté. (La gauche a voté contre.)
+Il part au Sénat.
+
+# 37 closing quote after the full stop
+Il a conclu par ces mots : « Nous tiendrons. »
+Le débat est clos.
+
+# 38 nested quotes
+Elle a dit : « Le ministre a parlé d'un “effort partagé”. »
+Partagé par qui ?
+
+# 39 lowercase after an ellipsis, same sentence
+Nous voulions… enfin, nous espérions un accord.
+Il n'a pas eu lieu.
+
+# 40 sentence ending with a closing parenthesis
+Le vote est reporté (à la demande du groupe).
+La séance est levée.
+
+# 41 em dash incise
+Le projet — et je le dis sans détour — est mal construit.
+Il faut le réécrire.
+
+# 42 euro amounts with spaces
+Le coût est de 1 250 000 euros.
+Qui le financera ?
+
+# 43 abbreviation art. at the end of a sentence followed by its number
+Je renvoie à l'art. 40.
+Il est clair.
+
+# 44 single-word sentences
+Non.
+Non et non.
+Nous refusons.
+
+# 45 et al. citation
+Selon Durocher et al., le chiffre est stable.
+Nous en doutons.
+
+# 46 legal reference with comma and section
+Le décret n° 2025-118 du 3 févr. 2025, art. 4, est abrogé.
+Il n'était pas appliqué.
+
+# 47 Mme at the start of a sentence after a question
+Qui répond ?
+Mme Valcourt a la parole.
+
+# 48 exclamation inside a sentence before lowercase
+Hélas ! cette promesse n'a pas été tenue.
+Nous le constatons.
+
+# 49 long sentence with several commas and an abbreviation
+Les communes, les départements, les régions, ainsi que l'État, cf. le rapport, partagent cette charge.
+Personne ne le conteste.
+
+# 50 trailing sentence without final punctuation
+Nous verrons bien.
+La suite au prochain débat
