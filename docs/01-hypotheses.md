@@ -15,13 +15,13 @@
 ## 1.2 Hypothèses de travail (à invalider si fausses)
 
 1. **Personnalités du MVP** : 30 personnalités politiques françaises. La liste vit dans `data/registry/persons.yaml`, versionnée, avec leur QID Wikidata ; `paroles registry validate` vérifie le fichier. L'équilibre de la liste n'est pas un objectif pour l'instant (ADR-0010).
-2. **Fenêtre temporelle** : 2017 à aujourd'hui, pour limiter le volume et parce que la plupart des 30 personnalités sont actives sur cette période.
-3. **Audio et vidéo au MVP** : 2 à 3 émissions, ~40 à 60 épisodes chacune (et non leurs archives complètes). Ça représente ~150 épisodes × ~60 min, soit ~9 000 min, environ 27 $ de transcription au tarif Voxtral actuel. **Je recommande de privilégier des émissions disponibles en podcast (flux RSS, MP3)** plutôt que YouTube seul (voir `02-tech-study.md` §2.1.4 et `09-risks.md`).
-4. **Utilisateurs du MVP** : lecture seule, sans compte. Seul l'administrateur (toi) se connecte, pour valider les attributions de locuteur et annoter.
+2. **Fenêtre temporelle** : 2017 à aujourd'hui, pour limiter le volume et parce que la plupart des 30 personnalités sont actives sur cette période. Le jeu de départ du MVP est plus étroit : les comptes rendus de la 17ᵉ législature de l'Assemblée nationale (depuis juillet 2024), seule source du MVP (ADR-0011). Les 16ᵉ et 15ᵉ législatures pourront s'y ajouter.
+3. **Audio et vidéo** (**reporté après le MVP**, ADR-0011 ; hypothèse gardée pour la reprise de S05) : 2 à 3 émissions, ~40 à 60 épisodes chacune (et non leurs archives complètes). Ça représente ~150 épisodes × ~60 min, soit ~9 000 min, environ 27 $ de transcription au tarif Voxtral actuel. **Je recommande de privilégier des émissions disponibles en podcast (flux RSS, MP3)** plutôt que YouTube seul (voir `02-tech-study.md` §2.1.4 et `09-risks.md`).
+4. **Utilisateurs du MVP** : lecture seule, sans compte. Seul l'administrateur (toi) se connecte, pour annoter et modérer (et, quand l'audio reviendra, valider les attributions de locuteur). L'import en masse se fait en ligne de commande, par toi seul (ADR-0011).
 5. **Volume de requêtes de la démo** : moins de 2 000 recherches par affirmation par mois. Au-delà, le cache et le plafond de dépense LLM prennent le relais.
 6. **Personne morale** : au lancement public, l'éditeur est une association loi 1901 ou une micro-entreprise. Ça compte pour le DSA (exemptions des micro et petites entreprises) et pour la désignation d'un directeur de la publication (LCEN). **À trancher avant la mise en ligne publique** ; voir `08-legal-checklist.md`.
 7. **Pas de stockage de vidéos ni d'audio** au-delà du traitement : l'audio est téléchargé temporairement, transcrit, puis supprimé. On ne conserve que la transcription horodatée et le lien vers la source.
-8. **L'outil de développement est Claude Code dans VS Code**, sur un poste sans GPU, avec Docker Desktop (ou équivalent) disponible.
+8. **L'outil de développement est Claude Code dans VS Code**, sur un poste sans GPU (un Mac depuis le 4 décembre 2026, Windows 11 auparavant), avec Docker disponible.
 
 ## 1.3 Ce que je remets en question dans ton cahier des charges
 
@@ -42,6 +42,7 @@ Tu m'as demandé de signaler les mauvaises idées. En voici sept, chacune avec l
 - **Un seul monolithe modulaire en Python** (architecture hexagonale : ports et adaptateurs), plus un frontend Next.js. Pas de microservices.
 - **PostgreSQL est la seule base de données** : données, vecteurs (pgvector), plein texte (FTS français), file de tâches (Procrastinate) et historique des versions. Une seule chose à sauvegarder, à migrer et à surveiller.
 - **L'ingestion en masse est une « contribution par un robot »** : les importeurs passent par le même modèle `Contribution → Vérification → Publication` que les humains en V2. C'est ce qui garantit l'accueil de la plateforme collaborative sans réécriture (voir `03-architecture.md` §3.6).
+- **Un seul format d'entrée** (ADR-0011, `11-format-entree.md`) : toute prise de parole entre par une ligne au format `paroles.statement/1`, importée par `paroles import`. Une source est un adaptateur qui produit ce format et n'écrit jamais en base.
 - **Les modèles d'IA sont des adaptateurs interchangeables**, derrière des interfaces (`Transcriber`, `Embedder`, `Reranker`, `StanceClassifier`, `TopicAssigner`). Chaque sortie stocke `engine`, `engine_version` et `prompt_version`.
 - **Tout ce qui est affiché repose sur des sources** (ADR-0010). Le LLM produit des étiquettes (position, pertinence, thème), des positions de caractères dans le texte (*spans*) et une synthèse rédigée à partir des seuls passages affichés, dont chaque phrase renvoie à ses passages. La conclusion chiffrée est calculée par le code.
 
@@ -49,7 +50,7 @@ Tu m'as demandé de signaler les mauvaises idées. En voici sept, chacune avec l
 
 - **Cible finale internationale** : toutes les personnalités publiques, tous pays. Le MVP reste français (sources collectées FR), mais le schéma, la recherche et le pipeline sont **multilingues et indépendants du pays** dès S01 (`person.country_codes`, `statement.language`, FTS par langue, embeddings multilingues).
 - **Deux couches de données** (ADR-0009, `03-architecture.md` §3.7) :
-  1. **données collectées** par la plateforme (vie-publique, Assemblée nationale, puis d'autres pays via des adaptateurs) ;
+  1. **données collectées** par la plateforme (au MVP : l'Assemblée nationale seule, ADR-0011 ; ensuite vie-publique, l'audio, puis d'autres pays via des adaptateurs) ;
   2. **données ajoutées par les utilisateurs** (personnalités ayant une entrée Wikidata, et prises de parole avec une URL source).
 - **Politique retenue pour la couche communautaire** : la vérification automatique tourne toujours, mais elle **étiquette** au lieu de bloquer. Seule une contradiction (citation absente d'une source lisible) empêche la publication. Les contenus non vérifiables sont visibles uniquement si l'utilisateur active l'option. Chaque contribution affiche son auteur, et le profil public liste tout ce qu'il a partagé.
 - Pourquoi pas « une source suffit » : une URL ne prouve pas que la citation y figure, ni que la vidéo est authentique, et un profil public ne dissuade pas un compte jetable. La vérification automatique coûte quelques centimes et évite de publier des citations démontrablement fausses.

@@ -36,24 +36,28 @@ Project codename: `paroles` (final name TBD).
 
 ## Dev environment (maintainer)
 
-Native **Windows 11**, VS Code, **Git Bash** as shell (no WSL), Docker Desktop. Postgres runs in Docker (`make db`);
+**macOS** since 2026-12-04 (native Windows 11 with Git Bash before), VS Code, Docker. Postgres runs in Docker (`make db`);
 API (`make api`) and web (`make web`) run natively for fast reload; `make up-full` runs everything in Docker (CI/prod-like).
-All scripts and Makefile recipes must work in Git Bash on Windows AND on Linux CI: forward slashes, LF line endings
-(`.gitattributes`), venv python at `backend/.venv/Scripts/python.exe` on Windows. Phase 0 prompts: `docs/prompts/phase-0.md`.
+All scripts and Makefile recipes must work on macOS, on Linux CI AND in Git Bash on Windows: POSIX sh, forward slashes,
+LF line endings (`.gitattributes`); venv python at `backend/.venv/bin/python` (`backend/.venv/Scripts/python.exe` on Windows).
+Setup and pitfalls: `docs/ops/dev.md` (all systems, seed dataset rebuild) and `docs/ops/windows.md` (Windows only).
+Phase 0 prompts: `docs/prompts/phase-0.md`.
 Config lives in `.env` (copy of `.env.example`; app variables prefixed `PAROLES_`). Use `127.0.0.1`, not `localhost`, in
 `PAROLES_DATABASE_URL`. Two database roles, also in dev: `PAROLES_DATABASE_URL` is the owner (migrations, seed only);
 `PAROLES_APP_DATABASE_URL` is the restricted role `paroles_app` used by the API, the worker, the imports and the tests.
 There is no fallback to the owner: without it the application refuses to start. `make migrate` applies the migrations
 and lets the role log in. Busy ports: `POSTGRES_PORT` / `API_PORT` in `.env`, `make api API_PORT=8001`. Native API only via
-`make api` (needs `--reload` for the asyncio loop psycopg requires). `make api` and `make up-full` are alternatives, not both
-on the same port. Windows pitfalls: `docs/ops/windows.md`.
+`make api` (on Windows it needs `--reload` for the asyncio loop psycopg requires). `make api` and `make up-full` are
+alternatives, not both on the same port. Real data stays out of git: `data/raw/` (archives), `data/seed/` (converted
+seed dataset), `data/cache/` (Wikidata responses).
 
 ## Stack (versions pinned by `backend/uv.lock` and `frontend/pnpm-lock.yaml`)
 
 - Python 3.13, uv, FastAPI, Pydantic v2, SQLAlchemy 2 (async) + Alembic, psycopg 3, Procrastinate (Postgres task queue), Typer CLI, structlog
 - PostgreSQL 18 + pgvector (halfvec 1024, HNSW) + French FTS (`paroles_fr` config, unaccent)
-- ML (behind ports): Voxtral (ASR + diarization, Mistral API), Qwen3-Embedding-0.6B / BGE-M3, bge-reranker-v2-m3,
-  Mistral Small (stance, structured output), NLI baseline
+- ML (behind ports): Qwen3-Embedding-0.6B / BGE-M3, bge-reranker-v2-m3, Mistral Small (stance and summary, structured
+  output), NLI baseline; after the MVP: Voxtral (ASR + diarization, Mistral API) for audio sources (ADR-0011)
+- Data sources: MVP = Assemblée nationale plenary records only (17th legislature, ADR-0011); vie-publique and audio after the MVP
 - Frontend: Next.js 16 (App Router), React 19, TypeScript strict, Tailwind, shadcn/ui, client generated from OpenAPI
 - Ops: Docker Compose, Caddy, GitHub Actions → GHCR, EU VPS, Langfuse (EU), GlitchTip
 
@@ -63,8 +67,8 @@ on the same port. Windows pitfalls: `docs/ops/windows.md`.
 backend/src/paroles/{domain,ports,application,adapters/{db,ml,sources,archive,queue},pipelines,api,worker,cli,community}
 backend/tests/{unit,integration,contract,fixtures,cassettes}   backend/migrations/
 frontend/src/{app,components,lib/api (GENERATED),i18n/fr.ts}
-data/registry/{persons,publishers}.yaml   scripts/ (setup, checks)   docs/prompts/phase-0.md (session prompts)
-docs/ (architecture, roadmap, adr/, ops/, legal/ …)
+data/registry/{persons,publishers}.yaml   data/{raw,seed,cache}/ (git-ignored)   scripts/ (setup, checks)
+docs/ (architecture, roadmap, adr/, ops/, legal/, schemas/ …)   docs/prompts/phase-0.md (session prompts)
 Later: data/registry/topics.yaml (S14), evals/{datasets,annotation,configs,results} (S08), data/demo/ (S17)
 Makefile   docker-compose.yml (db by default; api/worker under profile "full")   backend/Dockerfile
 ```

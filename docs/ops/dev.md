@@ -1,0 +1,122 @@
+# Environnement de développement
+
+Poste du mainteneur : **macOS** (depuis le 4 décembre 2026 ; Windows 11 auparavant). Les mêmes commandes `make`
+fonctionnent sous macOS, sous Linux (CI) et sous Windows avec Git Bash ; les particularités de Windows sont dans
+[`windows.md`](windows.md).
+
+Postgres tourne dans Docker ; l'API et le site tournent en natif pour un rechargement rapide.
+
+## Outils
+
+- Docker (Docker Desktop ou un moteur équivalent), uv, Node 24 et pnpm, make, git, jq (utilisé par les hooks de
+  Claude Code). Facultatif : la GitHub CLI (`gh`), pour que Claude puisse lire la CI.
+- macOS : `brew install uv jq gh` avec Homebrew ; Node 24 par un gestionnaire de versions (par exemple fnm), puis pnpm.
+- `bash scripts/check-env.sh` vérifie les outils.
+
+## Démarrage
+
+1. Docker doit être lancé.
+2. Copier `.env.example` vers `.env` et choisir **deux** mots de passe (voir « Deux rôles de base de données ») :
+   celui du propriétaire (`POSTGRES_PASSWORD`, repris dans `PAROLES_DATABASE_URL`) et celui de l'application
+   (`POSTGRES_APP_PASSWORD`, repris dans `PAROLES_APP_DATABASE_URL`).
+3. Installer les dépendances :
+   ```bash
+   cd backend && uv sync --all-groups && uv run pre-commit install && cd ..
+   cd frontend && pnpm install && cd ..
+   ```
+4. `make db`, puis `make migrate` (crée ou met à jour les tables, puis autorise le rôle de l'application à se
+   connecter), puis `make seed` (crée les comptes robots, une fois), puis `make api` dans un autre terminal, puis
+   `curl -s 127.0.0.1:8000/healthz`.
+5. Charger les personnes : `cd backend && uv run paroles registry sync`.
+
+## Jeu de départ : Assemblée nationale, 17ᵉ législature (ADR-0011)
+
+Les données réelles restent hors du dépôt (`data/raw/`, `data/seed/` et `data/cache/` sont ignorés par git). Pour
+reconstruire le jeu de départ (adresse de l'archive relevée le 2 décembre 2026) :
+
+```bash
+mkdir -p data/raw/an/17 data/seed
+curl -fL -o data/raw/an/17/syseron.xml.zip \
+  https://data.assemblee-nationale.fr/static/openData/repository/17/vp/syceronbrut/syseron.xml.zip
+cd backend
+uv run paroles adapt an --zip ../data/raw/an/17/syseron.xml.zip --out ../data/seed/an-17.jsonl
+uv run paroles import ../data/seed/an-17.jsonl --as bot:an --dry-run
+uv run paroles import ../data/seed/an-17.jsonl --as bot:an
+```
+
+Le 3 décembre 2026, cela donnait 681 séances et 1 936 prises de parole pour 17 personnes. La législature continue :
+une archive plus récente en donne un peu plus. Le test `slow` sur l'archive réelle est sauté tant que le fichier est
+absent. Détails de l'adaptateur : `docs/11-format-entree.md` §11.10.
+
+## Deux rôles de base de données
+
+Le développement utilise les mêmes droits que la production : l'application ne se connecte jamais avec le propriétaire.
+
+| Rôle | Variable | Utilisé par | Peut |
+|---|---|---|---|
+| Propriétaire (`POSTGRES_USER`) | `PAROLES_DATABASE_URL` | `make migrate`, `make seed` | tout |
+| `paroles_app` | `PAROLES_APP_DATABASE_URL` | `make api`, `paroles registry sync`, `paroles import`, le worker, les tests | lire et écrire ; jamais modifier `revision` ni `audit_event`, ni créer de table |
+
+Dans `.env` :
+
+```
+PAROLES_APP_DATABASE_URL=postgresql+psycopg://paroles_app:<mot de passe de l'application>@127.0.0.1:5432/paroles
+POSTGRES_APP_PASSWORD=<le même mot de passe>
+```
+
+- Le port et le nom de la base sont ceux de `PAROLES_DATABASE_URL` ; seuls l'utilisateur (`paroles_app`) et le mot de passe changent.
+- `POSTGRES_APP_PASSWORD` ne sert qu'à `make up-full` (l'API dans Docker joint la base par un autre nom d'hôte).
+- `make migrate` applique les migrations puis lance `paroles admin enable-app-role`, qui donne ce mot de passe au rôle.
+  Pour le changer : le modifier dans `.env`, puis relancer `make migrate`.
+- Sans `PAROLES_APP_DATABASE_URL`, `make api` et `paroles registry sync` s'arrêtent avec le message
+  `PAROLES_APP_DATABASE_URL is not set` : c'est voulu, il n'y a pas de repli sur le propriétaire.
+- `password authentication failed for user "paroles_app"` : le mot de passe de `.env` n'est pas celui du rôle, relancer `make migrate`.
+
+`make help` liste toutes les cibles.
+
+## Deux façons de lancer l'API : l'une **ou** l'autre
+
+| Mode | Commandes | L'API tourne | Usage |
+|---|---|---|---|
+| Développement | `make db`, puis `make api` | en natif, rechargée à chaque modification du code | presque toujours |
+| Tout dans Docker | `make up-full`, puis `make down` | dans un conteneur, comme en production | de temps en temps, pour vérifier les images |
+
+Les deux utilisent le même port : arrêter `make api` (Ctrl+C) avant `make up-full`, sinon `ports are not available`.
+Pour faire tourner les deux en même temps, mettre un autre `API_PORT` dans `.env` (utilisé seulement par `make up-full`).
+Le conteneur Postgres est commun aux deux modes. En natif, toujours lancer l'API par `make api`.
+
+## Pièges connus
+
+### `127.0.0.1`, pas `localhost`, dans `PAROLES_DATABASE_URL`
+Règle du projet, quel que soit le système. La raison vient de Windows (voir [`windows.md`](windows.md)), mais
+l'adresse IPv4 fonctionne partout.
+
+### Ports déjà pris (5432 ou 8000)
+Un autre PostgreSQL occupe parfois le port 5432 ; d'autres logiciels occupent parfois le port 8000. Pour voir qui
+écoute sous macOS : `lsof -nP -iTCP:5432 -sTCP:LISTEN`.
+
+- Base : mettre `POSTGRES_PORT=55432` dans `.env` et le même port dans `PAROLES_DATABASE_URL`.
+- API en natif : `make api API_PORT=8001`.
+- API dans Docker (`make up-full`) : mettre `API_PORT=8001` dans `.env`.
+- Site web : `make web WEB_PORT=3001` en natif ; `WEB_PORT=3001` dans `.env` pour `make up-full`.
+
+### Tests d'intégration (testcontainers)
+`make test-int` démarre un vrai Postgres (`pgvector/pgvector:pg18`) via Docker. Aucune variable d'environnement
+n'est nécessaire avec la configuration par défaut de Docker Desktop : les tests créent leur propre rôle `paroles_app`
+dans ce conteneur et s'y connectent avec lui, sans lire `.env`. Le premier lancement télécharge l'image.
+Si le conteneur auxiliaire de nettoyage (« Ryuk ») ne démarre pas, `TESTCONTAINERS_RYUK_DISABLED=true` le désactive
+(les conteneurs de test sont alors arrêtés par les tests eux-mêmes).
+
+### Mot de passe de la base
+- Le mot de passe de `POSTGRES_PASSWORD` et celui de `PAROLES_DATABASE_URL` doivent être identiques. Sinon `/healthz`
+  répond `503` et `docker compose logs db` affiche `password authentication failed for user "paroles"`.
+- L'API lit `.env` au démarrage seulement (`--reload` ne surveille que le code) : après une modification de `.env`,
+  arrêter puis relancer `make api`.
+- Le volume Docker garde le mot de passe choisi au premier `make db`. Le changer ensuite dans `.env` ne suffit pas :
+  `docker compose down -v` supprime le volume (et les données locales) pour repartir de zéro.
+- Éviter les caractères `@ : / # ? %` dans les deux mots de passe (propriétaire et application) : ils sont insérés tels quels dans les URL de connexion.
+
+### Outils
+- `make`, `uv` ou `pnpm` introuvables après une installation : ouvrir un nouveau terminal (ou redémarrer VS Code, qui
+  relit le `PATH` au démarrage).
+- `Cannot connect to the Docker daemon` : lancer Docker et attendre que le moteur soit prêt.

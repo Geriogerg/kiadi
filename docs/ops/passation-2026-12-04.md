@@ -4,6 +4,14 @@ Note de reprise écrite au moment de changer d'ordinateur. Elle résume l'état 
 Claude Code qui étaient ouvertes sur l'ancien poste. Ces conversations ne suivent pas le dépôt : cette note les remplace.
 Une nouvelle session Claude peut la lire pour reprendre le fil.
 
+> **Reprise faite le 4 décembre 2026, sur un Mac** (et non sur un nouveau poste Windows comme prévu au §5).
+> - Dépôt dans `~/Code/kiadi`, branche `phase1` récupérée ; dépendances installées ; Postgres lancé dans Docker.
+>   Le jeu de départ n'est pas encore reconstruit sur ce poste (`data/raw/` et `data/seed/` absents).
+> - Au §5, les étapes 1, 2 et 8 sont propres à Windows. Sur le Mac, l'installation et la reconstruction du jeu de
+>   départ sont décrites dans [`dev.md`](dev.md) (étape 6 du §5 reprise telle quelle).
+> - Les conversations et la mémoire Claude de l'ancien poste n'ont pas été copiées : cette note en tient lieu.
+> - Le reste de la note décrit l'état au moment du départ de l'ancien poste ; il n'est pas réécrit.
+
 ## 1. L'état en une minute
 
 - **Branche de travail : `phase1`**, poussée sur `origin/phase1`. Elle a 26 commits d'avance sur `main`, plus cette note.

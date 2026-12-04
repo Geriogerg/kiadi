@@ -1,7 +1,8 @@
 # paroles
 
 > **Projet en cours de construction.** Rien n'est encore en ligne : ce dépôt contient les fondations techniques
-> (squelette du backend, de l'API et du site). `paroles` est un nom de code provisoire.
+> (backend, API et site en squelette) et le chemin d'entrée des données (format d'entrée unique, import, adaptateur
+> des comptes rendus de l'Assemblée nationale). `paroles` est un nom de code provisoire.
 
 `paroles` est une plateforme ouverte, en cours de construction, qui vise à indexer des **prises de parole publiques,
 réelles et sourcées**, de personnalités publiques (la France d'abord). On y saisira une **hypothèse**, et la plateforme
@@ -27,18 +28,15 @@ d'origine, puis une synthèse de ces passages et une conclusion chiffrée.
 5. **Langue d'origine.** Une citation est toujours affichée dans sa langue d'origine. Une traduction automatique est
    signalée comme telle et ne sert jamais de citation.
 
-## Démarrage rapide (Windows 11)
+## Démarrage rapide
 
-Le poste de référence est Windows 11 avec **Git Bash** et Docker Desktop. Postgres tourne dans Docker ; l'API et le site
-tournent en natif.
+Le poste de référence est un Mac avec Docker ; les mêmes commandes fonctionnent sous Linux et sous Windows (Git Bash).
+Postgres tourne dans Docker ; l'API et le site tournent en natif.
 
-1. Installer les outils, dans PowerShell :
+1. Installer Docker, uv, Node 24, pnpm et jq (sous macOS : `brew install uv jq`, Node par un gestionnaire de versions).
+   Sous Windows : voir [`docs/ops/windows.md`](docs/ops/windows.md).
 
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File .\scripts\setup-windows.ps1
-   ```
-
-2. Dans Git Bash, à la racine du dépôt :
+2. À la racine du dépôt :
 
    ```bash
    bash scripts/check-env.sh                  # vérifie les outils
@@ -56,10 +54,8 @@ tournent en natif.
    make web    # site sur http://localhost:3000
    ```
 
-`make help` liste les autres commandes. En cas de port déjà pris ou d'autre surprise sous Windows :
-[`docs/ops/windows.md`](docs/ops/windows.md).
-
-Sous Linux et macOS, les mêmes commandes `make` fonctionnent une fois Docker, uv, Node et pnpm installés.
+`make help` liste les autres commandes. Charger les personnes et le jeu de départ (Assemblée nationale), changer de
+port, pièges connus : [`docs/ops/dev.md`](docs/ops/dev.md).
 
 ## Vérifications
 
@@ -82,7 +78,9 @@ cd frontend && pnpm test
 | [`docs/07-evaluation.md`](docs/07-evaluation.md) | Évaluation des modèles |
 | [`docs/08-legal-checklist.md`](docs/08-legal-checklist.md) et [`docs/09-risks.md`](docs/09-risks.md) | Points juridiques et risques |
 | [`docs/10-licensing.md`](docs/10-licensing.md) | Choix des licences |
+| [`docs/11-format-entree.md`](docs/11-format-entree.md) | Format d'entrée des données (`paroles.statement/1`) |
 | [`docs/adr/`](docs/adr/) | Décisions d'architecture |
+| [`docs/ops/`](docs/ops/) | Environnement de développement, Windows |
 
 ## Contribuer
 

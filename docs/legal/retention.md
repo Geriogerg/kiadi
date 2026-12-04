@@ -24,7 +24,7 @@ Règle du projet : aucun nouveau champ contenant une donnée personnelle n'est a
 | Identité de l'auteur d'un signalement | `report.reporter_name`, `report.reporter_email_encrypted` | Comme le signalement ⚠️ | E-mail chiffré au repos ; purgés avec le signalement | À construire (S15) |
 | Texte libre d'un signalement | `report.explanation` (peut contenir des données personnelles) | Comme le signalement ⚠️ | Purgé avec le signalement ; jamais public | À construire (S15) |
 | Instantanés internes de sources | stockage privé (V2) | À fixer avec le juriste | Purge planifiée | À construire (V2, S21) |
-| Audio téléchargé pour transcription | fichier temporaire | Supprimé immédiatement après la transcription | CLI + test | À construire (S05) |
+| Audio téléchargé pour transcription | fichier temporaire | Supprimé immédiatement après la transcription | CLI + test | À construire (S05, après le MVP) |
 
 ⚠️ : durée particulièrement incertaine, à trancher en priorité avec le juriste.
 

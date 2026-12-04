@@ -32,7 +32,7 @@ paroles/
 │       ├── unit/                  # domaine, application (faux ports), parseurs
 │       ├── integration/           # Postgres réel (testcontainers), API (httpx), dépôts
 │       ├── contract/              # tests de contrat des ports (chaque adaptateur passe la même suite)
-│       ├── fixtures/              # Wikidata (CC0), courts extraits sous licence Etalab (vie-publique, AN), données synthétiques ; jamais d'audio ni de texte protégé
+│       ├── fixtures/              # Wikidata (CC0), données synthétiques (séances AN fictives ; personnes fictives dans les entrées du format), courts extraits sous Licence Ouverte ; jamais d'audio ni de texte protégé ; un README par dossier
 │       └── cassettes/             # réponses LLM/ASR enregistrées (vcrpy / pytest-recording)
 ├── frontend/
 │   ├── package.json, pnpm-lock.yaml, tsconfig.json, next.config.ts
@@ -44,8 +44,11 @@ paroles/
 │   ├── registry/
 │   │   ├── persons.yaml           # 30 personnalités, QID
 │   │   ├── publishers.yaml        # éditeurs + trust_tier + liste blanche AV
-│   │   └── topics.yaml            # taxonomie contrôlée versionnée
-│   └── demo/                      # petit jeu de démo (3 personnes) pour `make demo`
+│   │   └── topics.yaml            # taxonomie contrôlée versionnée (S14)
+│   ├── raw/                       # archives brutes téléchargées (AN) — ignoré par git
+│   ├── seed/                      # jeu de départ converti (an-17.jsonl) — ignoré par git
+│   ├── cache/                     # réponses Wikidata (24 h) — ignoré par git
+│   └── demo/                      # petit jeu de démo (3 personnes) pour `make demo` (S17)
 ├── evals/
 │   ├── datasets/
 │   │   ├── stance_v1/{dev.jsonl,test.jsonl,DATASHEET.md}
@@ -56,8 +59,13 @@ paroles/
 ├── notebooks/                     # exploration uniquement (BERTopic…), jamais importés par le code
 └── docs/
     ├── 01-hypotheses.md … 10-licensing.md   # ce dossier de cadrage
-    ├── methodology.md             # publique (FR), servie par le site
-    ├── ops/windows.md             # pièges du poste Windows (ports, 127.0.0.1, boucle asyncio)
+    ├── 11-format-entree.md        # contrat du format d'entrée paroles.statement/1 (ADR-0011)
+    ├── schemas/statement-1.json   # JSON Schema du format, généré et vérifié par un test
+    ├── methodology.md             # publique (FR), servie par le site (S13)
+    ├── ops/dev.md                 # environnement de développement (tous systèmes), jeu de départ
+    ├── ops/windows.md             # pièges propres à Windows (Git Bash, 127.0.0.1, boucle asyncio)
+    ├── legal/retention.md         # durées de conservation (à valider par un juriste)
+    ├── prompts/phase-0.md         # prompts des sessions de la phase 0
     └── adr/0000-template.md …
 ```
 
@@ -81,7 +89,7 @@ paroles/
 
 ## 4.3 Linting et formatage
 
-`backend/pyproject.toml` (extrait) :
+`backend/pyproject.toml` (extrait indicatif ; **le fichier du dépôt fait foi**, et une dépendance n'y entre qu'avec l'étape qui s'en sert, justifiée dans le plan et le commit) :
 
 ```toml
 [project]
@@ -231,7 +239,7 @@ Les hooks locaux appellent `uv run --directory backend …` et `pnpm --dir front
 
 | Objet | Mécanisme |
 |---|---|
-| Corpus bruts (vie-publique, AN) | **Pas versionnés dans git** : on les retélécharge. `raw_document` stocke l'URL, le hash, la date et la version du code (`ingestion_run`) |
+| Archives brutes (AN : `data/raw/`) et jeu de départ converti (`data/seed/an-17.jsonl`) | **Pas versionnés dans git** : on les retélécharge et on les reconvertit (`docs/ops/dev.md`). Chaque prise de parole garde sa provenance (adaptateur, version, identifiant d'origine, date de récupération) dans sa contribution |
 | Jeux d'évaluation (petits, ~1 Mo) | **git** (JSONL) + `DATASHEET.md` + étiquette git `evalset-stance-v1.0`. Le split `test` est **verrouillé** (hook qui bloque toute modification, changement uniquement via une nouvelle version) |
 | Registres (`persons.yaml`, `publishers.yaml`, `topics.yaml`) | git, avec revue |
 | Modèles tiers (HF) | Révision **épinglée** (hash de commit HF) dans `settings` ; stockée en base avec chaque sortie (`engine_version`) |

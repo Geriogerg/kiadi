@@ -18,7 +18,8 @@ contient les consignes de travail détaillées du projet). Les trois qui compten
 
 ## Installer et lancer
 
-Voir le [`README.md`](README.md) pour le démarrage rapide et [`docs/ops/windows.md`](docs/ops/windows.md) pour les
+Voir le [`README.md`](README.md) pour le démarrage rapide, [`docs/ops/dev.md`](docs/ops/dev.md) pour
+l'environnement de développement et le jeu de départ, et [`docs/ops/windows.md`](docs/ops/windows.md) pour les
 particularités de Windows.
 
 ## Vérifications à lancer avant de proposer un changement

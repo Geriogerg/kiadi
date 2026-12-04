@@ -21,6 +21,7 @@
 | 2. Recherche et ML | S07 à S11 | ~50 h (dont ~15 h d'annotation) | 6 à 9 |
 | 3. Interface | S12 à S14 | ~28 h | 10 à 11 |
 | 4. Mise en ligne du MVP | S15 à S18 | ~20 h | 12 à 13 (+ marge → **démo vers la semaine 16**) |
+| Sources (après le MVP, ADR-0011) | S05 (audio), S31 (vie-publique) | ~24 h | selon les priorités ; S31 attend un accès de la DILA |
 | V2. Contribution et vérification automatique | S19 à S25 | ~60 h | +4 à 5 |
 | V3. Validation communautaire | S26 à S29 | ~45 h | +3 à 4 |
 

@@ -1,6 +1,6 @@
 # 6. Fichier CLAUDE.md et configuration Claude Code
 
-Le fichier **`CLAUDE.md`** prêt à copier est à la racine de ce dossier (il est reproduit en annexe A du document maître). Il est rédigé **en anglais** (langue du code) et reprend les principes en tête : Claude le relit au début de chaque session, c'est la meilleure place pour des règles qui ne doivent jamais être oubliées. Il reste court (~100 lignes) et renvoie vers `docs/` pour le détail.
+Le fichier **`CLAUDE.md`** est à la racine du dépôt. Il est rédigé **en anglais** (langue du code) et reprend les principes en tête : Claude le relit au début de chaque session, c'est la meilleure place pour des règles qui ne doivent jamais être oubliées. Il reste court (moins de 150 lignes) et renvoie vers `docs/` pour le détail.
 
 ## 6.1 Ce qui est livré dans `.claude/`
 
@@ -35,13 +35,13 @@ Dans VS Code : ouvre le dépôt, lance Claude Code (extension ou terminal intég
 1. **Une session par étape** : `/step S03`. En cas de dérive, `/clear` puis relance avec le prompt de l'étape.
 2. **Mode plan** systématique pour les étapes ; tu valides le plan, c'est là que tu as le plus d'effet sur la qualité. Le plan contient la **liste des tests** (nom et comportement attendu) : c'est la spécification de l'étape, relis-la en priorité.
 3. **TDD** : Claude écrit chaque test avant le code, le lance et montre qu'il échoue pour la bonne raison, puis écrit le code minimal qui le fait passer. Le rouge et le vert se font dans le même tour (le hook `Stop` refuse de finir un tour avec des tests en échec) ; chaque commit est vert et contient le test avec son code. Le résumé de fin d'étape liste chaque test avec sa preuve rouge → vert.
-4. Les étapes qui ont une étape « STOP » (S03, S04) : tu fournis les fixtures ou validations demandées. C'est voulu : ce sont les points où une erreur d'interprétation des données coûte le plus cher.
+4. Les étapes qui ont une étape « STOP » (S04, puis S31 quand vie-publique reviendra) : tu fournis les fixtures ou validations demandées. C'est voulu : ce sont les points où une erreur d'interprétation des données coûte le plus cher.
 5. Fin d'étape : PR GitHub, CI verte, merge. Ne commence pas l'étape suivante sur une CI rouge.
 6. Mémoire : si tu corriges Claude sur une convention récurrente, ajoute une ligne dans `CLAUDE.md`, section *Working rules* ou *Do NOT* (garde-le court : moins de 150 lignes).
 
 ## 6.4 Points d'attention
 
 - Le hook `Stop` lance des tests : garde le marqueur `slow` pour tout test de plus de 2 s, sinon chaque fin de tour devient lente.
-- Les hooks utilisent `jq` : installe-le (`brew install jq` / `apt install jq` / `winget install jqlang.jq`). Sous Windows, utilise WSL2.
+- Les hooks utilisent `jq` : installe-le (`brew install jq` / `apt install jq` / `winget install jqlang.jq`). Sous Windows, les hooks tournent dans Git Bash, pas dans WSL (`docs/ops/windows.md`).
 - `allowed-tools` d'une skill ne vaut que pour le tour où elle est invoquée.
 - Avant de lancer une éval « live », le sous-agent `ml-evaluator` demande une confirmation, parce que ça coûte de l'argent.

@@ -1,11 +1,14 @@
 # 2. Étude des technologies
 
 > Vérifié sur le web le 25/11/2026. Les numéros de version bougent vite : **le `uv.lock` et le `pnpm-lock.yaml` font foi**. La marque ⚠️ signale une information à revérifier au moment de l'implémentation (prix, disponibilité, licence de modèle).
+> **Décisions prises après cette étude** (les ADR font foi là où l'étude diverge) : ADR-0010 (résultat avec synthèse et conclusion chiffrée, neutralité reportée, TDD) et ADR-0011 (un seul format d'entrée ; au MVP, une seule source : les comptes rendus de l'Assemblée nationale ; l'audio, §2.1, et vie-publique sont reportés après le MVP).
 > Critères notés de 1 à 5 : **FR** = qualité en français, **€** = coût (5 = le moins cher), **Mat** = maturité et maintenance, **Lic** = licence (5 = permissive), **Ops** = facilité d'exploitation par une personne seule.
 
 ---
 
 ## 2.1 Transcription (ASR), diarisation et identification du locuteur
+
+> Reporté après le MVP (ADR-0011, étape S05).
 
 ### 2.1.1 ASR
 
@@ -154,7 +157,7 @@ Règles de conception (non négociables, reprises dans `CLAUDE.md`) :
 | Dramatiq / arq | LGPL / MIT | Redis | Plus simples que Celery |
 | Prefect 3 / Dagster | Apache 2.0 | Serveur d'orchestration | Puissants pour des DAG de données, mais surdimensionnés ici |
 
-**Recommandation : Procrastinate derrière un port `TaskQueue`**, avec des **étapes de pipeline idempotentes** dont l'état est suivi en base (`ingestion_run`, `pipeline_step`). Si Procrastinate n'est plus maintenu, on bascule vers Dramatiq + Redis en ne touchant qu'un adaptateur. Les imports en masse restent aussi exécutables en CLI synchrone (`paroles ingest vie-publique --since 2017-01-01`).
+**Recommandation : Procrastinate derrière un port `TaskQueue`**, avec des **étapes de pipeline idempotentes** dont l'état est suivi en base (`ingestion_run`, `pipeline_step`). Si Procrastinate n'est plus maintenu, on bascule vers Dramatiq + Redis en ne touchant qu'un adaptateur. Les imports en masse restent exécutables en CLI synchrone (`paroles import <fichier> --as bot:an`, ADR-0011).
 
 ---
 
@@ -237,8 +240,8 @@ Seuils initiaux (à calibrer sur le jeu d'évaluation V2) : `text_match ≥ 95` 
 
 | Projet | Réutilisable | Licence | Usage recommandé |
 |---|---|---|---|
-| **Collection des discours publics (vie-publique.fr / DILA)** | Données | Licence Ouverte Etalab 2.0 | Source principale du MVP. Plus de 100 000 textes émanant des principaux acteurs de la vie politique (Président de la République, Gouvernement, responsables politiques et syndicaux) selon la page data.gouv. La DILA publie un fichier JSON unique (`vp_discours.json`) et des spécifications datées de novembre 2025 ⚠️. **Attention : les entretiens contiennent les questions des journalistes**, qu'il faut segmenter (voir `05-roadmap.md` S03) |
-| **Comptes rendus de l'Assemblée nationale** | Données | Licence Ouverte | L'Assemblée nationale indique que son site d'open data, data.assemblee-nationale.fr, est la source principale, et que les données sur data.gouv.fr en sont un miroir rarement mis à jour. Le XML de la DILA (comptes rendus intégraux) est documenté par un schéma XSD. Les orateurs ont des identifiants `PAxxxx` |
+| **Collection des discours publics (vie-publique.fr / DILA)** | Données | Licence Ouverte Etalab 2.0 | **Reportée après le MVP (ADR-0011)** : le fichier `vp_discours.json` ne contient que des métadonnées, et le site bloque les clients automatisés ; il faut un accès aux textes accordé par la DILA. Prévue à l'origine comme source principale du MVP. Plus de 100 000 textes émanant des principaux acteurs de la vie politique (Président de la République, Gouvernement, responsables politiques et syndicaux) selon la page data.gouv. La DILA publie un fichier JSON unique (`vp_discours.json`) et des spécifications datées de novembre 2025 ⚠️. **Attention : les entretiens contiennent les questions des journalistes**, qu'il faut segmenter (voir `05-roadmap.md` S31) |
+| **Comptes rendus de l'Assemblée nationale** | Données | Licence Ouverte | **Seule source du MVP (ADR-0011)** : archive Syceron de la 17ᵉ législature, adaptateur `an-syceron` (S04). L'Assemblée nationale indique que son site d'open data, data.assemblee-nationale.fr, est la source principale, et que les données sur data.gouv.fr en sont un miroir rarement mis à jour. Le XML de la DILA (comptes rendus intégraux) est documenté par un schéma XSD. Les orateurs ont des identifiants `PAxxxx` |
 | **NosDéputés.fr / Regards Citoyens** | Code (PHP) et méthode | AGPL-3.0 | Ne pas réutiliser le code (stack différente) ; s'inspirer de leurs parseurs et de la correspondance des orateurs. Les API de suivi parlementaire récentes (NosParlementaires, CLAIR, Licence Ouverte) peuvent fournir des tables de correspondance ⚠️ |
 | **ParlaMint-FR (CLARIN)** | Données | CC BY 4.0 ⚠️ (version 4.1) | Débats de l'AN encodés en TEI, avec des métadonnées riches (parti, coalition ou opposition, rôle de l'orateur), des interruptions et des applaudissements balisés ; s'arrête en 2022. Utile pour **évaluer** notre parseur AN et pour l'historique |
 | **Quotebank / Quobert** | Méthode, code | ⚠️ voir le dépôt `epfl-dlab/Quotebank` | Inspiration pour l'extraction (V2) ; **le corpus est en anglais**, donc peu utile pour les données ; leur jointure Wikidata des locuteurs est un bon modèle |

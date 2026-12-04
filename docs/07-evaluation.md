@@ -14,6 +14,7 @@ Trois choses sont évaluées séparément, parce qu'elles échouent séparément
   - au moins 20 % d'hypothèses **sensibles** (violence, immigration, sécurité, laïcité, Europe, retraites…), parce que c'est là que l'erreur coûte le plus ;
   - au moins 15 % d'hypothèses **hors corpus probable** (pour mesurer la capacité à répondre « rien trouvé »).
 - Formulations variées : affirmatives, négatives, avec modalité (« X souhaiterait… »).
+- **Corpus du jeu v1** : le jeu de départ (comptes rendus de la 17ᵉ législature de l'Assemblée nationale, ADR-0011). Les hypothèses portent sur les personnes qui y ont des prises de parole (17 sur 30 au 3 décembre 2026). C'est un style de débat parlementaire, différent des entretiens : les mesures devront être revues quand d'autres sources arriveront.
 
 ### Candidats (pooling)
 
@@ -55,8 +56,8 @@ Pour éviter de favoriser un système : **pool = union des top 10** de BM25, du 
 
 | Jeu | Taille | Usage |
 |---|---|---|
-| `turns_v1` | 30 entretiens vie-publique | Segmentation des tours (S03) |
-| `speakers_v1` | 20 épisodes | Attribution des locuteurs (S05) |
+| `turns_v1` | 30 entretiens vie-publique | Segmentation des tours (S31, après le MVP) |
+| `speakers_v1` | 20 épisodes | Attribution des locuteurs (S05, après le MVP) |
 | `topics_v1` | 200 passages | Thèmes (S14) |
 | `verification_v1` | 100 cas texte + 40 cas audio | Vérification (V2) |
 | `quotes_v1` | 50 articles (+ FRACAS si accès) | Extraction des citations (V2) |
@@ -87,7 +88,7 @@ Pour éviter de favoriser un système : **pool = union des top 10** de BM25, du 
 |---|---|
 | Recherche | (1) BM25/FTS seul ; (2) dense Qwen3-0.6B ; (3) dense BGE-M3 ; (4) hybride RRF (meilleur dense) ; (5) hybride + bge-reranker-v2-m3 ; (6) hybride + Qwen3-Reranker-0.6B |
 | Position | (a) classe majoritaire ; (b) NLI zéro-shot multilingue ; (c) LLM petit zéro-shot (Ministral ou Mistral Small) ; (d) LLM petit *few-shot* + drapeaux ; (e) LLM plus grand (Mistral Medium ou Large) pour mesurer le plafond ; (f) option recherche : modèle ouvert fine-tuné sur X-Stance (CC BY-NC, **évaluation seulement**) |
-| Segmentation des tours | Règles v1 vs règles + LLM pour les cas ambigus |
+| Segmentation des tours (après le MVP) | Règles v1 vs règles + LLM pour les cas ambigus |
 | Thèmes | Similarité aux centroïdes seule vs centroïdes + arbitrage LLM |
 
 ## 7.4 Suivi des résultats dans le temps

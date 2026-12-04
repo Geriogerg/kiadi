@@ -1,6 +1,6 @@
 # 0003. ASR et diarisation via Voxtral Mini Transcribe V2 (API), WhisperX en adaptateur de secours
 
-- Statut : proposed
+- Statut : proposed (audio reporté après le MVP par ADR-0011 ; la décision s'appliquera à la reprise de S05)
 - Date : 2026-11-25
 - Décideur(s) : mainteneur
 

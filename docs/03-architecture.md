@@ -5,15 +5,17 @@
 ```mermaid
 flowchart LR
     subgraph Sources["Sources externes"]
-        VP["vie-publique.fr<br/>JSON DILA"]
-        AN["Assemblée nationale<br/>XML comptes rendus"]
-        POD["Podcasts RSS / YouTube"]
+        AN["Assemblée nationale<br/>archive Syceron (MVP)"]
+        VP["vie-publique.fr<br/>(après le MVP)"]
+        POD["Podcasts RSS / YouTube<br/>(après le MVP)"]
         WD["Wikidata"]
         CONTRIB["Contributeurs (V2)"]
     end
 
     subgraph Local["Poste du mainteneur"]
-        FETCH["paroles media fetch<br/>(yt-dlp, IP résidentielle)"]
+        ADAPT["paroles adapt an<br/>→ fichier paroles.statement/1"]
+        IMPORT["paroles import<br/>(import en masse, CLI)"]
+        FETCH["paroles media fetch<br/>(yt-dlp, IP résidentielle ; après le MVP)"]
     end
 
     subgraph VPS["VPS UE - Docker Compose"]
@@ -31,10 +33,12 @@ flowchart LR
         LANGFUSE["Langfuse Cloud UE"]
     end
 
-    VP --> WORKER
-    AN --> WORKER
+    AN --> ADAPT
+    ADAPT --> IMPORT
+    IMPORT --> PG
+    VP -.-> ADAPT
     WD --> WORKER
-    POD --> FETCH
+    POD -.-> FETCH
     FETCH -->|audio| MISTRAL
     FETCH -->|transcription| API
     CONTRIB --> WEB
@@ -53,7 +57,7 @@ flowchart LR
     WORKER -. traces .-> LANGFUSE
 ```
 
-Trois processus applicatifs (`web`, `api`, `worker`) et une seule base. `api` et `worker` partagent **le même paquet Python** (`paroles`) : seul le point d'entrée change.
+Trois processus applicatifs (`web`, `api`, `worker`) et une seule base. `api` et `worker` partagent **le même paquet Python** (`paroles`) : seul le point d'entrée change. Au MVP, la seule source de prises de parole est l'Assemblée nationale (ADR-0011) : le mainteneur convertit l'archive en entrées au format `paroles.statement/1` puis les importe, en ligne de commande. Les liens en pointillés sont les sources reportées après le MVP.
 
 ## 3.2 Composants et responsabilités (architecture hexagonale)
 
@@ -67,7 +71,8 @@ paroles/
 ├── adapters/      # Implémentations concrètes des ports
 │   ├── db/        #   SQLAlchemy (modèles ORM, dépôts), requêtes de recherche hybride
 │   ├── ml/        #   voxtral.py, whisperx.py, qwen3_embedder.py, bge_reranker.py, mistral_stance.py, nli_stance.py
-│   ├── sources/   #   vie_publique.py, assemblee_nationale.py, rss_podcast.py, wikidata.py, registry_files.py (lecture de data/registry)
+│   ├── sources/   #   an_syceron.py (adaptateur AN), jsonl_reader.py (lecture du format d'entrée), wikidata.py,
+│   │              #   registry_files.py (lecture de data/registry) ; après le MVP : vie_publique.py, rss_podcast.py
 │   ├── archive/   #   wayback.py, internal_snapshot.py
 │   └── queue/     #   procrastinate_queue.py
 ├── pipelines/     # Étapes idempotentes : fetch → parse → segment → attribute → embed → index → classify_topics
@@ -75,7 +80,8 @@ paroles/
 │                  # branche des adaptateurs), erreurs `application/problem+json` (RFC 9457), journal des requêtes
 ├── worker/        # Point d'entrée Procrastinate, déclaration des tâches (fines enveloppes autour d'application/)
 ├── community/     # (V3) bridging.py, reputation.py
-├── cli/           # Typer : `paroles ingest …`, `paroles media fetch …`, `paroles eval …`, `paroles admin …`
+├── cli/           # Typer : `paroles registry …`, `paroles adapt …`, `paroles import` / `export`, `paroles data schema`,
+│                  # `paroles admin …` ; plus tard `paroles eval …`, `paroles index …`, `paroles media fetch …` (après le MVP)
 ├── settings.py    # pydantic-settings : toute la configuration, variables préfixées `PAROLES_` (+ fichier `.env`)
 └── logging.py     # structlog en JSON, masquage des champs contenant key/token/password/secret
 ```
@@ -125,7 +131,9 @@ Points clés :
 - **Idempotence** : une source est reconnue par `(source_kind, external_id)` (ou son URL), une prise de parole par son identifiant d'origine (ou l'empreinte de son texte) ; on relance sans doublon, et une entrée modifiée à la source crée une nouvelle `revision` (`docs/11-format-entree.md` §11.5).
 - **Tours de parole** : une source à plusieurs intervenants (entretien, débat) mélange les mots de la personne et ceux des autres. C'est l'**adaptateur** qui sépare les tours (`Turn(speaker_raw, text)`) : seuls les tours de la personne deviennent des entrées ; les autres (questions, interruptions, présidence de séance) ne sont jamais des prises de parole.
 
-### 3.3.2 Transcription (audio)
+### 3.3.2 Transcription (audio, après le MVP)
+
+> Reporté par l'ADR-0011 (étape S05). Les prises de parole validées entreront, elles aussi, par le format `paroles.statement/1`.
 
 ```mermaid
 sequenceDiagram
@@ -149,8 +157,8 @@ sequenceDiagram
 ### 3.3.3 Segmentation
 
 - Unité de recherche = **`Passage`** : 2 à 5 phrases (~60 à 180 mots), découpé sur des frontières de phrases (segmenteur spaCy FR ou `pysbd` ⚠️), **sans chevauchement de texte** : on reconstitue le contexte via `prev_passage_id` / `next_passage_id`, et non par duplication.
-- Le **contexte affiché** = N passages avant et après dans la même prise de parole, plus, pour un entretien ou un débat, le dernier tour de l'interlocuteur (la question posée).
-- Chaque passage garde ses **positions de caractères** dans la prise de parole (texte) ou ses **millisecondes** (audio) : l'horodatage du lien source se calcule de là (`?t=1234`).
+- Le **contexte affiché** = N passages avant et après dans la même prise de parole, plus les prises de parole voisines de la même source (pour l'Assemblée nationale, les interventions qui précèdent et suivent dans la séance) ; pour un entretien (après le MVP), le dernier tour de l'interlocuteur (la question posée).
+- Chaque passage garde ses **positions de caractères** dans la prise de parole. Pour l'Assemblée nationale, il reprend le `start_ms` de sa prise de parole (horodatage de la vidéo de la séance) ; la correspondance au mot près entre caractères et millisecondes attend l'audio (S05, après le MVP). L'horodatage du lien source se calcule de là (`?t=1234`).
 
 ### 3.3.4 Indexation
 
@@ -498,7 +506,7 @@ pipeline_step (id uuid PK, entity_type text, entity_id uuid, step text, status t
 | `GET /v1/contributions/{id}` | État, vérifications, historique | V2 |
 | `GET /v1/review/queue` | File de relecture (filtrée par privilèges) | V3 |
 | `POST /v1/contributions/{id}/votes` | Vote utile / pas utile, avec motifs | V3 |
-| `/admin/*` | Transcriptions, validation des attributions, modération, annotation | MVP (admin) |
+| `/admin/*` | Modération, annotation ; transcriptions et validation des attributions (avec l'audio, après le MVP) | MVP (admin) |
 
 Conventions : pagination par curseur, erreurs au format `application/problem+json` (RFC 9457), limitation de débit par IP sur `POST /v1/claims/search`, en-tête `X-Method-Version` sur toutes les réponses de recherche.
 
@@ -541,7 +549,7 @@ stateDiagram-v2
 ```mermaid
 flowchart TB
     subgraph CUR["Couche collectée (layer = curated)"]
-        A1["Importeurs par pays<br/>FR : vie-publique, AN<br/>plus tard : ParlaMint, Parlement européen, Hansard…"]
+        A1["Adaptateurs par pays<br/>FR : AN (MVP), puis vie-publique<br/>plus tard : ParlaMint, Parlement européen, Hansard…"]
     end
     subgraph COM["Couche communautaire (layer = community)"]
         B1["Utilisateurs<br/>personnalités + prises de parole + URL source"]
@@ -593,7 +601,7 @@ Recherche multilingue :
 
 | Pays ou zone | Source candidate | Remarques |
 |---|---|---|
-| France (MVP) | vie-publique (DILA), Assemblée nationale, (Sénat) | Licence Ouverte |
+| France | MVP : Assemblée nationale (17ᵉ législature, puis 16ᵉ et 15ᵉ). Après le MVP : vie-publique (DILA, sous réserve d'un accès aux textes), (Sénat) | Licence Ouverte |
 | 29 parlements européens | **ParlaMint** (CLARIN, TEI, métadonnées des orateurs) | ⚠️ couverture et dates à vérifier par pays ; utile pour l'historique |
 | Union européenne | Comptes rendus in extenso du Parlement européen | ⚠️ conditions de réutilisation à vérifier |
 | Royaume-Uni | Hansard (API officielle) | ⚠️ licence (Open Parliament Licence) à vérifier |
