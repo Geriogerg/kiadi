@@ -8,7 +8,7 @@
 | MIT | Réutilisation maximale, y compris dans des produits fermés : un fork opaque et « orienté » de la plateforme devient possible et légal. Plus « portfolio-friendly », mais contraire à l'esprit du projet. |
 | Hybride | AGPL pour l'application, MIT pour des bibliothèques détachables (par exemple `paroles-eval` ou le noyau de l'algorithme de pont), si tu veux maximiser leur réutilisation. **Option recommandée plus tard**, si un module mérite d'être publié séparément. |
 
-Mise en œuvre : fichier `LICENSE` (texte complet), en-têtes SPDX (`# SPDX-License-Identifier: AGPL-3.0-or-later`) vérifiés par `reuse lint` en CI, contributions de code sous **DCO** (`git commit -s`), lien « Code source » dans le pied de page du site (obligation AGPL §13).
+Mise en œuvre : fichier `LICENSE` (texte complet), en-têtes SPDX (`# SPDX-License-Identifier: AGPL-3.0-or-later`) vérifiés par `reuse lint` en CI, pas de DCO tant que le mainteneur travaille seul (décision du 4 décembre 2026 ; à revoir avant d'accepter du code extérieur, point 16 de `08-legal-checklist.md`), lien « Code source » dans le pied de page du site (obligation AGPL §13).
 
 ## 10.2 Base de données collaborative : **ODbL 1.0** (+ DbCL pour les contenus produits par la plateforme)
 

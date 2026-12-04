@@ -9,4 +9,4 @@
 - [ ] La documentation concernée est à jour (`docs/`, README)
 - [ ] Un ADR est ajouté si la décision est structurante (`docs/adr/`)
 - [ ] Aucun secret, aucune donnée personnelle, aucun corpus ni média dans les commits
-- [ ] Les commits sont signés (`git commit -s`) et suivent Conventional Commits
+- [ ] Les commits suivent Conventional Commits

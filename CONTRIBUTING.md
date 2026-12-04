@@ -42,8 +42,8 @@ Les tests restent à lancer avec `make test`. L'intégration continue relance to
 ## Commits
 
 - **Conventional Commits**, en anglais : `feat(search): …`, `fix(api): …`, `docs: …`. Des commits petits et atomiques.
-- **DCO** : chaque commit est signé avec `git commit -s`. Par cette signature (`Signed-off-by:`), vous certifiez avoir le
-  droit de soumettre le code sous la licence du projet, selon le [Developer Certificate of Origin](https://developercertificate.org/).
+- Pas de signature DCO (`git commit -s`) pour l'instant : une contribution de code est publiée sous la licence du
+  projet (AGPL-3.0-or-later). La question sera revue avant d'ouvrir les contributions (V2).
 - Le code, les identifiants, les commentaires et les messages de commit sont en **anglais**. Les textes de l'interface
   et la documentation de `docs/` sont en **français**.
 
