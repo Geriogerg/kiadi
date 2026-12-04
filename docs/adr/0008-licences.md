@@ -1,7 +1,7 @@
 # 0008. Licences : AGPL-3.0 (code), ODbL 1.0 + DbCL (base), CC BY-SA 4.0 (docs, annotations)
 
-- Statut : proposed
-- Date : 2026-11-25
+- Statut : accepted
+- Date : 2026-11-25 (accepté le 2026-12-04)
 - Décideur(s) : mainteneur
 
 ## Contexte

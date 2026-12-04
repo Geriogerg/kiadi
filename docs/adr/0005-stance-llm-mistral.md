@@ -1,7 +1,7 @@
 # 0005. Classification de position par LLM (Mistral Small, sortie structurée) avec baselines NLI
 
-- Statut : proposed (en partie remplacé par ADR-0010 : une synthèse générée est désormais affichée)
-- Date : 2026-11-25
+- Statut : accepted (en partie remplacé par ADR-0010 : une synthèse générée est désormais affichée)
+- Date : 2026-11-25 (accepté le 2026-12-04)
 - Décideur(s) : mainteneur
 
 ## Contexte

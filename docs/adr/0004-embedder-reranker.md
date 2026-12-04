@@ -1,7 +1,7 @@
 # 0004. Choix de l'embedder et du reranker (à compléter avec les résultats S09)
 
-- Statut : proposed
-- Date : 2026-11-25
+- Statut : accepted
+- Date : 2026-11-25 (accepté le 2026-12-04)
 - Décideur(s) : mainteneur
 
 ## Contexte
