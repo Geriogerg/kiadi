@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
@@ -23,7 +24,7 @@ from paroles.domain.enums import (
     VerificationLevel,
     Visibility,
 )
-from paroles.domain.errors import InvariantViolationError
+from paroles.domain.errors import ConflictError, InvariantViolationError
 from paroles.domain.ids import StatementId, uuid7
 from paroles.domain.segmentation import SEGMENTER_VERSION, segment_statement
 from paroles.ports.repositories import ChangeContext
@@ -212,6 +213,66 @@ async def test_passages_of_another_statement_are_refused(
             await uow.passages.replace_for_statement(first.id, segment_statement(second))
 
     assert await _count(session_factory) == 0
+
+
+# E5 (review): `paroles segment` read a statement, an import revised it, then the catch-up wrote
+# passages cut from the old text. Passages that are not slices of the current text are refused.
+async def test_passages_cut_from_an_older_text_are_refused(
+    uow: SqlUnitOfWork, author: AppUser, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    statement = await stored_statement(uow, author)
+    async with uow:
+        await uow.statements.update(
+            replace(statement, text=sentences(3)), ChangeContext(author.id, "corrected text")
+        )
+        await uow.commit()
+
+    async with uow:
+        with pytest.raises(ConflictError, match="current text"):
+            await uow.passages.replace_for_statement(statement.id, segment_statement(statement))
+
+    assert await _count(session_factory) == 0
+
+
+# E6 (schema review): new rules that cut the same way keep the passages, and what refers to them
+# (embeddings, stance judgments), and only record the version.
+async def test_same_cut_by_newer_rules_keeps_the_passage_ids(
+    uow: SqlUnitOfWork, author: AppUser
+) -> None:
+    statement = await stored_statement(uow, author)
+    older = [replace(p, segmenter_version="0") for p in segment_statement(statement)]
+    async with uow:
+        await uow.passages.replace_for_statement(statement.id, older)
+        await uow.commit()
+
+    async with uow:
+        changed = await uow.passages.replace_for_statement(
+            statement.id, segment_statement(statement)
+        )
+        await uow.commit()
+    async with uow:
+        stored = await uow.passages.list_for_statement(statement.id)
+
+    assert changed is True
+    assert list(stored) == [replace(p, segmenter_version=SEGMENTER_VERSION) for p in older]
+
+
+# E7 (review): the statement stays locked until its new passages are committed, so an import
+# cannot revise its text in between.
+async def test_the_statement_stays_locked_until_its_passages_are_written(
+    uow: SqlUnitOfWork, author: AppUser, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    statement = await stored_statement(uow, author)
+    async with uow:
+        await uow.passages.replace_for_statement(statement.id, segment_statement(statement))
+        async with session_factory() as other:
+            await other.execute(text("SET lock_timeout = '100ms'"))
+            with pytest.raises(DBAPIError, match="lock timeout"):
+                await other.execute(
+                    text("UPDATE statement SET text = text WHERE id = :id"), {"id": statement.id}
+                )
+            await other.rollback()
+        await uow.commit()
 
 
 # --- Catch-up: `paroles segment` -------------------------------------------------------------

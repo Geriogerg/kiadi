@@ -346,6 +346,8 @@ class SqlStatementRepository(_VersionedRepository[Statement, StatementRow]):
         stored = await self._update(statement, statement.id, context)
         # The other copies held by passages follow through the composite foreign key; the date
         # and the time span can be NULL, which a foreign key does not propagate: copied here.
+        # Passages take the span of their statement until word-level timestamps exist (S05):
+        # then each passage has its own span, and this copy must go.
         await self._session.execute(
             update(PassageRow)
             .where(
@@ -362,7 +364,7 @@ class SqlStatementRepository(_VersionedRepository[Statement, StatementRow]):
 
 
 def _cut(passage: Passage) -> tuple[object, ...]:
-    """What makes two passages the same, whatever their IDs."""
+    """What makes two passages the same, whatever their IDs and the rules that cut them."""
     return (
         passage.ordinal,
         passage.text,
@@ -372,7 +374,6 @@ def _cut(passage: Passage) -> tuple[object, ...]:
         passage.start_ms,
         passage.end_ms,
         passage.spoken_at,
-        passage.segmenter_version,
     )
 
 
@@ -393,9 +394,28 @@ class SqlPassageRepository:
     ) -> bool:
         if any(passage.statement_id != statement_id for passage in passages):
             raise InvariantViolationError("every passage must belong to the statement it replaces")
+        # The statement stays locked until the commit: an import cannot revise its text between
+        # this check and the new passages (S06 review).
+        text = await self._session.scalar(
+            select(StatementRow.text).where(StatementRow.id == statement_id).with_for_update()
+        )
+        if text is None or any(text[p.char_start : p.char_end] != p.text for p in passages):
+            raise ConflictError(
+                f"the passages were not cut from the current text of statement {statement_id}"
+            )
         stored = await self.list_for_statement(statement_id)
         if [_cut(passage) for passage in stored] == [_cut(passage) for passage in passages]:
-            return False
+            if [p.segmenter_version for p in stored] == [p.segmenter_version for p in passages]:
+                return False
+            # Same cut by newer rules: the passages keep their IDs, and what refers to them.
+            await self._session.execute(
+                update(PassageRow),
+                [
+                    {"id": old.id, "segmenter_version": new.segmenter_version}
+                    for old, new in zip(stored, passages, strict=True)
+                ],
+            )
+            return True
         await self._session.execute(
             delete(PassageRow).where(PassageRow.statement_id == statement_id)
         )
