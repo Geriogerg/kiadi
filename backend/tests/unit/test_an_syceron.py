@@ -292,19 +292,37 @@ def test_an_unclosed_reaction_ends_with_its_italics(text: str, expected: str) ->
     assert texts(sitting(para(1, text))) == [("Q100000001", expected)]
 
 
-# 4i (review). Two formulas of the record are stage directions wherever the italics are: an
-# interjection "sur les bancs", and named deputies who applaud, exclaim, protest or stand up.
+# 4i (review). Two formulas of the record are stage directions wherever the italics fall in the
+# parenthesis: an interjection "sur les bancs", and named deputies who applaud, exclaim, protest
+# or stand up.
 @pytest.mark.parametrize(
     "text",
     [
         "Je poursuis. (« <italique> Oh ! » sur les bancs du groupe EX.)</italique> Voilà.",
         "Je poursuis. (« Ah ! »<italique> sur plusieurs bancs du groupe EX)</italique> Voilà.",
         "Je poursuis. (« C’est faux ! » <italique>sur les bancs du groupe EX.)</italique> Voilà.",
-        "Je poursuis. (M. Bruno Exemple lève le poing. – Mme Chloé Exemple applaudit.) Voilà.",
+        "Je poursuis. (M. Bruno Exemple lève le poing. – <italique>Mme Chloé Exemple applaudit.)"
+        "</italique> Voilà.",
     ],
 )
 def test_interjections_and_named_deputies_are_left_out_wherever_the_italics_are(text: str) -> None:
     assert texts(sitting(para(1, text))) == [("Q100000001", "Je poursuis. Voilà.")]
+
+
+# 4l (second review). A parenthesis with no italics in or around it is never one of the formulas:
+# it is the speaker's words, even when it opens with a civility or a quotation (the archive has no
+# formula in roman type).
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Je cite notre collègue (M. Exemple, qui proteste toujours, a tort) et je poursuis.",
+        "Le ministre (Mme Exemple se lève tôt, paraît-il) se trompe.",
+        "Mes collègues (MM. Exemple et Exemple applaudissent les mauvaises idées) ont tort.",
+        "Le peuple a crié (« Liberté ! » sur les bancs des écoles) et je poursuis.",
+    ],
+)
+def test_a_roman_parenthesis_that_looks_like_a_formula_is_the_speaker_s(text: str) -> None:
+    assert texts(sitting(para(1, text))) == [("Q100000001", text)]
 
 
 # 4j (review). A stage direction in an italic run that the speaker's italic words, punctuation or
@@ -409,7 +427,7 @@ def test_an_entry_carries_its_sitting() -> None:
     assert entry.attribution.method is AttributionMethod.METADATA
     assert entry.attribution.evidence == "id_acteur=PA000001"
     assert entry.provenance.adapter == "an-syceron"
-    assert entry.provenance.adapter_version == "4"  # 4: reactions without ")", formulas
+    assert entry.provenance.adapter_version == "5"  # 5: formulas need italics, L’orateur…
     assert entry.provenance.source_record_id == "4239899"
     assert entry.provenance.retrieved_at == RETRIEVED
 

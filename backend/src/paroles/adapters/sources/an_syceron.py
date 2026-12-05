@@ -27,9 +27,10 @@ from paroles.domain.entry_format import FORMAT_V1, EntryV1
 from paroles.domain.errors import SourceReadError
 
 ADAPTER = "an-syceron"
-ADAPTER_VERSION = "4"  # 2 (S06): stage directions spread around the italics are removed;
+ADAPTER_VERSION = "5"  # 2 (S06): stage directions spread around the italics are removed;
 # 3 (S06): the spaces on both sides of a removed stage direction become one; 4 (S06 review):
-# reactions without their ")", the record's formulas, stage directions later in an italic run
+# reactions without their ")", the record's formulas, stage directions later in an italic run;
+# 5 (second review): the formulas only where italics are
 _NS = "{http://schemas.assemblee-nationale.fr/referentiel}"
 _SPEECH = "PAROLE_GENERIQUE"
 _INTERRUPTION = "INTERRUPTION"
@@ -62,8 +63,9 @@ _CHAMBER = (
     "|Brouhaha|Dénégations|Le temps de parole"
 )
 _CHAMBER_REACTION = re.compile(rf"\s*(?:{_CHAMBER})\b")
-# Two formulas of the record that are stage directions wherever the italics are: an interjection
-# "« Oh ! » sur les bancs du groupe…", and named deputies who applaud, exclaim, protest or stand.
+# Two formulas of the record, stage directions when the parenthesis is inside an italic run or
+# holds italics, wherever they fall: an interjection "« Oh ! » sur les bancs du groupe…", and named
+# deputies who applaud, exclaim, protest or stand. In roman type, the parenthesis is the speaker's.
 _FORMULA = re.compile(
     r"\s*(?:«[^«»()]{1,100}»\s*,?\s*sur\s+(?:les|des|plusieurs|quelques|divers|de nombreux)\s+bancs"
     r"|(?:MM?\.|Mmes?)\s[^()]{0,120}?"
@@ -164,12 +166,13 @@ def _stage_direction_end(
 ) -> int | None:
     """End (exclusive) of the stage direction opened by the parenthesis at ``start``, if it is one.
 
-    A parenthesis that opens with a reaction of the chamber, or holds one of the record's
-    formulas (``_FORMULA``), is one; a reaction whose ``)`` the record left out ends with its
-    italics. Otherwise the opening parenthesis starts an italic run (just inside it, or after
-    nothing but spaces, punctuation or other stage directions: ``starts_italics``) and the
-    closing one is in the italics or just after them; when both parentheses are outside the
-    italics, the words in between must open like a stage direction (a reaction, a civility).
+    A parenthesis that opens with a reaction of the chamber is one, and so is one of the record's
+    formulas (``_FORMULA``) inside an italic run or holding italics; a reaction whose ``)`` the
+    record left out ends with its italics. Otherwise the opening parenthesis starts an italic
+    run (just inside it, or after nothing but spaces, punctuation or other stage directions:
+    ``starts_italics``) and the closing one is in the italics or just after them; when both
+    parentheses are outside the italics, the words in between must open like a stage direction
+    (a reaction, a civility).
     """
     close = _closing(marked, start)
     after = _skip_spaces(marked, start + 1, 1)
@@ -177,7 +180,9 @@ def _stage_direction_end(
     if close is None:
         return _unclosed_end(marked, start, in_italics=in_italics, opens_italics=opens_italics)
     content = marked[start + 1 : close].translate(_MARKS)
-    if _CHAMBER_REACTION.match(content) or _FORMULA.match(content):
+    inside = marked[start:close]
+    italics = in_italics or _ITALIC_START in inside or _ITALIC_END in inside
+    if _CHAMBER_REACTION.match(content) or (italics and _FORMULA.match(content)):
         return close + 1
     if not (opens_italics or starts_italics):
         return None
