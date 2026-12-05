@@ -27,8 +27,9 @@ from paroles.domain.entry_format import FORMAT_V1, EntryV1
 from paroles.domain.errors import SourceReadError
 
 ADAPTER = "an-syceron"
-ADAPTER_VERSION = "3"  # 2 (S06): stage directions spread around the italics are removed;
-# 3 (S06): the spaces on both sides of a removed stage direction become one
+ADAPTER_VERSION = "4"  # 2 (S06): stage directions spread around the italics are removed;
+# 3 (S06): the spaces on both sides of a removed stage direction become one; 4 (S06 review):
+# reactions without their ")", the record's formulas, stage directions later in an italic run
 _NS = "{http://schemas.assemblee-nationale.fr/referentiel}"
 _SPEECH = "PAROLE_GENERIQUE"
 _INTERRUPTION = "INTERRUPTION"
@@ -58,14 +59,23 @@ _GLUED = ",.…)"
 _CHAMBER = (
     "Applaudissements|Vifs applaudissements|Exclamations|Vives exclamations|Protestations"
     "|Vives protestations|Mêmes mouvements|Mouvements divers|Sourires|Rires|Murmures|Huées"
-    "|Brouhaha|Le temps de parole"
+    "|Brouhaha|Dénégations|Le temps de parole"
 )
 _CHAMBER_REACTION = re.compile(rf"\s*(?:{_CHAMBER})\b")
+# Two formulas of the record that are stage directions wherever the italics are: an interjection
+# "« Oh ! » sur les bancs du groupe…", and named deputies who applaud, exclaim, protest or stand.
+_FORMULA = re.compile(
+    r"\s*(?:«[^«»()]{1,100}»\s*,?\s*sur\s+(?:les|des|plusieurs|quelques|divers|de nombreux)\s+bancs"
+    r"|(?:MM?\.|Mmes?)\s[^()]{0,120}?"
+    r"\b(?:applaudi(?:t|ssent)|s’exclam(?:e|ent)|protest(?:e|ent)|se lèv(?:e|ent))\b)"
+)
 # Words that open a stage direction whose two parentheses are outside the italics. Without one of
 # them, "(<italique>European Currency Unit</italique>)" is the speaker's own words.
 _REACTION = re.compile(
-    rf"\s*(?:{_CHAMBER}|Mouvements|Mmes?\s|MM?\.|«|Plusieurs députés|Le vote|L’orat)"
+    rf"\s*(?:{_CHAMBER}|Mouvements|Mmes?\s|MM?\.|Plusieurs députés|Le vote|L’orat)"
 )
+# What may stand between the start of an italic run and a stage direction that starts it.
+_LEADING = ".,;:!?…»" + _REMOVED
 # Invisible characters the entry format refuses (docs/11-format-entree.md §11.6).
 _INVISIBLE = frozenset(
     {
@@ -135,9 +145,11 @@ def _skip_spaces(text: str, index: int, step: int, extra: str = "") -> int:
 
 
 def _closing(text: str, start: int) -> int | None:
-    """Index of the parenthesis that closes the one at ``start``."""
+    """Index of the parenthesis that closes the one at ``start``, on the same line."""
     depth = 0
     for index in range(start, len(text)):
+        if text[index] == "\n":
+            return None
         if text[index] == "(":
             depth += 1
         elif text[index] == ")":
@@ -147,23 +159,26 @@ def _closing(text: str, start: int) -> int | None:
     return None
 
 
-def _stage_direction_end(marked: str, start: int, *, in_italics: bool) -> int | None:
+def _stage_direction_end(
+    marked: str, start: int, *, in_italics: bool, starts_italics: bool
+) -> int | None:
     """End (exclusive) of the stage direction opened by the parenthesis at ``start``, if it is one.
 
-    A parenthesis that opens with a reaction of the chamber is one. Otherwise the opening
-    parenthesis starts an italic run (just inside or just before it) and the closing one is in
-    the italics or just after them; when both parentheses are outside the italics, the words in
-    between must open like a stage direction (a reaction, a civility, a quotation mark).
+    A parenthesis that opens with a reaction of the chamber, or holds one of the record's
+    formulas (``_FORMULA``), is one; a reaction whose ``)`` the record left out ends with its
+    italics. Otherwise the opening parenthesis starts an italic run (just inside it, or after
+    nothing but spaces, punctuation or other stage directions: ``starts_italics``) and the
+    closing one is in the italics or just after them; when both parentheses are outside the
+    italics, the words in between must open like a stage direction (a reaction, a civility).
     """
     close = _closing(marked, start)
-    if close is None:
-        return None
-    if _CHAMBER_REACTION.match(marked[start + 1 : close].translate(_MARKS)):
-        return close + 1
     after = _skip_spaces(marked, start + 1, 1)
-    before = _skip_spaces(marked, start - 1, -1)
     opens_italics = after < len(marked) and marked[after] == _ITALIC_START
-    starts_italics = in_italics and before >= 0 and marked[before] == _ITALIC_START
+    if close is None:
+        return _unclosed_end(marked, start, in_italics=in_italics, opens_italics=opens_italics)
+    content = marked[start + 1 : close].translate(_MARKS)
+    if _CHAMBER_REACTION.match(content) or _FORMULA.match(content):
+        return close + 1
     if not (opens_italics or starts_italics):
         return None
     depth = int(in_italics) + marked.count(_ITALIC_START, start, close)
@@ -178,6 +193,44 @@ def _stage_direction_end(marked: str, start: int, *, in_italics: bool) -> int | 
     return close + 1
 
 
+def _unclosed_end(marked: str, start: int, *, in_italics: bool, opens_italics: bool) -> int | None:
+    """A reaction of the chamber in italics whose ``)`` the record left out ends with them."""
+    line = marked[start + 1 :].split("\n", 1)[0].translate(_MARKS)
+    if (in_italics or opens_italics) and _CHAMBER_REACTION.match(line):
+        return _end_of_italics(marked, start, in_italics=in_italics)
+    return None
+
+
+def _end_of_italics(marked: str, start: int, *, in_italics: bool) -> int:
+    """End of the italic text from ``start``: italic runs that only spaces or punctuation
+    separate, up to the first word in roman type or the end of the line."""
+    depth = int(in_italics)
+    end = len(marked)
+    for index in range(start + 1, len(marked)):
+        char = marked[index]
+        if char == "\n":
+            return end if depth == 0 else index
+        if char == _ITALIC_START:
+            depth += 1
+        elif char == _ITALIC_END:
+            depth = max(0, depth - 1)
+            if depth == 0:
+                end = index + 1
+        elif depth == 0 and not (char.isspace() or char in _LEADING):
+            return end
+    return end
+
+
+def _starts_italics(out: list[str]) -> bool:
+    """Whether only spaces, punctuation or removed stage directions follow the last italic start."""
+    for char in reversed(out):
+        if char == _ITALIC_START:
+            return True
+        if not (char.isspace() or char in _LEADING):
+            return False
+    return False
+
+
 def _without_stage_directions(marked: str) -> str:
     out: list[str] = []
     depth = 0
@@ -185,7 +238,12 @@ def _without_stage_directions(marked: str) -> str:
     while index < len(marked):
         char = marked[index]
         if char == "(":
-            end = _stage_direction_end(marked, index, in_italics=depth > 0)
+            end = _stage_direction_end(
+                marked,
+                index,
+                in_italics=depth > 0,
+                starts_italics=depth > 0 and _starts_italics(out),
+            )
             if end is not None:
                 depth += marked.count(_ITALIC_START, index, end)
                 depth -= marked.count(_ITALIC_END, index, end)

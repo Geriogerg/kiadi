@@ -260,6 +260,93 @@ def test_the_spaces_around_a_stage_direction_become_one(text: str, expected: str
     assert texts(sitting(para(1, text))) == [("Q100000001", expected)]
 
 
+# 4h (review). The record sometimes leaves out the ")" of a reaction: it ends with its italics,
+# and a parenthesis never closes on another line (a speaker's "a)" further on stays).
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            "Nous voterons contre. <italique>(Applaudissements sur les bancs du groupe EX."
+            "</italique>",
+            "Nous voterons contre.",
+        ),
+        (
+            "Nous voterons contre. <italique>(Applaudissements</italique><italique> sur les bancs"
+            "</italique> <italique>– M. Bruno Exemple applaudit</italique>"
+            " <italique>aussi.</italique>",
+            "Nous voterons contre.",
+        ),
+        (
+            "Nous voterons contre. <italique>(Applaudissements sur les bancs du groupe EX."
+            "</italique> Je poursuis.",
+            "Nous voterons contre. Je poursuis.",
+        ),
+        (
+            "Nous voterons contre. <italique>(Applaudissements sur les bancs du groupe EX."
+            "</italique><br/>Premièrement, a) les retraites ; b) les salaires.",
+            "Nous voterons contre.\nPremièrement, a) les retraites ; b) les salaires.",
+        ),
+    ],
+)
+def test_an_unclosed_reaction_ends_with_its_italics(text: str, expected: str) -> None:
+    assert texts(sitting(para(1, text))) == [("Q100000001", expected)]
+
+
+# 4i (review). Two formulas of the record are stage directions wherever the italics are: an
+# interjection "sur les bancs", and named deputies who applaud, exclaim, protest or stand up.
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Je poursuis. (« <italique> Oh ! » sur les bancs du groupe EX.)</italique> Voilà.",
+        "Je poursuis. (« Ah ! »<italique> sur plusieurs bancs du groupe EX)</italique> Voilà.",
+        "Je poursuis. (« C’est faux ! » <italique>sur les bancs du groupe EX.)</italique> Voilà.",
+        "Je poursuis. (M. Bruno Exemple lève le poing. – Mme Chloé Exemple applaudit.) Voilà.",
+    ],
+)
+def test_interjections_and_named_deputies_are_left_out_wherever_the_italics_are(text: str) -> None:
+    assert texts(sitting(para(1, text))) == [("Q100000001", "Je poursuis. Voilà.")]
+
+
+# 4j (review). A stage direction in an italic run that the speaker's italic words, punctuation or
+# another stage direction opened is left out; so is a denial of the chamber.
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            "Je cite le<italique> Journal officiel. (M. Bruno Exemple applaudit.)</italique>"
+            " Voilà.",
+            "Je cite le Journal officiel. Voilà.",
+        ),
+        (
+            "Je cite : « Nous tiendrons.<italique>\xa0» (Les députés du groupe EX se lèvent.)"
+            "</italique> Voilà.",
+            "Je cite : « Nous tiendrons.\xa0» Voilà.",
+        ),
+        (
+            "Je poursuis.<italique> (Exclamations sur les bancs du groupe EX.) (M. le président"
+            " coupe le micro de l’orateur.)</italique> Voilà.",
+            "Je poursuis. Voilà.",
+        ),
+        (
+            "le magazine<italique> Exemple (Dénégations et rires sur les bancs du groupe EX)"
+            "</italique>, qui",
+            "le magazine Exemple, qui",
+        ),
+    ],
+)
+def test_stage_directions_later_in_an_italic_run_are_left_out(text: str, expected: str) -> None:
+    assert texts(sitting(para(1, text))) == [("Q100000001", expected)]
+
+
+# 4k (review). A quotation in italic parentheses is the speaker's words.
+def test_a_quotation_in_italic_parentheses_is_kept() -> None:
+    text = "le roman (<italique>« Les Années Exemple »</italique>) est au programme."
+
+    assert texts(sitting(para(1, text))) == [
+        ("Q100000001", "le roman (« Les Années Exemple ») est au programme.")
+    ]
+
+
 # 5
 def test_line_breaks_and_superscripts_stay_text() -> None:
     xml = sitting(
@@ -322,7 +409,7 @@ def test_an_entry_carries_its_sitting() -> None:
     assert entry.attribution.method is AttributionMethod.METADATA
     assert entry.attribution.evidence == "id_acteur=PA000001"
     assert entry.provenance.adapter == "an-syceron"
-    assert entry.provenance.adapter_version == "3"  # 3: one space around a stage direction
+    assert entry.provenance.adapter_version == "4"  # 4: reactions without ")", formulas
     assert entry.provenance.source_record_id == "4239899"
     assert entry.provenance.retrieved_at == RETRIEVED
 
@@ -451,10 +538,14 @@ def test_the_real_17th_legislature_archive_converts() -> None:
 
 
 # Reactions of the chamber, as the record writes them: never words of the speaker.
+# A stage direction left in a statement: a reaction of the chamber (closed or not), an
+# interjection "sur les bancs", or named deputies who applaud, exclaim, protest or stand up.
 _LEFTOVER = re.compile(
-    r"\((?:Applaudissements|Vifs applaudissements|Exclamations|Vives exclamations|Protestations"
-    r"|Vives protestations|Rires|Sourires|Murmures|Mouvements|Mêmes mouvements"
-    r"|Le temps de parole)[^()]*\)"
+    r"\((?:\s*(?:Applaudissements|Vifs applaudissements|Exclamations|Vives exclamations"
+    r"|Protestations|Vives protestations|Rires|Sourires|Murmures|Mouvements|Mêmes mouvements"
+    r"|Dénégations|Le temps de parole)\b"
+    r"|[^()]*\bsur (?:les|des|plusieurs|quelques|divers|de nombreux|mêmes) bancs\b"
+    r"|\s*(?:MM?\.|Mmes?)\s[^()]*\b(?:applaudi\w*|s’exclam\w*|protest\w*|se lèv\w*)\b)"
 )
 
 

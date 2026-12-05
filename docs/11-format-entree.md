@@ -177,18 +177,36 @@ sur `data.assemblee-nationale.fr`, Licence Ouverte).
   pas l'attribut `roledebat`.
 - **Didascalies** (réactions de la salle) : retirées, jamais prises pour des mots de l'orateur. Le compte rendu les
   écrit entre parenthèses en italique, mais souvent de travers : italique coupée en plusieurs morceaux, parenthèses
-  hors de l'italique, italique qui déborde sur le mot suivant. Règles : une parenthèse qui commence par une réaction
-  de la salle (« Applaudissements », « Exclamations », « Rires », « Mêmes mouvements », « Le temps de parole »…) est
-  une didascalie où que soit l'italique ; sinon, la parenthèse ouvrante doit commencer une italique et la fermante
-  être dans l'italique ou juste après ; si les deux parenthèses sont hors de l'italique, le contenu doit commencer
-  comme une didascalie (réaction, civilité, guillemet). Les mots de l'orateur en italique restent, même entre
-  parenthèses (« (*European Currency Unit*) »). Les espaces des deux côtés d'une didascalie retirée n'en font plus
-  qu'une : la dernière, celle du compte rendu devant le mot suivant (un saut de ligne s'il y en a un). La ponctuation
-  `, . … )` qui suit une didascalie se recolle au mot précédent. Avant ces corrections (versions 2 et 3 de
-  l'adaptateur, 5 décembre 2026), 7 460 didascalies restaient dans les prises de parole de l'archive entière, tous
-  orateurs confondus. Dans le jeu de départ, 477 des 1 948 prises de parole en perdent une ; 54 autres ne changent
-  que d'espaces, et 9 d'horodatage, car un paragraphe fait seulement d'une didascalie ne termine plus une prise de
-  parole. Un test `slow` vérifie qu'il n'en reste aucune.
+  hors de l'italique, italique qui déborde sur le mot suivant, parenthèse fermante oubliée. Règles (adaptateur v4) :
+  - une parenthèse est une didascalie où que soit l'italique si elle commence par une réaction de la salle
+    (« Applaudissements », « Exclamations », « Rires », « Dénégations », « Le temps de parole »…), ou si elle suit
+    l'une des deux formules du compte rendu : une interjection « sur les bancs » (« (« Oh ! » sur les bancs du
+    groupe…) ») ou des députés nommés qui applaudissent, s'exclament, protestent ou se lèvent (« (M. X applaudit.) ») ;
+  - une réaction dont le compte rendu a oublié la parenthèse fermante finit avec son italique ;
+  - une parenthèse ne se ferme jamais sur une autre ligne : un « a) » de l'orateur plus loin reste à l'orateur ;
+  - sinon, la parenthèse ouvrante doit commencer une italique (seuls des espaces, de la ponctuation ou une autre
+    didascalie peuvent la précéder dans l'italique), et la fermante être dans l'italique ou juste après ;
+  - si les deux parenthèses sont hors de l'italique, le contenu doit commencer comme une didascalie (réaction,
+    civilité).
+
+  Les mots de l'orateur en italique restent, même entre parenthèses (« (*European Currency Unit*) », « (*« Un
+  titre »*) »). Les espaces des deux côtés d'une didascalie retirée n'en font plus qu'une : la dernière, celle du
+  compte rendu devant le mot suivant (un saut de ligne s'il y en a un). La ponctuation `, . … )` qui suit une
+  didascalie se recolle au mot précédent.
+
+  Mesures sur l'archive de la 17ᵉ législature, tous orateurs confondus (5 décembre 2026) :
+  - avant ces corrections (versions 2 à 4 de l'adaptateur), 7 460 didascalies restaient dans les prises de
+    parole ; il n'en reste aucune que le test `slow` sache reconnaître (réaction, formule, parenthèse non fermée) ;
+  - sur les 66 757 parenthèses des prises de parole, 56 751 sont retirées et 10 006 gardées ;
+  - deux parenthèses de l'orateur entièrement en italique sont retirées à tort : des développements de sigles en
+    anglais (« (*Aerodrome Flight Information Service*) »). Rien ne les distingue d'une didascalie comme
+    « (*Vacarme.*) » ; c'est une limite connue ;
+  - un titre en italique entre parenthèses qui commencerait par « M. » ou « Mme » serait retiré aussi (aucun cas
+    dans l'archive).
+
+  Dans le jeu de départ, par rapport à la v1 : 477 des 1 948 prises de parole perdent une didascalie, 54 autres ne
+  changent que d'espaces, et 8 changent d'horodatage. Un paragraphe fait seulement de didascalies ne termine plus
+  une prise de parole.
 - **Texte** : les italiques qui ne sont pas des didascalies sont gardées ; `<br/>`
   donne un saut de ligne ; les exposants restent du texte (« 1er ») ; les espaces de mise en page du XML disparaissent,
   les espaces insécables restent ; les caractères invisibles sont retirés et comptés.
