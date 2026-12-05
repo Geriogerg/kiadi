@@ -268,3 +268,22 @@ async def test_catch_up_cuts_again_the_passages_of_older_rules(
     async with uow:
         stored = await uow.passages.list_for_statement(statement.id)
     assert {passage.segmenter_version for passage in stored} == {SEGMENTER_VERSION}
+
+
+async def test_passages_follow_the_time_span_of_their_statement(
+    uow: SqlUnitOfWork, author: AppUser
+) -> None:
+    statement = await stored_statement(uow, author, start_ms=1_000, end_ms=2_000)
+    async with uow:
+        await uow.passages.replace_for_statement(statement.id, segment_statement(statement))
+        await uow.commit()
+
+    async with uow:
+        await uow.statements.update(
+            replace(statement, start_ms=None, end_ms=None), ChangeContext(author.id, "no time")
+        )
+        await uow.commit()
+    async with uow:
+        stored = await uow.passages.list_for_statement(statement.id)
+
+    assert {(passage.start_ms, passage.end_ms) for passage in stored} == {(None, None)}

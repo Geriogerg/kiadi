@@ -335,14 +335,18 @@ class SqlStatementRepository(_VersionedRepository[Statement, StatementRow]):
     async def update(self, statement: Statement, context: ChangeContext) -> Statement:
         stored = await self._update(statement, statement.id, context)
         # The other copies held by passages follow through the composite foreign key; the date
-        # can be NULL, which a foreign key does not propagate, so it is copied here.
+        # and the time span can be NULL, which a foreign key does not propagate: copied here.
         await self._session.execute(
             update(PassageRow)
             .where(
                 PassageRow.statement_id == statement.id,
-                PassageRow.spoken_at.is_distinct_from(stored.spoken_at),
+                or_(
+                    PassageRow.spoken_at.is_distinct_from(stored.spoken_at),
+                    PassageRow.start_ms.is_distinct_from(stored.start_ms),
+                    PassageRow.end_ms.is_distinct_from(stored.end_ms),
+                ),
             )
-            .values(spoken_at=stored.spoken_at)
+            .values(spoken_at=stored.spoken_at, start_ms=stored.start_ms, end_ms=stored.end_ms)
         )
         return stored
 
