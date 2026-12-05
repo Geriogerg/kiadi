@@ -356,6 +356,38 @@ def test_stage_directions_later_in_an_italic_run_are_left_out(text: str, expecte
     assert texts(sitting(para(1, text))) == [("Q100000001", expected)]
 
 
+# 4m (second review). What the speaker does ("L’orateur montre…") and a deputy named in full
+# ("Madame Chloé Exemple opine") are stage directions too, after the speaker's italic words as well.
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            "Dans<italique> Le Journal (L’orateur montre le magazine)</italique>,<italique>…"
+            "</italique> il est écrit.",
+            "Dans Le Journal,… il est écrit.",
+        ),
+        (
+            "Dans<italique> Le Journal (L’oratrice montre le magazine.)</italique> il est écrit.",
+            "Dans Le Journal il est écrit.",
+        ),
+        (
+            "Le terme est excessif (<italique>Madame Chloé Exemple opine</italique>) ;"
+            " je poursuis.",
+            "Le terme est excessif ; je poursuis.",
+        ),
+        (
+            "Le terme est excessif (<italique>Monsieur Bruno Exemple acquiesce.</italique>) Je"
+            " poursuis.",
+            "Le terme est excessif Je poursuis.",
+        ),
+    ],
+)
+def test_the_speaker_s_gestures_and_deputies_named_in_full_are_left_out(
+    text: str, expected: str
+) -> None:
+    assert texts(sitting(para(1, text))) == [("Q100000001", expected)]
+
+
 # 4k (review). A quotation in italic parentheses is the speaker's words.
 def test_a_quotation_in_italic_parentheses_is_kept() -> None:
     text = "le roman (<italique>« Les Années Exemple »</italique>) est au programme."

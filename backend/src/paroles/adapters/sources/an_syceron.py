@@ -30,7 +30,7 @@ ADAPTER = "an-syceron"
 ADAPTER_VERSION = "5"  # 2 (S06): stage directions spread around the italics are removed;
 # 3 (S06): the spaces on both sides of a removed stage direction become one; 4 (S06 review):
 # reactions without their ")", the record's formulas, stage directions later in an italic run;
-# 5 (second review): the formulas only where italics are
+# 5 (second review): the formulas only where italics are, "L’orateur…", "Madame…"
 _NS = "{http://schemas.assemblee-nationale.fr/referentiel}"
 _SPEECH = "PAROLE_GENERIQUE"
 _INTERRUPTION = "INTERRUPTION"
@@ -63,18 +63,21 @@ _CHAMBER = (
     "|Brouhaha|Dénégations|Le temps de parole"
 )
 _CHAMBER_REACTION = re.compile(rf"\s*(?:{_CHAMBER})\b")
-# Two formulas of the record, stage directions when the parenthesis is inside an italic run or
-# holds italics, wherever they fall: an interjection "« Oh ! » sur les bancs du groupe…", and named
-# deputies who applaud, exclaim, protest or stand. In roman type, the parenthesis is the speaker's.
+# Formulas of the record, stage directions when the parenthesis is inside an italic run or
+# holds italics, wherever they fall: an interjection "« Oh ! » sur les bancs du groupe…", named
+# deputies who applaud, exclaim, protest or stand, and the speaker's gestures ("L’orateur
+# montre…"). In roman type, the parenthesis is the speaker's.
 _FORMULA = re.compile(
     r"\s*(?:«[^«»()]{1,100}»\s*,?\s*sur\s+(?:les|des|plusieurs|quelques|divers|de nombreux)\s+bancs"
     r"|(?:MM?\.|Mmes?)\s[^()]{0,120}?"
-    r"\b(?:applaudi(?:t|ssent)|s’exclam(?:e|ent)|protest(?:e|ent)|se lèv(?:e|ent))\b)"
+    r"\b(?:applaudi(?:t|ssent)|s’exclam(?:e|ent)|protest(?:e|ent)|se lèv(?:e|ent))\b"
+    r"|L’orat(?:eur|rice)\s)"
 )
 # Words that open a stage direction whose two parentheses are outside the italics. Without one of
 # them, "(<italique>European Currency Unit</italique>)" is the speaker's own words.
 _REACTION = re.compile(
-    rf"\s*(?:{_CHAMBER}|Mouvements|Mmes?\s|MM?\.|Plusieurs députés|Le vote|L’orat)"
+    rf"\s*(?:{_CHAMBER}|Mouvements|Mmes?\s|MM?\.|Madame\s|Monsieur\s|Plusieurs députés|Le vote"
+    r"|L’orat)"
 )
 # What may stand between the start of an italic run and a stage direction that starts it.
 _LEADING = ".,;:!?…»" + _REMOVED
