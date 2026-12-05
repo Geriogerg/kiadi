@@ -1,0 +1,131 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""French sentence splitter (roadmap S06, ADR-0012). Synthetic sentences, fictional persons."""
+
+from pathlib import Path
+
+import pytest
+from hypothesis import given
+from hypothesis import strategies as st
+
+from paroles.domain.sentences import split_sentences
+
+CASES_FILE = Path(__file__).resolve().parents[2] / "fixtures" / "sentences" / "sentences_fr.txt"
+
+
+def _cases() -> list[tuple[str, list[str]]]:
+    """The 50 cases of the fixture: (number and difficulty, expected sentences)."""
+    cases: list[tuple[str, list[str]]] = []
+    title, lines = "", []
+    for raw in [*CASES_FILE.read_text(encoding="utf-8").splitlines(), ""]:
+        if raw.startswith("#"):
+            title = raw.lstrip("# ")
+        elif raw.strip():
+            lines.append(raw)
+        elif lines:
+            cases.append((title, lines))
+            lines = []
+    return cases
+
+
+def sentences(text: str) -> list[str]:
+    return [text[span.start : span.end] for span in split_sentences(text)]
+
+
+def test_the_fixture_holds_50_cases() -> None:
+    assert len(_cases()) == 50
+
+
+# B1
+@pytest.mark.parametrize(("title", "expected"), _cases(), ids=[case[0][:2] for case in _cases()])
+def test_tricky_french_cases(title: str, expected: list[str]) -> None:
+    assert sentences(" ".join(expected)) == expected, title
+
+
+# B2
+def test_a_line_break_always_ends_a_sentence() -> None:
+    assert sentences("Je le dis sans détour\nmais je le dis.\n\nVoilà") == [
+        "Je le dis sans détour",
+        "mais je le dis.",
+        "Voilà",
+    ]
+
+
+# B3. The typography of the Assemblée nationale records: no-break spaces before "?", "!" and
+# "»", asides between dashes, civilities followed by a no-break space.
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Pourquoi\xa0? Pour qui\xa0!", ["Pourquoi\xa0?", "Pour qui\xa0!"]),
+        (
+            "Il a dit\xa0: «\xa0Nous tiendrons.\xa0» Je le crois.",
+            ["Il a dit\xa0: «\xa0Nous tiendrons.\xa0»", "Je le crois."],
+        ),
+        (
+            "Notre pays –\xa0dois-je le rappeler\xa0?\xa0– reste une cible.",
+            ["Notre pays –\xa0dois-je le rappeler\xa0?\xa0– reste une cible."],
+        ),
+        (
+            "Le fonds –\xa0que nous avons créé\xa0!\xa0– est utile. Il faut le garder.",
+            ["Le fonds –\xa0que nous avons créé\xa0!\xa0– est utile.", "Il faut le garder."],
+        ),
+        (
+            "Contrairement à MM.\xa0Varenne et Lacombe, je voterai pour.",
+            ["Contrairement à MM.\xa0Varenne et Lacombe, je voterai pour."],
+        ),
+        (
+            "Je l’ai dit à Mme\xa0Valcourt. Elle a compris.",
+            ["Je l’ai dit à Mme\xa0Valcourt.", "Elle a compris."],
+        ),
+        (
+            "Nous attendions mieux… Mais c’est ainsi.",
+            ["Nous attendions mieux…", "Mais c’est ainsi."],
+        ),
+    ],
+)
+def test_parliamentary_typography(text: str, expected: list[str]) -> None:
+    assert sentences(text) == expected
+
+
+_PIECES = st.sampled_from(
+    [
+        "mot",
+        "Phrase",
+        "M.",
+        "art.",
+        "etc.",
+        "O.N.U.",
+        "…",
+        "...",
+        "?",
+        "!",
+        ".",
+        "«",
+        "»",
+        "(",
+        ")",
+        "–",
+        "2,5",
+        "49.3",
+        "\xa0",
+        " ",
+        "  ",
+        "\n",
+        "\t",
+        "É",
+    ]
+)
+
+
+# B4
+@given(st.lists(_PIECES, max_size=80).map("".join))
+def test_sentences_are_ordered_spans_and_only_whitespace_is_left_out(text: str) -> None:
+    spans = split_sentences(text)
+
+    position = 0
+    for span in spans:
+        assert position <= span.start < span.end <= len(text)
+        assert not text[position : span.start].strip()
+        piece = text[span.start : span.end]
+        assert piece == piece.strip()
+        position = span.end
+    assert not text[position:].strip()
