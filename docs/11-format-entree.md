@@ -182,9 +182,13 @@ sur `data.assemblee-nationale.fr`, Licence Ouverte).
   une didascalie où que soit l'italique ; sinon, la parenthèse ouvrante doit commencer une italique et la fermante
   être dans l'italique ou juste après ; si les deux parenthèses sont hors de l'italique, le contenu doit commencer
   comme une didascalie (réaction, civilité, guillemet). Les mots de l'orateur en italique restent, même entre
-  parenthèses (« (*European Currency Unit*) »). La ponctuation qui suit une didascalie se recolle au mot précédent.
-  Avant cette correction (5 décembre 2026), 448 des 1 948 prises de parole du jeu de départ en contenaient (7 460
-  didascalies sur l'archive entière, tous orateurs confondus) ; un test `slow` vérifie qu'il n'en reste aucune.
+  parenthèses (« (*European Currency Unit*) »). Les espaces des deux côtés d'une didascalie retirée n'en font plus
+  qu'une : la dernière, celle du compte rendu devant le mot suivant (un saut de ligne s'il y en a un). La ponctuation
+  `, . … )` qui suit une didascalie se recolle au mot précédent. Avant ces corrections (versions 2 et 3 de
+  l'adaptateur, 5 décembre 2026), 7 460 didascalies restaient dans les prises de parole de l'archive entière, tous
+  orateurs confondus. Dans le jeu de départ, 477 des 1 948 prises de parole en perdent une ; 54 autres ne changent
+  que d'espaces, et 9 d'horodatage, car un paragraphe fait seulement d'une didascalie ne termine plus une prise de
+  parole. Un test `slow` vérifie qu'il n'en reste aucune.
 - **Texte** : les italiques qui ne sont pas des didascalies sont gardées ; `<br/>`
   donne un saut de ligne ; les exposants restent du texte (« 1er ») ; les espaces de mise en page du XML disparaissent,
   les espaces insécables restent ; les caractères invisibles sont retirés et comptés.

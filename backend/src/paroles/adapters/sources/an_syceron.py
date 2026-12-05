@@ -27,7 +27,8 @@ from paroles.domain.entry_format import FORMAT_V1, EntryV1
 from paroles.domain.errors import SourceReadError
 
 ADAPTER = "an-syceron"
-ADAPTER_VERSION = "2"  # 2 (S06): stage directions spread around the italics are removed
+ADAPTER_VERSION = "3"  # 2 (S06): stage directions spread around the italics are removed;
+# 3 (S06): the spaces on both sides of a removed stage direction become one
 _NS = "{http://schemas.assemblee-nationale.fr/referentiel}"
 _SPEECH = "PAROLE_GENERIQUE"
 _INTERRUPTION = "INTERRUPTION"
@@ -44,9 +45,14 @@ _LAYOUT = re.compile(r"[ \t\r\n]+")
 # the italics marked by two private-use characters, and the marks are dropped afterwards.
 _ITALIC_START = "\ue000"
 _ITALIC_END = "\ue001"
-_MARKS = str.maketrans("", "", _ITALIC_START + _ITALIC_END)
+# Where a stage direction was removed, until the spaces on both sides of it are merged.
+_REMOVED = "\ue002"
+_MARKS = str.maketrans("", "", _ITALIC_START + _ITALIC_END + _REMOVED)
+_AROUND = re.compile(
+    f"[\\s{_ITALIC_START}{_ITALIC_END}]*{_REMOVED}[\\s{_ITALIC_START}{_ITALIC_END}{_REMOVED}]*"
+)
 # Punctuation glued to the word before it once a stage direction between them is removed.
-_GLUED = re.compile(f"[\\s{_ITALIC_START}{_ITALIC_END}]*[,.;…)]")
+_GLUED = ",.…)"
 # Reactions of the chamber: a parenthesis that opens with one of them is a stage direction wherever
 # the italics are (the record sometimes leaves part of it, or all of it, in roman type).
 _CHAMBER = (
@@ -183,9 +189,7 @@ def _without_stage_directions(marked: str) -> str:
             if end is not None:
                 depth += marked.count(_ITALIC_START, index, end)
                 depth -= marked.count(_ITALIC_END, index, end)
-                if _GLUED.match(marked, end):
-                    while out and out[-1] in f" {_ITALIC_START}{_ITALIC_END}":
-                        out.pop()
+                out.append(_REMOVED)
                 index = end
                 continue
         elif char == _ITALIC_START:
@@ -194,7 +198,17 @@ def _without_stage_directions(marked: str) -> str:
             depth = max(0, depth - 1)
         out.append(char)
         index += 1
-    return "".join(out).translate(_MARKS)
+    return _AROUND.sub(_merge_spaces, "".join(out)).translate(_MARKS)
+
+
+def _merge_spaces(around: re.Match[str]) -> str:
+    """One space for the spaces around a removed stage direction: the last, the record's own
+    spacing before the next word; a line break if there is one; none before glued punctuation."""
+    spaces = [char for char in around.group() if char.isspace()]
+    following = around.string[around.end() : around.end() + 1]
+    if not spaces or (following and following in _GLUED):
+        return ""
+    return "\n" if "\n" in spaces else spaces[-1]
 
 
 def _spoken(element: Element) -> str:

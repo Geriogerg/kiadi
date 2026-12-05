@@ -229,6 +229,37 @@ def test_punctuation_after_a_stage_direction_stays_with_the_words(text: str) -> 
     ]
 
 
+# 4g. The spaces on both sides of a removed stage direction become one: the last of them, which is
+# the record's own spacing before the next word (shapes of the 17th legislature).
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            "la sécurité<italique> (Exclamations sur les bancs du groupe EX)\xa0</italique> : face"
+            " aux casseurs.",
+            "la sécurité : face aux casseurs.",
+        ),
+        (
+            "toute la gauche<italique> (Exclamations sur les bancs du groupe EX)\xa0</italique>–"
+            " demandée.",
+            "toute la gauche\xa0– demandée.",
+        ),
+        (
+            "les plus riches<italique> (Applaudissements sur les bancs du groupe EX)\xa0</italique>"
+            " ; ni les autres.",
+            "les plus riches ; ni les autres.",
+        ),
+        (
+            "la fin<italique> (Applaudissements sur les bancs du groupe EX)\xa0</italique><br/>"
+            "Ensuite.",
+            "la fin\nEnsuite.",
+        ),
+    ],
+)
+def test_the_spaces_around_a_stage_direction_become_one(text: str, expected: str) -> None:
+    assert texts(sitting(para(1, text))) == [("Q100000001", expected)]
+
+
 # 5
 def test_line_breaks_and_superscripts_stay_text() -> None:
     xml = sitting(
@@ -291,7 +322,7 @@ def test_an_entry_carries_its_sitting() -> None:
     assert entry.attribution.method is AttributionMethod.METADATA
     assert entry.attribution.evidence == "id_acteur=PA000001"
     assert entry.provenance.adapter == "an-syceron"
-    assert entry.provenance.adapter_version == "2"  # 2: stage directions spread around italics
+    assert entry.provenance.adapter_version == "3"  # 3: one space around a stage direction
     assert entry.provenance.source_record_id == "4239899"
     assert entry.provenance.retrieved_at == RETRIEVED
 
