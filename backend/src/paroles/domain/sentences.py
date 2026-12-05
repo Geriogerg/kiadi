@@ -6,10 +6,11 @@ terminal punctuation (``.``, ``!``, ``?``, ``…``, ``...``, ``?!``) and the clo
 parentheses that follow it, when the next word starts like a sentence: a capital letter or a
 digit, possibly after opening quotes. A sentence in parentheses stays with the one before it
 ("Le texte est adopté. (La gauche a voté contre.)"). A single full stop does not end a
-sentence after a known abbreviation (``M.``, ``art.``, ``p.``, ``janv.``…) or a single capital
-letter (an initial: ``J. Martinel``, ``L. 218-2``). An abbreviation written in capitals is an
-acronym (``le groupe DR.``), except ``MM.``. Whitespace includes the no-break spaces of French
-typography. The result is a list of character spans: nothing of the text is rewritten.
+sentence after a known abbreviation (``M.``, ``p.``, ``janv.``…; ``art.`` and ``vol.`` only
+before a number) or a single capital letter (an initial: ``J. Martinel``, ``L. 218-2``). An
+abbreviation written in capitals is an acronym (``le groupe DR.``), except ``MM.``. Whitespace
+includes the no-break spaces of French typography. The result is a list of character spans:
+nothing of the text is rewritten.
 """
 
 import re
@@ -25,8 +26,9 @@ class TextSpan:
 
 
 # Terminal punctuation, then the closing marks that belong to the sentence (possibly after a
-# no-break space: "nécessaire.\xa0»"), then the whitespace before the next sentence.
-_END = re.compile(r"[.!?…]+(?:\s*[»”\"’)\]])*(?=\s)")
+# no-break space: "nécessaire.\xa0»"), then the whitespace before the next sentence. A match
+# never starts inside a run of punctuation: that would try each start again (quadratic time).
+_END = re.compile(r"(?<![.!?…])[.!?…]+(?:\s*[»”\"’)\]])*(?=\s)")
 _SPACES = " \t\xa0\u202f"
 # Opening quotes may start a sentence; an opening parenthesis does not.
 _OPENING_QUOTES = '«“"‘'
@@ -49,12 +51,9 @@ _ABBREVIATIONS = frozenset(
         "mgr",
         "st",
         "ste",
-        "art",
-        "arts",
         "al",
         "cf",
         "chap",
-        "vol",
         "pp",
         "éd",
         "fig",
@@ -119,7 +118,8 @@ def _ends_sentence(line: str, match: re.Match[str]) -> bool:
     if not (first.isupper() or first.isdigit()):
         return False
     punctuation = match.group().rstrip('»”"’)]' + _SPACES)
-    return punctuation != "." or not _is_abbreviation(_word_before(line, match.start()))
+    word = _word_before(line, match.start())
+    return punctuation != "." or not _is_abbreviation(word, before_a_number=first.isdigit())
 
 
 def _word_before(line: str, index: int) -> str:
@@ -129,9 +129,14 @@ def _word_before(line: str, index: int) -> str:
     return _ELISION.sub("", line[start:index].lstrip(_OPENING))
 
 
-def _is_abbreviation(word: str) -> bool:
+# Abbreviations that are also common French words ("le vol", "l’art"): they hold the full stop
+# only before a number ("art. 40", "vol. 2").
+_BEFORE_A_NUMBER = frozenset({"art", "arts", "vol"})
+
+
+def _is_abbreviation(word: str, *, before_a_number: bool) -> bool:
     if len(word) == 1 and word.isupper():
         return True  # an initial
     if len(word) > 1 and word.isupper() and word != "MM":
         return False  # an acronym: "le groupe DR."
-    return word.lower() in _ABBREVIATIONS
+    return word.lower() in _ABBREVIATIONS or (before_a_number and word.lower() in _BEFORE_A_NUMBER)

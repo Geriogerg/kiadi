@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """French sentence splitter (roadmap S06, ADR-0012). Synthetic sentences, fictional persons."""
 
+import time
 from pathlib import Path
 
 import pytest
@@ -106,6 +107,29 @@ def test_a_lowercase_letter_or_an_acronym_before_a_full_stop_ends_the_sentence(
     text: str, expected: list[str]
 ) -> None:
     assert sentences(text) == expected
+
+
+# B6. "art." and "vol." hold the full stop only before a number: they are also common words.
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Il parle du vol. Ce n’est pas le sujet.", ["Il parle du vol.", "Ce n’est pas le sujet."]),
+        ("C’est une œuvre d’art. Elle restera.", ["C’est une œuvre d’art.", "Elle restera."]),
+        ("Voyez l’art. 40 et le vol. 2 du rapport.", ["Voyez l’art. 40 et le vol. 2 du rapport."]),
+    ],
+)
+def test_art_and_vol_are_abbreviations_only_before_a_number(text: str, expected: list[str]) -> None:
+    assert sentences(text) == expected
+
+
+# B7. A long run of terminal punctuation with no space after it is read in linear time (each
+# start inside the run used to be tried again: 100,000 characters took minutes).
+def test_a_long_run_of_punctuation_is_read_in_linear_time() -> None:
+    text = "!" * 30_000 + "x"
+    began = time.perf_counter()
+
+    assert sentences(text) == [text]
+    assert time.perf_counter() - began < 1
 
 
 _PIECES = st.sampled_from(
