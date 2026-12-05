@@ -232,6 +232,8 @@ def test_app_role_privileges_are_exactly_the_intended_ones(engine: Engine) -> No
     expected |= dict.fromkeys(("claim_query", "pipeline_step"), ordinary | {"DELETE"})
     # A projection of the person's current revision, replaced when the affiliations change.
     expected["person_affiliation"] = ordinary | {"DELETE"}
+    # Derived from the statement's text, replaced when the text or the segmentation rules change.
+    expected["passage"] = ordinary | {"DELETE"}
     expected["alembic_version"] = {"SELECT"}
 
     with engine.connect() as connection:

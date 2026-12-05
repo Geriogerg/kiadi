@@ -14,6 +14,7 @@ from uuid import UUID
 from paroles.domain.entities import (
     AppUser,
     Contribution,
+    Passage,
     Person,
     Publisher,
     Source,
@@ -123,6 +124,30 @@ class StatementRepository(Protocol):
         ...
 
 
+class PassageRepository(Protocol):
+    """Passages are derived from their statement's text: they are replaced, never revised."""
+
+    async def list_for_statement(self, statement_id: StatementId) -> Sequence[Passage]:
+        """Internal read: the passages of a statement in order, whatever their visibility."""
+        ...
+
+    async def replace_for_statement(
+        self, statement_id: StatementId, passages: Sequence[Passage]
+    ) -> bool:
+        """Make ``passages`` the passages of the statement; True if anything was written.
+
+        When the stored passages are cut the same way (same ordinals, texts, positions, time
+        spans and rules), they are kept with their IDs and nothing is written.
+        """
+        ...
+
+    async def statements_to_segment(
+        self, segmenter_version: str, *, after: StatementId | None, limit: int
+    ) -> Sequence[StatementId]:
+        """Statements without passages of this version, whatever their visibility, by ID."""
+        ...
+
+
 class SpeakerAttributionRepository(Protocol):
     async def get(self, attribution_id: SpeakerAttributionId) -> SpeakerAttribution | None: ...
     async def add(
@@ -190,6 +215,7 @@ class UnitOfWork(Protocol):
     publishers: PublisherRepository
     sources: SourceRepository
     statements: StatementRepository
+    passages: PassageRepository
     speaker_attributions: SpeakerAttributionRepository
     contributions: ContributionRepository
     checks: VerificationCheckRepository

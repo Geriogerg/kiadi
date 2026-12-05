@@ -10,7 +10,7 @@ from dataclasses import replace
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import and_, exists, or_, select, update
+from sqlalchemy import and_, delete, exists, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -32,6 +32,7 @@ from paroles.adapters.db.revisions import next_revision_number, record_revision,
 from paroles.domain.entities import (
     AppUser,
     Contribution,
+    Passage,
     Person,
     Publisher,
     Source,
@@ -47,7 +48,12 @@ from paroles.domain.enums import (
     VerificationLevel,
     Visibility,
 )
-from paroles.domain.errors import ChangeContextError, ConflictError, NotFoundError
+from paroles.domain.errors import (
+    ChangeContextError,
+    ConflictError,
+    InvariantViolationError,
+    NotFoundError,
+)
 from paroles.domain.ids import (
     ContributionId,
     PersonId,
@@ -339,6 +345,62 @@ class SqlStatementRepository(_VersionedRepository[Statement, StatementRow]):
             .values(spoken_at=stored.spoken_at)
         )
         return stored
+
+
+def _cut(passage: Passage) -> tuple[object, ...]:
+    """What makes two passages the same, whatever their IDs."""
+    return (
+        passage.ordinal,
+        passage.text,
+        passage.language,
+        passage.char_start,
+        passage.char_end,
+        passage.start_ms,
+        passage.end_ms,
+        passage.spoken_at,
+        passage.segmenter_version,
+    )
+
+
+class SqlPassageRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def list_for_statement(self, statement_id: StatementId) -> Sequence[Passage]:
+        rows = await self._session.scalars(
+            select(PassageRow)
+            .where(PassageRow.statement_id == statement_id)
+            .order_by(PassageRow.ordinal)
+        )
+        return [mappers.passage_to_domain(row) for row in rows]
+
+    async def replace_for_statement(
+        self, statement_id: StatementId, passages: Sequence[Passage]
+    ) -> bool:
+        if any(passage.statement_id != statement_id for passage in passages):
+            raise InvariantViolationError("every passage must belong to the statement it replaces")
+        stored = await self.list_for_statement(statement_id)
+        if [_cut(passage) for passage in stored] == [_cut(passage) for passage in passages]:
+            return False
+        await self._session.execute(
+            delete(PassageRow).where(PassageRow.statement_id == statement_id)
+        )
+        self._session.add_all(mappers.passage_to_row(passage) for passage in passages)
+        await _flush(self._session)
+        return True
+
+    async def statements_to_segment(
+        self, segmenter_version: str, *, after: StatementId | None, limit: int
+    ) -> Sequence[StatementId]:
+        current = exists().where(
+            PassageRow.statement_id == StatementRow.id,
+            PassageRow.segmenter_version == segmenter_version,
+        )
+        query = select(StatementRow.id).where(~current)
+        if after is not None:
+            query = query.where(StatementRow.id > after)
+        query = query.order_by(StatementRow.id).limit(max(1, min(limit, MAX_PAGE_SIZE)))
+        return [StatementId(row) for row in await self._session.scalars(query)]
 
 
 class SqlSpeakerAttributionRepository(

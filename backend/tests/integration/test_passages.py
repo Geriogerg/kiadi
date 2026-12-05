@@ -1,0 +1,213 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Storage of passages (roadmap S06). Synthetic text, fictional persons, as the application role."""
+
+from dataclasses import replace
+from datetime import UTC, datetime
+from typing import Any
+
+import pytest
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from paroles.adapters.db.unit_of_work import SqlUnitOfWork
+from paroles.domain.entities import AppUser, Contribution, Person, Source, Statement
+from paroles.domain.enums import (
+    ContributionKind,
+    ContributionStatus,
+    DataLayer,
+    OriginKind,
+    PersonKind,
+    SourceKind,
+    UserKind,
+    VerificationLevel,
+    Visibility,
+)
+from paroles.domain.errors import InvariantViolationError
+from paroles.domain.ids import StatementId, uuid7
+from paroles.domain.segmentation import SEGMENTER_VERSION, segment_statement
+from paroles.ports.repositories import ChangeContext
+
+pytestmark = pytest.mark.integration
+
+NOW = datetime(2026, 12, 5, 9, 0, tzinfo=UTC)
+
+
+def sentences(count: int, words: int = 40) -> str:
+    return " ".join(" ".join(["Mot", *["mot"] * (words - 1)]) + "." for _ in range(count))
+
+
+@pytest.fixture
+def uow(session_factory: async_sessionmaker[AsyncSession]) -> SqlUnitOfWork:
+    return SqlUnitOfWork(session_factory)
+
+
+@pytest.fixture
+async def author(uow: SqlUnitOfWork) -> AppUser:
+    user = AppUser(id=uuid7(), kind=UserKind.BOT, handle="bot:exemple", created_at=NOW)
+    async with uow:
+        await uow.users.add(user)
+        await uow.commit()
+    return user
+
+
+async def stored_statement(uow: SqlUnitOfWork, author: AppUser, **overrides: Any) -> Statement:
+    """Store a fictional person, a source, a contribution and one statement."""
+    person = Person(
+        id=uuid7(),
+        display_name="Personne Exemple",
+        kind=PersonKind.POLITICIAN,
+        layer=DataLayer.CURATED,
+        wikidata_qid=f"Q{uuid7().int % 10**9 + 1}",
+    )
+    source = Source(
+        id=uuid7(),
+        kind=SourceKind.PARLIAMENT_RECORD,
+        canonical_url="https://exemple.example/seance/1",
+        layer=DataLayer.CURATED,
+        origin=OriginKind.BULK_IMPORT,
+        external_id=str(uuid7()),
+    )
+    contribution = Contribution(
+        id=uuid7(),
+        contributor_id=author.id,
+        kind=ContributionKind.ADD_STATEMENT,
+        payload={},
+        created_at=NOW,
+        status=ContributionStatus.PUBLISHED,
+    )
+    values: dict[str, Any] = {
+        "id": StatementId(uuid7()),
+        "source_id": source.id,
+        "person_id": person.id,
+        "text": sentences(10),
+        "language": "fr",
+        "layer": DataLayer.CURATED,
+        "verification_level": VerificationLevel.OFFICIAL,
+        "visibility": Visibility.PUBLIC,
+        "contribution_id": contribution.id,
+    }
+    statement = Statement(**(values | overrides))
+    context = ChangeContext(author_id=author.id, reason="test")
+    async with uow:
+        await uow.persons.add(person, context)
+        await uow.sources.add(source, context)
+        await uow.contributions.add(contribution)
+        stored = await uow.statements.add(statement, context)
+        await uow.commit()
+    return stored
+
+
+async def _count(session_factory: async_sessionmaker[AsyncSession]) -> int:
+    async with session_factory() as session:
+        return int(await session.scalar(text("SELECT count(*) FROM passage")) or 0)
+
+
+# E1
+async def test_passages_are_stored_and_read_back_in_order(
+    uow: SqlUnitOfWork, author: AppUser
+) -> None:
+    statement = await stored_statement(uow, author)
+    passages = segment_statement(statement)
+
+    async with uow:
+        changed = await uow.passages.replace_for_statement(statement.id, passages)
+        await uow.commit()
+    async with uow:
+        stored = await uow.passages.list_for_statement(statement.id)
+
+    assert changed is True
+    assert list(stored) == passages
+
+
+# E2
+async def test_replacing_with_identical_passages_keeps_their_ids(
+    uow: SqlUnitOfWork, author: AppUser
+) -> None:
+    statement = await stored_statement(uow, author)
+    first = segment_statement(statement)
+    async with uow:
+        await uow.passages.replace_for_statement(statement.id, first)
+        await uow.commit()
+
+    async with uow:
+        changed = await uow.passages.replace_for_statement(
+            statement.id, segment_statement(statement)
+        )
+        await uow.commit()
+    async with uow:
+        stored = await uow.passages.list_for_statement(statement.id)
+
+    assert changed is False
+    assert list(stored) == first
+
+
+# E3
+async def test_replacing_after_a_text_change_writes_the_new_chain(
+    uow: SqlUnitOfWork, author: AppUser, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    statement = await stored_statement(uow, author)
+    async with uow:
+        await uow.passages.replace_for_statement(statement.id, segment_statement(statement))
+        await uow.commit()
+    async with uow:
+        revised = await uow.statements.update(
+            replace(statement, text=sentences(3)), ChangeContext(author.id, "corrected text")
+        )
+        await uow.commit()
+
+    new = segment_statement(revised)
+    async with uow:
+        changed = await uow.passages.replace_for_statement(statement.id, new)
+        await uow.commit()
+    async with uow:
+        stored = await uow.passages.list_for_statement(statement.id)
+
+    assert changed is True
+    assert list(stored) == new
+    assert await _count(session_factory) == len(new) == 1
+
+
+# E4
+async def test_statements_needing_segmentation_are_those_without_current_passages(
+    uow: SqlUnitOfWork, author: AppUser
+) -> None:
+    without = await stored_statement(uow, author)
+    current = await stored_statement(uow, author)
+    outdated = await stored_statement(uow, author)
+    hidden = await stored_statement(
+        uow,
+        author,
+        verification_level=VerificationLevel.PENDING,
+        visibility=Visibility.HIDDEN_PENDING,
+    )
+    async with uow:
+        await uow.passages.replace_for_statement(current.id, segment_statement(current))
+        await uow.passages.replace_for_statement(
+            outdated.id,
+            [replace(p, segmenter_version="0") for p in segment_statement(outdated)],
+        )
+        await uow.commit()
+
+    async with uow:
+        everything = await uow.passages.statements_to_segment(
+            SEGMENTER_VERSION, after=None, limit=10
+        )
+        page = await uow.passages.statements_to_segment(
+            SEGMENTER_VERSION, after=without.id, limit=1
+        )
+
+    assert list(everything) == sorted([without.id, outdated.id, hidden.id])
+    assert list(page) == [sorted([outdated.id, hidden.id])[0]]
+
+
+async def test_passages_of_another_statement_are_refused(
+    uow: SqlUnitOfWork, author: AppUser, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    first = await stored_statement(uow, author)
+    second = await stored_statement(uow, author)
+
+    async with uow:
+        with pytest.raises(InvariantViolationError, match="belong to the statement"):
+            await uow.passages.replace_for_statement(first.id, segment_statement(second))
+
+    assert await _count(session_factory) == 0

@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from paroles.adapters.db.repositories import (
     SqlAuditLog,
     SqlContributionRepository,
+    SqlPassageRepository,
     SqlPersonRepository,
     SqlPublisherRepository,
     SqlSourceRepository,
@@ -20,6 +21,7 @@ from paroles.adapters.db.repositories import (
 from paroles.ports.repositories import (
     AuditLog,
     ContributionRepository,
+    PassageRepository,
     PersonRepository,
     PublisherRepository,
     SourceRepository,
@@ -37,6 +39,7 @@ class SqlUnitOfWork:
     publishers: PublisherRepository
     sources: SourceRepository
     statements: StatementRepository
+    passages: PassageRepository
     speaker_attributions: SpeakerAttributionRepository
     contributions: ContributionRepository
     checks: VerificationCheckRepository
@@ -56,6 +59,7 @@ class SqlUnitOfWork:
         self.publishers = SqlPublisherRepository(session)
         self.sources = SqlSourceRepository(session)
         self.statements = SqlStatementRepository(session)
+        self.passages = SqlPassageRepository(session)
         self.speaker_attributions = SqlSpeakerAttributionRepository(session)
         self.contributions = SqlContributionRepository(session)
         self.checks = SqlVerificationCheckRepository(session)
