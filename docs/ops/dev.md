@@ -58,10 +58,11 @@ des didascalies que la v1 laissait. Le 5 décembre 2026, sur la base de dévelop
 - l'import d'un jeu v2 sur une base v1 a révisé 546 prises de parole (537 pour leur texte, 9 pour leur horodatage) et
   en a laissé 1 402 inchangées ;
 - `paroles segment` a découpé ces 1 402 prises de parole en 2 570 passages ;
-- l'import du jeu v3 a ensuite révisé 38 prises de parole (espaces seulement) ;
+- l'import du jeu v3 a ensuite révisé 38 prises de parole (espaces seulement), puis celui du jeu v4 une seule (son
+  horodatage) ;
 - au total : 4 479 passages, 236 mots au plus.
 
-Depuis un jeu v1, l'écart avec la v3 porte sur 540 prises de parole.
+Depuis un jeu v1, l'écart avec la v4 porte sur 539 prises de parole.
 
 ## Deux rôles de base de données
 

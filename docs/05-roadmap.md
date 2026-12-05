@@ -205,7 +205,7 @@ Tests: fixtures of 2 trimmed sittings with expected statements per person; no in
 - **Critères d'acceptation** : couverture de 100 % du texte de chaque `Statement` (propriété : la concaténation des passages redonne le texte) ; aucun passage de plus de 250 mots.
 - **Tests** : propriétés (hypothesis) sur des textes générés ; extraits du jeu de départ.
 - **Fait (5 décembre 2026)** :
-  - **Didascalies d'abord** : sur l'archive réelle, 7 460 didascalies réparties autour de l'italique restaient dans les prises de parole, tous orateurs confondus ; il n'en reste plus aucune (versions 2 et 3 de l'adaptateur, `docs/11-format-entree.md` §11.10).
+  - **Didascalies d'abord** : sur l'archive réelle, 7 460 didascalies réparties autour de l'italique restaient dans les prises de parole, tous orateurs confondus ; il n'en reste plus aucune que le test `slow` sache reconnaître (versions 2 à 4 de l'adaptateur, `docs/11-format-entree.md` §11.10).
   - **Phrases** : règles maison (ADR-0012), 50/50 sur les cas difficiles contre 35 à 37/50 pour spaCy et pysbd (`scripts/compare_sentence_splitters.py`). La comparaison avec pysbd sur le jeu de départ a révélé trois oublis, corrigés avec un test.
   - **Passages** de 60 à 180 mots, chaînés, versionnés : `passage.segmenter_version`, migrations 0010 et 0011 (droit `DELETE` du rôle `paroles_app` sur `passage`).
   - L'import découpe ce qu'il écrit ; `paroles segment` découpe le reste.
@@ -213,10 +213,17 @@ Tests: fixtures of 2 trimmed sittings with expected statements per person; no in
   - **Critères vérifiés** :
     - par les propriétés hypothesis (couverture, tranches exactes, 250 mots au plus) et par un test `slow` sur le jeu de départ ;
     - sur la base de développement mise à jour : 1 948 prises de parole et 4 479 passages, toutes couvertes, tranches exactes, chaînage correct, 236 mots au plus (moyenne 146, médiane 162). Les 256 passages de moins de 60 mots sont les 256 prises de parole de moins de 60 mots.
+  - **Revue** : l'agent `schema-reviewer` et 5 relecteurs, chaque constat soumis à un vérificateur chargé de le réfuter. Résultat : aucun bloquant ; 9 constats confirmés, tous mineurs, et 3 réfutés. Chaque correction a commencé par un test :
+    - phrases : temps quadratique sur une longue suite de ponctuation ; « vol. » et « art. » abréviations seulement devant un nombre ;
+    - passages : verrou de la prise de parole et refus de passages coupés dans un texte périmé (course entre `paroles segment` et `paroles import`) ; une même coupe avec d'autres règles garde les identifiants ;
+    - adaptateur v4 : réactions sans parenthèse fermante, formules du compte rendu, didascalies plus loin dans une italique (41 sur l'archive entière) ; le test `slow` voit désormais ces formes ;
+    - documentation : droits SQL, règles de regroupement.
   - **Restent** :
-    - 26 prises de parole sans `start_ms` n'ont pas de contexte ;
+    - 25 prises de parole sans `start_ms` n'ont pas de contexte ;
     - le contexte ne montre que les orateurs du registre ;
-    - supprimer des passages entrera en conflit avec les clés étrangères de `stance_judgment` et `passage_topic` (S10, S14).
+    - supprimer des passages entrera en conflit avec les clés étrangères de `stance_judgment` et `passage_topic`, qui existent déjà (S10, S14) ;
+    - vérifier le plan de `statements_to_segment` et du contexte au-delà de 100 000 prises de parole (index `passage (statement_id, segmenter_version)` et `statement (source_id, start_ms, id)` si besoin) ;
+    - deux développements de sigles en anglais entièrement en italique entre parenthèses sont retirés comme des didascalies (limite connue, §11.10).
 - **Durée** : 6 h.
 
 **Prompt Claude Code :**

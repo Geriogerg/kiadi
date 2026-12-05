@@ -23,7 +23,7 @@ Preuves :
 | spaCy `sentencizer` (règles) | 37/50 | 0,828 | 0,923 | ≈ 125 000 |
 | pysbd 0.3.4 (`fr`) | 37/50 | 0,855 | 0,904 | ≈ 70 000 |
 
-- **Biais du jeu de 50 cas** : les règles maison ont été écrites après lecture de ces cas. Leur score de 50/50 n'est donc pas une mesure sur des données inédites. Pour le corriger, le même script compare les règles maison et pysbd sur les données réelles : les 1 948 déclarations du jeu de départ (17ᵉ législature, adaptateur v3 ; mêmes chiffres avec la v2), soit 18 910 fins de phrase trouvées par les règles maison.
+- **Biais du jeu de 50 cas** : les règles maison ont été écrites après lecture de ces cas. Leur score de 50/50 n'est donc pas une mesure sur des données inédites. Pour le corriger, le même script compare les règles maison et pysbd sur les données réelles : les 1 948 déclarations du jeu de départ (17ᵉ législature, adaptateur v4 ; mêmes chiffres avec les v2 et v3), soit 18 910 fins de phrase trouvées par les règles maison.
   - **241 fins trouvées seulement par les règles maison.** Sur un échantillon systématique de 25 (une sur dix), les 25 sont de vraies fins de phrase : après des points de suspension, après un guillemet fermant, ou à l'intérieur d'une citation.
   - **79 fins trouvées seulement par pysbd**, toutes lues une à une. 76 sont des erreurs de pysbd :
     - 50 coupures dans une incise entre tirets ;
@@ -81,11 +81,11 @@ Un point seul ne termine pas la phrase :
 
 Une abréviation écrite en capitales est un sigle (« le groupe DR. »), sauf `MM.`. Une phrase entre parenthèses reste avec la précédente.
 
-Le regroupement en passages (`paroles.domain.segmentation`) suit la feuille de route : 60 à 180 mots, jamais plus de 250. Une fin de déclaration trop courte rejoint le passage précédent. Une phrase de plus de 180 mots est coupée à une marque de proposition : d'abord `;` ou `:`, sinon `,` ou un tiret, dans les 40 mots qui précèdent le point de coupe régulier.
+Le regroupement en passages (`paroles.domain.segmentation`) suit la feuille de route : 60 à 180 mots, jamais plus de 250. Une phrase s'ajoute au passage tant qu'il reste sous 180 mots ; un passage de moins de 60 mots prend quand même la phrase suivante, dans la limite de 250. Le dernier passage, s'il a moins de 60 mots, rejoint le précédent quand les deux restent sous 250 mots. Une phrase de plus de 180 mots est d'abord coupée près d'un partage égal : à une marque de proposition (d'abord `;` ou `:`, sinon `,` ou un tiret) dans les 40 mots qui précèdent, sinon entre deux mots.
 
-Toute modification des règles qui change des coupures fait monter `SEGMENTER_VERSION` (aujourd'hui `"1"`) ; `paroles segment` redécoupe alors les passages des versions antérieures.
+Toute modification des règles qui change des coupures fait monter `SEGMENTER_VERSION` (aujourd'hui `"1"`) ; `paroles segment` redécoupe alors les passages des versions antérieures. La version 1 désigne les règles à la fin de S06, corrections de la revue comprises ; elles ne coupent aucun passage du jeu de départ autrement que les règles avec lesquelles la base de développement a été découpée.
 
-Sur le jeu de départ (adaptateur v3), le résultat est de 4 479 passages : 146 mots en moyenne, médiane 162, maximum 236. Les 256 passages de moins de 60 mots correspondent exactement aux 256 déclarations de moins de 60 mots, puisqu'un passage ne déborde jamais d'une déclaration.
+Sur le jeu de départ (adaptateur v4), le résultat est de 4 479 passages : 146 mots en moyenne, médiane 162, maximum 236. Les 256 passages de moins de 60 mots sont les 256 déclarations de moins de 60 mots. C'est une propriété de ces données, pas une garantie : un dernier passage court reste seul quand le joindre au précédent dépasserait 250 mots.
 
 ## Conséquences
 - Positives :
