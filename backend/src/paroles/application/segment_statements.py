@@ -37,7 +37,8 @@ class SegmentStatements:
                 if not ids:
                     return report
                 for statement_id in ids:
-                    statement = await uow.statements.get(statement_id)
+                    # Locked before it is cut: an import cannot revise it until the commit.
+                    statement = await uow.statements.lock(statement_id)
                     if statement is None:  # listed in this same transaction
                         raise NotFoundError(f"statement {statement_id} does not exist")
                     passages = segment_statement(statement)

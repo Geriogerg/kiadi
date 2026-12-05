@@ -94,6 +94,10 @@ class StatementRepository(Protocol):
         """Internal read: returns the statement whatever its visibility."""
         ...
 
+    async def lock(self, statement_id: StatementId) -> Statement | None:
+        """Like ``get``, and nobody else may change the statement until the transaction ends."""
+        ...
+
     async def get_public(self, statement_id: StatementId) -> Statement | None:
         """Read for the public: None unless the statement is public and its person active."""
         ...

@@ -298,6 +298,12 @@ class SqlStatementRepository(_VersionedRepository[Statement, StatementRow]):
     async def get(self, statement_id: StatementId) -> Statement | None:
         return await self._get(statement_id)
 
+    async def lock(self, statement_id: StatementId) -> Statement | None:
+        row = await self._session.get(
+            StatementRow, statement_id, with_for_update=True, populate_existing=True
+        )
+        return None if row is None else mappers.statement_to_domain(row)
+
     async def get_public(self, statement_id: StatementId) -> Statement | None:
         # A direct link also shows unverifiable content, with its label: ADR-0009 hides it from
         # default search and lists, not from its own page.

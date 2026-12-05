@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Storage of passages (roadmap S06). Synthetic text, fictional persons, as the application role."""
 
+import asyncio
 from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
@@ -329,6 +330,41 @@ async def test_catch_up_cuts_again_the_passages_of_older_rules(
     async with uow:
         stored = await uow.passages.list_for_statement(statement.id)
     assert {passage.segmenter_version for passage in stored} == {SEGMENTER_VERSION}
+
+
+# G4 (second review): an import revising a listed statement (text appended, new time span) while
+# `paroles segment` runs. The catch-up locks the statement before cutting it, so it cuts the
+# revised text, not the one it would have read before the import committed.
+async def test_catch_up_waits_for_an_import_revising_the_statement(
+    uow: SqlUnitOfWork, author: AppUser, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    statement = await stored_statement(uow, author, start_ms=1_000, end_ms=2_000)
+    async with uow:
+        await uow.passages.replace_for_statement(
+            statement.id, [replace(p, segmenter_version="0") for p in segment_statement(statement)]
+        )
+        await uow.commit()
+
+    importer = SqlUnitOfWork(session_factory)
+    async with importer:
+        revised = await importer.statements.update(
+            replace(
+                statement, text=f"{statement.text} {sentences(4)}", start_ms=3_000, end_ms=8_000
+            ),
+            ChangeContext(author.id, "appended"),
+        )
+        running = asyncio.create_task(catch_up(session_factory).run())
+        await asyncio.sleep(0.5)  # the catch-up lists the statement and waits for its lock
+        await importer.passages.replace_for_statement(revised.id, segment_statement(revised))
+        await importer.commit()
+    await running
+
+    async with uow:
+        stored = await uow.passages.list_for_statement(statement.id)
+    expected = segment_statement(revised)
+    assert [(p.char_start, p.char_end, p.start_ms, p.end_ms) for p in stored] == [
+        (p.char_start, p.char_end, p.start_ms, p.end_ms) for p in expected
+    ]
 
 
 async def test_passages_follow_the_time_span_of_their_statement(
