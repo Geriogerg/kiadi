@@ -9,7 +9,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from paroles.adapters.db.session import create_engine
-from paroles.api import health
+from paroles.api import health, statements
 from paroles.api.errors import register_error_handlers
 from paroles.api.middleware import REQUEST_ID_HEADER, log_requests
 from paroles.logging import configure_logging
@@ -41,4 +41,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     register_error_handlers(app)
     app.include_router(health.router)
+    app.include_router(statements.router)
     return app

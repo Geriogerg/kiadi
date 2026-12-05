@@ -13,6 +13,7 @@ from paroles.adapters.db.models import (
     PersonAffiliationRow,
     PersonRow,
     PublisherRow,
+    SourceArchiveRow,
     SourceRow,
     SpeakerAttributionRow,
     StatementRow,
@@ -26,6 +27,7 @@ from paroles.domain.entities import (
     PersonAffiliation,
     Publisher,
     Source,
+    SourceArchive,
     SpeakerAttribution,
     Statement,
     VerificationCheck,
@@ -133,6 +135,19 @@ def publisher_to_row(publisher: Publisher) -> PublisherRow:
         trust_tier=publisher.trust_tier,
         wikidata_qid=publisher.wikidata_qid,
         allowlisted_for_av=publisher.allowlisted_for_av,
+    )
+
+
+def source_archive_to_domain(row: SourceArchiveRow) -> SourceArchive:
+    return SourceArchive(
+        id=row.id,
+        source_id=SourceId(row.source_id),
+        provider=row.provider,
+        status=row.status,
+        archive_url=row.archive_url,
+        storage_key=row.storage_key,
+        sha256=row.sha256,
+        captured_at=row.captured_at,
     )
 
 

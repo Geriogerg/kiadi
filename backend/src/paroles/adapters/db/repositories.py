@@ -10,7 +10,7 @@ from dataclasses import replace
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import and_, delete, exists, or_, select, update
+from sqlalchemy import and_, delete, exists, literal, or_, select, tuple_, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -23,6 +23,7 @@ from paroles.adapters.db.models import (
     PassageRow,
     PersonRow,
     PublisherRow,
+    SourceArchiveRow,
     SourceRow,
     SpeakerAttributionRow,
     StatementRow,
@@ -36,6 +37,7 @@ from paroles.domain.entities import (
     Person,
     Publisher,
     Source,
+    SourceArchive,
     SpeakerAttribution,
     Statement,
     VerificationCheck,
@@ -263,6 +265,14 @@ class SqlSourceRepository(_VersionedRepository[Source, SourceRow]):
     async def update(self, source: Source, context: ChangeContext) -> Source:
         return await self._update(source, source.id, context)
 
+    async def archives(self, source_id: SourceId) -> Sequence[SourceArchive]:
+        rows = await self._session.scalars(
+            select(SourceArchiveRow)
+            .where(SourceArchiveRow.source_id == source_id)
+            .order_by(SourceArchiveRow.captured_at.nulls_last(), SourceArchiveRow.id)
+        )
+        return [mappers.source_archive_to_domain(row) for row in rows]
+
 
 class SqlStatementRepository(_VersionedRepository[Statement, StatementRow]):
     def __init__(self, session: AsyncSession) -> None:
@@ -392,6 +402,43 @@ class SqlPassageRepository:
         self._session.add_all(mappers.passage_to_row(passage) for passage in passages)
         await _flush(self._session)
         return True
+
+    async def context_of(
+        self, statement: Statement, *, count: int
+    ) -> tuple[Sequence[Passage], Sequence[Passage]]:
+        if statement.start_ms is None:
+            return (), ()
+        neighbours = (
+            select(PassageRow)
+            .join(StatementRow, StatementRow.id == PassageRow.statement_id)
+            .where(
+                StatementRow.source_id == statement.source_id,
+                StatementRow.start_ms.is_not(None),
+                PassageRow.is_searchable,
+                exists().where(
+                    PersonRow.id == StatementRow.person_id, PersonRow.status == PersonStatus.ACTIVE
+                ),
+            )
+        )
+        # Source order: the time in the recording, then the ID for statements at the same time.
+        place = tuple_(StatementRow.start_ms, StatementRow.id)
+        here = tuple_(literal(statement.start_ms), literal(statement.id))
+        before = await self._session.scalars(
+            neighbours.where(place < here)
+            .order_by(
+                StatementRow.start_ms.desc(), StatementRow.id.desc(), PassageRow.ordinal.desc()
+            )
+            .limit(count)
+        )
+        after = await self._session.scalars(
+            neighbours.where(place > here)
+            .order_by(StatementRow.start_ms, StatementRow.id, PassageRow.ordinal)
+            .limit(count)
+        )
+        return (
+            [mappers.passage_to_domain(row) for row in reversed(list(before))],
+            [mappers.passage_to_domain(row) for row in after],
+        )
 
     async def statements_to_segment(
         self, segmenter_version: str, *, after: StatementId | None, limit: int

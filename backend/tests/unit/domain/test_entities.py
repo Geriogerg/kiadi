@@ -15,11 +15,14 @@ from paroles.domain.entities import (
     PersonAffiliation,
     Publisher,
     Source,
+    SourceArchive,
     SpeakerAttribution,
     Statement,
     VerificationCheck,
 )
 from paroles.domain.enums import (
+    ArchiveProvider,
+    ArchiveStatus,
     AttributionMethod,
     AttributionStatus,
     CheckKind,
@@ -342,6 +345,32 @@ def test_source_needs_an_absolute_http_url(url: str) -> None:
 def test_source_other_invariants(overrides: dict[str, Any], message: str) -> None:
     with pytest.raises(InvariantViolationError, match=message):
         source(**overrides)
+
+
+def archive(**overrides: Any) -> SourceArchive:
+    fields: dict[str, Any] = {
+        "id": uuid7(),
+        "source_id": uuid7(),
+        "provider": ArchiveProvider.WAYBACK,
+        "status": ArchiveStatus.OK,
+        "archive_url": "https://web.archive.org/web/2026/https://exemple.example/1",
+        "captured_at": NOW,
+    } | overrides
+    return SourceArchive(**fields)
+
+
+def test_only_a_wayback_copy_has_a_public_url() -> None:
+    wayback = archive()
+    internal = archive(provider=ArchiveProvider.INTERNAL_SNAPSHOT, storage_key="private/1.zst")
+
+    assert wayback.public_url == wayback.archive_url
+    assert internal.archive_url is not None
+    assert internal.public_url is None
+
+
+def test_archive_capture_time_is_timezone_aware() -> None:
+    with pytest.raises(InvariantViolationError, match="timezone-aware"):
+        archive(captured_at=NAIVE)
 
 
 # --- Contribution, VerificationCheck, AppUser ------------------------------------------------

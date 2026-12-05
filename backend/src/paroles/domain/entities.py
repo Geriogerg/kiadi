@@ -17,6 +17,8 @@ from uuid import UUID
 from paroles.domain.contribution import CheckOutcome, ContributionEvent, transition
 from paroles.domain.dates import format_partial_date, truncate
 from paroles.domain.enums import (
+    ArchiveProvider,
+    ArchiveStatus,
     AttributionMethod,
     AttributionStatus,
     CheckKind,
@@ -302,6 +304,32 @@ class Source:
     def published_display(self) -> str | None:
         """The publication date with only its known parts; never show ``published_at`` directly."""
         return _partial_display(self.published_at, self.published_at_precision)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SourceArchive:
+    """A copy of a source kept against link rot.
+
+    A Wayback Machine copy is public; an internal snapshot is private (``storage_key``) and is
+    never linked to the public, whatever its ``archive_url``.
+    """
+
+    id: UUID
+    source_id: SourceId
+    provider: ArchiveProvider
+    status: ArchiveStatus
+    archive_url: str | None = None
+    storage_key: str | None = None
+    sha256: str | None = None
+    captured_at: datetime | None = None
+
+    def __post_init__(self) -> None:
+        _require_aware(self.captured_at, "captured_at")
+
+    @property
+    def public_url(self) -> str | None:
+        """The link the public may follow: only a Wayback Machine copy has one."""
+        return self.archive_url if self.provider is ArchiveProvider.WAYBACK else None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

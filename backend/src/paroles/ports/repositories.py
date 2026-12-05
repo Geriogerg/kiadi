@@ -18,6 +18,7 @@ from paroles.domain.entities import (
     Person,
     Publisher,
     Source,
+    SourceArchive,
     SpeakerAttribution,
     Statement,
     VerificationCheck,
@@ -83,6 +84,9 @@ class SourceRepository(Protocol):
 
     async def add(self, source: Source, context: ChangeContext) -> Source: ...
     async def update(self, source: Source, context: ChangeContext) -> Source: ...
+    async def archives(self, source_id: SourceId) -> Sequence[SourceArchive]:
+        """The copies kept of a source, oldest first."""
+        ...
 
 
 class StatementRepository(Protocol):
@@ -138,6 +142,17 @@ class PassageRepository(Protocol):
 
         When the stored passages are cut the same way (same ordinals, texts, positions, time
         spans and rules), they are kept with their IDs and nothing is written.
+        """
+        ...
+
+    async def context_of(
+        self, statement: Statement, *, count: int
+    ) -> tuple[Sequence[Passage], Sequence[Passage]]:
+        """Up to ``count`` passages just before and just after a statement in its source.
+
+        Taken from the other statements of the source that the default search may show
+        (searchable, person active), in the order of the source (``start_ms``), each side in
+        reading order. None for a statement without ``start_ms``: its place is unknown.
         """
         ...
 
