@@ -366,7 +366,11 @@ class Statement:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Passage:
-    """The search unit: a few sentences of a statement, with denormalized filter fields."""
+    """The search unit: a few sentences of a statement, with denormalized filter fields.
+
+    ``char_start`` and ``char_end`` are positions in the statement's text; ``segmenter_version``
+    names the rules that cut it (``paroles.domain.segmentation``).
+    """
 
     id: PassageId
     statement_id: StatementId
@@ -377,6 +381,7 @@ class Passage:
     layer: DataLayer
     verification_level: VerificationLevel
     visibility: Visibility
+    segmenter_version: str
     char_start: int | None = None
     char_end: int | None = None
     start_ms: int | None = None
@@ -388,6 +393,7 @@ class Passage:
     def __post_init__(self) -> None:
         _require(self.ordinal >= 0, "ordinal must not be negative")
         _require_text(self.text, "text")
+        _require_text(self.segmenter_version, "segmenter_version")
         _require_language(self.language)
         _require_span(self.char_start, self.char_end, "char")
         _require_span(self.start_ms, self.end_ms, "ms")

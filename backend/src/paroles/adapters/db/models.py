@@ -530,7 +530,7 @@ class PassageRow(Base):
             "(embedding IS NULL) = (embedding_model IS NULL)", name="embedding_names_its_model"
         ),
         *_spans(),
-        *_not_empty("text"),
+        *_not_empty("text", "segmenter_version"),
         Index("ix_passage_tsv", "tsv", postgresql_using="gin"),
         Index("ix_passage_person_id_spoken_at", "person_id", "spoken_at"),
         # TODO(S07): HNSW index on embedding (halfvec_cosine_ops, m=16, ef_construction=64),
@@ -567,6 +567,8 @@ class PassageRow(Base):
     visibility: Mapped[Visibility]
     is_searchable: Mapped[bool] = mapped_column(Computed(PASSAGE_SEARCHABLE, persisted=True))
     spoken_at: Mapped[datetime | None]  # copy of the statement's date, set by its repository
+    # Rules that cut the passage (paroles.domain.segmentation.SEGMENTER_VERSION).
+    segmenter_version: Mapped[str]
 
 
 class TopicRow(Base):

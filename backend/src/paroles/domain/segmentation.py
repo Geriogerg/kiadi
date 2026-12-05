@@ -13,9 +13,16 @@ characters.
 
 import math
 import re
+from collections.abc import Callable
+from dataclasses import replace
 
+from paroles.domain.entities import Passage, Statement
+from paroles.domain.ids import PassageId, uuid7
 from paroles.domain.sentences import TextSpan, split_sentences
 
+# Names the sentence rules and the grouping: change it whenever either changes, so that
+# `paroles segment` cuts again the passages of an older version.
+SEGMENTER_VERSION = "1"
 MIN_WORDS = 60
 MAX_WORDS = 180
 HARD_MAX_WORDS = 250
@@ -29,6 +36,44 @@ _ASIDE_DASHES = frozenset({"–", "—"})
 
 def word_count(text: str) -> int:
     return len(text.split())
+
+
+def segment_statement(
+    statement: Statement, new_id: Callable[[], PassageId] = lambda: PassageId(uuid7())
+) -> list[Passage]:
+    """The passages of a statement, chained in order, with the copies of its filter fields.
+
+    Each passage keeps the statement's time span: the mapping of characters to milliseconds
+    waits for word timestamps (audio, S05).
+    """
+    passages = [
+        Passage(
+            id=new_id(),
+            statement_id=statement.id,
+            person_id=statement.person_id,
+            ordinal=ordinal,
+            text=statement.text[span.start : span.end],
+            language=statement.language,
+            layer=statement.layer,
+            verification_level=statement.verification_level,
+            visibility=statement.visibility,
+            segmenter_version=SEGMENTER_VERSION,
+            char_start=span.start,
+            char_end=span.end,
+            start_ms=statement.start_ms,
+            end_ms=statement.end_ms,
+            spoken_at=statement.spoken_at,
+        )
+        for ordinal, span in enumerate(passage_spans(statement.text))
+    ]
+    return [
+        replace(
+            passage,
+            prev_passage_id=passages[index - 1].id if index > 0 else None,
+            next_passage_id=passages[index + 1].id if index + 1 < len(passages) else None,
+        )
+        for index, passage in enumerate(passages)
+    ]
 
 
 def passage_spans(text: str) -> list[TextSpan]:

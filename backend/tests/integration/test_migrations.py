@@ -212,6 +212,49 @@ def test_existing_statements_and_sources_get_their_precision_and_text_hash(
         engine.dispose()
 
 
+def test_existing_passages_get_an_unknown_segmenter_version(database_url: str) -> None:
+    """Migration 0010: a passage cut before versioned rules is version '0', cut again later."""
+    config = alembic_config(database_url)
+    command.upgrade(config, "0009")
+    engine = create_engine(database_url)
+    try:
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    "WITH u AS (INSERT INTO app_user (kind, handle) VALUES ('bot', 'bot:exemple') "
+                    "RETURNING id), "
+                    "p AS (INSERT INTO person (display_name, kind, layer, wikidata_qid) "
+                    "VALUES ('Personne Exemple', 'other', 'curated', 'Q1234567') RETURNING id), "
+                    "s AS (INSERT INTO source (kind, canonical_url, origin, layer) "
+                    "VALUES ('speech_text', 'https://exemple.example/a', 'bulk_import', 'curated') "
+                    "RETURNING id), "
+                    "c AS (INSERT INTO contribution (contributor_id, kind, payload, created_at, "
+                    "status) SELECT id, 'add_statement', '{}', now(), 'published' FROM u "
+                    "RETURNING id), "
+                    "st AS (INSERT INTO statement (source_id, person_id, text, text_sha256, "
+                    "language, verification_level, visibility, layer, contribution_id) "
+                    "SELECT s.id, p.id, 'Texte d''exemple.', repeat('0', 64), 'fr', 'official', "
+                    "'public', 'curated', c.id FROM s, p, c RETURNING id, person_id) "
+                    "INSERT INTO passage (statement_id, person_id, ordinal, text, language, "
+                    "layer, verification_level, visibility) "
+                    "SELECT id, person_id, 0, 'Texte d''exemple.', 'fr', 'curated', 'official', "
+                    "'public' FROM st"
+                )
+            )
+
+        command.upgrade(config, "0010")
+        with engine.connect() as connection:
+            version = connection.execute(text("SELECT segmenter_version FROM passage")).one()
+        assert tuple(version) == ("0",)
+
+        command.downgrade(config, "0009")
+        with engine.connect() as connection:
+            kept = connection.execute(text("SELECT count(*) FROM passage")).scalar_one()
+        assert kept == 1
+    finally:
+        engine.dispose()
+
+
 def test_the_stored_text_hash_is_the_sha256_of_the_text(engine: Engine) -> None:
     _store(engine)
 
@@ -420,6 +463,7 @@ def _entities() -> tuple[
         char_start=0,
         char_end=58,
         spoken_at=NOW,
+        segmenter_version="1",
     )
     check = VerificationCheck(
         id=uuid7(),
@@ -521,6 +565,7 @@ def test_passage_search_vector_follows_the_passage_language(engine: Engine) -> N
                 layer=french.layer,
                 verification_level=french.verification_level,
                 visibility=Visibility.PUBLIC,
+                segmenter_version="1",
             )
         )
 

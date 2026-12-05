@@ -317,6 +317,7 @@ async def test_statement_date_change_reaches_its_passages(
                 verification_level=statement.verification_level,
                 visibility=statement.visibility,
                 spoken_at=statement.spoken_at,
+                segmenter_version="1",
             )
         )
     later = NOW + timedelta(days=1)

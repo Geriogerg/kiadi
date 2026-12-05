@@ -1,14 +1,21 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Segmentation of statements into passages (roadmap S06). Synthetic text only."""
 
+from datetime import UTC, datetime
+
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from paroles.domain.entities import Statement
+from paroles.domain.enums import DataLayer, DatePrecision, VerificationLevel, Visibility
+from paroles.domain.ids import ContributionId, PersonId, SourceId, StatementId, UserId, uuid7
 from paroles.domain.segmentation import (
     HARD_MAX_WORDS,
     MAX_WORDS,
     MIN_WORDS,
+    SEGMENTER_VERSION,
     passage_spans,
+    segment_statement,
     word_count,
 )
 
@@ -135,3 +142,53 @@ def test_no_passage_exceeds_250_words(text: str) -> None:
 @given(_TEXTS)
 def test_segmentation_is_deterministic(text: str) -> None:
     assert passage_spans(text) == passage_spans(text)
+
+
+def statement(text: str) -> Statement:
+    return Statement(
+        id=StatementId(uuid7()),
+        source_id=SourceId(uuid7()),
+        person_id=PersonId(uuid7()),
+        text=text,
+        language="fr",
+        layer=DataLayer.COMMUNITY,
+        verification_level=VerificationLevel.AUTO_VERIFIED,
+        visibility=Visibility.HIDDEN_PENDING,
+        contribution_id=ContributionId(uuid7()),
+        contributor_id=UserId(uuid7()),
+        start_ms=1_234_000,
+        end_ms=1_301_500,
+        spoken_at=datetime(2026, 11, 26, tzinfo=UTC),
+        spoken_at_precision=DatePrecision.DAY,
+    )
+
+
+# D1
+def test_passages_copy_the_statement_fields() -> None:
+    said = statement("  " + " ".join(sentence(40) for _ in range(10)))
+
+    result = segment_statement(said)
+
+    assert [passage.text for passage in result] == passages(said.text)
+    for passage in result:
+        assert said.text[passage.char_start : passage.char_end] == passage.text
+        assert passage.statement_id == said.id
+        assert passage.person_id == said.person_id
+        assert passage.language == said.language
+        assert passage.layer == said.layer
+        assert passage.verification_level == said.verification_level
+        assert passage.visibility == said.visibility
+        assert passage.spoken_at == said.spoken_at
+        # The whole statement's time span until word timestamps exist (S05).
+        assert (passage.start_ms, passage.end_ms) == (said.start_ms, said.end_ms)
+        assert passage.segmenter_version == SEGMENTER_VERSION
+
+
+# D2
+def test_passages_are_chained_by_ordinal() -> None:
+    result = segment_statement(statement(" ".join(sentence(40) for _ in range(10))))
+
+    assert [passage.ordinal for passage in result] == [0, 1, 2]
+    assert [passage.prev_passage_id for passage in result] == [None, result[0].id, result[1].id]
+    assert [passage.next_passage_id for passage in result] == [result[1].id, result[2].id, None]
+    assert len({passage.id for passage in result}) == 3

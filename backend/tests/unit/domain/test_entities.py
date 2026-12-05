@@ -110,6 +110,7 @@ def passage(**overrides: Any) -> Passage:
         "layer": DataLayer.CURATED,
         "verification_level": VerificationLevel.OFFICIAL,
         "visibility": Visibility.PUBLIC,
+        "segmenter_version": "1",
     }
     return Passage(**(values | overrides))
 
@@ -272,6 +273,7 @@ def test_unverifiable_passage_is_public_but_not_searchable() -> None:
         ({"text": ""}, "text must not be empty"),
         ({"language": "FR"}, "BCP-47"),
         ({"start_ms": 5, "end_ms": 5}, "start < end"),
+        ({"segmenter_version": " "}, "segmenter_version must not be empty"),
     ],
 )
 def test_passage_other_invariants(overrides: dict[str, Any], message: str) -> None:
