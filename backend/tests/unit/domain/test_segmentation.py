@@ -1,8 +1,12 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Segmentation of statements into passages (roadmap S06). Synthetic text only."""
 
+import json
+import statistics
 from datetime import UTC, datetime
+from pathlib import Path
 
+import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
@@ -192,3 +196,27 @@ def test_passages_are_chained_by_ordinal() -> None:
     assert [passage.prev_passage_id for passage in result] == [None, result[0].id, result[1].id]
     assert [passage.next_passage_id for passage in result] == [result[1].id, result[2].id, None]
     assert len({passage.id for passage in result}) == 3
+
+
+SEED = Path(__file__).resolve().parents[4] / "data" / "seed" / "an-17.jsonl"
+
+
+# I. Both acceptance criteria on every statement of the real seed set (local, not in git).
+@pytest.mark.slow
+@pytest.mark.skipif(not SEED.exists(), reason="seed set data/seed/an-17.jsonl not built")
+def test_the_real_seed_set_is_covered_and_no_passage_exceeds_250_words() -> None:
+    counts: list[int] = []
+    with SEED.open(encoding="utf-8") as lines:
+        texts = [json.loads(line)["text"] for line in lines]
+    for said in texts:
+        spans = passage_spans(said)
+        pieces = [said[span.start : span.end] for span in spans]
+        assert " ".join(pieces).split() == said.split()
+        counts.extend(word_count(piece) for piece in pieces)
+
+    assert max(counts) <= HARD_MAX_WORDS
+    print(  # noqa: T201 (evidence for the step summary, shown with -s)
+        f"{len(counts)} passages, mean {statistics.mean(counts):.0f} words, "
+        f"median {statistics.median(counts):.0f}, max {max(counts)}, "
+        f"under {MIN_WORDS}: {sum(count < MIN_WORDS for count in counts)}"
+    )
