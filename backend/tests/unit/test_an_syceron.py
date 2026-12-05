@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Assemblée nationale Syceron adapter (roadmap S04). Fictional speakers and invented text only."""
 
+import re
 import zipfile
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -124,6 +125,110 @@ def test_stage_directions_are_removed_other_italics_kept() -> None:
     assert texts(xml) == [("Q100000001", "Bravo. Je cite Ma Chanson.\nEt je conclus.")]
 
 
+# 4b. The record often splits one stage direction over several italics (17th legislature).
+def test_a_stage_direction_split_over_several_italics_is_left_out() -> None:
+    xml = sitting(
+        para(
+            1,
+            "Nous tiendrons. <italique>(Applaudissements</italique> <italique>sur les bancs"
+            " du groupe EX.)</italique> Vous pouvez compter sur nous.<italique> (Exclamations sur"
+            " les bancs du groupe EY. – M. Bruno Exemple</italique><italique> s’exclame.)"
+            "</italique><br/>Je poursuis.",
+        ),
+        para(
+            2,
+            "<italique>(Mêmes</italique> <italique>mouvements.)</italique>",
+            actor=None,
+            code="VOTE_ENS_PPR_S_2_50",
+        ),
+        para(3, "Et je conclus."),
+    )
+
+    assert texts(xml) == [
+        (
+            "Q100000001",
+            "Nous tiendrons. Vous pouvez compter sur nous.\nJe poursuis.\nEt je conclus.",
+        )
+    ]
+
+
+# 4c. Other shapes met in the 17th legislature: italics joined by a dash or a full stop,
+# parentheses outside the italics, the italics running into the next word.
+@pytest.mark.parametrize(
+    "direction",
+    [
+        "<italique>(Applaudissements sur les bancs du groupe EX. </italique>– <italique> Mme Alice"
+        " Exemple applaudit également.)</italique>",
+        "<italique>(Applaudissements sur les bancs du groupe EX. – M. Bruno Exemple applaudit"
+        "</italique>.<italique>)</italique>",
+        "<italique>(Sourires</italique>.)",
+        "(<italique>Applaudissements sur les bancs du groupe EX.)</italique>",
+        "(<italique>Exclamations sur les bancs du groupe EX.</italique>)",
+        "(<italique>Mêmes mouvements</italique>)",
+        "(<italique>Le temps de parole étant écoulé, Mme la présidente coupe le micro de"
+        " l’orateur.</italique>)",
+        # A reaction of the chamber is never the speaker's words, wherever the italics are.
+        "(Applaudissements sur les bancs du groupe EX. – M<italique>. Bruno Exemple applaudit"
+        " également.</italique>)",
+        "(Rires sur les bancs du groupe EX.)",
+    ],
+)
+def test_a_stage_direction_spread_around_the_italics_is_left_out(direction: str) -> None:
+    xml = sitting(para(1, f"Nous tiendrons. {direction} Je poursuis."))
+
+    assert texts(xml) == [("Q100000001", "Nous tiendrons. Je poursuis.")]
+
+
+# 4d
+def test_italics_running_into_the_next_word_keep_the_word() -> None:
+    xml = sitting(para(1, "Nous tiendrons. <italique>(Applaudissements.) J</italique>e poursuis."))
+
+    assert texts(xml) == [("Q100000001", "Nous tiendrons. Je poursuis.")]
+
+
+# 4d bis
+def test_a_reaction_inside_the_italics_of_a_quotation_is_left_out() -> None:
+    xml = sitting(
+        para(1, "Je conclus : <italique>alea jacta est\xa0! (Mêmes mouvements.)</italique> Merci.")
+    )
+
+    assert texts(xml) == [("Q100000001", "Je conclus : alea jacta est\xa0! Merci.")]
+
+
+# 4e. Words of the speaker in italics stay, even in parentheses.
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            "La monnaie commune (<italique>European Currency Unit</italique>) a disparu.",
+            "La monnaie commune (European Currency Unit) a disparu.",
+        ),
+        (
+            "Lisez <italique>Le Journal (édition du soir)</italique> demain.",
+            "Lisez Le Journal (édition du soir) demain.",
+        ),
+    ],
+)
+def test_italic_words_of_the_speaker_in_parentheses_are_kept(text: str, expected: str) -> None:
+    assert texts(sitting(para(1, text))) == [("Q100000001", expected)]
+
+
+# 4f
+@pytest.mark.parametrize(
+    "text",
+    [
+        "le nucléaire <italique>(Applaudissements sur les bancs du groupe EX), </italique>notamment"
+        " les réacteurs.",
+        "le nucléaire <italique>(Applaudissements sur les bancs du groupe EX)</italique>, notamment"
+        " les réacteurs.",
+    ],
+)
+def test_punctuation_after_a_stage_direction_stays_with_the_words(text: str) -> None:
+    assert texts(sitting(para(1, text))) == [
+        ("Q100000001", "le nucléaire, notamment les réacteurs.")
+    ]
+
+
 # 5
 def test_line_breaks_and_superscripts_stay_text() -> None:
     xml = sitting(
@@ -186,7 +291,7 @@ def test_an_entry_carries_its_sitting() -> None:
     assert entry.attribution.method is AttributionMethod.METADATA
     assert entry.attribution.evidence == "id_acteur=PA000001"
     assert entry.provenance.adapter == "an-syceron"
-    assert entry.provenance.adapter_version == "1"
+    assert entry.provenance.adapter_version == "2"  # 2: stage directions spread around italics
     assert entry.provenance.source_record_id == "4239899"
     assert entry.provenance.retrieved_at == RETRIEVED
 
@@ -312,3 +417,26 @@ def test_the_real_17th_legislature_archive_converts() -> None:
 
     assert reader.report.sittings > 600
     assert count > 10_000
+
+
+# Reactions of the chamber, as the record writes them: never words of the speaker.
+_LEFTOVER = re.compile(
+    r"\((?:Applaudissements|Vifs applaudissements|Exclamations|Vives exclamations|Protestations"
+    r"|Vives protestations|Rires|Sourires|Murmures|Mouvements|Mêmes mouvements"
+    r"|Le temps de parole)[^()]*\)"
+)
+
+
+# 17
+@pytest.mark.slow
+@pytest.mark.skipif(not REAL_ARCHIVE.exists(), reason="local archive data/raw/an/17 not downloaded")
+def test_the_real_archive_leaves_no_stage_direction_in_a_statement() -> None:
+    reader = SyceronAdapter(_EverySpeaker(), retrieved_at=RETRIEVED)
+
+    leftovers = [
+        match.group()
+        for entry in reader.archive(REAL_ARCHIVE)
+        for match in _LEFTOVER.finditer(entry.text)
+    ]
+
+    assert leftovers == []

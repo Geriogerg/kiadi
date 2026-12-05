@@ -175,7 +175,17 @@ sur `data.assemblee-nationale.fr`, Licence Ouverte).
 - **Présidence de séance** : reconnue par `roledebat="president"` **ou** par le titre de l'orateur
   (« Mme la présidente », « M. le président ») ; sur la 17ᵉ législature, environ 55 000 paragraphes de présidence n'ont
   pas l'attribut `roledebat`.
-- **Texte** : les didascalies entre parenthèses en italique sont retirées, les autres italiques gardées ; `<br/>`
+- **Didascalies** (réactions de la salle) : retirées, jamais prises pour des mots de l'orateur. Le compte rendu les
+  écrit entre parenthèses en italique, mais souvent de travers : italique coupée en plusieurs morceaux, parenthèses
+  hors de l'italique, italique qui déborde sur le mot suivant. Règles : une parenthèse qui commence par une réaction
+  de la salle (« Applaudissements », « Exclamations », « Rires », « Mêmes mouvements », « Le temps de parole »…) est
+  une didascalie où que soit l'italique ; sinon, la parenthèse ouvrante doit commencer une italique et la fermante
+  être dans l'italique ou juste après ; si les deux parenthèses sont hors de l'italique, le contenu doit commencer
+  comme une didascalie (réaction, civilité, guillemet). Les mots de l'orateur en italique restent, même entre
+  parenthèses (« (*European Currency Unit*) »). La ponctuation qui suit une didascalie se recolle au mot précédent.
+  Avant cette correction (5 décembre 2026), 448 des 1 948 prises de parole du jeu de départ en contenaient (7 460
+  didascalies sur l'archive entière, tous orateurs confondus) ; un test `slow` vérifie qu'il n'en reste aucune.
+- **Texte** : les italiques qui ne sont pas des didascalies sont gardées ; `<br/>`
   donne un saut de ligne ; les exposants restent du texte (« 1er ») ; les espaces de mise en page du XML disparaissent,
   les espaces insécables restent ; les caractères invisibles sont retirés et comptés.
 - **Personne** : uniquement par `id_acteur`, égal à `person.an_actor_ref` (`PA` + identifiant Wikidata P4123) ; les

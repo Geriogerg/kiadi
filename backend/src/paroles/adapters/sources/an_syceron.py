@@ -27,7 +27,7 @@ from paroles.domain.entry_format import FORMAT_V1, EntryV1
 from paroles.domain.errors import SourceReadError
 
 ADAPTER = "an-syceron"
-ADAPTER_VERSION = "1"
+ADAPTER_VERSION = "2"  # 2 (S06): stage directions spread around the italics are removed
 _NS = "{http://schemas.assemblee-nationale.fr/referentiel}"
 _SPEECH = "PAROLE_GENERIQUE"
 _INTERRUPTION = "INTERRUPTION"
@@ -39,7 +39,27 @@ _RECORD_URL = "https://www.assemblee-nationale.fr/dyn/{legislature}/comptes-rend
 _ORDINALS = {1: "première", 2: "deuxième", 3: "troisième", 4: "quatrième"}
 # Layout whitespace of the XML (never the non-breaking spaces of French typography).
 _LAYOUT = re.compile(r"[ \t\r\n]+")
-_STAGE_DIRECTION = re.compile(r"^\(.*\)$", re.DOTALL)
+# Stage directions (reactions of the chamber) are in parentheses and in italics, but the record
+# often puts the parentheses outside the italics or splits the italics: the words are read with
+# the italics marked by two private-use characters, and the marks are dropped afterwards.
+_ITALIC_START = "\ue000"
+_ITALIC_END = "\ue001"
+_MARKS = str.maketrans("", "", _ITALIC_START + _ITALIC_END)
+# Punctuation glued to the word before it once a stage direction between them is removed.
+_GLUED = re.compile(f"[\\s{_ITALIC_START}{_ITALIC_END}]*[,.;…)]")
+# Reactions of the chamber: a parenthesis that opens with one of them is a stage direction wherever
+# the italics are (the record sometimes leaves part of it, or all of it, in roman type).
+_CHAMBER = (
+    "Applaudissements|Vifs applaudissements|Exclamations|Vives exclamations|Protestations"
+    "|Vives protestations|Mêmes mouvements|Mouvements divers|Sourires|Rires|Murmures|Huées"
+    "|Brouhaha|Le temps de parole"
+)
+_CHAMBER_REACTION = re.compile(rf"\s*(?:{_CHAMBER})\b")
+# Words that open a stage direction whose two parentheses are outside the italics. Without one of
+# them, "(<italique>European Currency Unit</italique>)" is the speaker's own words.
+_REACTION = re.compile(
+    rf"\s*(?:{_CHAMBER}|Mouvements|Mmes?\s|MM?\.|«|Plusieurs députés|Le vote|L’orat)"
+)
 # Invisible characters the entry format refuses (docs/11-format-entree.md §11.6).
 _INVISIBLE = frozenset(
     {
@@ -83,23 +103,105 @@ def _tag(element: Element) -> str:
 
 
 def _flat(text: str | None) -> str:
-    return "" if text is None else _LAYOUT.sub(" ", text)
+    return "" if text is None else _LAYOUT.sub(" ", text.translate(_MARKS))
 
 
-def _is_stage_direction(element: Element) -> bool:
-    return bool(_STAGE_DIRECTION.match("".join(element.itertext()).strip()))
-
-
-def _pieces(element: Element) -> Iterator[str]:
-    """The words of a ``texte`` element: ``br`` is a line break, stage directions are left out."""
-    yield _flat(element.text)
+def _collect(element: Element, out: list[str]) -> None:
+    """The words of an element with its italics marked; ``br`` is a line break."""
+    out.append(_flat(element.text))
     for child in element:
         tag = _tag(child)
         if tag == "br":
-            yield "\n"
-        elif not (tag == "italique" and _is_stage_direction(child)):
-            yield from _pieces(child)
-        yield _flat(child.tail)
+            out.append("\n")
+        elif tag == "italique":
+            out.append(_ITALIC_START)
+            _collect(child, out)
+            out.append(_ITALIC_END)
+        else:
+            _collect(child, out)
+        out.append(_flat(child.tail))
+
+
+def _skip_spaces(text: str, index: int, step: int, extra: str = "") -> int:
+    while 0 <= index < len(text) and (text[index].isspace() or text[index] in extra):
+        index += step
+    return index
+
+
+def _closing(text: str, start: int) -> int | None:
+    """Index of the parenthesis that closes the one at ``start``."""
+    depth = 0
+    for index in range(start, len(text)):
+        if text[index] == "(":
+            depth += 1
+        elif text[index] == ")":
+            depth -= 1
+            if depth == 0:
+                return index
+    return None
+
+
+def _stage_direction_end(marked: str, start: int, *, in_italics: bool) -> int | None:
+    """End (exclusive) of the stage direction opened by the parenthesis at ``start``, if it is one.
+
+    A parenthesis that opens with a reaction of the chamber is one. Otherwise the opening
+    parenthesis starts an italic run (just inside or just before it) and the closing one is in
+    the italics or just after them; when both parentheses are outside the italics, the words in
+    between must open like a stage direction (a reaction, a civility, a quotation mark).
+    """
+    close = _closing(marked, start)
+    if close is None:
+        return None
+    if _CHAMBER_REACTION.match(marked[start + 1 : close].translate(_MARKS)):
+        return close + 1
+    after = _skip_spaces(marked, start + 1, 1)
+    before = _skip_spaces(marked, start - 1, -1)
+    opens_italics = after < len(marked) and marked[after] == _ITALIC_START
+    starts_italics = in_italics and before >= 0 and marked[before] == _ITALIC_START
+    if not (opens_italics or starts_italics):
+        return None
+    depth = int(in_italics) + marked.count(_ITALIC_START, start, close)
+    closes_inside = depth - marked.count(_ITALIC_END, start, close) > 0
+    last = _skip_spaces(marked, close - 1, -1, ".")
+    if not (closes_inside or (last >= 0 and marked[last] == _ITALIC_END)):
+        return None
+    if not (starts_italics or closes_inside) and not _REACTION.match(
+        marked[start + 1 : close].translate(_MARKS)
+    ):
+        return None
+    return close + 1
+
+
+def _without_stage_directions(marked: str) -> str:
+    out: list[str] = []
+    depth = 0
+    index = 0
+    while index < len(marked):
+        char = marked[index]
+        if char == "(":
+            end = _stage_direction_end(marked, index, in_italics=depth > 0)
+            if end is not None:
+                depth += marked.count(_ITALIC_START, index, end)
+                depth -= marked.count(_ITALIC_END, index, end)
+                if _GLUED.match(marked, end):
+                    while out and out[-1] in f" {_ITALIC_START}{_ITALIC_END}":
+                        out.pop()
+                index = end
+                continue
+        elif char == _ITALIC_START:
+            depth += 1
+        elif char == _ITALIC_END:
+            depth = max(0, depth - 1)
+        out.append(char)
+        index += 1
+    return "".join(out).translate(_MARKS)
+
+
+def _spoken(element: Element) -> str:
+    """The words of an element without its stage directions."""
+    out: list[str] = []
+    _collect(element, out)
+    return _without_stage_directions("".join(out))
 
 
 def _clean_lines(raw: str) -> str:
@@ -196,16 +298,15 @@ class SyceronAdapter:
             return False
         children = list(text_element)
         return (
-            len(children) == 1
-            and _tag(children[0]) == "italique"
-            and _is_stage_direction(children[0])
-            and not _flat(text_element.text).strip()
+            bool(children)
+            and all(_tag(child) == "italique" for child in children)
+            and not _spoken(text_element).strip()
         )
 
     def _words(self, text_element: Element | None) -> str:
         if text_element is None:
             return ""
-        raw = "".join(_pieces(text_element))
+        raw = _spoken(text_element)
         kept = "".join(ch for ch in raw if ord(ch) not in _INVISIBLE or ch == "\n")
         self.report.removed_characters += len(raw) - len(kept)
         return _clean_lines(kept)
