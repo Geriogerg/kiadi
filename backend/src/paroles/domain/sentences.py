@@ -6,8 +6,9 @@ terminal punctuation (``.``, ``!``, ``?``, ``…``, ``...``, ``?!``) and the clo
 parentheses that follow it, when the next word starts like a sentence: a capital letter or a
 digit, possibly after opening quotes. A sentence in parentheses stays with the one before it
 ("Le texte est adopté. (La gauche a voté contre.)"). A single full stop does not end a
-sentence after a known abbreviation (``M.``, ``art.``, ``janv.``…) or a single letter (an
-initial: ``J. Martinel``, ``L. 218-2``). Whitespace includes the no-break spaces of French
+sentence after a known abbreviation (``M.``, ``art.``, ``p.``, ``janv.``…) or a single capital
+letter (an initial: ``J. Martinel``, ``L. 218-2``). An abbreviation written in capitals is an
+acronym (``le groupe DR.``), except ``MM.``. Whitespace includes the no-break spaces of French
 typography. The result is a list of character spans: nothing of the text is rewritten.
 """
 
@@ -38,6 +39,7 @@ _ABBREVIATIONS = frozenset(
     {
         "m",
         "mm",
+        "p",
         "mme",
         "mmes",
         "mlle",
@@ -128,4 +130,8 @@ def _word_before(line: str, index: int) -> str:
 
 
 def _is_abbreviation(word: str) -> bool:
-    return (len(word) == 1 and word.isalpha()) or word.lower() in _ABBREVIATIONS
+    if len(word) == 1 and word.isupper():
+        return True  # an initial
+    if len(word) > 1 and word.isupper() and word != "MM":
+        return False  # an acronym: "le groupe DR."
+    return word.lower() in _ABBREVIATIONS

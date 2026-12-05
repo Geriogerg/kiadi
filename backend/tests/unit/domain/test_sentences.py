@@ -86,6 +86,28 @@ def test_parliamentary_typography(text: str, expected: list[str]) -> None:
     assert sentences(text) == expected
 
 
+# B5. Found in the real records: an initial is a capital letter ("il en a." ends a sentence), and
+# an abbreviation written in capitals is an acronym ("le groupe DR."), except "MM.".
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Il en veut, il en a. Il le montre.", ["Il en veut, il en a.", "Il le montre."]),
+        (
+            "Le café s’appelle Chez Bob’s. Il ferme tôt.",
+            ["Le café s’appelle Chez Bob’s.", "Il ferme tôt."],
+        ),
+        (
+            "Le texte vient du groupe DR. Il sera lu demain.",
+            ["Le texte vient du groupe DR.", "Il sera lu demain."],
+        ),
+    ],
+)
+def test_a_lowercase_letter_or_an_acronym_before_a_full_stop_ends_the_sentence(
+    text: str, expected: list[str]
+) -> None:
+    assert sentences(text) == expected
+
+
 _PIECES = st.sampled_from(
     [
         "mot",
