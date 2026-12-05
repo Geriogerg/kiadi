@@ -10,6 +10,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
+from paroles.application.segment_statements import SegmentStatements
 from paroles.domain.entities import AppUser, Contribution, Person, Source, Statement
 from paroles.domain.enums import (
     ContributionKind,
@@ -211,3 +212,59 @@ async def test_passages_of_another_statement_are_refused(
             await uow.passages.replace_for_statement(first.id, segment_statement(second))
 
     assert await _count(session_factory) == 0
+
+
+# --- Catch-up: `paroles segment` -------------------------------------------------------------
+
+
+def catch_up(session_factory: async_sessionmaker[AsyncSession]) -> SegmentStatements:
+    return SegmentStatements(lambda: SqlUnitOfWork(session_factory), batch_size=2)
+
+
+# G1
+async def test_catch_up_segments_statements_without_passages(
+    uow: SqlUnitOfWork, author: AppUser, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    statements = [
+        await stored_statement(uow, author, text=sentences(count)) for count in (1, 5, 10)
+    ]
+
+    report = await catch_up(session_factory).run()
+
+    # 40, 200 and 400 words: 1 passage, 1 (the short tail joins the first), 3 (160, 160, 80).
+    assert (report.statements, report.passages) == (3, 1 + 1 + 3)
+    async with uow:
+        for statement in statements:
+            assert list(await uow.passages.list_for_statement(statement.id)) != []
+
+
+# G2
+async def test_catch_up_twice_changes_nothing_the_second_time(
+    uow: SqlUnitOfWork, author: AppUser, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    await stored_statement(uow, author)
+    await catch_up(session_factory).run()
+
+    report = await catch_up(session_factory).run()
+
+    assert (report.statements, report.passages) == (0, 0)
+
+
+# G3
+async def test_catch_up_cuts_again_the_passages_of_older_rules(
+    uow: SqlUnitOfWork, author: AppUser, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    statement = await stored_statement(uow, author)
+    async with uow:
+        await uow.passages.replace_for_statement(
+            statement.id,
+            [replace(p, segmenter_version="0") for p in segment_statement(statement)],
+        )
+        await uow.commit()
+
+    report = await catch_up(session_factory).run()
+
+    assert report.statements == 1
+    async with uow:
+        stored = await uow.passages.list_for_statement(statement.id)
+    assert {passage.segmenter_version for passage in stored} == {SEGMENTER_VERSION}

@@ -110,6 +110,38 @@ def test_import_then_export(
     assert out.read_text(encoding="utf-8") == entries.read_text(encoding="utf-8")
 
 
+# S06: catch-up segmentation
+def test_segment_cuts_the_statements_imported_before_segmentation(
+    engine: Engine,
+    migrated_url: str,
+    app_url: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    registry = tmp_path / "registry"
+    registry.mkdir()
+    (registry / "publishers.yaml").write_text(PUBLISHERS_YAML, encoding="utf-8")
+    monkeypatch.setenv("PAROLES_DATABASE_URL", migrated_url)
+    monkeypatch.setenv("PAROLES_APP_DATABASE_URL", app_url)
+    monkeypatch.setenv("PAROLES_REGISTRY_DIR", str(registry))
+    runner = CliRunner()
+    assert runner.invoke(cli, ["admin", "seed"]).exit_code == 0
+    _add_person(engine, "Q123456789", None)
+    entries = write(tmp_path / "entries.jsonl", entry(), entry(record="2", text_="Autre texte."))
+    assert runner.invoke(cli, ["import", str(entries), "--as", "bot:an"]).exit_code == 0
+    with engine.begin() as connection:  # as if imported before S06
+        connection.execute(text("DELETE FROM passage"))
+
+    first = runner.invoke(cli, ["segment"])
+    second = runner.invoke(cli, ["segment"])
+
+    assert first.exit_code == 0, first.output
+    assert "2 statements cut into 2 passages" in first.output
+    assert _count(engine, "passage") == 2
+    assert second.exit_code == 0, second.output
+    assert "0 statements cut into 0 passages" in second.output
+
+
 # --- S04: the Assemblée adapter --------------------------------------------------------------
 
 AN_FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "an"

@@ -20,6 +20,7 @@ from paroles.adapters.sources.jsonl_reader import ReadLimits, iter_entries, vali
 from paroles.adapters.sources.registry_files import PUBLISHERS_FILE, load_publishers
 from paroles.application.export_statements import ExportStatements
 from paroles.application.import_statements import ImportReport, ImportStatements
+from paroles.application.segment_statements import SegmentReport, SegmentStatements
 from paroles.domain.entry_format import EntryError, json_schema_text
 from paroles.domain.errors import DomainError, RegistryError
 from paroles.settings import Settings, get_settings
@@ -146,3 +147,26 @@ def export_entries(
         typer.echo(f"Export stopped: {exc}", err=True)
         raise typer.Exit(code=1) from None
     typer.echo(f"{count} statements exported to {out}")
+
+
+async def _segment(settings: Settings) -> SegmentReport:
+    engine = create_engine(settings)
+    try:
+        return await SegmentStatements(lambda: SqlUnitOfWork(create_session_factory(engine))).run()
+    finally:
+        await engine.dispose()
+
+
+def segment_statements() -> None:
+    """Cut into passages the statements without passages of the current rules (S06).
+
+    The import cuts the statements it writes; this catches up the others (statements imported
+    before segmentation, passages cut by older rules). Run again, it continues where it stopped.
+    """
+    settings = get_settings()
+    try:
+        report = asyncio.run(_segment(settings))
+    except DomainError as exc:
+        typer.echo(f"Segmentation stopped: {exc}", err=True)
+        raise typer.Exit(code=1) from None
+    typer.echo(f"{report.statements} statements cut into {report.passages} passages")
