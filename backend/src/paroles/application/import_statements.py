@@ -6,6 +6,7 @@ validated line by line (all or nothing); ``preflight`` then checks what the form
 (the person exists and is active). ``run`` writes in batches; every new or changed statement goes
 through a bot contribution, its automatic checks and the publication decision. Re-importing the
 same entries changes nothing; a changed entry revises its statement, never duplicates it.
+A created or revised statement is cut into passages in the same transaction (S06).
 """
 
 import hashlib
@@ -47,6 +48,7 @@ from paroles.domain.ids import (
     uuid7,
 )
 from paroles.domain.registry import RegistryPublisher
+from paroles.domain.segmentation import segment_statement
 from paroles.ports.repositories import ChangeContext, UnitOfWork
 
 CHECK_ENGINE = "paroles-import"
@@ -233,7 +235,8 @@ class ImportStatements:
                 contribution_id=contribution.id,
                 contributor_id=bot.id,
             )
-            await uow.statements.add(_described(new, entry, person, source), written)
+            stored = await uow.statements.add(_described(new, entry, person, source), written)
+            await uow.passages.replace_for_statement(stored.id, segment_statement(stored))
             return Outcome.CREATED if published else Outcome.HELD_FOR_REVIEW
         if not published:
             return Outcome.HELD_FOR_REVIEW  # the correction waits; the statement is unchanged
@@ -242,7 +245,8 @@ class ImportStatements:
             verification_level=decision.verification_level,
             visibility=decision.visibility,
         )
-        await uow.statements.update(corrected, written)
+        stored = await uow.statements.update(corrected, written)
+        await uow.passages.replace_for_statement(stored.id, segment_statement(stored))
         return Outcome.REVISED
 
     def _contribution(

@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from paroles.adapters.db.models import (
     ContributionRow,
+    PassageRow,
     RevisionRow,
     StatementRow,
     VerificationCheckRow,
@@ -38,6 +39,7 @@ from paroles.domain.enums import (
 from paroles.domain.errors import DomainError
 from paroles.domain.ids import uuid7
 from paroles.domain.registry import RegistryPublisher
+from paroles.domain.segmentation import SEGMENTER_VERSION, passage_spans
 from paroles.ports.repositories import ChangeContext
 
 pytestmark = pytest.mark.integration
@@ -320,6 +322,80 @@ async def test_an_entry_without_record_id_is_found_again_by_its_text(
 
     assert report.unchanged == 1
     assert await _count(session_factory, "statement") == 1
+
+
+# --- Segmentation into passages (S06) ----------------------------------------------------------
+
+LONG_TEXT = " ".join(" ".join(["Phrase", *["inventée"] * 39]) + "." for _ in range(10))
+
+
+async def _passages(
+    session_factory: async_sessionmaker[AsyncSession], statement_id: Any
+) -> list[PassageRow]:
+    async with session_factory() as session:
+        return list(
+            await session.scalars(
+                select(PassageRow)
+                .where(PassageRow.statement_id == statement_id)
+                .order_by(PassageRow.ordinal)
+            )
+        )
+
+
+# F1
+async def test_an_imported_statement_is_segmented_in_the_same_transaction(
+    importer: ImportStatements, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    held = entry(
+        text="Un éditeur inconnu : la prise de parole attend une relecture.",
+        source={"url": "https://inconnu.example/1", "external_id": None},
+        provenance={"source_record_id": "held"},
+    )
+    held = held.model_copy(
+        update={"source": held.source.model_copy(update={"publisher_domain": "inconnu.example"})}
+    )
+
+    report = await importer.run(numbered(entry(text=LONG_TEXT), held), contributor_handle="bot:an")
+
+    assert (report.created, report.held_for_review) == (1, 1)
+    statements = {row.text: row for row in await _rows(session_factory, StatementRow)}
+    published = await _passages(session_factory, statements[LONG_TEXT].id)
+    assert [row.text for row in published] == [
+        LONG_TEXT[span.start : span.end] for span in passage_spans(LONG_TEXT)
+    ]
+    assert {row.segmenter_version for row in published} == {SEGMENTER_VERSION}
+    # A statement waiting for review has its passages too, hidden like it.
+    [waiting] = await _passages(session_factory, statements[held.text].id)
+    assert waiting.visibility is Visibility.HIDDEN_PENDING
+
+
+# F2
+async def test_a_revised_statement_is_segmented_again(
+    importer: ImportStatements, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    await importer.run(numbered(entry(text=LONG_TEXT)), contributor_handle="bot:an")
+
+    await importer.run(
+        numbered(entry(text="Texte corrigé à la source.")), contributor_handle="bot:an"
+    )
+
+    [statement] = await _rows(session_factory, StatementRow)
+    assert [row.text for row in await _passages(session_factory, statement.id)] == [
+        "Texte corrigé à la source."
+    ]
+
+
+# F3
+async def test_reimporting_unchanged_entries_keeps_the_passages(
+    importer: ImportStatements, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    await importer.run(numbered(entry(text=LONG_TEXT)), contributor_handle="bot:an")
+    before = {row.id for row in await _rows(session_factory, PassageRow)}
+
+    await importer.run(numbered(entry(text=LONG_TEXT)), contributor_handle="bot:an")
+
+    assert {row.id for row in await _rows(session_factory, PassageRow)} == before
+    assert len(before) == 3
 
 
 # --- Export: the same format, back (docs/11-format-entree.md §11.7) ---------------------------
