@@ -205,7 +205,7 @@ Tests: fixtures of 2 trimmed sittings with expected statements per person; no in
 - **Critères d'acceptation** : couverture de 100 % du texte de chaque `Statement` (propriété : la concaténation des passages redonne le texte) ; aucun passage de plus de 250 mots.
 - **Tests** : propriétés (hypothesis) sur des textes générés ; extraits du jeu de départ.
 - **Fait (5 décembre 2026)** :
-  - **Didascalies d'abord** : sur l'archive réelle, 7 460 didascalies réparties autour de l'italique restaient dans les prises de parole, tous orateurs confondus ; il n'en reste plus aucune que le test `slow` sache reconnaître (versions 2 à 4 de l'adaptateur, `docs/11-format-entree.md` §11.10).
+  - **Didascalies d'abord** : sur l'archive réelle, 7 460 didascalies réparties autour de l'italique restaient dans les prises de parole, tous orateurs confondus ; il n'en reste plus aucune que le test `slow` sache reconnaître (versions 2 à 5 de l'adaptateur, `docs/11-format-entree.md` §11.10).
   - **Phrases** : règles maison (ADR-0012), 50/50 sur les cas difficiles contre 35 à 37/50 pour spaCy et pysbd (`scripts/compare_sentence_splitters.py`). La comparaison avec pysbd sur le jeu de départ a révélé trois oublis, corrigés avec un test.
   - **Passages** de 60 à 180 mots, chaînés, versionnés : `passage.segmenter_version`, migrations 0010 et 0011 (droit `DELETE` du rôle `paroles_app` sur `passage`).
   - L'import découpe ce qu'il écrit ; `paroles segment` découpe le reste.
@@ -218,6 +218,11 @@ Tests: fixtures of 2 trimmed sittings with expected statements per person; no in
     - passages : verrou de la prise de parole et refus de passages coupés dans un texte périmé (course entre `paroles segment` et `paroles import`) ; une même coupe avec d'autres règles garde les identifiants ;
     - adaptateur v4 : réactions sans parenthèse fermante, formules du compte rendu, didascalies plus loin dans une italique (41 sur l'archive entière) ; le test `slow` voit désormais ces formes ;
     - documentation : droits SQL, règles de regroupement.
+  - **Seconde revue** des corrections, même méthode : 5 constats confirmés (1 majeur, 4 mineurs) et 4 réfutés. Chaque correction a commencé par un test :
+    - passages (majeur) : la course n'était fermée qu'en partie. Une révision qui ajoute du texte ou ne change que l'horodatage passait la vérification par tranche, et `paroles segment` pouvait écrire les passages de l'ancienne version. Il lit désormais chaque prise de parole sous verrou avant de la découper ;
+    - phrases : « art. » et « vol. » retiennent aussi le point devant une référence de code ou un chiffre romain (« art. L. 218-2 », « vol. II »), ce que la première correction avait cassé ;
+    - adaptateur v5 : formules du compte rendu seulement avec de l'italique (une parenthèse de l'orateur en romain était retirée) ; « L'orateur… », « Madame… » ; réactions sans parenthèse ouvrante. Les 4 dernières didascalies de l'archive sont retirées, aucune autre prise de parole ne change, le jeu de départ non plus ; le test `slow` voit ces formes ;
+    - documentation : conditions de « art. » et « vol. » dans l'ADR-0012 et l'architecture.
   - **Restent** :
     - 25 prises de parole sans `start_ms` n'ont pas de contexte ;
     - le contexte ne montre que les orateurs du registre ;

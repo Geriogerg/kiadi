@@ -53,16 +53,16 @@ L'import découpe en passages les prises de parole qu'il crée ou révise (S06, 
 règles plus anciennes (`SEGMENTER_VERSION`, ADR-0012). Relancé, il ne fait rien.
 
 **Mise à jour d'une base antérieure à S06** : `make migrate` (migrations 0010 et 0011). Relancer ensuite les commandes
-`paroles adapt an`, `paroles import` et `paroles segment` ci-dessus : les versions 2 et 3 de l'adaptateur retirent
+`paroles adapt an`, `paroles import` et `paroles segment` ci-dessus : les versions 2 à 5 de l'adaptateur retirent
 des didascalies que la v1 laissait. Le 5 décembre 2026, sur la base de développement :
 - l'import d'un jeu v2 sur une base v1 a révisé 546 prises de parole (537 pour leur texte, 9 pour leur horodatage) et
   en a laissé 1 402 inchangées ;
 - `paroles segment` a découpé ces 1 402 prises de parole en 2 570 passages ;
-- l'import du jeu v3 a ensuite révisé 38 prises de parole (espaces seulement), puis celui du jeu v4 une seule (son
-  horodatage) ;
+- l'import du jeu v3 a ensuite révisé 38 prises de parole (espaces seulement), celui du jeu v4 une seule (son
+  horodatage), et celui du jeu v5 aucune (même texte que la v4) ;
 - au total : 4 479 passages, 236 mots au plus.
 
-Depuis un jeu v1, l'écart avec la v4 porte sur 539 prises de parole.
+Depuis un jeu v1, l'écart avec la v5 (comme avec la v4) porte sur 539 prises de parole.
 
 ## Deux rôles de base de données
 
