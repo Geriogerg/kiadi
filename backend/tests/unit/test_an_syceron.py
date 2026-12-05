@@ -388,6 +388,34 @@ def test_the_speaker_s_gestures_and_deputies_named_in_full_are_left_out(
     assert texts(sitting(para(1, text))) == [("Q100000001", expected)]
 
 
+# 4n (second review). The record sometimes leaves out the "(" of a reaction: an italic run that
+# holds nothing but a reaction (after removed stage directions and dashes) and ends with ")" is
+# left out; the speaker's own "a)" in italics stays.
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            "Nous les démasquons aujourd’hui.<italique> Applaudissements sur les bancs du groupe"
+            " EX. – Protestations sur les bancs du groupe EY.)</italique>",
+            "Nous les démasquons aujourd’hui.",
+        ),
+        (
+            "mais assumez ! <italique>(Applaudissements sur les bancs du groupe EX.) – Exclamations"
+            " sur les bancs des groupes EY et EZ.) </italique>Voilà la réalité !",
+            "mais assumez ! Voilà la réalité !",
+        ),
+        (
+            "Voyez <italique>le point a) du texte</italique> et le point b).",
+            "Voyez le point a) du texte et le point b).",
+        ),
+    ],
+)
+def test_a_reaction_whose_opening_parenthesis_is_missing_is_left_out(
+    text: str, expected: str
+) -> None:
+    assert texts(sitting(para(1, text))) == [("Q100000001", expected)]
+
+
 # 4k (review). A quotation in italic parentheses is the speaker's words.
 def test_a_quotation_in_italic_parentheses_is_kept() -> None:
     text = "le roman (<italique>« Les Années Exemple »</italique>) est au programme."
@@ -588,14 +616,21 @@ def test_the_real_17th_legislature_archive_converts() -> None:
 
 
 # Reactions of the chamber, as the record writes them: never words of the speaker.
-# A stage direction left in a statement: a reaction of the chamber (closed or not), an
-# interjection "sur les bancs", or named deputies who applaud, exclaim, protest or stand up.
+_CHAMBER_WORDS = (
+    r"(?:Applaudissements|Vifs applaudissements|Exclamations|Vives exclamations|Protestations"
+    r"|Vives protestations|Rires|Sourires|Murmures|Mouvements|Mêmes mouvements|Dénégations"
+    r"|Le temps de parole)\b"
+)
+# A stage direction left in a statement: a reaction of the chamber (closed or not, or closed
+# without its "(" after a sentence or a dash), an interjection "sur les bancs", named deputies
+# who applaud, exclaim, protest or stand up, a deputy named in full, or the speaker's gestures.
 _LEFTOVER = re.compile(
-    r"\((?:\s*(?:Applaudissements|Vifs applaudissements|Exclamations|Vives exclamations"
-    r"|Protestations|Vives protestations|Rires|Sourires|Murmures|Mouvements|Mêmes mouvements"
-    r"|Dénégations|Le temps de parole)\b"
+    rf"\((?:\s*{_CHAMBER_WORDS}"
     r"|[^()]*\bsur (?:les|des|plusieurs|quelques|divers|de nombreux|mêmes) bancs\b"
-    r"|\s*(?:MM?\.|Mmes?)\s[^()]*\b(?:applaudi\w*|s’exclam\w*|protest\w*|se lèv\w*)\b)"
+    r"|\s*(?:MM?\.|Mmes?|Madame|Monsieur)\s[^()]*\b(?:applaudi\w*|s’exclam\w*|protest\w*"
+    r"|se lèv\w*)\b"
+    r"|\s*(?:L’orat(?:eur|rice)|Madame|Monsieur)\s)"
+    rf"|(?:[.!?…]\s+|–\s*){_CHAMBER_WORDS}[^()\n]*\)"
 )
 
 

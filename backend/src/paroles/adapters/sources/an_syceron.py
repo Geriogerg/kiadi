@@ -30,7 +30,8 @@ ADAPTER = "an-syceron"
 ADAPTER_VERSION = "5"  # 2 (S06): stage directions spread around the italics are removed;
 # 3 (S06): the spaces on both sides of a removed stage direction become one; 4 (S06 review):
 # reactions without their ")", the record's formulas, stage directions later in an italic run;
-# 5 (second review): the formulas only where italics are, "L’orateur…", "Madame…"
+# 5 (second review): the formulas only where italics are, "L’orateur…", "Madame…", reactions
+# without their "("
 _NS = "{http://schemas.assemblee-nationale.fr/referentiel}"
 _SPEECH = "PAROLE_GENERIQUE"
 _INTERRUPTION = "INTERRUPTION"
@@ -258,6 +259,11 @@ def _without_stage_directions(marked: str) -> str:
                 out.append(_REMOVED)
                 index = end
                 continue
+        elif char == ")" and depth > 0 and (begin := _orphan_reaction_start(out)) is not None:
+            del out[begin:]
+            out.append(_REMOVED)
+            index += 1
+            continue
         elif char == _ITALIC_START:
             depth += 1
         elif char == _ITALIC_END:
@@ -265,6 +271,19 @@ def _without_stage_directions(marked: str) -> str:
         out.append(char)
         index += 1
     return _AROUND.sub(_merge_spaces, "".join(out)).translate(_MARKS)
+
+
+def _orphan_reaction_start(out: list[str]) -> int | None:
+    """Where the reaction closed by a ``)`` whose ``(`` the record left out starts: just inside
+    its italic run, when the run holds nothing but that reaction, after removed stage directions,
+    spaces or dashes ("<italique> – Exclamations sur les bancs du groupe EX.)")."""
+    for index in range(len(out) - 1, -1, -1):
+        if out[index] in "()\n":
+            return None
+        if out[index] == _ITALIC_START:
+            words = "".join(out[index + 1 :]).translate(_MARKS).lstrip(" \t\xa0\u202f–-")
+            return index + 1 if _CHAMBER_REACTION.match(words) else None
+    return None
 
 
 def _merge_spaces(around: re.Match[str]) -> str:
