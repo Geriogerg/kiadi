@@ -7,7 +7,8 @@ parentheses that follow it, when the next word starts like a sentence: a capital
 digit, possibly after opening quotes. A sentence in parentheses stays with the one before it
 ("Le texte est adopté. (La gauche a voté contre.)"). A single full stop does not end a
 sentence after a known abbreviation (``M.``, ``p.``, ``janv.``…; ``art.`` and ``vol.`` only
-before a number) or a single capital letter (an initial: ``J. Martinel``, ``L. 218-2``). An
+before a number: ``art. 40``, ``art. L. 218-2``, ``vol. II``) or a single capital letter (an
+initial: ``J. Martinel``, ``L. 218-2``). An
 abbreviation written in capitals is an acronym (``le groupe DR.``), except ``MM.``. Whitespace
 includes the no-break spaces of French typography. The result is a list of character spans:
 nothing of the text is rewritten.
@@ -119,7 +120,8 @@ def _ends_sentence(line: str, match: re.Match[str]) -> bool:
         return False
     punctuation = match.group().rstrip('»”"’)]' + _SPACES)
     word = _word_before(line, match.start())
-    return punctuation != "." or not _is_abbreviation(word, before_a_number=first.isdigit())
+    before_a_number = _NUMBERED.match(line, following) is not None
+    return punctuation != "." or not _is_abbreviation(word, before_a_number=before_a_number)
 
 
 def _word_before(line: str, index: int) -> str:
@@ -132,6 +134,10 @@ def _word_before(line: str, index: int) -> str:
 # Abbreviations that are also common French words ("le vol", "l’art"): they hold the full stop
 # only before a number ("art. 40", "vol. 2").
 _BEFORE_A_NUMBER = frozenset({"art", "arts", "vol"})
+# A number: digits, a code reference ("L. 218-2", "R.123-4", "LO 135", "D*1") or a Roman numeral
+# standing alone ("IV", "Ier"). "M" and "D" are left out of the numerals ("M. Exemple",
+# "D’abord"), and so is a numeral before a full stop.
+_NUMBERED = re.compile(r"\d|(?:LO|[LRDA])\.?\*?\s?\d|[IVXLC]+(?:er)?(?=[\s,;:)]|$)")
 
 
 def _is_abbreviation(word: str, *, before_a_number: bool) -> bool:

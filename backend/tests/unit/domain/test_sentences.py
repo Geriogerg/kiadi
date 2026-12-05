@@ -109,13 +109,30 @@ def test_a_lowercase_letter_or_an_acronym_before_a_full_stop_ends_the_sentence(
     assert sentences(text) == expected
 
 
-# B6. "art." and "vol." hold the full stop only before a number: they are also common words.
+# B6. "art." and "vol." hold the full stop only before a number, a code reference or a Roman
+# numeral: they are also common words.
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
         ("Il parle du vol. Ce n’est pas le sujet.", ["Il parle du vol.", "Ce n’est pas le sujet."]),
         ("C’est une œuvre d’art. Elle restera.", ["C’est une œuvre d’art.", "Elle restera."]),
+        ("Il parle du vol. C’est grave.", ["Il parle du vol.", "C’est grave."]),
+        ("Il parle du vol. Il a été jugé.", ["Il parle du vol.", "Il a été jugé."]),
+        (
+            "C’est une œuvre d’art. M. Exemple l’a dit.",
+            ["C’est une œuvre d’art.", "M. Exemple l’a dit."],
+        ),
         ("Voyez l’art. 40 et le vol. 2 du rapport.", ["Voyez l’art. 40 et le vol. 2 du rapport."]),
+        ("Voyez l’art. L. 218-2 du code.", ["Voyez l’art. L. 218-2 du code."]),
+        (
+            "Voyez l’art. R. 123-4 et l’art. LO 135.",
+            ["Voyez l’art. R. 123-4 et l’art. LO 135."],
+        ),
+        (
+            "Voyez l’art. IV de la loi et le vol. II du rapport.",
+            ["Voyez l’art. IV de la loi et le vol. II du rapport."],
+        ),
+        ("Lisez l’art. Ier de la Constitution.", ["Lisez l’art. Ier de la Constitution."]),
     ],
 )
 def test_art_and_vol_are_abbreviations_only_before_a_number(text: str, expected: list[str]) -> None:
