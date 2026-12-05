@@ -204,6 +204,19 @@ Tests: fixtures of 2 trimmed sittings with expected statements per person; no in
 - **Tâches** : segmenteur de phrases FR (spaCy `fr_core_news_sm` ou pysbd ⚠️ à comparer sur les 50 cas) ; regroupement en passages de 60 à 180 mots, sans couper les phrases ; chaînage précédent/suivant ; dénormalisation de `person_id` et `spoken_at` ; chaque passage reprend le `start_ms` de sa prise de parole (la correspondance caractère → milliseconde au mot près attend les horodatages au mot de l'audio, S05, reporté) ; endpoint `GET /v1/statements/{id}` avec le contexte (prises de parole voisines de la même source).
 - **Critères d'acceptation** : couverture de 100 % du texte de chaque `Statement` (propriété : la concaténation des passages redonne le texte) ; aucun passage de plus de 250 mots.
 - **Tests** : propriétés (hypothesis) sur des textes générés ; extraits du jeu de départ.
+- **Fait (5 décembre 2026)** :
+  - **Didascalies d'abord** : sur l'archive réelle, 7 460 didascalies réparties autour de l'italique restaient dans les prises de parole, tous orateurs confondus ; il n'en reste plus aucune (versions 2 et 3 de l'adaptateur, `docs/11-format-entree.md` §11.10).
+  - **Phrases** : règles maison (ADR-0012), 50/50 sur les cas difficiles contre 35 à 37/50 pour spaCy et pysbd (`scripts/compare_sentence_splitters.py`). La comparaison avec pysbd sur le jeu de départ a révélé trois oublis, corrigés avec un test.
+  - **Passages** de 60 à 180 mots, chaînés, versionnés : `passage.segmenter_version`, migrations 0010 et 0011 (droit `DELETE` du rôle `paroles_app` sur `passage`).
+  - L'import découpe ce qu'il écrit ; `paroles segment` découpe le reste.
+  - `GET /v1/statements/{id}` donne le contexte : 2 passages avant et après, ordonnés par `start_ms`.
+  - **Critères vérifiés** :
+    - par les propriétés hypothesis (couverture, tranches exactes, 250 mots au plus) et par un test `slow` sur le jeu de départ ;
+    - sur la base de développement mise à jour : 1 948 prises de parole et 4 479 passages, toutes couvertes, tranches exactes, chaînage correct, 236 mots au plus (moyenne 146, médiane 162). Les 256 passages de moins de 60 mots sont les 256 prises de parole de moins de 60 mots.
+  - **Restent** :
+    - 26 prises de parole sans `start_ms` n'ont pas de contexte ;
+    - le contexte ne montre que les orateurs du registre ;
+    - supprimer des passages entrera en conflit avec les clés étrangères de `stance_judgment` et `passage_topic` (S10, S14).
 - **Durée** : 6 h.
 
 **Prompt Claude Code :**
@@ -713,7 +726,7 @@ Goal: bridging-based validation of contributions.
 
 ## Suivi
 
-- [x] S00 · [x] S01 · [x] S02 · [x] S03 · [x] S04 · [ ] S06
+- [x] S00 · [x] S01 · [x] S02 · [x] S03 · [x] S04 · [x] S06
 - [ ] S07 · [ ] S08 · [ ] S09 · [ ] S10 · [ ] S11
 - [ ] S12 · [ ] S13 · [ ] S14
 - [ ] S15 · [ ] S16 · [ ] S17 · [ ] S18 → **Démo MVP**

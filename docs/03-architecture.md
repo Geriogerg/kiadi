@@ -156,9 +156,13 @@ sequenceDiagram
 
 ### 3.3.3 Segmentation
 
-- Unité de recherche = **`Passage`** : 2 à 5 phrases (~60 à 180 mots), découpé sur des frontières de phrases (segmenteur spaCy FR ou `pysbd` ⚠️), **sans chevauchement de texte** : on reconstitue le contexte via `prev_passage_id` / `next_passage_id`, et non par duplication.
-- Le **contexte affiché** = N passages avant et après dans la même prise de parole, plus les prises de parole voisines de la même source (pour l'Assemblée nationale, les interventions qui précèdent et suivent dans la séance) ; pour un entretien (après le MVP), le dernier tour de l'interlocuteur (la question posée).
-- Chaque passage garde ses **positions de caractères** dans la prise de parole. Pour l'Assemblée nationale, il reprend le `start_ms` de sa prise de parole (horodatage de la vidéo de la séance) ; la correspondance au mot près entre caractères et millisecondes attend l'audio (S05, après le MVP). L'horodatage du lien source se calcule de là (`?t=1234`).
+- Unité de recherche = **`Passage`** : des phrases consécutives d'une même prise de parole, de 60 à 180 mots, jamais plus de 250, **sans chevauchement de texte**. Le contexte se reconstitue avec `prev_passage_id` et `next_passage_id`, et non par duplication.
+- **Phrases** : règles maison de la bibliothèque standard (`domain/sentences.py`, ADR-0012). Elles sont choisies contre spaCy et pysbd sur les 50 cas de `backend/tests/fixtures/sentences/sentences_fr.txt` et sur le jeu de départ (`scripts/compare_sentence_splitters.py`). Une fin de ligne termine toujours la phrase. Sinon, `.`, `!`, `?` ou `…` terminent la phrase si le mot suivant commence par une majuscule ou un chiffre. Exceptions : les abréviations (`M.`, `MM.`, `art.`, `p.`…), les initiales (une majuscule isolée) et une phrase entre parenthèses, qui reste avec la précédente.
+- **Passages** (`domain/segmentation.py`) : les phrases sont regroupées tant que le passage reste sous 180 mots. Une fin de prise de parole de moins de 60 mots rejoint le passage précédent. Une phrase de plus de 180 mots est coupée à une marque de proposition (`;`, `:`, sinon `,` ou un tiret). Un passage est une **tranche exacte** du texte (`char_start`, `char_end`) : leur concaténation redonne le texte, aux espaces près entre deux passages. Une prise de parole plus courte que 60 mots donne un seul passage plus court.
+- **Versions** : `SEGMENTER_VERSION` (aujourd'hui `"1"`) est enregistré sur chaque passage (`passage.segmenter_version`) et monte à chaque changement de règles qui modifie des coupures.
+- **Quand** : l'import (`paroles import`) découpe chaque prise de parole qu'il crée ou révise. `paroles segment` découpe ensuite celles qui n'ont pas de passages de la version courante : prises de parole importées avant S06, ou passages coupés par des règles plus anciennes. La commande s'exécute à la main, par lots ; relancée, elle reprend où elle en était. Il n'y a pas de file de tâches. Remplacer les passages d'une prise de parole les supprime puis les recrée dans la même transaction, sauf si la coupe est identique.
+- Le **contexte affiché** (`GET /v1/statements/{id}`) comprend 2 passages avant et 2 après, pris dans les prises de parole voisines de la même source. Pour l'Assemblée nationale, ce sont les interventions qui précèdent et suivent dans la séance. Seules comptent les prises de parole recherchables (`is_searchable`) de personnes actives, dans l'ordre de l'enregistrement : `start_ms`, puis l'identifiant. Une prise de parole sans `start_ms` (26 dans le jeu de départ, adaptateur v3) n'a pas de contexte. Les orateurs absents du registre ne sont pas importés : ils n'apparaissent pas dans le contexte. Pour un entretien (après le MVP), le contexte sera le dernier tour de l'interlocuteur (la question posée).
+- Chaque passage garde ses **positions de caractères** dans la prise de parole. Pour l'Assemblée nationale, il reprend le `start_ms` et le `end_ms` de sa prise de parole (horodatage de la vidéo de la séance). La correspondance au mot près entre caractères et millisecondes attend l'audio (S05, après le MVP). L'horodatage du lien source se calcule de là (`?t=1234`).
 
 ### 3.3.4 Indexation
 
@@ -339,8 +343,11 @@ context_turn (                            -- tours d'autres locuteurs (questions
 )
 passage (
   id uuid PK, statement_id FK, ordinal int,
-  text text NOT NULL, char_start int, char_end int, start_ms int, end_ms int,
+  text text NOT NULL, char_start int, char_end int,  -- tranche exacte de statement.text (S06)
+  start_ms int, end_ms int,               -- copies de la prise de parole, tenues à jour par son dépôt
   prev_passage_id uuid, next_passage_id uuid,
+  segmenter_version text NOT NULL,        -- règles qui ont coupé ce passage (migration 0010, ADR-0012) ;
+                                          -- '0' pour les passages antérieurs ; paroles segment refait les anciens
   tsv tsvector,                           -- GIN ; colonne générée : configuration `paroles_fr` si language = 'fr'
                                           -- ou 'fr-…', `simple` sinon (en attendant les autres langues)
   embedding halfvec(1024),                -- HNSW
@@ -495,7 +502,7 @@ pipeline_step (id uuid PK, entity_type text, entity_id uuid, step text, status t
 | `POST /v1/claims/search` | `{person_id, hypothesis, filters{from,to,source_kinds,topics}}` → `202 {query_id}` | MVP |
 | `GET /v1/claims/{query_id}/stream` | SSE : `passage_classified`, `progress`, `conclusion`, `summary`, `done` | MVP |
 | `GET /v1/claims/{query_id}` | Résultat complet mis en cache (pour un partage par lien opaque) | MVP |
-| `GET /v1/statements/{id}` | Prise de parole + contexte + source + archives + niveau de vérification | MVP |
+| `GET /v1/statements/{id}` | Prise de parole, ses passages, personne, source et éditeur, archives publiques (copie Wayback seulement), contributeur, niveau de vérification, contexte (2 passages avant et après, §3.3.3). Une prise de parole masquée, ou d'une personne inactive, renvoie 404 ; une non vérifiable s'affiche avec son étiquette (ADR-0009) | MVP (fait, S06) |
 | `GET /v1/statements/{id}/revisions` | Historique des versions | MVP |
 | `GET /v1/sources/{id}` | Métadonnées de la source, archives, prises de parole liées | MVP |
 | `POST /v1/stance-feedback` | Signaler un classement erroné | MVP |

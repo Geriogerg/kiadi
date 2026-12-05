@@ -23,7 +23,7 @@ Preuves :
 | spaCy `sentencizer` (règles) | 37/50 | 0,828 | 0,923 | ≈ 125 000 |
 | pysbd 0.3.4 (`fr`) | 37/50 | 0,855 | 0,904 | ≈ 70 000 |
 
-- **Biais du jeu de 50 cas** : les règles maison ont été écrites après lecture de ces cas. Leur score de 50/50 n'est donc pas une mesure sur des données inédites. Pour le corriger, le même script compare les règles maison et pysbd sur les données réelles : les 1 948 déclarations du jeu de départ (17ᵉ législature, adaptateur v2), soit 18 910 fins de phrase trouvées par les règles maison.
+- **Biais du jeu de 50 cas** : les règles maison ont été écrites après lecture de ces cas. Leur score de 50/50 n'est donc pas une mesure sur des données inédites. Pour le corriger, le même script compare les règles maison et pysbd sur les données réelles : les 1 948 déclarations du jeu de départ (17ᵉ législature, adaptateur v3 ; mêmes chiffres avec la v2), soit 18 910 fins de phrase trouvées par les règles maison.
   - **241 fins trouvées seulement par les règles maison.** Sur un échantillon systématique de 25 (une sur dix), les 25 sont de vraies fins de phrase : après des points de suspension, après un guillemet fermant, ou à l'intérieur d'une citation.
   - **79 fins trouvées seulement par pysbd**, toutes lues une à une. 76 sont des erreurs de pysbd :
     - 50 coupures dans une incise entre tirets ;
@@ -85,7 +85,7 @@ Le regroupement en passages (`paroles.domain.segmentation`) suit la feuille de r
 
 Toute modification des règles qui change des coupures fait monter `SEGMENTER_VERSION` (aujourd'hui `"1"`) ; `paroles segment` redécoupe alors les passages des versions antérieures.
 
-Sur le jeu de départ (adaptateur v2), le résultat est de 4 479 passages : 146 mots en moyenne, médiane 162, maximum 236. Les 256 passages de moins de 60 mots correspondent exactement aux 256 déclarations de moins de 60 mots, puisqu'un passage ne déborde jamais d'une déclaration.
+Sur le jeu de départ (adaptateur v3), le résultat est de 4 479 passages : 146 mots en moyenne, médiane 162, maximum 236. Les 256 passages de moins de 60 mots correspondent exactement aux 256 déclarations de moins de 60 mots, puisqu'un passage ne déborde jamais d'une déclaration.
 
 ## Conséquences
 - Positives :

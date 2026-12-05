@@ -41,11 +41,27 @@ cd backend
 uv run paroles adapt an --zip ../data/raw/an/17/syseron.xml.zip --out ../data/seed/an-17.jsonl
 uv run paroles import ../data/seed/an-17.jsonl --as bot:an --dry-run
 uv run paroles import ../data/seed/an-17.jsonl --as bot:an
+uv run paroles segment
 ```
 
 Le 3 décembre 2026, cela donnait 681 séances et 1 936 prises de parole pour 17 personnes. La législature continue :
-une archive plus récente en donne un peu plus. Le test `slow` sur l'archive réelle est sauté tant que le fichier est
-absent. Détails de l'adaptateur : `docs/11-format-entree.md` §11.10.
+une archive plus récente en donne un peu plus. Les tests `slow` sur l'archive réelle et sur le jeu de départ sont
+sautés tant que les fichiers sont absents. Détails de l'adaptateur : `docs/11-format-entree.md` §11.10.
+
+L'import découpe en passages les prises de parole qu'il crée ou révise (S06, §3.3.3 de `docs/03-architecture.md`).
+`paroles segment` découpe les autres : celles importées avant S06, ou celles dont les passages ont été coupés par des
+règles plus anciennes (`SEGMENTER_VERSION`, ADR-0012). Relancé, il ne fait rien.
+
+**Mise à jour d'une base antérieure à S06** : `make migrate` (migrations 0010 et 0011). Relancer ensuite les commandes
+`paroles adapt an`, `paroles import` et `paroles segment` ci-dessus : les versions 2 et 3 de l'adaptateur retirent
+des didascalies que la v1 laissait. Le 5 décembre 2026, sur la base de développement :
+- l'import d'un jeu v2 sur une base v1 a révisé 546 prises de parole (537 pour leur texte, 9 pour leur horodatage) et
+  en a laissé 1 402 inchangées ;
+- `paroles segment` a découpé ces 1 402 prises de parole en 2 570 passages ;
+- l'import du jeu v3 a ensuite révisé 38 prises de parole (espaces seulement) ;
+- au total : 4 479 passages, 236 mots au plus.
+
+Depuis un jeu v1, l'écart avec la v3 porte sur 540 prises de parole.
 
 ## Deux rôles de base de données
 
