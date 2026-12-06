@@ -8,10 +8,13 @@ scales: an item gets ``1 / (k + rank)`` from each ranking that holds it (ranks s
 
 import math
 from collections.abc import Hashable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 
+from paroles.domain.entities import Passage
+from paroles.domain.enums import SourceKind
 from paroles.domain.errors import InvariantViolationError
+from paroles.domain.ids import TopicId
 
 RRF_K = 60
 
@@ -64,10 +67,18 @@ def _order(hit: Fused[Hashable]) -> tuple[float, int, int]:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class SearchFilters:
-    """What a search is narrowed to, on top of its person. Dates are inclusive."""
+    """What a search is narrowed to, on top of its person. Dates are inclusive.
 
+    ``include_unverifiable`` opts in to public content whose source could not be checked
+    (ADR-0009); the default search leaves it out. An empty set of source kinds or topics means
+    any kind or topic; several mean any of them.
+    """
+
+    include_unverifiable: bool = False
     spoken_from: date | None = None
     spoken_to: date | None = None
+    source_kinds: frozenset[SourceKind] = field(default_factory=frozenset)
+    topic_ids: frozenset[TopicId] = field(default_factory=frozenset)
 
     def __post_init__(self) -> None:
         if (
@@ -76,3 +87,13 @@ class SearchFilters:
             and self.spoken_to < self.spoken_from
         ):
             raise InvariantViolationError("spoken_to must not be before spoken_from")
+
+
+@dataclass(frozen=True, slots=True)
+class SearchHit:
+    """A passage found by a search: its fused score and its rank in each search (None if absent)."""
+
+    passage: Passage
+    score: float
+    lexical_rank: int | None
+    semantic_rank: int | None

@@ -58,6 +58,7 @@ from paroles.domain.errors import (
 )
 from paroles.domain.ids import (
     ContributionId,
+    PassageId,
     PersonId,
     PublisherId,
     SourceId,
@@ -394,6 +395,14 @@ class SqlPassageRepository:
             .order_by(PassageRow.ordinal)
         )
         return [mappers.passage_to_domain(row) for row in rows]
+
+    async def get_many(self, passage_ids: Sequence[PassageId]) -> Mapping[PassageId, Passage]:
+        if not passage_ids:
+            return {}
+        rows = await self._session.scalars(
+            select(PassageRow).where(PassageRow.id.in_(list(passage_ids)))
+        )
+        return {PassageId(row.id): mappers.passage_to_domain(row) for row in rows}
 
     async def replace_for_statement(
         self, statement_id: StatementId, passages: Sequence[Passage]

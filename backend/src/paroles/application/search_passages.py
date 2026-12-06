@@ -1,0 +1,69 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Hybrid search of the passages of one person (roadmap S07).
+
+The full-text index and the vector index each rank up to ``candidates`` passages; reciprocal
+rank fusion merges the two rankings, and the best ``limit`` passages are returned. Both indexes
+filter the same way (person, visibility, filters), so fusion never brings back a passage that
+one of them would have left out.
+"""
+
+import asyncio
+from collections.abc import Callable, Sequence
+
+from paroles.domain.errors import ConfigurationError
+from paroles.domain.ids import PersonId
+from paroles.domain.search import SearchFilters, SearchHit, reciprocal_rank_fusion
+from paroles.ports.repositories import UnitOfWork
+from paroles.ports.search import Embedder
+
+CANDIDATES = 100
+
+
+class SearchPassages:
+    def __init__(
+        self,
+        uow_factory: Callable[[], UnitOfWork],
+        embedder: Embedder,
+        *,
+        candidates: int = CANDIDATES,
+    ) -> None:
+        self._uow_factory = uow_factory
+        self._embedder = embedder
+        self._candidates = candidates
+
+    async def run(
+        self, person_id: PersonId, query: str, filters: SearchFilters, *, limit: int
+    ) -> Sequence[SearchHit]:
+        """The ``limit`` passages of the person that best match ``query``, best first.
+
+        Raises:
+            ConfigurationError: If the vector index is empty, or holds the vectors of another
+                model than the embedder's: a query vector is only comparable to its own model's.
+        """
+        model_id = self._embedder.model_id
+        # Outside any transaction: the model may take a moment, and loads on first use.
+        vector = await asyncio.to_thread(self._embedder.embed_query, query)
+        async with self._uow_factory() as uow:
+            current = await uow.vector_index.model()
+            if current is None:
+                raise ConfigurationError("the vector index is empty: run `paroles index embed`")
+            if current != model_id:
+                raise ConfigurationError(
+                    f"the vector index holds vectors of {current}, but queries are embedded with "
+                    f"{model_id}: set PAROLES_EMBEDDER to the model of the index, or rebuild it "
+                    "with `paroles index embed --replace`"
+                )
+            lexical = await uow.lexical_index.search(
+                person_id, query, filters, limit=self._candidates
+            )
+            semantic = await uow.vector_index.search(
+                person_id, model_id, vector, filters, limit=self._candidates
+            )
+            fused = reciprocal_rank_fusion([lexical, semantic])[:limit]
+            passages = await uow.passages.get_many([hit.item for hit in fused])
+        # A passage replaced since the search (its statement was revised) is no longer there.
+        return [
+            SearchHit(passages[hit.item], hit.score, hit.ranks[0], hit.ranks[1])
+            for hit in fused
+            if hit.item in passages
+        ]

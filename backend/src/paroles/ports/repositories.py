@@ -27,6 +27,7 @@ from paroles.domain.enums import SourceKind
 from paroles.domain.errors import ChangeContextError
 from paroles.domain.ids import (
     ContributionId,
+    PassageId,
     PersonId,
     PublisherId,
     SourceId,
@@ -138,6 +139,10 @@ class PassageRepository(Protocol):
 
     async def list_for_statement(self, statement_id: StatementId) -> Sequence[Passage]:
         """Internal read: the passages of a statement in order, whatever their visibility."""
+        ...
+
+    async def get_many(self, passage_ids: Sequence[PassageId]) -> Mapping[PassageId, Passage]:
+        """Internal read: the passages of these IDs that exist, whatever their visibility."""
         ...
 
     async def replace_for_statement(

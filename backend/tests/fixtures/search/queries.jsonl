@@ -1,0 +1,18 @@
+{"query": "Il faut repousser l'âge de départ à la retraite", "person": "A", "expected": ["t-a-retraite"], "kind": "lexical"}
+{"query": "Les centrales nucléaires sont indispensables pour notre énergie", "person": "A", "expected": ["t-a-nucleaire"], "kind": "lexical"}
+{"query": "Les loyers sont trop chers, il faut plus de logements sociaux", "person": "A", "expected": ["t-a-logement"], "kind": "lexical"}
+{"query": "Il faut moins d'élèves par classe à l'école", "person": "A", "expected": ["t-a-ecole"], "kind": "lexical"}
+{"query": "Il faut sauver les petites lignes de train", "person": "A", "expected": ["t-a-ferroviaire"], "kind": "lexical"}
+{"query": "Le chômage des jeunes recule grâce à l'apprentissage", "person": "A", "expected": ["t-a-apprentissage"], "kind": "lexical"}
+{"query": "Les quotas de pêche menacent les petits pêcheurs côtiers", "person": "B", "expected": ["t-b-peche"], "kind": "lexical"}
+{"query": "Les frais bancaires pèsent trop sur les clients modestes", "person": "B", "expected": ["t-b-banque"], "kind": "lexical"}
+{"query": "Le budget de la défense doit financer nos armées", "person": "B", "expected": ["t-b-defense"], "kind": "lexical"}
+{"query": "L'eau potable des nappes phréatiques est en danger", "person": "B", "expected": ["t-b-eau"], "kind": "lexical"}
+{"query": "Les Français de l'étranger doivent pouvoir voter par internet", "person": "B", "expected": ["t-b-vote-etranger"], "kind": "lexical"}
+{"query": "La recherche publique manque de moyens dans les universités", "person": "B", "expected": ["t-b-recherche"], "kind": "lexical"}
+{"query": "Les gens devraient travailler plus longtemps avant de cesser leur activité", "person": "A", "expected": ["t-a-retraite"], "kind": "paraphrase"}
+{"query": "Les rémunérations les plus basses doivent progresser nettement", "person": "A", "expected": ["t-a-smic"], "kind": "paraphrase"}
+{"query": "Les gaz d'échappement rendent malades les citadins", "person": "A", "expected": ["t-a-air"], "kind": "paraphrase"}
+{"query": "On enferme beaucoup trop de condamnés dans des cellules exiguës", "person": "B", "expected": ["t-b-prisons"], "kind": "paraphrase"}
+{"query": "Les citoyens en fauteuil roulant doivent pouvoir franchir chaque porte", "person": "B", "expected": ["t-b-handicap"], "kind": "paraphrase"}
+{"query": "Les parlers de nos terroirs doivent être transmis aux enfants", "person": "B", "expected": ["t-b-langues"], "kind": "paraphrase"}

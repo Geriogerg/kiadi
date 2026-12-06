@@ -4,10 +4,13 @@
 Synthetic text, fictional persons (``tests/fixtures/search/README.md``), as the application role.
 """
 
+import json
 import math
 import random
 import struct
-from datetime import UTC, datetime
+from dataclasses import replace
+from datetime import UTC, date, datetime
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -16,20 +19,25 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from paroles.adapters.db.search import SqlVectorIndex, vector_query
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
+from paroles.application.embed_passages import EmbedPassages
+from paroles.application.search_passages import SearchPassages
 from paroles.domain.entities import AppUser, Contribution, Person, Source, Statement
 from paroles.domain.enums import (
     ContributionKind,
     ContributionStatus,
     DataLayer,
+    DatePrecision,
     OriginKind,
     PersonKind,
+    PersonStatus,
     SourceKind,
     UserKind,
     VerificationLevel,
     Visibility,
 )
-from paroles.domain.ids import PassageId, PersonId, StatementId, uuid7
-from paroles.domain.search import SearchFilters
+from paroles.domain.errors import ConfigurationError
+from paroles.domain.ids import PassageId, PersonId, StatementId, TopicId, uuid7
+from paroles.domain.search import SearchFilters, SearchHit
 from paroles.domain.segmentation import segment_statement
 from paroles.ports.repositories import ChangeContext
 
@@ -115,7 +123,7 @@ class Corpus:
             self.passage_ids[passage.text] = passage.id
         return statement
 
-    async def say_many(self, person: Person, texts: list[str]) -> None:
+    async def say_many(self, person: Person, texts: list[str]) -> list[Statement]:
         """Store many short statements of ``person`` from one source, in one transaction."""
         source = Source(
             id=uuid7(),
@@ -133,6 +141,7 @@ class Corpus:
             created_at=NOW,
             status=ContributionStatus.PUBLISHED,
         )
+        statements = []
         async with self.uow:
             await self.uow.sources.add(source, self.context)
             await self.uow.contributions.add(contribution)
@@ -154,7 +163,9 @@ class Corpus:
                 passages = segment_statement(statement)
                 await self.uow.passages.replace_for_statement(statement.id, passages)
                 self.passage_ids |= {passage.text: passage.id for passage in passages}
+                statements.append(statement)
             await self.uow.commit()
+        return statements
 
     def texts(self, ids: Any) -> list[str]:
         by_id = {passage_id: text for text, passage_id in self.passage_ids.items()}
@@ -304,3 +315,275 @@ async def test_vector_search_keeps_scanning_the_index_until_it_has_enough_passag
 
     assert "ix_passage_embedding" in plan
     assert corpus.texts(found) == expected
+
+
+FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "search"
+
+
+def fixture_lines(name: str) -> list[dict[str, Any]]:
+    lines = (FIXTURES / name).read_text(encoding="utf-8").splitlines()
+    return [json.loads(line) for line in lines]
+
+
+class Hybrid:
+    """Embeds the stored passages with the fake embedder, then runs the hybrid search."""
+
+    def __init__(
+        self, corpus: Corpus, embedder: Any, session_factory: async_sessionmaker[AsyncSession]
+    ) -> None:
+        self.corpus = corpus
+        self.embedder = embedder
+        self.uow_factory = lambda: SqlUnitOfWork(session_factory)
+
+    async def embed(self) -> None:
+        await EmbedPassages(self.uow_factory, self.embedder).run()
+
+    async def search(
+        self, person: Person, query: str, *, limit: int = 5, embedder: Any = None, **filters: Any
+    ) -> list[SearchHit]:
+        search = SearchPassages(self.uow_factory, embedder or self.embedder)
+        return list(await search.run(person.id, query, SearchFilters(**filters), limit=limit))
+
+    async def texts(self, person: Person, query: str, **options: Any) -> list[str]:
+        return [hit.passage.text for hit in await self.search(person, query, **options)]
+
+
+@pytest.fixture
+def hybrid(
+    corpus: Corpus, hashing_embedder: Any, session_factory: async_sessionmaker[AsyncSession]
+) -> Hybrid:
+    return Hybrid(corpus, hashing_embedder(), session_factory)
+
+
+class IndexedCorpus:
+    """The corpus of ``tests/fixtures/search``: two fictional persons, embedded by the fake."""
+
+    def __init__(self, hybrid: Hybrid) -> None:
+        self.hybrid = hybrid
+        self.persons: dict[str, Person] = {}
+        self.keys: dict[StatementId, str] = {}
+
+    async def load(self) -> "IndexedCorpus":
+        rows = fixture_lines("corpus.jsonl")
+        for name in sorted({row["person"] for row in rows}):
+            person = await self.hybrid.corpus.person(f"Personne {name}")
+            mine = [row for row in rows if row["person"] == name]
+            statements = await self.hybrid.corpus.say_many(person, [row["text"] for row in mine])
+            self.persons[name] = person
+            self.keys |= {s.id: row["key"] for s, row in zip(statements, mine, strict=True)}
+        await self.hybrid.embed()
+        return self
+
+    async def search(self, person: str, query: str, **options: Any) -> list[SearchHit]:
+        return await self.hybrid.search(self.persons[person], query, **options)
+
+    def key(self, hit: SearchHit) -> str:
+        return self.keys[hit.passage.statement_id]
+
+
+@pytest.fixture
+async def indexed(hybrid: Hybrid) -> IndexedCorpus:
+    return await IndexedCorpus(hybrid).load()
+
+
+# T33
+async def test_hybrid_search_puts_the_expected_passages_in_the_top_5(
+    indexed: IndexedCorpus,
+) -> None:
+    queries = [q for q in fixture_lines("queries.jsonl") if q["kind"] == "lexical"]
+    assert len(queries) >= 12
+
+    for q in queries:
+        found = [indexed.key(hit) for hit in await indexed.search(q["person"], q["query"])]
+        assert len(found) == 5
+        assert set(q["expected"]) <= set(found), (q["query"], found)
+
+
+# T34
+async def test_hybrid_hits_carry_their_score_and_both_ranks(indexed: IndexedCorpus) -> None:
+    hits = await indexed.search("A", "Il faut repousser l'âge de départ à la retraite", limit=100)
+
+    assert indexed.key(hits[0]) == "t-a-retraite"
+    assert (hits[0].lexical_rank, hits[0].semantic_rank) == (1, 1)
+    for hit in hits:
+        ranks = [rank for rank in (hit.lexical_rank, hit.semantic_rank) if rank is not None]
+        assert hit.score == pytest.approx(sum(1 / (60 + rank) for rank in ranks))
+    # The vector search ranks every passage of the person; the full-text search only those
+    # sharing a word with the query.
+    assert len(hits) == 100
+    assert any(hit.lexical_rank is None for hit in hits)
+    assert all(hit.semantic_rank is not None for hit in hits)
+    assert [hit.score for hit in hits] == sorted((hit.score for hit in hits), reverse=True)
+
+
+# T35
+async def test_search_only_returns_passages_of_the_person(indexed: IndexedCorpus) -> None:
+    for person in ("A", "B"):
+        hits = await indexed.search(
+            person, "Il faut repousser l'âge de départ à la retraite", limit=200
+        )
+
+        assert len(hits) == 100
+        assert {hit.passage.person_id for hit in hits} == {indexed.persons[person].id}
+
+
+# T36
+async def test_an_unverifiable_passage_is_found_only_with_the_option(
+    corpus: Corpus, hybrid: Hybrid
+) -> None:
+    person = await corpus.person()
+    await corpus.say(person, RETIREMENT_AGE)
+    await corpus.say(person, PENSIONS, verification_level=VerificationLevel.UNVERIFIABLE)
+    await hybrid.embed()
+    query = "La retraite des retraités"
+
+    assert await hybrid.texts(person, query) == [RETIREMENT_AGE]
+    hits = await hybrid.search(person, query, include_unverifiable=True)
+    assert {hit.passage.text for hit in hits} == {RETIREMENT_AGE, PENSIONS}
+    # Found by both searches, not by one of them only.
+    assert all(None not in (hit.lexical_rank, hit.semantic_rank) for hit in hits)
+
+
+# T37
+async def test_hidden_passages_and_inactive_persons_are_never_found(
+    corpus: Corpus, hybrid: Hybrid
+) -> None:
+    person = await corpus.person()
+    await corpus.say(person, RETIREMENT_AGE)
+    hidden = await corpus.say(person, PENSIONS)
+    await hybrid.embed()  # both are public then: both get a vector, which stays once hidden
+    async with corpus.uow as uow:
+        stored = await uow.statements.get(hidden.id)
+        assert stored is not None
+        await uow.statements.update(
+            replace(stored, visibility=Visibility.HIDDEN_MODERATED), corpus.context
+        )
+        await uow.commit()
+    query = "La retraite des retraités"
+
+    for option in (False, True):
+        assert await hybrid.texts(person, query, include_unverifiable=option) == [RETIREMENT_AGE]
+
+    async with corpus.uow as uow:
+        stored_person = await uow.persons.get(person.id)
+        assert stored_person is not None
+        await uow.persons.update(
+            replace(stored_person, status=PersonStatus.REJECTED), corpus.context
+        )
+        await uow.commit()
+
+    for option in (False, True):
+        assert await hybrid.texts(person, query, include_unverifiable=option) == []
+
+
+# T38
+async def test_search_filters_by_date_range(corpus: Corpus, hybrid: Hybrid) -> None:
+    person = await corpus.person()
+    spoken = {
+        "La retraite, premier mars.": datetime(2024, 3, 1, 0, 0, tzinfo=UTC),
+        "La retraite, fin mars.": datetime(2024, 3, 31, 23, 30, tzinfo=UTC),
+        "La retraite, premier avril.": datetime(2024, 4, 1, 0, 0, tzinfo=UTC),
+        "La retraite, fin février.": datetime(2024, 2, 29, 23, 59, tzinfo=UTC),
+    }
+    for speech, at in spoken.items():
+        await corpus.say(person, speech, spoken_at=at, spoken_at_precision=DatePrecision.DAY)
+    await corpus.say(person, "La retraite, jour inconnu.")
+    await hybrid.embed()
+
+    async def found(**dates: date) -> set[str]:
+        return set(await hybrid.texts(person, "retraite", limit=10, **dates))
+
+    march = {"La retraite, premier mars.", "La retraite, fin mars."}
+    assert await found(spoken_from=date(2024, 3, 1), spoken_to=date(2024, 3, 31)) == march
+    assert await found(spoken_from=date(2024, 3, 31)) == {
+        "La retraite, fin mars.",
+        "La retraite, premier avril.",
+    }
+    assert await found(spoken_to=date(2024, 3, 1)) == {
+        "La retraite, premier mars.",
+        "La retraite, fin février.",
+    }
+    assert len(await found()) == 5  # without a date filter, the undated passage too
+
+
+# T39
+async def test_search_filters_by_source_kind(corpus: Corpus, hybrid: Hybrid) -> None:
+    person = await corpus.person()
+    await corpus.say(person, RETIREMENT_AGE, source_kind=SourceKind.PARLIAMENT_RECORD)
+    await corpus.say(person, PENSIONS, source_kind=SourceKind.SPEECH_TEXT)
+    await hybrid.embed()
+
+    async def found(*kinds: SourceKind) -> set[str]:
+        texts = await hybrid.texts(person, "retraite retraités", source_kinds=frozenset(kinds))
+        return set(texts)
+
+    assert await found(SourceKind.SPEECH_TEXT) == {PENSIONS}
+    assert await found(SourceKind.PARLIAMENT_RECORD) == {RETIREMENT_AGE}
+    assert await found(SourceKind.AUDIO) == set()
+    both = {RETIREMENT_AGE, PENSIONS}
+    assert await found(SourceKind.SPEECH_TEXT, SourceKind.PARLIAMENT_RECORD) == both
+    assert await found() == both  # no kind given: every kind
+
+
+async def tag(
+    session_factory: async_sessionmaker[AsyncSession], slug: str, passages: list[PassageId]
+) -> TopicId:
+    """A topic and the passages it is assigned to (topics are assigned from S14)."""
+    topic = TopicId(uuid7())
+    async with session_factory() as session:
+        await session.execute(
+            text(
+                "INSERT INTO topic (id, slug, label_fr, taxonomy_version)"
+                " VALUES (:id, :slug, :slug, 'test')"
+            ),
+            {"id": topic, "slug": slug},
+        )
+        for passage_id in passages:
+            await session.execute(
+                text(
+                    "INSERT INTO passage_topic (passage_id, topic_id, score, method_version)"
+                    " VALUES (:passage, :topic, 1.0, 'test')"
+                ),
+                {"passage": passage_id, "topic": topic},
+            )
+        await session.commit()
+    return topic
+
+
+# T40
+async def test_search_filters_by_topic(
+    corpus: Corpus, hybrid: Hybrid, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    person = await corpus.person()
+    for speech in (RETIREMENT_AGE, PENSIONS, MUSEUM):
+        await corpus.say(person, speech)
+    await hybrid.embed()
+    ids = corpus.passage_ids
+    retirement = await tag(session_factory, "retraites", [ids[RETIREMENT_AGE], ids[PENSIONS]])
+    culture = await tag(session_factory, "culture", [ids[MUSEUM]])
+    unused = await tag(session_factory, "peche", [])
+
+    async def found(*topics: TopicId) -> set[str]:
+        return set(await hybrid.texts(person, "retraite musée", topic_ids=frozenset(topics)))
+
+    assert await found(retirement) == {RETIREMENT_AGE, PENSIONS}
+    assert await found(culture) == {MUSEUM}
+    assert await found(unused) == set()
+    assert await found(retirement, culture) == await found() == {RETIREMENT_AGE, PENSIONS, MUSEUM}
+
+
+# T41
+async def test_search_refuses_an_embedder_other_than_the_model_of_the_index(
+    corpus: Corpus, hybrid: Hybrid, hashing_embedder: Any
+) -> None:
+    person = await corpus.person()
+    await corpus.say(person, RETIREMENT_AGE)
+
+    with pytest.raises(ConfigurationError, match="empty: run `paroles index embed`"):
+        await hybrid.search(person, "retraite")
+
+    await hybrid.embed()
+    other = hashing_embedder("test/other@1")
+    with pytest.raises(ConfigurationError, match=r"vectors of test/hashing@1.*with test/other@1"):
+        await hybrid.search(person, "retraite", embedder=other)
+    assert await hybrid.texts(person, "retraite") == [RETIREMENT_AGE]

@@ -14,6 +14,7 @@ that runs is the statement ``EXPLAIN`` shows (``scripts/explain_search.py``).
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
 from sqlalchemy import func, insert, select, text, update
@@ -65,10 +66,43 @@ class SearchQuery:
     settings: Mapping[str, str] = field(default_factory=dict)
 
 
+def _midnight(day: date) -> datetime:
+    return datetime.combine(day, time(), tzinfo=UTC)
+
+
 def _where(person_id: PersonId, filters: SearchFilters) -> tuple[str, dict[str, Any]]:
-    """The conditions both searches share, on the passage ``p``."""
-    clauses = ["p.person_id = :person_id", "p.is_searchable"]
-    return " AND ".join(clauses), {"person_id": person_id}
+    """The conditions both searches share, on the passage ``p``.
+
+    Days are UTC days, as dates are shown (``domain/dates.py``). A passage without a date is
+    left out by any date filter: nothing says it falls in the range.
+    """
+    params: dict[str, Any] = {"person_id": person_id}
+    clauses = [
+        "p.person_id = :person_id",
+        # Public, and verifiable unless asked for (ADR-0009): never hidden or removed content.
+        "p.visibility = 'public'" if filters.include_unverifiable else "p.is_searchable",
+        # Nothing of a person who is not active (proposed or rejected): evaluated once.
+        "EXISTS (SELECT 1 FROM person AS pe WHERE pe.id = :person_id AND pe.status = 'active')",
+    ]
+    if filters.spoken_from is not None:
+        clauses.append("p.spoken_at >= :spoken_from")
+        params["spoken_from"] = _midnight(filters.spoken_from)
+    if filters.spoken_to is not None:
+        clauses.append("p.spoken_at < :spoken_before")
+        params["spoken_before"] = _midnight(filters.spoken_to + timedelta(days=1))
+    if filters.source_kinds:
+        clauses.append(
+            "EXISTS (SELECT 1 FROM statement AS s JOIN source AS so ON so.id = s.source_id"
+            " WHERE s.id = p.statement_id AND so.kind = ANY(:source_kinds))"
+        )
+        params["source_kinds"] = sorted(kind.value for kind in filters.source_kinds)
+    if filters.topic_ids:
+        clauses.append(
+            "EXISTS (SELECT 1 FROM passage_topic AS pt"
+            " WHERE pt.passage_id = p.id AND pt.topic_id = ANY(:topic_ids))"
+        )
+        params["topic_ids"] = sorted(filters.topic_ids)
+    return " AND ".join(clauses), params
 
 
 # `plainto_tsquery` stems the words and joins them with AND: a whole hypothesis would then find
