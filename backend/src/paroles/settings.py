@@ -10,6 +10,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 Environment = Literal["dev", "test", "prod"]
 LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
+EmbedderName = Literal["qwen3-embedding-0.6b", "bge-m3"]
+EmbeddingDevice = Literal["cpu", "mps", "cuda", "auto"]
+_COMMIT = r"^[0-9a-f]{40}$"
 
 
 class Settings(BaseSettings):
@@ -49,6 +52,19 @@ class Settings(BaseSettings):
     import_max_text_chars: int = Field(default=100_000, ge=1)
     import_max_depth: int = Field(default=5, ge=2)
     import_max_file_bytes: int = Field(default=2 * 1024**3, ge=1)
+    # Embedding models (S07, ADR-0013): which one embeds queries, and the exact weights of each,
+    # pinned to a Hugging Face commit (never a branch). A vector names its model and revision.
+    embedder: EmbedderName = "qwen3-embedding-0.6b"
+    qwen3_embedding_revision: str = Field(
+        default="97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3", pattern=_COMMIT
+    )
+    bge_m3_revision: str = Field(
+        default="9a0624b896d81da7492a910ffa53731274b6cf3d", pattern=_COMMIT
+    )
+    # Where embedding models run: queries on the CPU; batches may use "auto" (GPU if any).
+    embedding_device: EmbeddingDevice = "cpu"
+    # Longer texts are cut: passages have at most 250 words, about 400 tokens.
+    embedding_max_tokens: int = Field(default=512, ge=16)
 
 
 @lru_cache(maxsize=1)

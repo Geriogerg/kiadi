@@ -104,3 +104,17 @@ def test_get_settings_is_cached(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PAROLES_DATABASE_URL", DB_URL)
 
     assert get_settings() is get_settings()
+
+
+# T7
+def test_embedder_revisions_are_pinned_commit_hashes(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PAROLES_DATABASE_URL", DB_URL)
+
+    settings = Settings(_env_file=None)
+
+    assert settings.qwen3_embedding_revision == "97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3"
+    # Bot-converted safetensors of BAAI's main branch (refs/pr/130), see ADR-0013.
+    assert settings.bge_m3_revision == "9a0624b896d81da7492a910ffa53731274b6cf3d"
+    for field in ("qwen3_embedding_revision", "bge_m3_revision"):
+        with pytest.raises(ValidationError, match=field):
+            Settings(_env_file=None, **{field: "main"})
