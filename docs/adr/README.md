@@ -13,4 +13,4 @@
 | 0009 | [Deux couches de données (collectées et communautaires) et politique de publication](0009-deux-couches-de-donnees.md) | accepted | 2026-11-26 |
 | 0010 | [Résultat avec synthèse et conclusion chiffrée ; neutralité reportée ; TDD](0010-resultat-avec-synthese-et-conclusion.md) | accepted | 2026-12-02 |
 | 0011 | [Format d'entrée unique des données, jeu de départ Assemblée nationale, import réservé au mainteneur](0011-format-entree-unique-jeu-assemblee.md) | accepted | 2026-12-02 |
-| 0012 | [Segmentation en phrases par règles maison plutôt que spaCy ou pysbd (S06)](0012-segmentation-en-phrases-par-regles-maison.md) | proposed | 2026-12-05 |
+| 0012 | [Segmentation en phrases par règles maison plutôt que spaCy ou pysbd (S06)](0012-segmentation-en-phrases-par-regles-maison.md) | accepted | 2026-12-05 |

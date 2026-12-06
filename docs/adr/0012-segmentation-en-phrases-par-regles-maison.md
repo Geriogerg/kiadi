@@ -1,6 +1,6 @@
 # 0012. Segmentation en phrases par règles maison plutôt que spaCy ou pysbd (S06)
 
-- Statut : proposed
+- Statut : accepted
 - Date : 2026-12-05
 - Décideur(s) : mainteneur
 
