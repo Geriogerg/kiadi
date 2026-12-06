@@ -34,7 +34,7 @@ from paroles.domain.ids import (
     StatementId,
     UserId,
 )
-from paroles.ports.search import VectorIndex
+from paroles.ports.search import LexicalIndex, VectorIndex
 
 
 @dataclass(frozen=True, slots=True)
@@ -241,6 +241,7 @@ class UnitOfWork(Protocol):
     checks: VerificationCheckRepository
     users: UserRepository
     audit: AuditLog
+    lexical_index: LexicalIndex
     vector_index: VectorIndex
 
     async def __aenter__(self) -> Self: ...

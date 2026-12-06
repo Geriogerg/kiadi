@@ -4,7 +4,8 @@
 from collections.abc import Mapping, Sequence
 from typing import Protocol
 
-from paroles.domain.ids import PassageId
+from paroles.domain.ids import PassageId, PersonId
+from paroles.domain.search import SearchFilters
 
 Vector = Sequence[float]
 
@@ -37,6 +38,16 @@ class Embedder(Protocol):
         ...
 
 
+class LexicalIndex(Protocol):
+    """Full-text search of passages."""
+
+    async def search(
+        self, person_id: PersonId, query: str, filters: SearchFilters, *, limit: int
+    ) -> Sequence[PassageId]:
+        """Passages of the person sharing words with the query, best first."""
+        ...
+
+
 class VectorIndex(Protocol):
     """The vectors of passages; they all come from one model, the model of the index."""
 
@@ -55,6 +66,22 @@ class VectorIndex(Protocol):
         self, *, after: PassageId | None, limit: int
     ) -> Sequence[tuple[PassageId, str]]:
         """Public passages without a vector, by ID: (ID, text)."""
+        ...
+
+    async def search(
+        self,
+        person_id: PersonId,
+        model_id: str,
+        vector: Vector,
+        filters: SearchFilters,
+        *,
+        limit: int,
+    ) -> Sequence[PassageId]:
+        """Passages of the person nearest to ``vector`` (cosine), nearest first.
+
+        Only vectors of ``model_id`` are compared: a query embedded by another model finds
+        nothing rather than meaningless neighbours.
+        """
         ...
 
     async def store(self, model_id: str, vectors: Mapping[PassageId, Vector]) -> int:

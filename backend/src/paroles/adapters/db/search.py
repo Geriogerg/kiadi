@@ -1,12 +1,20 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""The SQL of search (roadmap S07): the vector index of passages.
+"""The SQL of search (roadmap S07): full text and vectors of the passages of one person.
 
-Every vector belongs to the model of ``embedding_index`` (foreign key, migration 0012). Only
-public passages get a vector: the two searches (default and "include unverifiable") look at
-nothing else, and hidden text never leaves the database to be embedded elsewhere.
+Both searches look only at what the public may see of a person: public passages, searchable
+ones unless unverifiable content is asked for (ADR-0009). Every vector belongs to the model of
+``embedding_index`` (foreign key, migration 0012), and the vector search names the model of its
+query too. Only public passages get a vector: hidden text never leaves the database to be
+embedded elsewhere.
+
+Each search is a :class:`SearchQuery`, a statement with its parameters, so that the statement
+that runs is the statement ``EXPLAIN`` shows (``scripts/explain_search.py``).
 """
 
+import re
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Any
 
 from sqlalchemy import func, insert, select, text, update
 from sqlalchemy.exc import IntegrityError
@@ -15,8 +23,135 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from paroles.adapters.db.models import EMBEDDING_DIMENSIONS, EmbeddingIndexRow, PassageRow
 from paroles.domain.enums import Visibility
 from paroles.domain.errors import ConflictError
-from paroles.domain.ids import PassageId
+from paroles.domain.ids import PassageId, PersonId
+from paroles.domain.search import SearchFilters
 from paroles.ports.search import Vector
+
+# The stop words of PostgreSQL's French list (tsearch_data/french.stop), then common words it
+# leaves out. `paroles_fr` removes accents before the stemmer looks for stop words, so the
+# accented ones ("à", "été", "même") are kept as lexemes ("a", "ete", "meme"), and "les" becomes
+# "le": a query that kept them would match almost every passage. The query drops them first.
+_STOP_WORDS = """
+au aux avec ce ces dans de des du elle en et eux il je la le leur lui ma mais me même mes moi mon
+ne nos notre nous on ou par pas pour qu que qui sa se ses son sur ta te tes toi ton tu un une vos
+votre vous c d j l à m n s t y été étée étées étés étant étante étants étantes suis es est sommes
+êtes sont serai seras sera serons serez seront serais serait serions seriez seraient étais était
+étions étiez étaient fus fut fûmes fûtes furent sois soit soyons soyez soient fusse fusses fût
+fussions fussiez fussent ayant ayante ayantes ayants eu eue eues eus ai as avons avez ont aurai
+auras aura aurons aurez auront aurais aurait aurions auriez auraient avais avait avions aviez
+avaient eut eûmes eûtes eurent aie aies ait ayons ayez aient eusse eusses eût eussions eussiez
+eussent
+les a où être avoir cet cette dont leurs ça cela ceci
+"""
+_FRENCH_STOP_WORDS = frozenset(_STOP_WORDS.split())
+_WORD = re.compile(r"\w+")
+
+
+def _without_stop_words(query: str) -> str:
+    return _WORD.sub(
+        lambda word: " " if word.group().lower() in _FRENCH_STOP_WORDS else word.group(), query
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class SearchQuery:
+    """A statement, its parameters and the settings it runs with (for its transaction only).
+
+    Values are always parameters, never in the text.
+    """
+
+    sql: str
+    params: Mapping[str, Any]
+    settings: Mapping[str, str] = field(default_factory=dict)
+
+
+def _where(person_id: PersonId, filters: SearchFilters) -> tuple[str, dict[str, Any]]:
+    """The conditions both searches share, on the passage ``p``."""
+    clauses = ["p.person_id = :person_id", "p.is_searchable"]
+    return " AND ".join(clauses), {"person_id": person_id}
+
+
+# `plainto_tsquery` stems the words and joins them with AND: a whole hypothesis would then find
+# almost nothing. Its text form quotes every lexeme, so replacing its AND operators with OR
+# touches nothing else: any word of the query then finds a passage, and those holding more of
+# them rank first.
+_LEXICAL = """
+SELECT p.id
+FROM passage AS p
+CROSS JOIN (
+    SELECT CAST(
+        replace(CAST(plainto_tsquery('paroles_fr', :query) AS text), ' & ', ' | ') AS tsquery
+    ) AS words
+) AS q
+WHERE {where} AND p.tsv @@ q.words
+ORDER BY ts_rank_cd(p.tsv, q.words) DESC, p.id
+LIMIT :limit
+"""
+
+
+def lexical_query(
+    person_id: PersonId, query: str, filters: SearchFilters, *, limit: int
+) -> SearchQuery:
+    where, params = _where(person_id, filters)
+    return SearchQuery(
+        _LEXICAL.format(where=where),
+        params | {"query": _without_stop_words(query), "limit": limit},
+    )
+
+
+_VECTOR = f"""
+WITH nearest AS MATERIALIZED (
+    SELECT p.id, p.embedding <=> CAST(:vector AS halfvec({EMBEDDING_DIMENSIONS})) AS distance
+    FROM passage AS p
+    WHERE {{where}} AND p.embedding_model = :model
+    ORDER BY distance
+    LIMIT :limit
+)
+SELECT id FROM nearest ORDER BY distance + 0, id
+"""  # noqa: S608 (constants only: values are bound parameters)
+
+
+def vector_query(
+    person_id: PersonId, model_id: str, vector: Vector, filters: SearchFilters, *, limit: int
+) -> SearchQuery:
+    """The ``limit`` passages nearest to ``vector``.
+
+    The HNSW index filters after it scans: it stops at ``hnsw.ef_search`` rows (40 by default),
+    and those of other persons are then dropped. An iterative scan goes on until ``limit`` rows
+    pass the filter (or ``hnsw.max_scan_tuples``, 20 000, are visited). Relaxed order may return
+    them slightly out of order; the materialized CTE sorts them again (``+ 0`` keeps PostgreSQL
+    17+ from reusing the index order), as the pgvector README recommends.
+    """
+    where, params = _where(person_id, filters)
+    return SearchQuery(
+        _VECTOR.format(where=where),
+        params | {"model": model_id, "vector": _literal(vector), "limit": limit},
+        {"hnsw.iterative_scan": "relaxed_order", "hnsw.ef_search": str(min(max(limit, 40), 1000))},
+    )
+
+
+async def _apply(session: AsyncSession, query: SearchQuery) -> None:
+    for name, value in query.settings.items():
+        await session.execute(
+            text("SELECT set_config(:name, :value, true)"), {"name": name, "value": value}
+        )
+
+
+async def run(session: AsyncSession, query: SearchQuery) -> list[PassageId]:
+    await _apply(session, query)
+    rows = await session.scalars(text(query.sql), dict(query.params))
+    return [PassageId(passage_id) for passage_id in rows]
+
+
+class SqlLexicalIndex:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def search(
+        self, person_id: PersonId, query: str, filters: SearchFilters, *, limit: int
+    ) -> Sequence[PassageId]:
+        return await run(self._session, lexical_query(person_id, query, filters, limit=limit))
+
 
 _STORE = text(
     f"""
@@ -91,3 +226,16 @@ class SqlVectorIndex:
                 "meanwhile): its vectors were not stored"
             ) from exc
         return len(written.all())
+
+    async def search(
+        self,
+        person_id: PersonId,
+        model_id: str,
+        vector: Vector,
+        filters: SearchFilters,
+        *,
+        limit: int,
+    ) -> Sequence[PassageId]:
+        return await run(
+            self._session, vector_query(person_id, model_id, vector, filters, limit=limit)
+        )
