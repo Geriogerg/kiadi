@@ -671,6 +671,66 @@ def test_embedding_always_names_its_model(engine: Engine) -> None:
         connection.execute(text("UPDATE passage SET embedding_model = 'some-model'"))
 
 
+_SET_VECTOR = text(
+    "UPDATE passage SET embedding = CAST(array_fill(0.5, ARRAY[1024]) AS halfvec(1024)), "
+    "embedding_model = :model"
+)
+
+
+# T18
+def test_a_vector_must_be_of_the_model_of_the_index(engine: Engine) -> None:
+    _store(engine)
+    with engine.begin() as connection:
+        connection.execute(text("INSERT INTO embedding_index (model_id) VALUES ('model-a')"))
+
+    with (
+        pytest.raises(IntegrityError, match="fk_passage_embedding_model_embedding_index"),
+        engine.begin() as connection,
+    ):
+        connection.execute(_SET_VECTOR, {"model": "model-b"})
+    with engine.begin() as connection:
+        connection.execute(_SET_VECTOR, {"model": "model-a"})
+
+
+# T19
+@pytest.mark.parametrize(
+    ("insert", "constraint"),
+    [
+        ("INSERT INTO embedding_index (model_id) VALUES ('model-b')", "pk_embedding_index"),
+        ("INSERT INTO embedding_index (id, model_id) VALUES (2, 'model-b')", "ck_embedding_index"),
+    ],
+)
+def test_the_vector_index_has_at_most_one_model(
+    engine: Engine, insert: str, constraint: str
+) -> None:
+    with engine.begin() as connection:
+        connection.execute(text("INSERT INTO embedding_index (model_id) VALUES ('model-a')"))
+
+    with pytest.raises(IntegrityError, match=constraint), engine.begin() as connection:
+        connection.execute(text(insert))
+
+
+# T20
+@pytest.mark.parametrize(
+    "change",
+    ["UPDATE embedding_index SET model_id = 'model-b'", "DELETE FROM embedding_index"],
+)
+def test_the_model_of_the_index_cannot_change_while_vectors_use_it(
+    engine: Engine, owner_engine: Engine, change: str
+) -> None:
+    _store(engine)
+    with engine.begin() as connection:
+        connection.execute(text("INSERT INTO embedding_index (model_id) VALUES ('model-a')"))
+        connection.execute(_SET_VECTOR, {"model": "model-a"})
+
+    # As the owner: the application role may not delete the row at all.
+    with (
+        pytest.raises(IntegrityError, match="fk_passage_embedding_model_embedding_index"),
+        owner_engine.begin() as connection,
+    ):
+        connection.execute(text(change))
+
+
 @pytest.mark.parametrize(
     ("statement", "constraint"),
     [
@@ -765,6 +825,11 @@ def test_expected_indexes_exist(engine: Engine) -> None:
         ).scalars()
 
         assert "USING gin (tsv)" in indexes["ix_passage_tsv"]
+        # T21: one vector index, cosine distance on half-precision vectors.
+        assert (
+            "USING hnsw (embedding halfvec_cosine_ops) WITH (m='16', ef_construction='64')"
+            in indexes["ix_passage_embedding"]
+        )
         assert "(person_id, spoken_at)" in indexes["ix_passage_person_id_spoken_at"]
         # Corrections of an entity are looked up by their target (import, export).
         target = indexes["ix_contribution_target_type_target_id"]

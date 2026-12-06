@@ -350,8 +350,8 @@ passage (
                                           -- '0' pour les passages antérieurs ; paroles segment refait les anciens
   tsv tsvector,                           -- GIN ; colonne générée : configuration `paroles_fr` si language = 'fr'
                                           -- ou 'fr-…', `simple` sinon (en attendant les autres langues)
-  embedding halfvec(1024),                -- HNSW
-  embedding_model text,
+  embedding halfvec(1024),                -- HNSW (m=16, ef_construction=64, cosinus) ; seuls les passages publics en ont un
+  embedding_model text FK embedding_index(model_id),  -- le modèle du vecteur, forcément celui de l'index (S07)
   -- Copies des valeurs de la prise de parole, pour filtrer la recherche sans jointure :
   person_id uuid NOT NULL,
   layer data_layer NOT NULL,              -- curated | community
@@ -368,6 +368,13 @@ passage (
                                           -- passages dans la même instruction (clé étrangère, pas un déclencheur).
   UNIQUE (statement_id, ordinal),
   CHECK ((embedding IS NULL) = (embedding_model IS NULL))  -- un vecteur nomme toujours son modèle
+)
+embedding_index (                         -- l'index de vecteurs des passages (S07, ADR-0013) : au plus une ligne
+  id smallint PK DEFAULT 1 CHECK (id = 1),
+  model_id text UNIQUE NOT NULL,          -- « dépôt@révision » du modèle dont les vecteurs remplissent passage.embedding ;
+                                          -- la clé étrangère de passage refuse tout autre modèle, et refuse de changer
+                                          -- de modèle tant qu'un vecteur de l'ancien reste : on efface d'abord les vecteurs
+  created_at timestamptz
 )
 topic (id uuid PK, slug text UNIQUE, label_fr text, definition_fr text, parent_id uuid NULL, taxonomy_version text)
 passage_topic (passage_id FK, topic_id FK, score real, method_version text, PRIMARY KEY (passage_id, topic_id))

@@ -25,6 +25,7 @@ from sqlalchemy import (
     LargeBinary,
     MetaData,
     PrimaryKeyConstraint,
+    SmallInteger,
     Text,
     UniqueConstraint,
     false,
@@ -525,7 +526,8 @@ class PassageRow(Base):
             name="never_public_unverified",
         ),
         CheckConstraint("ordinal >= 0", name="ordinal"),
-        # One vector index holds one embedding model: a vector always names its model.
+        # A vector always names its model, and that model is the one of the vector index
+        # (foreign key to its single row): two models never share the index (S07).
         CheckConstraint(
             "(embedding IS NULL) = (embedding_model IS NULL)", name="embedding_names_its_model"
         ),
@@ -533,8 +535,13 @@ class PassageRow(Base):
         *_not_empty("text", "segmenter_version"),
         Index("ix_passage_tsv", "tsv", postgresql_using="gin"),
         Index("ix_passage_person_id_spoken_at", "person_id", "spoken_at"),
-        # TODO(S07): HNSW index on embedding (halfvec_cosine_ops, m=16, ef_construction=64),
-        # partial on is_searchable and on one embedding_model.
+        Index(
+            "ix_passage_embedding",
+            "embedding",
+            postgresql_using="hnsw",
+            postgresql_with={"m": 16, "ef_construction": 64},
+            postgresql_ops={"embedding": "halfvec_cosine_ops"},
+        ),
     )
 
     id: Mapped[UuidPk]
@@ -560,7 +567,9 @@ class PassageRow(Base):
         ),
     )
     embedding: Mapped[Any | None] = mapped_column(HALFVEC(EMBEDDING_DIMENSIONS))
-    embedding_model: Mapped[str | None]
+    embedding_model: Mapped[str | None] = mapped_column(
+        ForeignKey("embedding_index.model_id"), index=True
+    )
     person_id: Mapped[UUID] = mapped_column(ForeignKey("person.id"))
     layer: Mapped[DataLayer]
     verification_level: Mapped[VerificationLevel]
@@ -569,6 +578,21 @@ class PassageRow(Base):
     spoken_at: Mapped[datetime | None]  # copy of the statement's date, set by its repository
     # Rules that cut the passage (paroles.domain.segmentation.SEGMENTER_VERSION).
     segmenter_version: Mapped[str]
+
+
+class EmbeddingIndexRow(Base):
+    """The vector index of passages: the one model whose vectors fill ``passage.embedding``.
+
+    At most one row. Every vector refers to it, so the model cannot change while a vector of
+    the old one is left: replacing the model clears every vector first (S07, ADR-0013).
+    """
+
+    __tablename__ = "embedding_index"
+    __table_args__ = (CheckConstraint("id = 1", name="single_row"), *_not_empty("model_id"))
+
+    id: Mapped[int] = mapped_column(SmallInteger, primary_key=True, server_default=sql("1"))
+    model_id: Mapped[str] = mapped_column(unique=True)
+    created_at: Mapped[CreatedAt]
 
 
 class TopicRow(Base):

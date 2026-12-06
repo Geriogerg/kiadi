@@ -27,6 +27,7 @@ DOCUMENTED_TABLES = {
     "statement",
     "context_turn",
     "passage",
+    "embedding_index",
     "topic",
     "passage_topic",
     "claim_query",
