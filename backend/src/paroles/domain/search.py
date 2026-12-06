@@ -1,0 +1,78 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Hybrid search: what a search may be filtered by, and the fusion of its rankings (S07).
+
+The full-text index and the vector index each rank the passages of a person; reciprocal rank
+fusion (RRF) merges the two rankings without comparing their scores, which are on different
+scales: an item gets ``1 / (k + rank)`` from each ranking that holds it (ranks start at 1).
+"""
+
+import math
+from collections.abc import Hashable, Sequence
+from dataclasses import dataclass
+from datetime import date
+
+from paroles.domain.errors import InvariantViolationError
+
+RRF_K = 60
+
+
+@dataclass(frozen=True, slots=True)
+class Fused[T: Hashable]:
+    """One item of the fused ranking, with its rank in each input ranking (None if absent)."""
+
+    item: T
+    score: float
+    ranks: tuple[int | None, ...]
+
+
+def reciprocal_rank_fusion[T: Hashable](
+    rankings: Sequence[Sequence[T]], *, k: int = RRF_K
+) -> list[Fused[T]]:
+    """Merge rankings, best first.
+
+    Equal scores are ordered by the item's best rank, then by the first ranking that gives it
+    that rank, so the result depends only on the rankings.
+
+    Raises:
+        InvariantViolationError: If ``k`` is below 1 or a ranking holds an item twice.
+    """
+    if k < 1:
+        raise InvariantViolationError(f"k must be at least 1, got {k}")
+    ranks: dict[T, list[int | None]] = {}
+    for index, ranking in enumerate(rankings):
+        for rank, item in enumerate(ranking, start=1):
+            item_ranks = ranks.setdefault(item, [None] * len(rankings))
+            if item_ranks[index] is not None:
+                raise InvariantViolationError(f"ranking {index} holds {item!r} twice")
+            item_ranks[index] = rank
+    fused = [
+        Fused(
+            item=item,
+            # fsum is exactly rounded: equal sets of ranks give equal scores, in any order.
+            score=math.fsum(1 / (k + rank) for rank in item_ranks if rank is not None),
+            ranks=tuple(item_ranks),
+        )
+        for item, item_ranks in ranks.items()
+    ]
+    return sorted(fused, key=_order)
+
+
+def _order(hit: Fused[Hashable]) -> tuple[float, int, int]:
+    best = min(rank for rank in hit.ranks if rank is not None)
+    return (-hit.score, best, hit.ranks.index(best))
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SearchFilters:
+    """What a search is narrowed to, on top of its person. Dates are inclusive."""
+
+    spoken_from: date | None = None
+    spoken_to: date | None = None
+
+    def __post_init__(self) -> None:
+        if (
+            self.spoken_from is not None
+            and self.spoken_to is not None
+            and self.spoken_to < self.spoken_from
+        ):
+            raise InvariantViolationError("spoken_to must not be before spoken_from")
