@@ -59,7 +59,7 @@ class HashingEmbedder:
         return self._vector(text)
 
 
-@pytest.fixture
+@pytest.fixture(scope="session")
 def hashing_embedder() -> type[HashingEmbedder]:
     """The class of the fake embedder: build one per model or failure scenario."""
     return HashingEmbedder

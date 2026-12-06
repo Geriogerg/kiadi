@@ -21,8 +21,30 @@ dependencies = [
     "uvicorn[standard]>=0.55.0",
 ]
 
+[project.optional-dependencies]
+# Embedding models (S07, ADR-0013), only where they run: `uv sync --all-groups --extra ml`.
+# torch runs the models; transformers loads them at a pinned revision and tokenizes.
+ml = [
+    "torch>=2.15.0",
+    "transformers>=5.26.0",
+]
+
 [project.scripts]
 paroles = "paroles.cli.main:app"
+
+[tool.uv]
+# macOS for development, Linux for CI and the server (Windows is not supported).
+environments = ["sys_platform == 'darwin'", "sys_platform == 'linux'"]
+
+[tool.uv.sources]
+# PyPI's Linux wheels of torch are CUDA builds (several GB): Linux takes the CPU build. A GPU
+# machine installs a CUDA build by hand (docs/ops/gpu-batch.md).
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
 
 [build-system]
 requires = ["uv_build>=0.13,<0.14"]
@@ -54,6 +76,13 @@ python_version = "3.13"
 plugins = ["pydantic.mypy"]
 warn_unreachable = true
 # Per-module `ignore_missing_imports` overrides (procrastinate, trafilatura, ...) are added with those dependencies.
+
+[[tool.mypy.overrides]]
+# The optional `ml` extra: never analysed, so mypy gives the same result with or without it
+# installed (CI does not install it). Its values are typed where the adapters use them.
+module = ["torch", "torch.*", "transformers", "transformers.*"]
+follow_imports = "skip"
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
