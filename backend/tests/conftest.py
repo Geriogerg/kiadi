@@ -1,10 +1,68 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-from collections.abc import Iterator
+import hashlib
+import math
+import re
+import unicodedata
+from collections.abc import Callable, Iterator, Sequence
 
 import pytest
 import structlog
 
 from paroles.settings import Settings, get_settings
+
+_WORD = re.compile(r"\w+")
+
+
+class HashingEmbedder:
+    """A deterministic stand-in for an embedding model, for tests without ML libraries.
+
+    Each word of 4 letters or more, without accents and cut to 6 letters (a crude stem), adds
+    +1 or -1 to one of ``dimensions`` coordinates chosen by its hash; the vector is then scaled
+    to unit length. Texts that share words are close; it knows nothing of meaning.
+    """
+
+    def __init__(
+        self,
+        model_id: str = "test/hashing@1",
+        dimensions: int = 1024,
+        *,
+        before_batch: Callable[[int], None] | None = None,
+    ) -> None:
+        self.model_id = model_id
+        self.dimensions = dimensions
+        self.query_prompt_version: str | None = None
+        self.batches = 0
+        self._before_batch = before_batch
+
+    def _vector(self, text: str) -> list[float]:
+        folded = unicodedata.normalize("NFKD", text.lower())
+        folded = "".join(char for char in folded if not unicodedata.combining(char))
+        vector = [0.0] * self.dimensions
+        for word in _WORD.findall(folded):
+            if len(word) < 4:
+                continue
+            digest = hashlib.blake2b(word[:6].encode(), digest_size=8).digest()
+            value = int.from_bytes(digest, "big")
+            vector[value % self.dimensions] += 1.0 if value >> 63 else -1.0
+        norm = math.sqrt(sum(x * x for x in vector))
+        if norm == 0:
+            return [1.0] + [0.0] * (self.dimensions - 1)
+        return [x / norm for x in vector]
+
+    def embed_documents(self, texts: Sequence[str]) -> list[list[float]]:
+        if self._before_batch is not None:
+            self._before_batch(self.batches)
+        self.batches += 1
+        return [self._vector(text) for text in texts]
+
+    def embed_query(self, text: str) -> list[float]:
+        return self._vector(text)
+
+
+@pytest.fixture
+def hashing_embedder() -> type[HashingEmbedder]:
+    """The class of the fake embedder: build one per model or failure scenario."""
+    return HashingEmbedder
 
 
 @pytest.fixture(scope="session", autouse=True)

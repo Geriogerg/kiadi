@@ -18,6 +18,7 @@ from paroles.adapters.db.repositories import (
     SqlUserRepository,
     SqlVerificationCheckRepository,
 )
+from paroles.adapters.db.search import SqlVectorIndex
 from paroles.ports.repositories import (
     AuditLog,
     ContributionRepository,
@@ -30,6 +31,7 @@ from paroles.ports.repositories import (
     UserRepository,
     VerificationCheckRepository,
 )
+from paroles.ports.search import VectorIndex
 
 
 class SqlUnitOfWork:
@@ -45,6 +47,7 @@ class SqlUnitOfWork:
     checks: VerificationCheckRepository
     users: UserRepository
     audit: AuditLog
+    vector_index: VectorIndex
 
     def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
         self._session_factory = session_factory
@@ -65,6 +68,7 @@ class SqlUnitOfWork:
         self.checks = SqlVerificationCheckRepository(session)
         self.users = SqlUserRepository(session)
         self.audit = SqlAuditLog(session)
+        self.vector_index = SqlVectorIndex(session)
         return self
 
     async def __aexit__(
