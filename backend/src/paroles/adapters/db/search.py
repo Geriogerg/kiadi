@@ -107,17 +107,26 @@ def _where(person_id: PersonId, filters: SearchFilters) -> tuple[str, dict[str, 
 
 # `plainto_tsquery` stems the words and joins them with AND: a whole hypothesis would then find
 # almost nothing. Its text form quotes every lexeme, so replacing its AND operators with OR
-# touches nothing else: any word of the query then finds a passage, and those holding more of
-# them rank first.
+# touches nothing else: the index finds the passages holding any word of the query.
+# Any word is too little: the common words of debates ("doivent", "faut", "plus") then match
+# dozens of passages, and fusion ranks every passage both searches found above one that only the
+# vectors found, however close. So a passage must hold at least half of the query's words
+# (rounded up), as `minimum_should_match` does elsewhere: ts_delete removes the query's words
+# from the passage's, and the difference in length counts those it held. Those holding more of
+# them, closer together, rank first.
 _LEXICAL = """
 SELECT p.id
 FROM passage AS p
 CROSS JOIN (
-    SELECT CAST(
-        replace(CAST(plainto_tsquery('paroles_fr', :query) AS text), ' & ', ' | ') AS tsquery
-    ) AS words
+    SELECT
+        CAST(
+            replace(CAST(plainto_tsquery('paroles_fr', :query) AS text), ' & ', ' | ') AS tsquery
+        ) AS words,
+        tsvector_to_array(to_tsvector('paroles_fr', :query)) AS lexemes
 ) AS q
-WHERE {where} AND p.tsv @@ q.words
+WHERE {where}
+    AND p.tsv @@ q.words
+    AND 2 * (length(p.tsv) - length(ts_delete(p.tsv, q.lexemes))) >= cardinality(q.lexemes)
 ORDER BY ts_rank_cd(p.tsv, q.words) DESC, p.id
 LIMIT :limit
 """

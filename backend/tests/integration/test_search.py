@@ -199,20 +199,35 @@ async def test_lexical_search_finds_passages_sharing_some_of_the_words(corpus: C
     for speech in (RETIREMENT_AGE, PENSIONS, MUSEUM, ELYSEE):
         await corpus.say(person, speech)
 
-    # "seniors" is in no passage: every passage sharing any word of the query is found,
-    # those sharing more words first; "retraités" and "retraite" share their stem.
-    assert await lexical(corpus, person, "L'âge de la retraite des seniors") == [
+    # Two words: either one finds a passage, those sharing more words first; "retraités" and
+    # "retraite" share their stem.
+    assert await lexical(corpus, person, "L'âge de la retraite") == [RETIREMENT_AGE, PENSIONS]
+    assert await lexical(corpus, person, "elysee") == [ELYSEE]
+
+
+# T29b (found by T50: matching any word buried the passages only the vectors find)
+async def test_lexical_search_needs_half_of_the_words_of_the_query(corpus: Corpus) -> None:
+    person = await corpus.person()
+    for speech in (RETIREMENT_AGE, PENSIONS, MUSEUM, ELYSEE):
+        await corpus.say(person, speech)
+
+    # Three words: a passage needs two; "seniors" is in none, the pensions share one.
+    assert await lexical(corpus, person, "L'âge de la retraite des seniors") == [RETIREMENT_AGE]
+    # Four words, rounded up: two still; the museum shares one ("dimanche").
+    found = await lexical(corpus, person, "L'âge de départ à la retraite le dimanche")
+    assert found == [RETIREMENT_AGE]
+    assert set(await lexical(corpus, person, "retraite dimanche")) == {
         RETIREMENT_AGE,
         PENSIONS,
-    ]
-    assert await lexical(corpus, person, "elysee") == [ELYSEE]
+        MUSEUM,
+    }
 
 
 # T30
 @pytest.mark.parametrize(
     ("query", "found"),
     [
-        ("l'âge & (retraite) | !: * <-> 'départ'", [RETIREMENT_AGE, PENSIONS]),
+        ("l'âge & (retraite) | !: * <-> 'départ'", [RETIREMENT_AGE]),
         ("« L’âge » — de… la ? retraite !", [RETIREMENT_AGE, PENSIONS]),
         # Stop words, accented or not, and those the French list of PostgreSQL leaves out.
         ("Le la les de du à où être a été même", []),
