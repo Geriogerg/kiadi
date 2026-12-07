@@ -15,7 +15,9 @@ from paroles.domain.errors import InvariantViolationError
 from paroles.domain.stance import (
     InvalidOutputReason,
     InvalidStanceOutputError,
+    LlmUsage,
     Span,
+    StanceOutcome,
     StanceResult,
     locate_evidence,
     nli_label,
@@ -250,3 +252,12 @@ def test_nli_probabilities_map_to_a_label_with_the_off_topic_threshold_and_the_m
     entailment: float, neutral: float, contradiction: float, label: StanceLabel
 ) -> None:
     assert nli_label(entailment, neutral, contradiction, off_topic_at=0.5, margin=0.2) is label
+
+
+def test_an_outcome_is_either_a_result_or_an_error() -> None:
+    result = _result(StanceLabel.SUPPORTS, 0.9)
+
+    with pytest.raises(InvariantViolationError):
+        StanceOutcome(result=result, error="not_json", usage=LlmUsage())
+    with pytest.raises(InvariantViolationError):
+        StanceOutcome(result=None, error=None, usage=LlmUsage())

@@ -3,11 +3,19 @@ import hashlib
 import math
 import re
 import unicodedata
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 
 import pytest
 import structlog
 
+from paroles.domain.enums import StanceFlag, StanceLabel
+from paroles.domain.stance import (
+    LlmUsage,
+    StanceInput,
+    StanceOutcome,
+    StanceResult,
+    locate_evidence,
+)
 from paroles.settings import Settings, get_settings
 
 _WORD = re.compile(r"\w+")
@@ -83,6 +91,65 @@ class OverlapReranker:
         if not wanted:
             return [0.0 for _ in texts]
         return [len(wanted & _stems(text)) / len(wanted) for text in texts]
+
+
+# A passage's scripted answer: (label, quote of the evidence or None, confidence), an error
+# code, or an exception to raise.
+Scripted = tuple[StanceLabel, str | None, float | None] | str | Exception
+
+
+SCRIPTED_USAGE = LlmUsage(input_tokens=120, output_tokens=12, cost_eur=0.001, attempts=1)
+
+
+class ScriptedStanceClassifier:
+    """A deterministic stand-in for a stance classifier: answers from a script, by passage text.
+
+    A passage not in the script is off topic. Records every call, and charges ``usage`` for
+    each one, so tests can see what was asked and what it cost.
+    """
+
+    def __init__(
+        self,
+        script: Mapping[str, Scripted],
+        *,
+        flags: Mapping[str, tuple[StanceFlag, ...]] | None = None,
+        engine: str = "test",
+        engine_version: str = "scripted@1",
+        prompt_version: str = "script@1",
+        usage: LlmUsage = SCRIPTED_USAGE,
+    ) -> None:
+        self.script = dict(script)
+        self.flags = dict(flags or {})
+        self.engine = engine
+        self.engine_version = engine_version
+        self.prompt_version = prompt_version
+        self.usage = usage
+        self.calls: list[tuple[str, StanceInput]] = []
+
+    async def classify(self, hypothesis: str, passage: StanceInput) -> StanceOutcome:
+        self.calls.append((hypothesis, passage))
+        entry = self.script.get(passage.text, (StanceLabel.OFF_TOPIC, None, 0.5))
+        if isinstance(entry, Exception):
+            raise entry
+        if isinstance(entry, str):
+            return StanceOutcome(result=None, error=entry, usage=self.usage)
+        label, quote, confidence = entry
+        evidence = None if quote is None else locate_evidence(passage.text, quote)
+        if quote is not None and evidence is None:
+            raise AssertionError(f"scripted evidence not in the passage: {quote!r}")
+        result = StanceResult(
+            label=label,
+            flags=self.flags.get(passage.text, ()),
+            confidence=confidence,
+            evidence=evidence,
+        )
+        return StanceOutcome(result=result, error=None, usage=self.usage)
+
+
+@pytest.fixture(scope="session")
+def scripted_stance() -> type[ScriptedStanceClassifier]:
+    """The class of the fake stance classifier: build one per script."""
+    return ScriptedStanceClassifier
 
 
 @pytest.fixture(scope="session")

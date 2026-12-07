@@ -49,6 +49,43 @@ class StanceResult:
             raise InvariantViolationError(f"a {self.label} passage shows its evidence")
 
 
+@dataclass(frozen=True, slots=True)
+class StanceInput:
+    """The passage to judge, and the passages around it (shown to read it, never judged).
+
+    A context passage of another speaker starts with that speaker's name: those are not the
+    words of the person, and never the evidence.
+    """
+
+    text: str
+    context_before: tuple[str, ...] = ()
+    context_after: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class LlmUsage:
+    """What one classification cost: tokens, euros, attempts (all paid) and seconds."""
+
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cost_eur: float = 0.0
+    attempts: int = 0
+    latency_s: float = 0.0
+
+
+@dataclass(frozen=True, slots=True)
+class StanceOutcome:
+    """A result, or the reason code of a failure (never free text), and what it cost."""
+
+    result: StanceResult | None
+    error: str | None
+    usage: LlmUsage
+
+    def __post_init__(self) -> None:
+        if (self.result is None) == (self.error is None):
+            raise InvariantViolationError("an outcome is either a result or an error")
+
+
 class InvalidOutputReason(StrEnum):
     """Why an output was refused. A closed list: the model's own words are never repeated."""
 
