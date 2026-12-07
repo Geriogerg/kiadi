@@ -11,6 +11,7 @@ from pydantic import ValidationError
 
 from paroles.domain.enums import SourceKind
 from paroles.domain.errors import InvariantViolationError
+from paroles.domain.eval_leaderboard import render_leaderboard
 from paroles.domain.eval_retrieval import (
     Interval,
     RetrievalConfig,
@@ -18,7 +19,6 @@ from paroles.domain.eval_retrieval import (
     RetrievalResult,
     measure_retrieval,
     qrels_from_items,
-    render_leaderboard,
     reranker_verdict,
 )
 from paroles.domain.eval_set import EvalSetError, JudgedItem, Label, Relevance

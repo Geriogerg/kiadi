@@ -16,7 +16,8 @@ from typing import Any
 import yaml
 from pydantic import ValidationError
 
-from paroles.domain.eval_retrieval import RetrievalConfig, RetrievalResult, render_leaderboard
+from paroles.domain.eval_leaderboard import render_leaderboard
+from paroles.domain.eval_retrieval import RetrievalConfig, RetrievalResult
 from paroles.domain.eval_set import EvalSetError
 
 LEADERBOARD = "LEADERBOARD.md"
