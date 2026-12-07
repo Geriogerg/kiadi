@@ -173,3 +173,38 @@ def parse_stance_output(raw: str, passage: str) -> StanceResult:
         confidence=float(confidence),
         evidence=evidence,
     )
+
+
+_STRONG = (StanceLabel.SUPPORTS, StanceLabel.CONTRADICTS)
+
+
+def shown_label(result: StanceResult, min_confidence: float | None) -> StanceLabel:
+    """The label to show: a strong label below ``min_confidence`` is shown as ``nuanced``.
+
+    A wrong strong label is the worst error (docs/07-evaluation.md §7.2): under the floor, the
+    passage is shown as nuanced rather than for or against. Applied when reading, so tuning the
+    floor never rewrites a stored judgment; no floor, or no confidence, changes nothing.
+    """
+    if (
+        min_confidence is not None
+        and result.label in _STRONG
+        and result.confidence is not None
+        and result.confidence < min_confidence
+    ):
+        return StanceLabel.NUANCED
+    return result.label
+
+
+def nli_label(
+    entailment: float, neutral: float, contradiction: float, *, off_topic_at: float, margin: float
+) -> StanceLabel:
+    """The label of a natural language inference model's probabilities (baseline, S10).
+
+    Mostly neutral (at least ``off_topic_at``): off topic. Otherwise the stronger of entailment
+    and contradiction, unless they are closer than ``margin``: nuanced.
+    """
+    if neutral >= off_topic_at:
+        return StanceLabel.OFF_TOPIC
+    if abs(entailment - contradiction) < margin:
+        return StanceLabel.NUANCED
+    return StanceLabel.SUPPORTS if entailment > contradiction else StanceLabel.CONTRADICTS

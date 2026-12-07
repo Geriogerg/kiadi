@@ -18,7 +18,9 @@ from paroles.domain.stance import (
     Span,
     StanceResult,
     locate_evidence,
+    nli_label,
     parse_stance_output,
+    shown_label,
 )
 
 PASSAGE = (
@@ -202,3 +204,49 @@ def test_a_result_refuses_a_span_that_breaks_its_label_or_a_confidence_out_of_ra
             confidence=confidence,
             evidence=None if evidence is None else Span(*evidence),
         )
+
+
+def _result(label: StanceLabel, confidence: float | None) -> StanceResult:
+    evidence = None if label is StanceLabel.OFF_TOPIC else Span(0, 5)
+    return StanceResult(label=label, flags=(), confidence=confidence, evidence=evidence)
+
+
+# S10-T9
+@pytest.mark.parametrize(
+    ("label", "confidence", "floor", "shown"),
+    [
+        (StanceLabel.SUPPORTS, 0.55, 0.6, StanceLabel.NUANCED),
+        (StanceLabel.CONTRADICTS, 0.55, 0.6, StanceLabel.NUANCED),
+        (StanceLabel.SUPPORTS, 0.6, 0.6, StanceLabel.SUPPORTS),
+        (StanceLabel.CONTRADICTS, 0.55, None, StanceLabel.CONTRADICTS),
+        (StanceLabel.SUPPORTS, None, 0.6, StanceLabel.SUPPORTS),
+        (StanceLabel.OFF_TOPIC, 0.1, 0.6, StanceLabel.OFF_TOPIC),
+        (StanceLabel.NUANCED, 0.1, 0.6, StanceLabel.NUANCED),
+    ],
+)
+def test_below_the_confidence_floor_a_strong_label_is_shown_as_nuanced(
+    label: StanceLabel, confidence: float | None, floor: float | None, shown: StanceLabel
+) -> None:
+    result = _result(label, confidence)
+
+    assert shown_label(result, floor) is shown
+    assert result.label is label  # read time only: a stored judgment never changes
+
+
+# S10-T10
+@pytest.mark.parametrize(
+    ("entailment", "neutral", "contradiction", "label"),
+    [
+        (0.10, 0.80, 0.10, StanceLabel.OFF_TOPIC),
+        (0.25, 0.50, 0.25, StanceLabel.OFF_TOPIC),
+        (0.80, 0.15, 0.05, StanceLabel.SUPPORTS),
+        (0.05, 0.15, 0.80, StanceLabel.CONTRADICTS),
+        (0.40, 0.20, 0.40, StanceLabel.NUANCED),
+        (0.50, 0.15, 0.35, StanceLabel.NUANCED),
+        (0.55, 0.10, 0.35, StanceLabel.SUPPORTS),
+    ],
+)
+def test_nli_probabilities_map_to_a_label_with_the_off_topic_threshold_and_the_margin(
+    entailment: float, neutral: float, contradiction: float, label: StanceLabel
+) -> None:
+    assert nli_label(entailment, neutral, contradiction, off_topic_at=0.5, margin=0.2) is label
