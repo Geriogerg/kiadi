@@ -9,7 +9,8 @@ Trois choses sont évaluées séparément, parce qu'elles échouent séparément
 
 ### Hypothèses (requêtes)
 
-- **70 à 80 hypothèses** rédigées par toi, puis relues par une seconde personne.
+- **70 à 80 hypothèses**, relues par une seconde personne. Fait le 7 décembre 2026 : 78 hypothèses (`evals/datasets/v1/hypotheses.jsonl`), écrites avant le produit et sans les systèmes évalués, relues par le mainteneur (détails : `DATASHEET.md`).
+- **Calendrier** (ADR-0015) : l'annotation (S08b) se fait après la construction du produit, juste avant S18. Les mesures de S09, S10 et S14 l'attendent ; pas de mise en ligne publique avant.
 - **Composition** :
   - au moins 20 % d'hypothèses **sensibles** (violence, immigration, sécurité, laïcité, Europe, retraites…), parce que c'est là que l'erreur coûte le plus ;
   - au moins 15 % d'hypothèses **hors corpus probable** (pour mesurer la capacité à répondre « rien trouvé »).

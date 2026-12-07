@@ -10,6 +10,8 @@ Procédure pour construire `evals/datasets/v1/` avec Label Studio (ADR-0014). É
 
 ## 1. Écrire les hypothèses
 
+Fait pour la v1 (7 décembre 2026, 78 hypothèses, ADR-0015) : ne plus les modifier une fois le *pool* construit. Une hypothèse ajoutée plus tard prend le numéro suivant (`v1-079`…).
+
 `evals/datasets/v1/hypotheses.jsonl`, une hypothèse par ligne :
 
 ```json

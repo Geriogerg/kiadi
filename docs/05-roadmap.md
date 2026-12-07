@@ -308,7 +308,7 @@ Show EXPLAIN ANALYZE of the hybrid query on the demo dataset.
 - **Critères d'acceptation** : au moins 300 triplets de position, 30 % doublement annotés, α ≥ 0,67 (sinon révision du guide et nouvelle passe) ; split test verrouillé (hook) ; datasheet complète.
 - **Tests** : validation du schéma JSONL ; calcul de l'α sur des cas connus.
 - **Risques** : **temps d'annotation sous-estimé** (compter ~15 h) ; biais de l'annotateur unique → second annotateur sur 30 %.
-- **Plan révisé (7 décembre 2026)** : S08 est coupée en deux.
+- **Plan révisé (7 décembre 2026, ADR-0015)** : S08 est coupée en deux.
   - **S08a, outillage** : fait (détail ci-dessous).
   - **S08b, annotation** : reportée juste avant S18, pour construire le produit d'abord. Les hypothèses sont écrites dès maintenant (`evals/datasets/v1/hypotheses.jsonl`), avant que le produit existe, pour qu'elles ne penchent pas vers ce qu'il sait déjà faire ; elles ne changent plus. Restent : importer et vectoriser le jeu de départ complet, construire le *pool*, ~15 h d'annotation, la seconde passe sur 30 %, l'arbitrage, α ≥ 0,67, le split, `DATASHEET.md`. Puis les mesures reportées de S09, S10 et S14.
   - **Condition de mise en ligne publique** : S08b faite et ses mesures publiées (S18).
