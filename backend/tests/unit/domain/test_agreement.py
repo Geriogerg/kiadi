@@ -80,3 +80,24 @@ def test_confusion_matrix() -> None:
     assert confusion_matrix(pairs, labels) == [[1, 0, 1], [0, 0, 1], [0, 0, 0]]
     with pytest.raises(ValueError, match="unknown label"):
         confusion_matrix([("supports", "maybe")], labels)
+
+
+def test_alpha_matches_the_wikipedia_example() -> None:
+    """Wikipedia, "Krippendorff's alpha", computational example: nominal alpha = 56/81."""
+    coders = {
+        "A": [None, None, None, None, None, 3, 4, 1, 2, 1, 1, 3, 3, None, 3],
+        "B": [1, None, 2, 1, 3, 3, 4, 3, None, None, None, None, None, None, None],
+        "C": [None, None, 2, 1, 3, 4, 4, None, 2, 1, 1, 3, 3, None, 4],
+    }
+    units = [[v[u] for v in coders.values() if v[u] is not None] for u in range(15)]
+
+    assert krippendorff_alpha_nominal(units) == pytest.approx(56 / 81)
+
+
+def test_weighted_kappa_matches_a_published_table() -> None:
+    """Siskel and Ebert, 160 films (Agresti and Winner 1997): linear weighted kappa 0.4269."""
+    table = [[24, 8, 13], [8, 13, 11], [10, 9, 64]]
+    pairs = [(r, c) for r in range(3) for c in range(3) for _ in range(table[r][c])]
+
+    assert cohen_kappa(pairs, categories=[0, 1, 2]) == pytest.approx(2443 / 5723)
+    assert cohen_kappa(pairs, categories=[0, 1, 2], weights=None) == pytest.approx(3003 / 7723)
