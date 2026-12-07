@@ -101,6 +101,36 @@ Les deux utilisent le même port : arrêter `make api` (Ctrl+C) avant `make up-f
 Pour faire tourner les deux en même temps, mettre un autre `API_PORT` dans `.env` (utilisé seulement par `make up-full`).
 Le conteneur Postgres est commun aux deux modes. En natif, toujours lancer l'API par `make api`.
 
+## Recherche et vecteurs (S07, ADR-0013)
+
+Les modèles d'embedding tournent en local avec torch et transformers, dans l'extra optionnel `ml` (la CI ne
+l'installe pas) :
+
+```bash
+cd backend
+uv sync --all-groups --extra ml
+uv run paroles index embed --device auto   # vectorise les passages publics sans vecteur (GPU du Mac si dispo)
+uv run paroles search Q… "Il faut repousser l'âge de départ à la retraite" --limit 5
+```
+
+- Le premier usage télécharge le modèle dans `~/.cache/huggingface` (environ 1,2 Go pour Qwen3-Embedding-0.6B,
+  2,3 Go pour BGE-M3). Ensuite, `HF_HUB_OFFLINE=1` évite tout appel au Hub.
+- `paroles index embed` reprend où il s'était arrêté. Sur le jeu de départ (4 479 passages), il a pris 13 min 43 s
+  sur le GPU du Mac (`--device auto`). Pour un gros volume ou une machine louée :
+  `docs/ops/gpu-batch.md`.
+- L'index ne contient les vecteurs que d'un seul modèle. Pour changer de modèle : régler `PAROLES_EMBEDDER`, puis
+  `paroles index embed --replace`, qui efface d'abord tous les vecteurs. Sans `--replace`, la commande refuse.
+  L'effacement réécrit toutes les lignes de `passage` en une transaction : ne pas lancer d'import ni de
+  `paroles segment` en même temps, puis passer `VACUUM ANALYZE passage`.
+- La recherche (et `paroles search`) refuse de tourner tant que l'index est vide ou d'un autre modèle que
+  `PAROLES_EMBEDDER`.
+- Tests avec les vrais modèles : `uv run pytest -m ml` (scores des fiches de modèle, latence d'une requête sur CPU,
+  qualité de la recherche sur le corpus synthétique de `backend/tests/fixtures/search/`).
+- Temps des requêtes dans la base (EXPLAIN ANALYZE) et d'une recherche complète :
+  `uv run python ../scripts/explain_search.py [--persons 3] [--plans]`.
+- Les mêmes requêtes sur 300 000 passages synthétiques, dans un conteneur jetable (Docker, environ 6 Go de mémoire,
+  3 minutes environ) : `uv run python ../scripts/search_scale_check.py [NOMBRE]`.
+
 ## Pièges connus
 
 ### `127.0.0.1`, pas `localhost`, dans `PAROLES_DATABASE_URL`

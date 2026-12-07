@@ -17,3 +17,4 @@ Recherche hybride sur passages politiques en français ; requêtes sur CPU.
 
 ## Conséquences
 Réindexation complète si changement d'embedder (une colonne/un index par modèle).
+Précisé par ADR-0013 (S07) : un seul index, d'un seul modèle imposé par la base ; changer de modèle efface les vecteurs puis les recalcule (`paroles index embed --replace`).

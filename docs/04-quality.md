@@ -136,6 +136,12 @@ strict = true
 python_version = "3.13"
 plugins = ["pydantic.mypy"]
 warn_unreachable = true
+# L'extra optionnel `ml` (S07, ADR-0013) : jamais analysé, pour que mypy donne le même résultat
+# avec ou sans lui (la CI ne l'installe pas).
+[[tool.mypy.overrides]]
+module = ["torch", "torch.*", "transformers", "transformers.*"]
+follow_imports = "skip"
+ignore_missing_imports = true
 # Ajoutés avec les dépendances correspondantes (pas avant) :
 # [[tool.mypy.overrides]]
 # module = ["procrastinate.*", "trafilatura.*", "jiwer.*", "pgvector.*"]
@@ -197,7 +203,8 @@ Pas de code de production sans un test en échec qui le demande. Une correction 
 | Niveau | Outil | Ce qui est testé | Quand |
 |---|---|---|---|
 | Unitaires | pytest + hypothesis | Domaine (machine à états des contributions, normalisation des hypothèses, RRF, segmentation, correspondance approximative), parseurs sur des fixtures réelles | Chaque commit (Stop hook + pre-commit `pytest -m "not slow and not integration"`) |
-| Contrat | pytest paramétré | Chaque adaptateur d'un port passe la même suite (`tests/contract/test_embedder_contract.py` : dimension, normalisation, déterminisme) | CI |
+| Contrat | pytest paramétré | Chaque adaptateur d'un port passe la même suite (`tests/contract/test_embedder_contract.py` : un vecteur par texte, dans l'ordre, de la dimension annoncée ; norme 1 ; même vecteur seul ou en lot ; une requête plus proche d'un passage de son sujet). Le faux `HashingEmbedder` (`tests/conftest.py`) la passe en CI ; Qwen3 et BGE-M3 sous le marqueur `ml` | CI (faux) ; local (vrais modèles) |
+| Modèles réels (`ml`) | pytest, extra `ml` | `tests/ml/` : scores des fiches de modèle reproduits, requête vectorisée en moins de 400 ms sur CPU ; `tests/integration/test_search_quality.py` : les 18 hypothèses du corpus synthétique trouvent leur passage dans les 5 premiers | Local, à chaque changement d'embedder ou de recherche : `uv run pytest -m ml` (télécharge les modèles la première fois, environ 3,5 Go dans `~/.cache/huggingface`) |
 | Intégration | testcontainers (pgvector/pg18), httpx `AsyncClient` | Migrations aller-retour, dépôts, recherche hybride sur un mini-corpus, API de bout en bout avec un LLM factice | CI |
 | Régression ML | `paroles eval` sur `evals/datasets/*/dev` + **cassettes** | Les métriques ne descendent pas sous les seuils de `evals/thresholds.yaml` (ex. `stance.macro_f1 ≥ 0.70`, `retrieval.recall@20 ≥ 0.85`, `critical_flip_rate ≤ 0.03`) | CI (sous-ensemble *smoke* avec cassettes, déterministe) ; complet en déclenchement manuel ou hebdomadaire |
 | Frontend | Vitest + Testing Library ; Playwright | Composants (colonnes « Pour » / « Contre », conclusion, renvois de la synthèse) ; parcours E2E recherche → prise de parole → source | CI |

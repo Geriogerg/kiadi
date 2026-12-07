@@ -256,6 +256,29 @@ Property tests: concat(passages) == statement.text (normalized whitespace); max 
 - **Critères d'acceptation** : sur le jeu de démo, une requête prend moins de 300 ms côté base (EXPLAIN ANALYZE joint) ; l'embedding de requête prend moins de 400 ms sur CPU ; réindexer ne mélange jamais deux modèles (contrainte et test).
 - **Tests** : contrat `Embedder` ; RRF (unitaire) ; recherche sur un mini-corpus en intégration (les attendus vont dans le top 5) ; un passage `unverifiable` n'est trouvé qu'avec l'option « Inclure les non vérifiées ».
 - **Risques** : RAM du VPS → modèle chargé une seule fois par processus et `halfvec`.
+- **Fait (7 décembre 2026)** (ADR-0013) :
+  - **Un index, un modèle** : table `embedding_index` à une seule ligne, et clé étrangère de `passage.embedding_model` vers elle (migration 0012). Seuls les passages publics de personnes actives reçoivent un vecteur. Le premier modèle est inscrit sous verrou : deux premières vectorisations simultanées laissent un seul modèle. Changer de modèle demande `--replace`, qui efface d'abord tous les vecteurs et s'inscrit dans l'audit.
+  - **Modèles** : adaptateurs Qwen3-Embedding-0.6B (dernier jeton, instruction de requête) et BGE-M3 (jeton CLS), aux commits Hugging Face épinglés dans `paroles.settings`. Extra `ml` (torch, transformers), torch CPU sous Linux, hors CI. L'import ne vectorise pas.
+  - **Commandes** : `paroles index embed`, qui reprend où elle s'était arrêtée. Chemin GPU par fichiers JSONL (float16 en base64) : `export-texts` → `embed-file` → `import-vectors`. Puis `paroles search Q… "hypothèse"`. Écarts au plan : JSONL plutôt que Parquet (pas de nouvelle dépendance, lecture ligne à ligne, reprise par ajout) ; la procédure est dans `docs/ops/gpu-batch.md`, et non `scripts/gpu_batch.md`.
+  - **Recherche** : 100 candidats plein texte et 100 vectoriels, fusionnés par RRF (k = 60) dans l'application. Filtres : dates, types de source, thèmes, « inclure les non vérifiées ». Le parcours HNSW est itératif (`relaxed_order`).
+  - **Écart au plan approuvé** : le plein texte ne garde que les passages qui contiennent au moins la moitié des mots de la requête, et non plus un seul. Avec « un seul mot », les négatifs difficiles du mini-corpus (« retraite aux flambeaux ») passaient devant les paraphrases trouvées par les seuls vecteurs. Sur les 6 paraphrases, avec les vrais modèles :
+    - avant la correction : rangs 48, 4, 1, 13, 37 et 8 (BGE-M3) ;
+    - après : toutes premières avec BGE-M3, et rangs 5, 1, 1, 1, 1 et 1 avec Qwen3.
+  - **Critères vérifiés** :
+    - **embedding de requête sur CPU** : médiane de 81 ms pour Qwen3 et de 37 ms pour BGE-M3 (`tests/ml/test_embedder_latency.py`, seuil 400 ms) ;
+    - **requête dans la base** (`scripts/explain_search.py`, sur la base de développement : 4 479 passages, 3 personnes, 5 hypothèses) : plein texte en 2,4 ms de médiane (7,0 au plus), vecteurs en 3,6 ms (10,6 au plus), recherche complète en 101 ms ;
+    - **à l'échelle** (`scripts/search_scale_check.py`, 300 020 passages synthétiques, vecteurs aléatoires) : pour la personne la plus présente (12 416 passages), plein texte en 40 ms et vecteurs en 59 ms au plus, avec HNSW dans les 12 plans et 100 lignes rendues ; une personne de 20 passages les retrouve tous. L'index HNSW fait 781 Mo et se construit en 75 s ;
+    - **jamais deux modèles** : la clé étrangère, plus des tests sur la vectorisation, l'import de fichiers, `--replace`, la recherche avec un autre modèle et deux premiers modèles en même temps ;
+    - **mini-corpus** de 200 passages synthétiques (`tests/fixtures/search/`) : les 12 hypothèses lexicales trouvent leur cible dans le top 5 avec le faux embedder ; les 18 la trouvent, paraphrases comprises, avec chacun des deux vrais modèles (`test_search_quality.py`, marqueur `ml`) ;
+    - un passage `unverifiable` n'est trouvé qu'avec l'option.
+  - **Vectorisation du jeu de départ** : 4 479 passages en 13 min 43 s sur le GPU du Mac (MPS, Qwen3).
+  - **Revue** `schema-reviewer` : aucun bloquant. Corrigé avec un test : l'inscription du modèle sous verrou ; les personnes inactives sans vecteur ; la lecture des passages par identifiant limitée aux publics. Documenté : le nettoyage hors ligne avec `VACUUM` ; le comportement de `hnsw.max_scan_tuples`.
+  - **Restent** :
+    - comparer Qwen3 et BGE-M3 sur le jeu d'évaluation (S08) ;
+    - mesurer la latence sur le VPS (S17), le débit d'un GPU CUDA et l'écart float16/float32 entre GPU et CPU ;
+    - la requête est toujours analysée en français (`paroles_fr`) ;
+    - les personnes de 1 000 à 5 000 passages n'ont pas été mesurées à l'échelle ;
+    - constats mineurs de la revue : la migration efface les vecteurs sans audit (sans effet tant qu'il n'y en a pas en production) ; `store` traduit toute `IntegrityError` en conflit ; l'index `ix_passage_embedding_model` sert peu.
 - **Durée** : 8 h.
 
 **Prompt Claude Code :**
@@ -739,7 +762,7 @@ Goal: bridging-based validation of contributions.
 ## Suivi
 
 - [x] S00 · [x] S01 · [x] S02 · [x] S03 · [x] S04 · [x] S06
-- [ ] S07 · [ ] S08 · [ ] S09 · [ ] S10 · [ ] S11
+- [x] S07 · [ ] S08 · [ ] S09 · [ ] S10 · [ ] S11
 - [ ] S12 · [ ] S13 · [ ] S14
 - [ ] S15 · [ ] S16 · [ ] S17 · [ ] S18 → **Démo MVP**
 - [ ] S19 … S25 → **V2**
