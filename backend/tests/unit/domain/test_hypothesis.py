@@ -39,6 +39,16 @@ from paroles.domain.hypothesis import hypothesis_hash, normalize_hypothesis
         ("a dit \u201enon\u201c à la réforme", 'a dit "non" à la réforme'),
         ("a dit \u00bbnon\u00ab à la réforme", 'a dit "non" à la réforme'),
         ("a dit \u00ab\u00a0non\u00a0\u00bb, à la réforme", 'a dit "non", à la réforme'),
+        # S10-T95 (sixth round): a reversed mark after or before punctuation; elision; a period.
+        ("a dit \u201cnon !\u201c à la réforme", 'a dit "non !" à la réforme'),
+        ("a dit \u201enon !\u201c à la réforme", 'a dit "non !" à la réforme'),
+        ("a dit \u201c3 %\u201c de hausse", 'a dit "3 %" de hausse'),
+        ("a dit \u201d\u2026non\u201d à la réforme", 'a dit "...non" à la réforme'),
+        ("a dit \u00bb...non\u00ab à la réforme", 'a dit "...non" à la réforme'),
+        ("a dit \u201d(sic) non\u201d à", 'a dit "(sic) non" à'),
+        ("l'\u00ab\u00a0État\u00a0\u00bb paiera", 'l\'"État" paiera'),
+        ("a dit \u00ab\u00a0non\u00a0\u00bb. Puis", 'a dit "non". Puis'),
+        ("(\u00ab\u00a0non\u00a0\u00bb)", '("non")'),
     ],
 )
 def test_normalize_folds_width_spaces_and_quotes_and_keeps_case(
