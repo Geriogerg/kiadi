@@ -19,6 +19,7 @@ from paroles.adapters.db.repositories import (
     SqlVerificationCheckRepository,
 )
 from paroles.adapters.db.search import SqlLexicalIndex, SqlVectorIndex
+from paroles.adapters.db.stance import SqlLlmUsageRepository, SqlStanceJudgmentRepository
 from paroles.ports.repositories import (
     AuditLog,
     ContributionRepository,
@@ -32,6 +33,7 @@ from paroles.ports.repositories import (
     VerificationCheckRepository,
 )
 from paroles.ports.search import LexicalIndex, VectorIndex
+from paroles.ports.stance import LlmUsageRepository, StanceJudgmentRepository
 
 
 class SqlUnitOfWork:
@@ -49,6 +51,8 @@ class SqlUnitOfWork:
     audit: AuditLog
     lexical_index: LexicalIndex
     vector_index: VectorIndex
+    stance_judgments: StanceJudgmentRepository
+    llm_usage: LlmUsageRepository
 
     def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
         self._session_factory = session_factory
@@ -71,6 +75,8 @@ class SqlUnitOfWork:
         self.audit = SqlAuditLog(session)
         self.lexical_index = SqlLexicalIndex(session)
         self.vector_index = SqlVectorIndex(session)
+        self.stance_judgments = SqlStanceJudgmentRepository(session)
+        self.llm_usage = SqlLlmUsageRepository(session)
         return self
 
     async def __aexit__(

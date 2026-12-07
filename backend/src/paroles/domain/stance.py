@@ -10,7 +10,7 @@ import re
 from dataclasses import dataclass
 from enum import StrEnum
 
-from paroles.domain.enums import StanceFlag, StanceLabel
+from paroles.domain.enums import LlmOutcome, LlmPurpose, StanceFlag, StanceLabel
 from paroles.domain.errors import DomainError, InvariantViolationError
 
 
@@ -85,6 +85,29 @@ class StanceOutcome:
     def __post_init__(self) -> None:
         if (self.result is None) == (self.error is None):
             raise InvariantViolationError("an outcome is either a result or an error")
+
+
+@dataclass(frozen=True, slots=True)
+class JudgmentKey:
+    """What a stored judgment is found by, besides its passage: the normalized hypothesis and
+    the exact system that judged. Another model or prompt judges again."""
+
+    hypothesis_hash: str
+    engine: str
+    engine_version: str
+    prompt_version: str
+
+
+@dataclass(frozen=True, slots=True)
+class LlmSpending:
+    """One classification paid to a provider, as the ledger records it: no text of any kind."""
+
+    purpose: LlmPurpose
+    engine: str
+    engine_version: str
+    prompt_version: str
+    usage: LlmUsage
+    outcome: LlmOutcome
 
 
 class InvalidOutputReason(StrEnum):

@@ -36,6 +36,7 @@ from paroles.domain.ids import (
     UserId,
 )
 from paroles.ports.search import LexicalIndex, VectorIndex
+from paroles.ports.stance import LlmUsageRepository, StanceJudgmentRepository
 
 
 @dataclass(frozen=True, slots=True)
@@ -248,6 +249,8 @@ class UnitOfWork(Protocol):
     audit: AuditLog
     lexical_index: LexicalIndex
     vector_index: VectorIndex
+    stance_judgments: StanceJudgmentRepository
+    llm_usage: LlmUsageRepository
 
     async def __aenter__(self) -> Self: ...
     async def __aexit__(

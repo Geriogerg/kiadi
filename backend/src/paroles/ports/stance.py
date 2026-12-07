@@ -1,9 +1,18 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""The stance classifier port (roadmap S10, docs/02-tech-study.md §2.5)."""
+"""Stance ports (roadmap S10, docs/02-tech-study.md §2.5): the classifier and what it stores."""
 
+from collections.abc import Mapping, Sequence
+from datetime import datetime
 from typing import Protocol
 
-from paroles.domain.stance import StanceInput, StanceOutcome
+from paroles.domain.ids import PassageId
+from paroles.domain.stance import (
+    JudgmentKey,
+    LlmSpending,
+    StanceInput,
+    StanceOutcome,
+    StanceResult,
+)
 
 
 class StanceClassifier(Protocol):
@@ -39,4 +48,28 @@ class StanceClassifier(Protocol):
 
     async def aclose(self) -> None:
         """Release what the classifier holds (connections); nothing for most."""
+        ...
+
+
+class StanceJudgmentRepository(Protocol):
+    """The labels already given (``stance_judgment``): a passage is classified once per key."""
+
+    async def get_many(
+        self, passage_ids: Sequence[PassageId], key: JudgmentKey
+    ) -> Mapping[PassageId, StanceResult]:
+        """The judgments of these passages stored under exactly ``key``; the others are absent."""
+        ...
+
+    async def add(self, passage_id: PassageId, key: JudgmentKey, result: StanceResult) -> None:
+        """Store a judgment. One already stored for the passage under ``key`` is kept."""
+        ...
+
+
+class LlmUsageRepository(Protocol):
+    """The ledger of paid LLM calls (``llm_usage``): rows are only added, never changed."""
+
+    async def add(self, spending: LlmSpending) -> None: ...
+
+    async def spent_since(self, since: datetime) -> float:
+        """Euros of the calls recorded at or after ``since``."""
         ...

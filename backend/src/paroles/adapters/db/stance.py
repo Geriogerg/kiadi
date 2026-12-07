@@ -1,0 +1,97 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Stored stance judgments and the ledger of LLM spending (roadmap S10, migrations 0013, 0014)."""
+
+from collections.abc import Mapping, Sequence
+from datetime import datetime
+from decimal import Decimal
+
+from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from paroles.adapters.db.models import LlmUsageRow, StanceJudgmentRow
+from paroles.domain.enums import StanceFlag
+from paroles.domain.ids import PassageId
+from paroles.domain.stance import JudgmentKey, LlmSpending, Span, StanceResult
+
+_KEY = ("passage_id", "hypothesis_hash", "engine", "engine_version", "prompt_version")
+
+
+def _result(row: StanceJudgmentRow) -> StanceResult:
+    start, end = row.evidence_char_start, row.evidence_char_end
+    return StanceResult(
+        label=row.label,
+        flags=tuple(StanceFlag(flag) for flag in row.flags),
+        confidence=row.confidence,
+        evidence=None if start is None or end is None else Span(start, end),
+    )
+
+
+class SqlStanceJudgmentRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def get_many(
+        self, passage_ids: Sequence[PassageId], key: JudgmentKey
+    ) -> Mapping[PassageId, StanceResult]:
+        if not passage_ids:
+            return {}
+        rows = await self._session.scalars(
+            select(StanceJudgmentRow).where(
+                StanceJudgmentRow.passage_id.in_(passage_ids),
+                StanceJudgmentRow.hypothesis_hash == key.hypothesis_hash,
+                StanceJudgmentRow.engine == key.engine,
+                StanceJudgmentRow.engine_version == key.engine_version,
+                StanceJudgmentRow.prompt_version == key.prompt_version,
+            )
+        )
+        return {PassageId(row.passage_id): _result(row) for row in rows}
+
+    async def add(self, passage_id: PassageId, key: JudgmentKey, result: StanceResult) -> None:
+        evidence = result.evidence
+        await self._session.execute(
+            insert(StanceJudgmentRow)
+            .values(
+                passage_id=passage_id,
+                hypothesis_hash=key.hypothesis_hash,
+                engine=key.engine,
+                engine_version=key.engine_version,
+                prompt_version=key.prompt_version,
+                label=result.label,
+                flags=[str(flag) for flag in result.flags],
+                confidence=result.confidence,
+                evidence_char_start=None if evidence is None else evidence.start,
+                evidence_char_end=None if evidence is None else evidence.end,
+            )
+            .on_conflict_do_nothing(index_elements=list(_KEY))
+        )
+
+
+class SqlLlmUsageRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def add(self, spending: LlmSpending) -> None:
+        usage = spending.usage
+        self._session.add(
+            LlmUsageRow(
+                purpose=spending.purpose,
+                engine=spending.engine,
+                engine_version=spending.engine_version,
+                prompt_version=spending.prompt_version,
+                input_tokens=usage.input_tokens,
+                output_tokens=usage.output_tokens,
+                attempts=usage.attempts,
+                cost_eur=Decimal(str(usage.cost_eur)),
+                outcome=spending.outcome,
+            )
+        )
+        await self._session.flush()
+
+    async def spent_since(self, since: datetime) -> float:
+        total = await self._session.scalar(
+            select(func.coalesce(func.sum(LlmUsageRow.cost_eur), 0)).where(
+                LlmUsageRow.created_at >= since
+            )
+        )
+        return float(total or 0)
