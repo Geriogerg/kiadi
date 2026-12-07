@@ -1,0 +1,99 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""`paroles eval …` on the files of an evaluation set (roadmap S08)."""
+
+import hashlib
+import json
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from typer.testing import CliRunner
+
+from paroles.cli.main import app
+from paroles.domain.eval_set import Hypothesis, JudgedItem, dump_jsonl
+
+AT = datetime(2026, 12, 7, 10, 0, tzinfo=UTC).isoformat()
+STANCES = ["supports", "contradicts", "nuanced"]
+
+
+def item(n: int, hypothesis_id: str, **overrides: Any) -> dict[str, Any]:
+    return {
+        "item_id": f"i-{n:012x}",
+        "hypothesis_id": hypothesis_id,
+        "person_qid": "Q42",
+        "passage_id": f"01938c3e-0000-7000-8000-{n:012x}",
+        "statement_id": f"01938c3e-0000-7000-8000-{n:012x}",
+        "segmenter_version": "1",
+        "text": "Un passage.",
+        "source_url": "https://example.org/seance",
+        "source_kind": "parliament_record",
+    } | overrides
+
+
+def write_dataset(folder: Path, *, with_gold: bool = True) -> list[JudgedItem]:
+    hypotheses = [
+        Hypothesis(
+            id=f"v1-{h:03d}",
+            person_qid="Q42",
+            text=f"hypothèse {h}",
+            sensitive=h % 3 == 0,
+            expected_in_corpus=True,
+            phrasing="affirmative",  # type: ignore[arg-type]  # parsed
+        )
+        for h in range(10)
+    ]
+    items = [
+        JudgedItem.model_validate(
+            item(
+                h * 4 + i,
+                f"v1-{h:03d}",
+                gold={"relevance": 2, "stance": STANCES[(h + i) % 3]} if with_gold else None,
+            )
+        )
+        for h in range(10)
+        for i in range(4)
+    ]
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "hypotheses.jsonl").write_text("".join(dump_jsonl(hypotheses)), encoding="utf-8")
+    (folder / "items.jsonl").write_text("".join(dump_jsonl(items)), encoding="utf-8")
+    return items
+
+
+# 17
+def test_split_writes_lock_and_refuses_to_overwrite_test(tmp_path: Path) -> None:
+    dataset = tmp_path / "v1"
+    items = write_dataset(dataset)
+    command = ["eval", "split", "--dataset", str(dataset), "--seed", "42", "--test-ratio", "0.6"]
+
+    result = CliRunner().invoke(app, command)
+
+    assert result.exit_code == 0, result.output
+    test_bytes = (dataset / "test.jsonl").read_bytes()
+    lock = json.loads((dataset / "LOCK.json").read_text(encoding="utf-8"))
+    assert lock["sha256"] == hashlib.sha256(test_bytes).hexdigest()
+    assert lock["seed"] == 42
+    assert lock["test_ratio"] == 0.6
+    assert set(lock["dev_hypotheses"]) | set(lock["test_hypotheses"]) == {
+        f"v1-{h:03d}" for h in range(10)
+    }
+    dev = (dataset / "dev.jsonl").read_text(encoding="utf-8").splitlines()
+    assert len(dev) + len(test_bytes.splitlines()) == len(items)
+    assert lock["items"] == len(test_bytes.splitlines())
+
+    again = CliRunner().invoke(app, command)
+
+    assert again.exit_code == 1
+    assert "locked" in again.output
+    assert (dataset / "test.jsonl").read_bytes() == test_bytes
+
+
+def test_split_refuses_items_without_gold(tmp_path: Path) -> None:
+    dataset = tmp_path / "v1"
+    write_dataset(dataset, with_gold=False)
+
+    result = CliRunner().invoke(app, ["eval", "split", "--dataset", str(dataset)])
+
+    assert result.exit_code == 1
+    assert "no gold label" in result.output
+    assert not (dataset / "test.jsonl").exists()
+    assert not (dataset / "LOCK.json").exists()

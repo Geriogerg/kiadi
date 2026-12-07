@@ -1,0 +1,74 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""The files of an evaluation set folder, ``evals/datasets/<version>/`` (roadmap S08).
+
+``test.jsonl`` is locked once written: ``LOCK.json`` records its SHA-256, the seed and the
+hypotheses of each split, and :func:`check_lock` finds a test split that no longer matches.
+"""
+
+import hashlib
+import json
+import os
+from collections.abc import Iterable
+from pathlib import Path
+
+from pydantic import BaseModel
+
+from paroles.domain.errors import ConflictError
+from paroles.domain.eval_set import dump_jsonl, parse_jsonl
+from paroles.domain.eval_split import Split
+
+HYPOTHESES = "hypotheses.jsonl"
+ITEMS = "items.jsonl"
+DEV = "dev.jsonl"
+TEST = "test.jsonl"
+LOCK = "LOCK.json"
+
+
+def read_jsonl[M: BaseModel](path: Path, model: type[M]) -> list[M]:
+    """Every record of a file; an absent file holds none.
+
+    Raises:
+        EvalSetError: Naming each malformed line.
+    """
+    if not path.exists():
+        return []
+    with path.open(encoding="utf-8") as lines:
+        return parse_jsonl(lines, model, source=path.name)
+
+
+def write_jsonl(path: Path, records: Iterable[BaseModel]) -> None:
+    """Replace the file at once: a reader never sees half of it."""
+    partial = path.with_name(f".{path.name}.partial")
+    with partial.open("w", encoding="utf-8", newline="\n") as sink:
+        sink.writelines(dump_jsonl(records))
+    os.replace(partial, path)
+
+
+def write_split(folder: Path, split: Split, *, seed: int, test_ratio: float) -> None:
+    """Write dev.jsonl, test.jsonl and LOCK.json.
+
+    Raises:
+        ConflictError: If the folder already holds a test split or a lock: a test split is
+            written once. A new split goes to a new version of the set.
+    """
+    for name in (TEST, LOCK):
+        if (folder / name).exists():
+            raise ConflictError(
+                f"{folder / name} exists: the test split is locked. "
+                "Make a new version of the set instead (docs/07-evaluation.md)"
+            )
+    write_jsonl(folder / DEV, split.dev)
+    test = "".join(dump_jsonl(split.test)).encode()
+    with (folder / TEST).open("xb") as sink:  # never over an existing file
+        sink.write(test)
+    lock = {
+        "locked": TEST,
+        "sha256": hashlib.sha256(test).hexdigest(),
+        "items": len(split.test),
+        "seed": seed,
+        "test_ratio": test_ratio,
+        "dev_hypotheses": list(split.dev_hypotheses),
+        "test_hypotheses": list(split.test_hypotheses),
+    }
+    with (folder / LOCK).open("x", encoding="utf-8", newline="\n") as sink:
+        sink.write(json.dumps(lock, ensure_ascii=False, indent=2) + "\n")
