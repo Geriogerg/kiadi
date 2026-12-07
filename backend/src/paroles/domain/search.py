@@ -91,9 +91,13 @@ class SearchFilters:
 
 @dataclass(frozen=True, slots=True)
 class SearchHit:
-    """A passage found by a search: its fused score and its rank in each search (None if absent)."""
+    """A passage found by a search: its fused score and its rank in each search (None if absent).
+
+    ``rerank_score`` is the reranker's score, None if no reranker read the passage.
+    """
 
     passage: Passage
     score: float
     lexical_rank: int | None
     semantic_rank: int | None
+    rerank_score: float | None = None

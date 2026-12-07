@@ -1,22 +1,29 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Hybrid search of the passages of one person (roadmap S07).
+"""Hybrid search of the passages of one person (roadmap S07, reranking S09).
 
 The full-text index and the vector index each rank up to ``candidates`` passages; reciprocal
 rank fusion merges the two rankings, and the best ``limit`` passages are returned. Both indexes
 filter the same way (person, visibility, filters), so fusion never brings back a passage that
 one of them would have left out.
+
+With a reranker, the first ``rerank_depth`` passages of the fused ranking are scored against
+the query and reordered by that score (equal scores keep their fused order); the passages after
+them keep their fused order.
 """
 
 import asyncio
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 
 from paroles.domain.errors import ConfigurationError
 from paroles.domain.ids import PersonId
 from paroles.domain.search import SearchFilters, SearchHit, reciprocal_rank_fusion
 from paroles.ports.repositories import UnitOfWork
+from paroles.ports.reranker import Reranker
 from paroles.ports.search import Embedder
 
 CANDIDATES = 100
+RERANK_DEPTH = 50
 
 
 class SearchPassages:
@@ -26,10 +33,14 @@ class SearchPassages:
         embedder: Embedder,
         *,
         candidates: int = CANDIDATES,
+        reranker: Reranker | None = None,
+        rerank_depth: int = RERANK_DEPTH,
     ) -> None:
         self._uow_factory = uow_factory
         self._embedder = embedder
         self._candidates = candidates
+        self._reranker = reranker
+        self._rerank_depth = rerank_depth
 
     async def run(
         self, person_id: PersonId, query: str, filters: SearchFilters, *, limit: int
@@ -59,11 +70,26 @@ class SearchPassages:
             semantic = await uow.vector_index.search(
                 person_id, model_id, vector, filters, limit=self._candidates
             )
-            fused = reciprocal_rank_fusion([lexical, semantic])[:limit]
+            depth = limit if self._reranker is None else max(limit, self._rerank_depth)
+            fused = reciprocal_rank_fusion([lexical, semantic])[:depth]
             passages = await uow.passages.get_many([hit.item for hit in fused])
         # A passage replaced since the search (its statement was revised) is no longer there.
-        return [
+        hits = [
             SearchHit(passages[hit.item], hit.score, hit.ranks[0], hit.ranks[1])
             for hit in fused
             if hit.item in passages
         ]
+        if self._reranker is not None:
+            hits = await self._rerank(self._reranker, query, hits)
+        return hits[:limit]
+
+    async def _rerank(
+        self, reranker: Reranker, query: str, hits: list[SearchHit]
+    ) -> list[SearchHit]:
+        head, tail = hits[: self._rerank_depth], hits[self._rerank_depth :]
+        texts = [hit.passage.text for hit in head]
+        # Outside any transaction: scoring takes seconds on a CPU.
+        scores = await asyncio.to_thread(reranker.score, query, texts)
+        scored = [replace(hit, rerank_score=score) for hit, score in zip(head, scores, strict=True)]
+        # sorted() is stable: equal scores keep their fused order.
+        return sorted(scored, key=lambda hit: -(hit.rerank_score or 0.0)) + tail

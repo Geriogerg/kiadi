@@ -354,9 +354,22 @@ class Hybrid:
         await EmbedPassages(self.uow_factory, self.embedder).run()
 
     async def search(
-        self, person: Person, query: str, *, limit: int = 5, embedder: Any = None, **filters: Any
+        self,
+        person: Person,
+        query: str,
+        *,
+        limit: int = 5,
+        embedder: Any = None,
+        reranker: Any = None,
+        rerank_depth: int = 50,
+        **filters: Any,
     ) -> list[SearchHit]:
-        search = SearchPassages(self.uow_factory, embedder or self.embedder)
+        search = SearchPassages(
+            self.uow_factory,
+            embedder or self.embedder,
+            reranker=reranker,
+            rerank_depth=rerank_depth,
+        )
         return list(await search.run(person.id, query, SearchFilters(**filters), limit=limit))
 
     async def texts(self, person: Person, query: str, **options: Any) -> list[str]:
@@ -429,6 +442,48 @@ async def test_hybrid_hits_carry_their_score_and_both_ranks(indexed: IndexedCorp
     assert any(hit.lexical_rank is None for hit in hits)
     assert all(hit.semantic_rank is not None for hit in hits)
     assert [hit.score for hit in hits] == sorted((hit.score for hit in hits), reverse=True)
+
+
+class LengthReranker:
+    """Scores a passage by its length: an order unrelated to the fused one."""
+
+    model_id = "test/length@1"
+    prompt_version = None
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, list[str]]] = []
+
+    def score(self, query: str, texts: Any) -> list[float]:
+        self.calls.append((query, list(texts)))
+        return [float(len(text)) for text in texts]
+
+
+# S09 T23
+async def test_reranker_reorders_the_top_rerank_depth_and_keeps_the_rest_in_fused_order(
+    indexed: IndexedCorpus,
+) -> None:
+    query = "Il faut repousser l'âge de départ à la retraite"
+    fused = await indexed.search("A", query, limit=15)
+    reranker = LengthReranker()
+
+    hits = await indexed.search("A", query, limit=15, reranker=reranker, rerank_depth=10)
+    top5 = await indexed.search("A", query, limit=5, reranker=reranker, rerank_depth=10)
+
+    head = sorted(fused[:10], key=lambda hit: -len(hit.passage.text))
+    assert reranker.calls[0] == (query, [hit.passage.text for hit in fused[:10]])
+    assert [hit.passage.id for hit in hits] == [h.passage.id for h in head + fused[10:]]
+    assert [hit.rerank_score for hit in hits[:10]] == [float(len(h.passage.text)) for h in head]
+    assert all(hit.rerank_score is None for hit in hits[10:])
+    assert all(hit.rerank_score is None for hit in fused)
+    assert [hit.passage.id for hit in top5] == [h.passage.id for h in head[:5]]
+    assert len(reranker.calls[1][1]) == 10  # the depth is reranked even for a shorter limit
+    # Fused scores and ranks are kept, for traceability.
+    by_id = {hit.passage.id: hit for hit in fused}
+    for hit in hits:
+        assert (hit.score, hit.lexical_rank) == (
+            by_id[hit.passage.id].score,
+            by_id[hit.passage.id].lexical_rank,
+        )
 
 
 # T35
