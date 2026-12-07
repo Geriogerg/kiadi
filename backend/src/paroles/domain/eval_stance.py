@@ -13,6 +13,7 @@ from typing import Annotated, Literal, Self
 
 from pydantic import (
     AfterValidator,
+    AwareDatetime,
     BaseModel,
     ConfigDict,
     Field,
@@ -360,6 +361,23 @@ def measure_stance(
         latency_ms={name: value for name, value in latencies.items() if value is not None},
         per_case=tuple(results),
     )
+
+
+class StanceEvalResult(_Record):
+    """One run, as written to ``evals/results/<date>_<revision>_<dataset>-<split>_<config>.json``.
+
+    ``systems`` holds the engine, the exact model and the prompt version that ran.
+    """
+
+    task: Literal["stance"] = "stance"
+    config: StanceConfig
+    dataset: str
+    split: Literal["dev", "test"]
+    split_sha256: str
+    git_revision: str
+    run_at: AwareDatetime
+    systems: dict[str, str]
+    report: StanceMetrics
 
 
 class Bound(_Record):
