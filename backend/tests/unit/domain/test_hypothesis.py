@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""The user's hypothesis, normalized and hashed (roadmap S10): the key of the stance cache."""
+
+import pytest
+from hypothesis import given
+from hypothesis import strategies as st
+
+from paroles.domain.hypothesis import hypothesis_hash, normalize_hypothesis
+
+
+# S10-T1
+@pytest.mark.parametrize(
+    ("typed", "normalized"),
+    [
+        ("  L'orateur veut   réduire la dette \n", "L'orateur veut réduire la dette"),
+        ("L’orateur veut « réduire » la dette", 'L\'orateur veut "réduire" la dette'),
+        ("L‘orateur veut “réduire” la dette", 'L\'orateur veut "réduire" la dette'),
+        ("L'orateur veut «\u202fréduire\u202f» la dette", 'L\'orateur veut "réduire" la dette'),
+        (
+            "Les Républicains et l'UE\u00a0: \ufb01n du traité",
+            "Les Républicains et l'UE : fin du traité",
+        ),
+        ("La TVA à \uff15 %", "La TVA à 5 %"),
+    ],
+)
+def test_normalize_folds_width_spaces_and_quotes_and_keeps_case(
+    typed: str, normalized: str
+) -> None:
+    assert normalize_hypothesis(typed) == normalized
+
+
+@given(st.text(max_size=200))
+def test_normalizing_twice_changes_nothing(text: str) -> None:
+    once = normalize_hypothesis(text)
+
+    assert normalize_hypothesis(once) == once
+
+
+# S10-T2
+def test_hash_is_equal_for_two_spellings_and_differs_for_another_text_or_case() -> None:
+    typed = hypothesis_hash("L’orateur veut  « réduire » la dette")
+
+    assert typed == hypothesis_hash(' L\'orateur veut "réduire" la dette')
+    assert typed != hypothesis_hash("L'orateur veut réduire la dette publique")
+    assert typed != hypothesis_hash('l\'orateur veut "réduire" la dette')
+    assert len(typed) == 64
+    assert int(typed, 16) >= 0
