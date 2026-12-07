@@ -47,13 +47,13 @@ paroles/
 │   │   └── topics.yaml            # taxonomie contrôlée versionnée (S14)
 │   ├── raw/                       # archives brutes téléchargées (AN) — ignoré par git
 │   ├── seed/                      # jeu de départ converti (an-17.jsonl) — ignoré par git
+│   ├── annotation/                # tâches et exports de Label Studio (S08) — ignoré par git
 │   ├── cache/                     # réponses Wikidata (24 h) — ignoré par git
 │   └── demo/                      # petit jeu de démo (3 personnes) pour `make demo` (S17)
 ├── evals/
 │   ├── datasets/
-│   │   ├── stance_v1/{dev.jsonl,test.jsonl,DATASHEET.md}
-│   │   └── retrieval_v1/{queries.jsonl,qrels.jsonl}
-│   ├── annotation/GUIDE.md
+│   │   └── v1/                    # hypotheses, items, origins, qrels, dev, test (verrouillé), LOCK.json, DATASHEET.md (S08)
+│   ├── annotation/{GUIDE.md,label_studio.xml}
 │   ├── configs/*.yaml             # une config par système évalué
 │   └── results/                   # JSON horodatés + LEADERBOARD.md généré
 ├── notebooks/                     # exploration uniquement (BERTopic…), jamais importés par le code

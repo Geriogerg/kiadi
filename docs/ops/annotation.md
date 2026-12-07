@@ -1,0 +1,102 @@
+# Annoter le jeu d'évaluation (S08)
+
+Procédure pour construire `evals/datasets/v1/` avec Label Studio (ADR-0014). Étiquettes et cas difficiles : `evals/annotation/GUIDE.md`. Formats : `docs/07-evaluation.md` §7.1. Les commandes `paroles` se lancent depuis `backend/`.
+
+## 0. Avant de commencer
+
+- La base de développement contient le **jeu de départ complet** (les 17 personnes qui ont des prises de parole), segmenté et vectorisé avec le modèle de l'index (`paroles index embed`, voir `docs/ops/gpu-batch.md`).
+- `.env` contient `ANNOTATION_PORT`, `LABEL_STUDIO_USERNAME` (un identifiant en forme d'e-mail, qui ne quitte pas la machine) et `LABEL_STUDIO_PASSWORD` (voir `.env.example`).
+- Les fichiers de tâches et les exports de Label Studio vont dans `data/annotation/`, **jamais dans le dépôt** : un export peut nommer des utilisateurs.
+
+## 1. Écrire les hypothèses
+
+`evals/datasets/v1/hypotheses.jsonl`, une hypothèse par ligne :
+
+```json
+{"id":"v1-001","person_qid":"Q…","text":"Personne X veut créer des jardins partagés dans chaque quartier","sensitive":false,"expected_in_corpus":true,"phrasing":"affirmative"}
+```
+
+- `id` : `v1-` et un numéro ; ne change plus une fois le *pool* construit.
+- `person_qid` : l'identifiant Wikidata d'une personne du registre (`data/registry/persons.yaml`).
+- `text` : l'hypothèse comme un utilisateur l'écrirait, **avec le nom de la personne** (l'annotateur ne voit que ce texte).
+- `sensitive` : sujet sensible (au moins 20 % des hypothèses ; elles sont toutes doublement annotées).
+- `expected_in_corpus` : `false` pour les hypothèses hors corpus probable (au moins 15 %).
+- `phrasing` : `affirmative`, `negative` ou `modal`.
+- `note` : facultatif.
+
+## 2. Construire le *pool*
+
+```sh
+uv run paroles eval build-pool --dataset ../evals/datasets/v1 --k 10
+```
+
+- La commande ajoute à `items.jsonl` les 10 premiers passages de chaque système, pour chaque hypothèse : plein texte, vecteurs et hybride. Quel système a proposé quoi va dans `origins.jsonl`.
+- Elle s'arrête si une hypothèse nomme une personne absente de la base.
+- Relancée (plus d'hypothèses, un autre modèle avec `PAROLES_EMBEDDER`, un `--k` plus grand), elle n'ajoute que les candidats nouveaux.
+- Comptez 15 à 25 candidats par hypothèse.
+
+## 3. Lancer Label Studio
+
+```sh
+make annotate        # http://127.0.0.1:8080, compte de .env
+make annotate-down   # à la fin d'une séance (les annotations restent dans le volume)
+```
+
+Pour chaque passe, créez un **projet** : *Create Project*, puis dans *Labeling Setup* > *Custom template*, collez `evals/annotation/label_studio.xml`.
+
+La première fois, vérifiez dans le navigateur que la position et les drapeaux n'apparaissent que si la pertinence vaut 1 ou 2.
+
+## 4. Les trois passes
+
+| Passe | Tâches | Projet | Annotateur |
+|---|---|---|---|
+| 1 | `uv run paroles eval export-ls --dataset ../evals/datasets/v1 --pass first --out ../data/annotation/v1-pass1.json` | « v1 passe 1 » | `ann1` |
+| 2 | `… --pass second --share 0.3 --out ../data/annotation/v1-pass2.json` (après l'import de la passe 1) | « v1 passe 2 », **un autre projet** : dans Label Studio Community, un annotateur voit les annotations déjà faites sur une tâche | `ann2` |
+| 3 | `… --pass adjudication --out ../data/annotation/v1-arbitrage.json` (après `gold`) | « v1 arbitrage » ; la tâche affiche les étiquettes précédentes | `adjudication` |
+
+Le second annotateur reçoit un lien d'invitation (*Organization* > *Add People*) : l'inscription sans lien est fermée.
+
+## 5. Importer les étiquettes
+
+Dans le projet : *Export* > *JSON*, enregistré dans `data/annotation/`. Puis :
+
+```sh
+uv run paroles eval import-ls ../data/annotation/export-pass1.json --dataset ../evals/datasets/v1 --annotator 1=ann1
+```
+
+- `--annotator ID=PSEUDONYME` associe un numéro d'utilisateur de Label Studio (visible dans *Organization*) à un pseudonyme. Un utilisateur sans pseudonyme arrête l'import.
+- Une étiquette plus récente du même annotateur remplace l'ancienne : on peut réimporter un export après correction.
+- Les tâches passées (*Skip*) ne comptent pas.
+
+## 6. Étiquettes de référence, accord, arbitrage
+
+```sh
+uv run paroles eval gold --dataset ../evals/datasets/v1        # gold + qrels.jsonl, liste des conflits
+uv run paroles eval agreement --dataset ../evals/datasets/v1   # alpha, kappa, matrice de confusion
+```
+
+- Les cibles :
+  - 30 % d'items doublement annotés ;
+  - tous les items des hypothèses sensibles ;
+  - alpha ≥ 0,67 sur la position.
+- En dessous de 0,67 :
+  1. lisez la matrice de confusion ;
+  2. révisez le guide (jurisprudence) ;
+  3. réannotez, dans un nouveau projet, les items concernés.
+- Les conflits passent par la passe d'arbitrage, puis `import-ls --annotator N=adjudication`, puis `gold` à nouveau.
+
+## 7. Découper et verrouiller
+
+Quand chaque item a son étiquette de référence (aucun conflit, tout annoté) :
+
+```sh
+uv run paroles eval split --dataset ../evals/datasets/v1 --seed 42 --test-ratio 0.6
+```
+
+- La commande écrit `dev.jsonl`, `test.jsonl` et `LOCK.json`. Elle refuse un dossier qui a déjà un split test.
+- Commitez tout le dossier. Ensuite :
+  - un hook pre-commit refuse toute modification de `test.jsonl` ou `LOCK.json` ;
+  - un test de la CI compare `test.jsonl` à l'empreinte de `LOCK.json`.
+- Toute correction passe par un nouveau dossier, `evals/datasets/v2/`.
+
+Complétez enfin `evals/datasets/v1/DATASHEET.md` (tailles, répartition, accord, profils des annotateurs sans identité, dates).

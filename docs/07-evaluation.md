@@ -20,6 +20,14 @@ Trois choses sont évaluées séparément, parce qu'elles échouent séparément
 
 Pour éviter de favoriser un système : **pool = union des top 10** de BM25, du dense et de l'hybride (et du reranker quand il existe), dédupliquée et mélangée ; l'annotateur ne voit pas quel système a proposé quoi. Les passages jamais remontés sont supposés non pertinents (limite connue et documentée).
 
+`paroles eval build-pool` (S08) construit ce pool :
+
+- **Systèmes** : plein texte, vecteurs du modèle de l'index et hybride (le modèle de l'index seulement, ADR-0013).
+- **Ordre** : les candidats sont mélangés au sein de chaque hypothèse, avec une graine.
+- **Origines** : quel système a proposé quoi, et à quel rang, va dans `origins.jsonl`, jamais montré à l'annotateur ; l'identifiant d'item est un hachage de (hypothèse, passage).
+- **Croissance** : le pool ne fait que grandir. Relancée avec un autre modèle ou un reranker (S09), la commande n'ajoute que les candidats nouveaux.
+- **Instantané** : chaque item garde ce que l'annotateur a vu (le passage, un passage de contexte de chaque côté, nommé d'après son orateur s'il vient d'un autre énoncé). Il garde aussi l'énoncé, la position et la version du segmenteur, pour retrouver le passage si la segmentation change.
+
 ### Étiquettes
 
 | Tâche | Étiquettes |
@@ -44,10 +52,37 @@ Pour éviter de favoriser un système : **pool = union des top 10** de BM25, du 
 - **Alpha de Krippendorff (nominal)** sur la position ; **kappa de Cohen pondéré** sur la pertinence graduée.
 - Cible : α ≥ 0,67 pour publier (seuil classique pour des conclusions « provisoires ») ; α ≥ 0,80 visé en v2 du jeu. En dessous : on analyse la matrice de confusion entre annotateurs, on révise le guide et on réannote.
 - Les désaccords sont **arbitrés** par discussion ; on garde les deux étiquettes d'origine dans le fichier (`annotations[]`) et l'étiquette arbitrée dans `gold`.
+- **Calcul** (`paroles eval agreement`) :
+  - l'alpha porte sur la position, où un passage jugé hors sujet (pertinence 0) compte comme la valeur `off_subject` : un annotateur qui ne voit pas de position est en désaccord avec un qui en voit une ;
+  - le kappa est pondéré linéairement ;
+  - les étiquettes de l'arbitre ne comptent pas.
+- **Étiquette de référence** (`paroles eval gold`) :
+  - celle de l'arbitre (`adjudication`) s'il y en a une ;
+  - sinon celle sur laquelle les annotateurs s'accordent, pertinence et position, avec les drapeaux de tous ;
+  - sinon l'item est en conflit.
+- **Passes** : trois passes et trois projets Label Studio (première annotation, seconde annotation à l'aveugle, arbitrage). Procédure : `docs/ops/annotation.md`.
+
+### Fichiers du jeu (`evals/datasets/<version>/`, ADR-0014)
+
+| Fichier | Contenu |
+|---|---|
+| `hypotheses.jsonl` | les hypothèses : `id`, `person_qid`, `text`, `sensitive`, `expected_in_corpus`, `phrasing` |
+| `items.jsonl` | un item (hypothèse, passage) par ligne : instantané du passage et de son contexte, `annotations[]` (pseudonyme, pertinence, position, drapeaux, note, date), `gold` |
+| `origins.jsonl` | les systèmes et rangs qui ont proposé chaque item (jamais montrés aux annotateurs) |
+| `qrels.jsonl` | la pertinence de référence, pour l'évaluation de la recherche |
+| `dev.jsonl`, `test.jsonl`, `LOCK.json` | les splits ; `test.jsonl` est verrouillé |
+| `DATASHEET.md` | la fiche du jeu |
+
+Le schéma est dans `backend/src/paroles/domain/eval_set.py`. Un champ inconnu est refusé. Les annotateurs n'y sont que des pseudonymes (`ann1`, `ann2`…, `adjudication`) : le dépôt est public.
 
 ### Splits et hygiène
 
 - `dev` (40 %) : itération sur les prompts, les seuils, le choix des modèles. `test` (60 %) : **verrouillé**, évalué **une seule fois** par version de système majeure.
+- **Verrou** :
+  - `paroles eval split` écrit `test.jsonl` une seule fois et garde son empreinte SHA-256 dans `LOCK.json`, avec la graine et les hypothèses de chaque split ;
+  - un test de la CI compare chaque `test.jsonl` à son `LOCK.json` ;
+  - un hook pre-commit refuse de le modifier, de le supprimer ou de le renommer.
+- **Répartition** : les hypothèses sont réparties une à une, de la plus grande à la plus petite, dans le split qui garde chaque strate au plus près de 40/60. Les strates : étiquette × type de source, hypothèses sensibles, hors corpus.
 - Stratification par étiquette et par type de source. **Pas de fuite** : une même hypothèse ne se trouve que dans un seul split.
 - Les exemples *few-shot* des prompts viennent **exclusivement** de `dev`.
 - `DATASHEET.md` : motivation, composition, processus de collecte, annotateurs (profil, sans identité), limites, licence (CC BY-SA 4.0 pour les annotations ; les textes sont des extraits sous leur licence d'origine).
