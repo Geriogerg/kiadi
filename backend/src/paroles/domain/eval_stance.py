@@ -6,7 +6,8 @@ the options of that classifier only. A run classifies the relevant passages of a
 synthetic smoke cases) and measures the labels against the gold ones.
 """
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import asdict
 from enum import StrEnum
 from typing import Annotated, Literal, Self
 
@@ -20,10 +21,28 @@ from pydantic import (
     model_validator,
 )
 
-from paroles.domain.enums import StanceLabel
+from paroles.domain.enums import StanceFlag, StanceLabel
+from paroles.domain.errors import InvariantViolationError
 from paroles.domain.eval_retrieval import ConfigName
 from paroles.domain.eval_set import EvalSetError, Flag, Hypothesis, HypothesisId, JudgedItem, Text
-from paroles.domain.stance import NLI_MARGIN, NLI_OFF_TOPIC_AT, StanceInput, check_pinned_model
+from paroles.domain.ir_metrics import bootstrap_groups, percentile
+from paroles.domain.stance import (
+    NLI_MARGIN,
+    NLI_OFF_TOPIC_AT,
+    StanceInput,
+    StanceOutcome,
+    check_pinned_model,
+    shown_label,
+)
+from paroles.domain.stance_metrics import (
+    Pair,
+    accuracy,
+    class_score,
+    critical_flip_rate,
+    expected_calibration_error,
+    flag_detection,
+    macro_f1,
+)
 
 CaseId = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9-]{0,39}$")]
 
@@ -159,3 +178,185 @@ def cases_from_split(
     if problems:
         raise EvalSetError("; ".join(problems))
     return cases
+
+
+class Measure(_Record):
+    """A figure, its 95 % bootstrap interval over hypotheses, and the resamples left out
+    because the figure was undefined in them."""
+
+    value: float
+    low: float
+    high: float
+    undefined: int = 0
+
+
+class CaseResult(_Record):
+    """What the classifier said of one case. ``label`` is its answer, ``shown`` the label
+    shown after the confidence floor (the one measured); both are None after an error."""
+
+    case_id: CaseId
+    hypothesis_id: HypothesisId
+    gold: StanceLabel
+    gold_flags: tuple[Flag, ...] = ()
+    label: StanceLabel | None
+    shown: StanceLabel | None
+    flags: tuple[StanceFlag, ...] = ()
+    confidence: float | None = None
+    evidence: tuple[int, int] | None = None
+    error: str | None = None
+    cost_eur: float
+    latency_ms: float
+    attempts: int
+
+
+class ClassResult(_Record):
+    support: int
+    precision: float | None
+    recall: float | None
+    f1: float | None
+
+
+class FlagResult(_Record):
+    """The cases carrying a gold flag, the accuracy of their labels, and how well the classifier
+    raises the flag itself (none for ``needs_context``, an annotation flag only)."""
+
+    cases: int
+    label_accuracy: float | None
+    precision: float | None = None
+    recall: float | None = None
+
+
+class StanceMetrics(_Record):
+    cases: int
+    hypotheses: int
+    errors: int
+    metrics: dict[str, Measure]
+    per_class: dict[StanceLabel, ClassResult]
+    flags: dict[Flag, FlagResult]
+    cost_eur: float
+    cost_per_search_eur: float
+    latency_ms: dict[str, Measure]
+    per_case: tuple[CaseResult, ...]
+
+
+def _pairs(results: Sequence[CaseResult]) -> list[Pair]:
+    return [(result.gold, result.shown) for result in results]
+
+
+def _ece(results: Sequence[CaseResult]) -> float | None:
+    return expected_calibration_error(
+        [
+            (result.confidence, result.label is result.gold)
+            for result in results
+            if result.label is not None and result.confidence is not None
+        ]
+    )
+
+
+# The headline figures, each a statistic of the case results; an undefined one is left out.
+_FIGURES: dict[str, Callable[[Sequence[CaseResult]], float | None]] = {
+    "macro_f1": lambda results: macro_f1(_pairs(results)),
+    "critical_flip_rate": lambda results: critical_flip_rate(_pairs(results)),
+    "precision_supports": lambda results: (
+        class_score(_pairs(results), StanceLabel.SUPPORTS).precision
+    ),
+    "precision_contradicts": lambda results: (
+        class_score(_pairs(results), StanceLabel.CONTRADICTS).precision
+    ),
+    "f1_off_topic": lambda results: class_score(_pairs(results), StanceLabel.OFF_TOPIC).f1,
+    "accuracy": lambda results: accuracy(_pairs(results)),
+    "ece": _ece,
+}
+
+
+def _case_result(case: StanceCase, outcome: StanceOutcome, config: StanceConfig) -> CaseResult:
+    result = outcome.result
+    evidence = None if result is None else result.evidence
+    return CaseResult(
+        case_id=case.case_id,
+        hypothesis_id=case.hypothesis_id,
+        gold=case.gold,
+        gold_flags=case.gold_flags,
+        label=None if result is None else result.label,
+        shown=None if result is None else shown_label(result, config.min_confidence),
+        flags=() if result is None else result.flags,
+        confidence=None if result is None else result.confidence,
+        evidence=None if evidence is None else (evidence.start, evidence.end),
+        error=outcome.error,
+        cost_eur=outcome.usage.cost_eur,
+        latency_ms=outcome.usage.latency_s * 1000,
+        attempts=outcome.usage.attempts,
+    )
+
+
+def _flags(results: Sequence[CaseResult]) -> dict[Flag, FlagResult]:
+    raised = {Flag(flag) for result in results for flag in result.flags}
+    expected = {flag for result in results for flag in result.gold_flags}
+    detectable = {Flag(flag) for flag in StanceFlag}
+    rows = [
+        ({str(f) for f in result.gold_flags}, {str(f) for f in result.flags}) for result in results
+    ]
+    report: dict[Flag, FlagResult] = {}
+    for flag in sorted(raised | expected):
+        carrying = [result for result in results if flag in result.gold_flags]
+        precision, recall = flag_detection(rows, flag) if flag in detectable else (None, None)
+        report[flag] = FlagResult(
+            cases=len(carrying),
+            label_accuracy=accuracy(_pairs(carrying)),
+            precision=precision,
+            recall=recall,
+        )
+    return report
+
+
+def measure_stance(
+    config: StanceConfig, cases: Sequence[StanceCase], outcomes: Mapping[str, StanceOutcome]
+) -> StanceMetrics:
+    """Measure the outcomes of ``cases`` (by case ID) against their gold labels.
+
+    Figures use the labels as shown (after ``min_confidence``); calibration uses the
+    classifier's own label and confidence. Intervals resample whole hypotheses.
+
+    Raises:
+        InvariantViolationError: If a case has no outcome.
+    """
+    if missing := [case.case_id for case in cases if case.case_id not in outcomes]:
+        raise InvariantViolationError(f"no outcome for {', '.join(missing)}")
+    results = [_case_result(case, outcomes[case.case_id], config) for case in cases]
+    grouped: dict[str, list[CaseResult]] = {}
+    for result in results:
+        grouped.setdefault(result.hypothesis_id, []).append(result)
+    groups = list(grouped.values())
+
+    def measure(statistic: Callable[[Sequence[CaseResult]], float | None]) -> Measure | None:
+        estimate = bootstrap_groups(groups, statistic, resamples=config.resamples, seed=config.seed)
+        if estimate is None:
+            return None
+        return Measure(
+            value=estimate.value,
+            low=estimate.low,
+            high=estimate.high,
+            undefined=estimate.undefined,
+        )
+
+    def latency(q: float) -> Callable[[Sequence[CaseResult]], float | None]:
+        return lambda sample: percentile([r.latency_ms for r in sample], q) if sample else None
+
+    figures = {name: measure(statistic) for name, statistic in _FIGURES.items()}
+    latencies = {f"p{q}": measure(latency(q)) for q in (50, 95)}
+    cost = sum(result.cost_eur for result in results)
+    pairs = _pairs(results)
+    return StanceMetrics(
+        cases=len(results),
+        hypotheses=len(groups),
+        errors=sum(result.label is None for result in results),
+        metrics={name: value for name, value in figures.items() if value is not None},
+        per_class={
+            label: ClassResult(**asdict(class_score(pairs, label))) for label in StanceLabel
+        },
+        flags=_flags(results),
+        cost_eur=cost,
+        cost_per_search_eur=cost / len(results) * config.passages_per_search if results else 0.0,
+        latency_ms={name: value for name, value in latencies.items() if value is not None},
+        per_case=tuple(results),
+    )

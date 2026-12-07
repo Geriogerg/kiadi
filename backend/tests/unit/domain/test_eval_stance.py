@@ -8,10 +8,25 @@ from uuid import UUID
 import pytest
 from pydantic import ValidationError
 
-from paroles.domain.enums import SourceKind, StanceLabel
+from paroles.domain.enums import SourceKind, StanceFlag, StanceLabel
+from paroles.domain.errors import InvariantViolationError
 from paroles.domain.eval_set import EvalSetError, Flag, Hypothesis, JudgedItem, Label, Relevance
-from paroles.domain.eval_stance import Classifier, StanceCase, StanceConfig, cases_from_split
-from paroles.domain.stance import NLI_MARGIN, NLI_OFF_TOPIC_AT, StanceInput
+from paroles.domain.eval_stance import (
+    Classifier,
+    StanceCase,
+    StanceConfig,
+    cases_from_split,
+    measure_stance,
+)
+from paroles.domain.stance import (
+    NLI_MARGIN,
+    NLI_OFF_TOPIC_AT,
+    LlmUsage,
+    Span,
+    StanceInput,
+    StanceOutcome,
+    StanceResult,
+)
 
 SMOKE = Path(__file__).parents[2] / "fixtures/stance/smoke.jsonl"
 
@@ -127,3 +142,101 @@ def test_the_smoke_set_holds_valid_cases() -> None:
 
     assert len({case.case_id for case in cases}) == 30
     assert {case.gold for case in cases} == set(StanceLabel)
+
+
+def case(number: int, hypothesis: str, gold: str, flags: tuple[str, ...] = ()) -> StanceCase:
+    return StanceCase.model_validate(
+        {
+            "case_id": f"c{number}",
+            "hypothesis_id": hypothesis,
+            "hypothesis": f"Hypothèse {hypothesis}",
+            "passage": f"Passage synthétique numéro {number}.",
+            "gold": gold,
+            "gold_flags": flags,
+        }
+    )
+
+
+def labelled(
+    label: StanceLabel, confidence: float, cost: float, seconds: float, *flags: StanceFlag
+) -> StanceOutcome:
+    evidence = None if label is StanceLabel.OFF_TOPIC else Span(0, 7)
+    return StanceOutcome(
+        result=StanceResult(label=label, flags=flags, confidence=confidence, evidence=evidence),
+        error=None,
+        usage=LlmUsage(cost_eur=cost, latency_s=seconds, attempts=1),
+    )
+
+
+CASES = [
+    case(1, "h1", "supports", ("conditional",)),
+    case(2, "h1", "contradicts"),
+    case(3, "h2", "nuanced", ("needs_context",)),
+    case(4, "h2", "off_topic"),
+]
+OUTCOMES = {
+    "c1": labelled(StanceLabel.SUPPORTS, 0.9, 0.002, 0.5, StanceFlag.CONDITIONAL),
+    "c2": labelled(StanceLabel.SUPPORTS, 0.55, 0.002, 1.5),
+    "c3": StanceOutcome(
+        result=None, error="unreachable", usage=LlmUsage(cost_eur=0.001, latency_s=2.0)
+    ),
+    "c4": labelled(StanceLabel.OFF_TOPIC, 0.95, 0.001, 0.25),
+}
+
+
+# S10-T40
+def test_a_report_measures_the_labels_errors_flags_cost_and_latency() -> None:
+    config = StanceConfig(name="m", classifier="majority", majority_label="nuanced", resamples=200)
+
+    report = measure_stance(config, CASES, OUTCOMES)
+
+    m = report.metrics
+    assert (report.cases, report.hypotheses, report.errors) == (4, 2, 1)
+    assert m["macro_f1"].value == pytest.approx(2 / 9)  # supports 2/3, contradicts 0, nuanced 0
+    assert m["critical_flip_rate"].value == pytest.approx(1 / 2)
+    assert m["precision_supports"].value == pytest.approx(1 / 2)
+    assert "precision_contradicts" not in m  # never predicted: undefined, not 0
+    assert m["f1_off_topic"].value == pytest.approx(1.0)
+    assert m["ece"].value == pytest.approx(2 / 3 * 0.075 + 1 / 3 * 0.55)
+    assert all(v.low <= v.value <= v.high for v in m.values())
+    assert report.per_class[StanceLabel.SUPPORTS].support == 1
+    assert report.flags[Flag.CONDITIONAL].model_dump() == {
+        "cases": 1,
+        "label_accuracy": 1.0,
+        "precision": 1.0,
+        "recall": 1.0,
+    }
+    needs_context = report.flags[Flag.NEEDS_CONTEXT]
+    assert (needs_context.cases, needs_context.label_accuracy) == (1, 0.0)
+    assert (needs_context.precision, needs_context.recall) == (None, None)  # gold only
+    assert report.cost_eur == pytest.approx(0.006)
+    assert report.cost_per_search_eur == pytest.approx(0.006 / 4 * 20)
+    assert report.latency_ms["p50"].value == pytest.approx(1000)
+    assert [(c.case_id, c.label, c.shown, c.error) for c in report.per_case] == [
+        ("c1", StanceLabel.SUPPORTS, StanceLabel.SUPPORTS, None),
+        ("c2", StanceLabel.SUPPORTS, StanceLabel.SUPPORTS, None),
+        ("c3", None, None, "unreachable"),
+        ("c4", StanceLabel.OFF_TOPIC, StanceLabel.OFF_TOPIC, None),
+    ]
+
+
+def test_a_confidence_floor_measures_the_labels_as_they_would_be_shown() -> None:
+    config = StanceConfig(
+        name="m", classifier="majority", majority_label="nuanced", min_confidence=0.6
+    )
+
+    report = measure_stance(config, CASES, OUTCOMES)
+
+    assert (report.per_case[1].label, report.per_case[1].shown) == (
+        StanceLabel.SUPPORTS,
+        StanceLabel.NUANCED,
+    )
+    assert report.metrics["critical_flip_rate"].value == 0.0
+    assert report.metrics["macro_f1"].value == pytest.approx(1 / 3)
+
+
+def test_a_report_refuses_a_case_without_an_outcome() -> None:
+    config = StanceConfig(name="m", classifier="majority", majority_label="nuanced")
+
+    with pytest.raises(InvariantViolationError, match="c4"):
+        measure_stance(config, CASES, {k: v for k, v in OUTCOMES.items() if k != "c4"})
