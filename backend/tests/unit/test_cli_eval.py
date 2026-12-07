@@ -97,3 +97,51 @@ def test_split_refuses_items_without_gold(tmp_path: Path) -> None:
     assert "no gold label" in result.output
     assert not (dataset / "test.jsonl").exists()
     assert not (dataset / "LOCK.json").exists()
+
+
+def annotated(n: int, hypothesis_id: str, *labels: tuple[str, int, str | None]) -> JudgedItem:
+    return JudgedItem.model_validate(
+        item(
+            n,
+            hypothesis_id,
+            annotations=[
+                {"annotator": who, "relevance": grade, "stance": stance, "annotated_at": AT}
+                for who, grade, stance in labels
+            ],
+        )
+    )
+
+
+# 20
+def test_agreement_prints_alpha_kappa_and_confusion(tmp_path: Path) -> None:
+    dataset = tmp_path / "v1"
+    write_dataset(dataset)  # v1-000 to v1-009; v1-000, v1-003, v1-006, v1-009 sensitive
+    items = [
+        annotated(1, "v1-000", ("ann1", 2, "supports"), ("ann2", 2, "supports")),
+        annotated(2, "v1-000", ("ann1", 2, "contradicts"), ("ann2", 1, "contradicts")),
+        annotated(3, "v1-001", ("ann1", 1, "nuanced"), ("ann2", 2, "supports")),
+        annotated(4, "v1-001", ("ann1", 0, None), ("ann2", 0, None)),
+        annotated(5, "v1-001", ("ann1", 2, "supports")),
+        annotated(6, "v1-002", ("ann1", 2, "supports")),
+        annotated(7, "v1-003", ("ann1", 0, None)),
+        annotated(8, "v1-003", ("ann2", 0, None)),
+        annotated(9, "v1-003", ("ann1", 1, "nuanced"), ("ann2", 1, "nuanced")),
+        annotated(10, "v1-003", ("ann1", 2, "supports"), ("ann2", 0, None)),
+        JudgedItem.model_validate(item(11, "v1-003")),  # not annotated yet
+    ]
+    (dataset / "items.jsonl").write_text("".join(dump_jsonl(items)), encoding="utf-8")
+
+    result = CliRunner().invoke(app, ["eval", "agreement", "--dataset", str(dataset)])
+
+    assert result.exit_code == 0, result.output
+    out = result.output
+    assert "annotated items: 10 of 11" in out
+    assert "double-annotated: 6 (60%)" in out
+    assert "sensitive hypotheses: 4 of 6 items double-annotated" in out
+    # Stance, off_subject for relevance 0, six units: totals supports 4, contradicts 2,
+    # nuanced 3, off_subject 3 (n = 12); 4 disagreeing pairs; 1 - 11 * 4 / (144 - 38) = 0.585.
+    assert "stance alpha (nominal): 0.585" in out
+    assert "below the 0.67 threshold" in out
+    assert "relevance kappa (linear): " in out
+    assert "supports" in out
+    assert "off_subject" in out
