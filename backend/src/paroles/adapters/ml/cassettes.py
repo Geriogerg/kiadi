@@ -8,7 +8,8 @@ path and canonical body (keys sorted), so the host and the order of the keys do 
 
 Replaying refuses a request the cassette does not hold: the prompt, the model or the cases
 changed since the recording, and the cassette must be recorded again. Recording starts the
-cassette afresh and calls the real API once per new request. Home-made, to add no dependency.
+cassette afresh at its first answer and calls the real API once per new request. Home-made,
+to add no dependency.
 """
 
 import hashlib
@@ -47,10 +48,10 @@ class CassetteTransport(httpx.AsyncBaseTransport):
         self._record = record
         self._real = real
         self._exchanges: dict[str, dict[str, Any]] = {}
-        if record:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text("", encoding="utf-8")
-        elif path.exists():
+        # Recording rewrites the cassette from its first answer on: a recording refused before
+        # any call (no key) leaves the cassette as it was.
+        self._fresh = record
+        if not record and path.exists():
             for line in path.read_text(encoding="utf-8").splitlines():
                 exchange = json.loads(line)
                 request = exchange["request"]
@@ -87,6 +88,10 @@ class CassetteTransport(httpx.AsyncBaseTransport):
             "request": {"method": request.method, "path": request.url.path, "body": body},
             "response": response,
         }
+        if self._fresh:
+            self._path.parent.mkdir(parents=True, exist_ok=True)
+            self._path.write_text("", encoding="utf-8")
+            self._fresh = False
         with self._path.open("a", encoding="utf-8", newline="\n") as file:
             file.write(json.dumps(exchange, ensure_ascii=False, separators=(",", ":")) + "\n")
         return response

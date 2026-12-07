@@ -4,8 +4,9 @@
 A set lives in one folder, ``evals/datasets/<version>/``. The cycle: ``build-pool`` (candidates
 to annotate), ``export-ls`` (tasks for Label Studio), ``import-ls`` (the annotations back),
 ``gold`` (gold labels and qrels), ``agreement`` (between annotators), ``split`` (dev and the
-locked test split). Then ``retrieval`` measures a search system on a split (S09) and
-``leaderboard`` regenerates ``evals/results/LEADERBOARD.md``.
+locked test split). Then ``retrieval`` measures a search system on a split (S09), ``stance``
+a stance classifier on a split or on the synthetic smoke cases (S10), and ``leaderboard``
+regenerates ``evals/results/LEADERBOARD.md``.
 """
 
 import asyncio
@@ -35,14 +36,18 @@ from paroles.adapters.eval_files import (
 from paroles.adapters.eval_results import (
     git_revision,
     read_retrieval_config,
+    read_stance_config,
     write_leaderboard,
     write_result,
 )
 from paroles.adapters.label_studio import from_export, to_tasks
+from paroles.adapters.ml.cassettes import CassetteTransport
 from paroles.adapters.ml.embedders import load_embedder
 from paroles.adapters.ml.rerankers import load_reranker
+from paroles.adapters.ml.stance_classifiers import build_stance_classifier
 from paroles.application.build_pool import BuildPool, Pool
 from paroles.application.evaluate_retrieval import EvaluateRetrieval, RetrievalRun
+from paroles.application.evaluate_stance import EvaluateStance, StanceRun
 from paroles.domain.errors import DomainError
 from paroles.domain.eval_agreement import (
     ALPHA_THRESHOLD,
@@ -60,6 +65,15 @@ from paroles.domain.eval_retrieval import (
 )
 from paroles.domain.eval_set import JudgedItem, PoolOrigin, Qrel
 from paroles.domain.eval_split import split_by_hypothesis
+from paroles.domain.eval_stance import (
+    StanceCase,
+    StanceConfig,
+    StanceEvalResult,
+    StanceMetrics,
+    cases_from_split,
+    measure_stance,
+)
+from paroles.ports.stance import StanceClassifier
 from paroles.settings import get_settings
 
 eval_app = typer.Typer(no_args_is_help=True, help="The evaluation set (S08).")
@@ -439,6 +453,128 @@ def _print_retrieval(config: RetrievalConfig, result: RetrievalResult) -> None:
         typer.echo(f"{name}: {value.value:.3f} [{value.low:.3f}-{value.high:.3f}]")
     for name, value in report.latency_ms.items():
         typer.echo(f"latency {name}: {value.value:.0f} ms [{value.low:.0f}-{value.high:.0f}]")
+
+
+@eval_app.command("stance")
+def stance(
+    *,
+    config_path: Annotated[
+        Path, typer.Option("--config", dir_okay=False, help="evals/configs/stance/<name>.yaml")
+    ],
+    dataset: Annotated[
+        Path | None,
+        typer.Option(
+            "--dataset", exists=True, file_okay=False, help="Folder of the set: measure a split."
+        ),
+    ] = None,
+    split: Annotated[
+        Split, typer.Option("--split", help="Tune on dev only; test is for the final run.")
+    ] = Split.DEV,
+    cases_path: Annotated[
+        Path | None,
+        typer.Option(
+            "--cases",
+            exists=True,
+            dir_okay=False,
+            help="Synthetic cases instead of a split: tests/fixtures/stance/smoke.jsonl.",
+        ),
+    ] = None,
+    cassette: Annotated[
+        Path | None,
+        typer.Option(
+            "--cassette",
+            dir_okay=False,
+            help="With --cases: replay the Mistral answers of this file, no key needed.",
+        ),
+    ] = None,
+    record: Annotated[
+        bool,
+        typer.Option(
+            "--record", help="Call Mistral and write the cassette afresh (needs the key)."
+        ),
+    ] = False,
+    results: ResultsOption = None,
+) -> None:
+    """Measure one stance classifier on a split of the set, or on synthetic cases.
+
+    On a split: writes evals/results/<date>_<revision>_<set>-<split>_<config>.json and
+    regenerates LEADERBOARD.md. On --cases: prints the report only. Live calls to Mistral are
+    paid; the run prints what it cost (not capped by the monthly budget, not in the ledger).
+    """
+    if (dataset is None) == (cases_path is None):
+        raise _stop(ValueError("give either --dataset or --cases"))
+    if cassette is not None and dataset is not None:
+        raise _stop(ValueError("cassettes replay the synthetic cases only: use --cases"))
+    if record and cassette is None:
+        raise _stop(ValueError("--record writes a cassette: give --cassette"))
+    split_file = None if dataset is None else dataset / f"{split}.jsonl"
+    try:
+        config = read_stance_config(config_path)
+        if dataset is not None and split_file is not None:
+            _check_split(dataset, split, split_file)
+            cases = cases_from_split(
+                read_jsonl(split_file, JudgedItem), read_hypotheses(dataset / HYPOTHESES)
+            )
+        else:
+            assert cases_path is not None  # noqa: S101 (checked above)
+            cases = read_jsonl(cases_path, StanceCase)
+        settings = get_settings()
+        classifier = build_stance_classifier(
+            config,
+            settings,
+            transport=None if cassette is None else CassetteTransport(cassette, record=record),
+            replay=cassette is not None and not record,
+        )
+        done = asyncio.run(_run_stance(classifier, config, cases))
+        report = measure_stance(config, cases, done.outcomes)
+    except (DomainError, ValueError) as exc:
+        raise _stop(exc) from None
+    source = cases_path.name if cases_path is not None else f"{split}"
+    _print_stance(config, source, report, done)
+    if dataset is None or split_file is None:
+        return
+    folder = _results_folder(dataset, results)
+    result = StanceEvalResult(
+        config=config,
+        dataset=dataset.resolve().name,
+        split=split.value,
+        split_sha256=hashlib.sha256(split_file.read_bytes()).hexdigest(),
+        git_revision=git_revision(Path.cwd(), ignore=folder),
+        run_at=datetime.now(UTC),
+        systems=done.systems,
+        report=report,
+    )
+    path = write_result(folder, result)
+    try:
+        write_leaderboard(folder)
+    except DomainError as exc:
+        raise _stop(exc) from None
+    typer.echo(f"written to {path}")
+
+
+async def _run_stance(
+    classifier: StanceClassifier, config: StanceConfig, cases: list[StanceCase]
+) -> StanceRun:
+    try:
+        return await EvaluateStance(classifier, concurrency=config.concurrency).run(cases)
+    finally:
+        await classifier.aclose()
+
+
+def _print_stance(config: StanceConfig, source: str, report: StanceMetrics, run: StanceRun) -> None:
+    typer.echo(
+        f"{config.name} ({run.systems['engine_version']}, {run.systems['prompt_version']}) on "
+        f"{source}: {report.cases} cases, {report.hypotheses} hypotheses, {report.errors} errors"
+    )
+    for name, value in report.metrics.items():
+        typer.echo(f"{name}: {value.value:.3f} [{value.low:.3f}-{value.high:.3f}]")
+    for name, value in report.latency_ms.items():
+        typer.echo(f"latency {name}: {value.value:.0f} ms [{value.low:.0f}-{value.high:.0f}]")
+    typer.echo(
+        f"cost per search ({config.passages_per_search} passages): "
+        f"{report.cost_per_search_eur:.4f} €"
+    )
+    typer.echo(f"cost of the run: {run.cost_eur:.4f} €")
 
 
 @eval_app.command("leaderboard")
