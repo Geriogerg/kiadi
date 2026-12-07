@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 from enum import StrEnum
 
 from paroles.domain.enums import LlmOutcome, LlmPurpose, StanceFlag, StanceLabel
-from paroles.domain.errors import DomainError, InvariantViolationError
+from paroles.domain.errors import ConfigurationError, DomainError, InvariantViolationError
 
 
 @dataclass(frozen=True, slots=True)
@@ -148,6 +148,15 @@ class InvalidStanceOutputError(DomainError):
     def __init__(self, reason: InvalidOutputReason) -> None:
         super().__init__(f"invalid stance output: {reason}")
         self.reason = reason
+
+
+class ClassifierRefusedError(ConfigurationError):
+    """The provider refused a request (key, model, billing): every passage would fail the same
+    way. ``usage`` is what the classification had already paid before the refusal."""
+
+    def __init__(self, message: str, *, usage: LlmUsage) -> None:
+        super().__init__(message)
+        self.usage = usage
 
 
 # Typographic variants an LLM may not copy as they are: apostrophes, quotes, the ellipsis.

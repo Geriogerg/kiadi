@@ -20,7 +20,7 @@ from paroles.adapters.ml.stance_prompt import StancePrompt
 from paroles.domain.enums import StanceLabel
 from paroles.domain.errors import ConfigurationError
 from paroles.domain.hypothesis import hypothesis_hash
-from paroles.domain.stance import Span, StanceInput
+from paroles.domain.stance import ClassifierRefusedError, Span, StanceInput
 from paroles.logging import configure_logging
 from paroles.settings import Settings
 
@@ -359,6 +359,35 @@ async def test_a_client_error_stops_with_a_configuration_error(
     assert f"HTTP {status}" in str(raised.value)
     assert kind in str(raised.value)
     assert KEY not in str(raised.value)
+
+
+# S10-T78 (final review): a refusal of the corrective call (the account's spending limit reached
+# meanwhile) lost the answer paid for just before it, and the ledger never saw it.
+async def test_a_refusal_after_a_paid_answer_carries_what_was_paid(
+    build: Callable[..., MistralStanceClassifier],
+) -> None:
+    api = FakeMistral(
+        answer("pas du JSON", prompt_tokens=1500, completion_tokens=40),
+        refusal(402, "payment_required"),
+    )
+
+    with pytest.raises(ClassifierRefusedError) as raised:
+        await build(api, wait=wait_none()).classify(HYPOTHESIS, PASSAGE)
+
+    usage = raised.value.usage
+    assert (usage.input_tokens, usage.output_tokens, usage.attempts) == (1500, 40, 1)
+    assert usage.cost_eur == pytest.approx((1500 * 0.2 + 40 * 0.6) / 1e6)
+    assert "HTTP 402" in str(raised.value)
+    assert KEY not in str(raised.value)
+
+
+async def test_a_refusal_of_the_first_request_carries_nothing_paid(
+    build: Callable[..., MistralStanceClassifier],
+) -> None:
+    with pytest.raises(ClassifierRefusedError) as raised:
+        await build(FakeMistral(refusal(401, "unauthorized"))).classify(HYPOTHESIS, PASSAGE)
+
+    assert (raised.value.usage.attempts, raised.value.usage.cost_eur) == (0, 0.0)
 
 
 async def test_a_success_without_an_answer_is_retried_then_unreachable(

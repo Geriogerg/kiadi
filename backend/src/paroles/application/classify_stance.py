@@ -27,9 +27,11 @@ from paroles.domain.errors import ConfigurationError
 from paroles.domain.hypothesis import hypothesis_hash, normalize_hypothesis
 from paroles.domain.ids import PassageId
 from paroles.domain.stance import (
+    ClassifierRefusedError,
     InvalidOutputReason,
     JudgmentKey,
     LlmSpending,
+    LlmUsage,
     StanceInput,
     StanceOutcome,
     StanceResult,
@@ -107,6 +109,25 @@ class ClassifyStance:
         slots = asyncio.Semaphore(self._concurrency)
         stopped = False
 
+        async def record(
+            judgment: tuple[PassageId, StanceResult] | None, usage: LlmUsage, outcome: LlmOutcome
+        ) -> None:
+            """The judgment, if any, and what the call cost, in one transaction."""
+            async with self._uow_factory() as uow:
+                if judgment is not None:
+                    await uow.stance_judgments.add(judgment[0], key, judgment[1])
+                await uow.llm_usage.add(
+                    LlmSpending(
+                        purpose=LlmPurpose.STANCE,
+                        engine=key.engine,
+                        engine_version=key.engine_version,
+                        prompt_version=key.prompt_version,
+                        usage=usage,
+                        outcome=outcome,
+                    )
+                )
+                await uow.commit()
+
         async def classify(passage_id: PassageId, passage: StanceInput) -> None:
             nonlocal spent, stopped
             async with slots:
@@ -117,24 +138,17 @@ class ClassifyStance:
                     return
                 try:
                     outcome = await classifier.classify(text, passage)
-                except ConfigurationError:
+                except ConfigurationError as refused:
                     stopped = True
+                    if isinstance(refused, ClassifierRefusedError) and refused.usage.attempts:
+                        await record(None, refused.usage, LlmOutcome.FAILED)
                     raise
                 spent += outcome.usage.cost_eur
-                async with self._uow_factory() as uow:
-                    if outcome.result is not None:
-                        await uow.stance_judgments.add(passage_id, key, outcome.result)
-                    await uow.llm_usage.add(
-                        LlmSpending(
-                            purpose=LlmPurpose.STANCE,
-                            engine=key.engine,
-                            engine_version=key.engine_version,
-                            prompt_version=key.prompt_version,
-                            usage=outcome.usage,
-                            outcome=_ledger_outcome(outcome),
-                        )
-                    )
-                    await uow.commit()
+                await record(
+                    None if outcome.result is None else (passage_id, outcome.result),
+                    outcome.usage,
+                    _ledger_outcome(outcome),
+                )
                 results[passage_id] = (
                     Unclassified("error", outcome.error)
                     if outcome.result is None

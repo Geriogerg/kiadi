@@ -26,6 +26,7 @@ from paroles.adapters.ml.stance_prompt import StancePrompt
 from paroles.domain.errors import ConfigurationError
 from paroles.domain.hypothesis import hypothesis_hash
 from paroles.domain.stance import (
+    ClassifierRefusedError,
     InvalidStanceOutputError,
     LlmUsage,
     StanceInput,
@@ -127,6 +128,10 @@ class MistralStanceClassifier:
             except (_RetryableError, httpx.TransportError):
                 error = UNREACHABLE
                 break
+            except ConfigurationError as refused:
+                # The answers before the refusal were paid for: the caller records them.
+                paid = self._usage(tokens_in, tokens_out, answers, started)
+                raise ClassifierRefusedError(str(refused), usage=paid) from None
             used_in, used_out = _usage(body)
             tokens_in, tokens_out, answers = tokens_in + used_in, tokens_out + used_out, answers + 1
             content = _content(body)
@@ -138,20 +143,20 @@ class MistralStanceClassifier:
                     {"role": "assistant", "content": content},
                     {"role": "user", "content": self._prompt.correction_message(error)},
                 ]
-        usage = LlmUsage(
-            input_tokens=tokens_in,
-            output_tokens=tokens_out,
-            cost_eur=self._cost(tokens_in, tokens_out),
-            attempts=answers,
-            latency_s=self._clock() - started,
-        )
+        usage = self._usage(tokens_in, tokens_out, answers, started)
         outcome = StanceOutcome(result=result, error=error, usage=usage)
         self._log(hypothesis, outcome)
         return outcome
 
-    def _cost(self, tokens_in: int, tokens_out: int) -> float:
+    def _usage(self, tokens_in: int, tokens_out: int, answers: int, started: float) -> LlmUsage:
         price_in, price_out = self._prices
-        return (tokens_in * price_in + tokens_out * price_out) / 1_000_000
+        return LlmUsage(
+            input_tokens=tokens_in,
+            output_tokens=tokens_out,
+            cost_eur=(tokens_in * price_in + tokens_out * price_out) / 1_000_000,
+            attempts=answers,
+            latency_s=self._clock() - started,
+        )
 
     def _log(self, hypothesis: str, outcome: StanceOutcome) -> None:
         """One event per classification; never the key, the hypothesis or any text.

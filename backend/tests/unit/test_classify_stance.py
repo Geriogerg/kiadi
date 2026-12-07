@@ -16,6 +16,7 @@ from paroles.domain.errors import ConfigurationError
 from paroles.domain.hypothesis import hypothesis_hash, normalize_hypothesis
 from paroles.domain.ids import PassageId, uuid7
 from paroles.domain.stance import (
+    ClassifierRefusedError,
     JudgmentKey,
     LlmSpending,
     LlmUsage,
@@ -219,3 +220,19 @@ async def test_a_configuration_error_stops_the_classification(scripted_stance: A
     assert store.llm_usage.rows[0].usage == LlmUsage(
         input_tokens=120, output_tokens=12, cost_eur=COST, attempts=1
     )
+
+
+async def test_a_refusal_records_what_was_paid_before_it_then_stops(scripted_stance: Any) -> None:
+    paid = LlmUsage(input_tokens=1500, output_tokens=40, cost_eur=0.0003, attempts=1)
+    refused = ClassifierRefusedError(
+        "Mistral refused the request (HTTP 402, payment_required)", usage=paid
+    )
+    classifier = scripted_stance({FOR[1].text: refused})
+    store = Store()
+
+    with pytest.raises(ConfigurationError, match="HTTP 402"):
+        await classify(store, classifier).run(HYPOTHESIS, [FOR])
+
+    assert [(row.outcome, row.usage) for row in store.llm_usage.rows] == [(LlmOutcome.FAILED, paid)]
+    assert store.stance_judgments.rows == {}
+    assert store.commits == 1
