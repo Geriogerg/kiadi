@@ -65,7 +65,7 @@ Reporté le 7 décembre 2026 faute de clé (ADR-0017). Une fois la clé dans `.e
      --cassette tests/cassettes/stance/mistral-small-fewshot.jsonl --record
    ```
 
-   La cassette ne stocke aucun en-tête (donc pas la clé) : une ligne par échange, la requête (méthode, chemin, corps) et la réponse. Seules les réponses (2xx) y entrent : une limite de débit ou une erreur du serveur est retentée auprès de l'API, et si un cas finit tout de même en erreur, il manque à la cassette ; relancer alors l'enregistrement (au besoin avec une `concurrency` plus basse dans la configuration, qui ne change pas les requêtes). Relire le fichier avant de le commiter ; `test_stance_prompt.py` vérifie qu'aucune personne du registre n'y est nommée.
+   La cassette ne stocke aucun en-tête (donc pas la clé) : une ligne par échange, la requête (méthode, chemin, corps) et la réponse. Seules les réponses (2xx) y entrent, et la dernière réponse à une requête est celle qui est rejouée : une limite de débit, une erreur du serveur ou une réponse inutilisable est retentée auprès de l'API, et si un cas finit tout de même en erreur, il manque à la cassette ; relancer alors l'enregistrement (au besoin avec une `concurrency` plus basse dans la configuration, qui ne change pas les requêtes). Relire le fichier avant de le commiter ; `test_stance_prompt.py` vérifie qu'aucune personne du registre n'y est nommée.
 2. Vérifier le rejeu sans clé : la même commande sans `--record` donne les mêmes chiffres.
 3. Ajouter le test qui rejoue la cassette contre `evals/thresholds.yaml`, `backend/tests/unit/test_stance_smoke.py` :
 
@@ -124,6 +124,6 @@ Reporté le 7 décembre 2026 faute de clé (ADR-0017). Une fois la clé dans `.e
    Si le modèle échoue à un seuil, ne pas toucher aux seuils pour faire passer le test : regarder les cas en erreur (rapport affiché à l'étape 1), corriger le prompt ou les cas, puis réenregistrer.
 4. Commiter la cassette et le test ensemble, et cocher la suite dans `docs/05-roadmap.md`.
 
-**Quand réenregistrer** : tout changement du prompt (`stance_v1.md`), du schéma JSON, du modèle, des réglages de requête ou des cas change les requêtes ; le rejeu refuse alors une requête absente de la cassette (« re-record »). Un enregistrement refusé (sans clé, ou clé refusée par Mistral) n'efface pas la cassette existante.
+**Quand réenregistrer** : tout changement du prompt (`stance_v1.md`), du schéma JSON, du modèle, des réglages de requête ou des cas change les requêtes ; le rejeu refuse alors une requête absente de la cassette (« re-record »). Un enregistrement refusé avant toute réponse (sans clé, ou clé refusée par Mistral) n'efface pas la cassette existante ; un refus en cours de route (plafond de dépense atteint) laisse une cassette partielle : la remplacer par la version de git (`git checkout -- tests/cassettes/stance/`).
 
 **Seuils du *smoke eval*** : sur les 17 cas à étiquette forte, une inversion vaut 5,9 % ; la borne de 3 % y veut dire **aucune inversion**. Une inversion après un réenregistrement (nouvelle version du modèle) se regarde cas par cas avant toute autre décision.

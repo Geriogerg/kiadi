@@ -8,10 +8,12 @@ path and canonical body (keys sorted), so the host and the order of the keys do 
 
 Replaying refuses a request the cassette does not hold: the prompt, the model or the cases
 changed since the recording, and the cassette must be recorded again. Recording starts the
-cassette afresh at its first answer and calls the real API once per new request. Only answers
-(2xx) are kept: an error (a rate limit, a server error, a refusal) goes back to the caller as it
-came, unkept, so that a retry reaches the API again and a refused recording erases nothing.
-Home-made, to add no dependency.
+cassette afresh at its first answer and never answers from it: every request reaches the real
+API, so that a retry gets a new answer (the transport cannot tell a usable answer from a 200
+the client will retry). Successes (2xx) are written, and the last one written for a request is
+the one replayed; an error (a rate limit, a server error, a refusal) goes back to the caller
+unwritten, so a recording refused before any answer erases nothing. Home-made, to add no
+dependency.
 """
 
 import hashlib
@@ -54,7 +56,7 @@ class CassetteTransport(httpx.AsyncBaseTransport):
         # any call (no key) leaves the cassette as it was.
         self._fresh = record
         if not record and path.exists():
-            for line in path.read_text(encoding="utf-8").splitlines():
+            for line in path.read_text(encoding="utf-8").splitlines():  # the last answer wins
                 exchange = json.loads(line)
                 request = exchange["request"]
                 key = _key(request["method"], request["path"], request["body"])
@@ -63,17 +65,16 @@ class CassetteTransport(httpx.AsyncBaseTransport):
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         body = _canonical(await request.aread())
         key = _key(request.method, request.url.path, body)
-        if key not in self._exchanges:
-            if not self._record:
-                raise ConfigurationError(
-                    f"{self._path} holds no answer to this request (the prompt, the model or "
-                    "the cases changed): re-record the cassette with --record"
-                )
+        if self._record:
             response = await self._call(request, body)
-            if not httpx.codes.is_success(response["status"]):
-                return self._response(response)
-            self._write(request, body, response)
-            self._exchanges[key] = response
+            if httpx.codes.is_success(response["status"]):
+                self._write(request, body, response)
+            return self._response(response)
+        if key not in self._exchanges:
+            raise ConfigurationError(
+                f"{self._path} holds no answer to this request (the prompt, the model or "
+                "the cases changed): re-record the cassette with --record"
+            )
         return self._response(self._exchanges[key])
 
     @staticmethod

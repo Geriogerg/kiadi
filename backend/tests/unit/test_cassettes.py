@@ -124,3 +124,31 @@ async def test_a_recording_refused_by_the_api_leaves_the_cassette_as_it_was(
 
     assert refused.status_code == 401
     assert cassette.read_text(encoding="utf-8") == recorded_before
+
+
+class Answers:
+    """The real API answering each request with the next response of its list."""
+
+    def __init__(self, *responses: httpx.Response) -> None:
+        self.responses = list(responses)
+        self.calls = 0
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.calls += 1
+        return self.responses.pop(0)
+
+
+# S10-T82 (verification of the fixes): a 200 without a usable answer, which the classifier
+# retries, was kept and replayed to the retries: recording never answers from the cassette.
+async def test_recording_sends_every_request_and_the_last_answer_is_replayed(
+    tmp_path: Path,
+) -> None:
+    cassette = tmp_path / "smoke.jsonl"
+    api = Answers(httpx.Response(200, text="<html>proxy</html>"), httpx.Response(200, json=ANSWER))
+    transport = CassetteTransport(cassette, record=True, real=httpx.MockTransport(api))
+
+    first, retry = await post(transport, BODY), await post(transport, BODY)
+    replayed = await post(CassetteTransport(cassette), BODY)
+
+    assert (first.text, retry.json(), api.calls) == ("<html>proxy</html>", ANSWER, 2)
+    assert replayed.json() == ANSWER
