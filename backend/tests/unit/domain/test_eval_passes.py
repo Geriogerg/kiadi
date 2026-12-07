@@ -107,3 +107,12 @@ def test_merge_clears_the_gold_label_of_an_item_whose_labels_change() -> None:
     assert merged[0].gold is None
     assert merged[1].gold == other.gold
     assert merge_annotations([settled], [(settled.item_id, older)])[0].gold == settled.gold
+
+
+def test_second_pass_does_not_count_the_adjudicator_as_an_annotator() -> None:
+    hypotheses = [hypothesis(0, sensitive=True)]
+    adjudicated_once = judged(1, "v1-000", label("ann1"), label("adjudication"))
+
+    chosen = second_pass([adjudicated_once], hypotheses, share=0.3, seed=42)
+
+    assert [item.item_id for item in chosen] == [adjudicated_once.item_id]

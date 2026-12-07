@@ -87,6 +87,13 @@ def test_adjudication_tasks_show_the_earlier_labels() -> None:
             annotated_at=AT,
         ),
         Annotation(annotator="ann2", relevance=Relevance.OFF_SUBJECT, annotated_at=AT),
+        # An earlier adjudication is not one of the labels to settle.
+        Annotation(
+            annotator="adjudication",
+            relevance=Relevance.DIRECT,
+            stance=Stance.NUANCED,
+            annotated_at=AT,
+        ),
     ]
 
     tasks = to_tasks([judged(annotations=labels)], [HYPOTHESIS], show_earlier=True)
