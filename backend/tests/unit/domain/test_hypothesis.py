@@ -21,6 +21,9 @@ from paroles.domain.hypothesis import hypothesis_hash, normalize_hypothesis
             "Les Républicains et l'UE : fin du traité",
         ),
         ("La TVA à \uff15 %", "La TVA à 5 %"),
+        # S10-T76 (final review): NFKC turns the acute accent into a space and a combining accent.
+        ("L\u00b4orateur veut réduire la dette", "L'orateur veut réduire la dette"),
+        ("L\u1feforateur veut réduire la dette", "L'orateur veut réduire la dette"),  # Greek varia
     ],
 )
 def test_normalize_folds_width_spaces_and_quotes_and_keeps_case(

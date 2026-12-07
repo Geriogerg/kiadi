@@ -21,7 +21,9 @@ _SPACES = re.compile(r"\s+")
 
 def normalize_hypothesis(text: str) -> str:
     """The hypothesis as the classifier reads it and the cache keys it."""
-    folded = unicodedata.normalize("NFKC", text).translate(_APOSTROPHES)
+    # Before NFKC, which turns the acute accent into a space and a combining accent; after it
+    # too, for the characters it turns into a grave accent (the Greek varia).
+    folded = unicodedata.normalize("NFKC", text.translate(_APOSTROPHES)).translate(_APOSTROPHES)
     folded = _CLOSING.sub('"', _OPENING.sub('"', folded))
     return _SPACES.sub(" ", folded).strip()
 
