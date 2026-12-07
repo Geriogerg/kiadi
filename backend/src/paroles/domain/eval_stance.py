@@ -105,8 +105,11 @@ class StanceConfig(_Record):
 
     @model_validator(mode="after")
     def _options_fit_the_classifier(self) -> Self:
+        # A result file holds every field: an option of another classifier at its default is
+        # no option given.
         others = set().union(*_OPTIONS.values()) - _OPTIONS[self.classifier]
-        if foreign := sorted(others & self.model_fields_set):
+        fields = type(self).model_fields
+        if foreign := sorted(f for f in others if getattr(self, f) != fields[f].default):
             raise ValueError(f"not an option of {self.classifier}: {', '.join(foreign)}")
         if self.classifier is Classifier.MAJORITY and self.majority_label is None:
             raise ValueError("the majority baseline needs its majority_label")

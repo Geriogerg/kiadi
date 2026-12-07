@@ -1,0 +1,7 @@
+# (e) Mistral Large 4, few-shot: the ceiling. It always reasons, so it takes a reasoning effort
+# other than none. Prices in euros per million tokens on the EU endpoint (docs/ops/eval-stance.md).
+classifier: mistral
+model: mistral-large-4-0
+examples: true
+reasoning_effort: low
+prices: {input_eur_per_mtok: 0.77, output_eur_per_mtok: 2.31}

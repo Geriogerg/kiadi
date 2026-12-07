@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Files of the retrieval evaluation: configs, results, leaderboard, revision (roadmap S09)."""
+"""Files of the evaluations: configs, results, leaderboard, revision (roadmap S09, S10)."""
 
 import subprocess
 from datetime import UTC, datetime
@@ -11,6 +11,7 @@ from paroles.adapters.eval_results import (
     git_revision,
     read_results,
     read_retrieval_config,
+    read_stance_config,
     result_file_name,
     write_leaderboard,
     write_result,
@@ -25,6 +26,13 @@ from paroles.domain.eval_retrieval import (
     Retriever,
 )
 from paroles.domain.eval_set import EvalSetError
+from paroles.domain.eval_stance import (
+    Classifier,
+    Measure,
+    StanceConfig,
+    StanceEvalResult,
+    StanceMetrics,
+)
 
 CONFIGS = Path(__file__).resolve().parents[3] / "evals" / "configs"
 
@@ -196,3 +204,82 @@ def test_every_config_in_evals_configs_is_valid() -> None:
     assert {c.reranker for c in configs.values()} - {None} == set(RERANKERS)
     for config in configs.values():
         assert config.ks == (5, 10, 20, 50)
+
+
+def a_stance_result(name: str = "mistral-small") -> StanceEvalResult:
+    measure = Measure(value=0.7, low=0.6, high=0.8)
+    return StanceEvalResult(
+        config=StanceConfig(name=name, classifier="majority", majority_label="nuanced"),
+        dataset="v1",
+        split="dev",
+        split_sha256="a" * 64,
+        git_revision="abc1234",
+        run_at=datetime(2027, 1, 10, 15, 0, tzinfo=UTC),
+        systems={"engine": "majority", "engine_version": "majority@1", "prompt_version": "x"},
+        report=StanceMetrics(
+            cases=1,
+            hypotheses=1,
+            errors=0,
+            metrics={"macro_f1": measure},
+            per_class={},
+            flags={},
+            cost_eur=0.0,
+            cost_per_search_eur=0.0,
+            latency_ms={"p95": measure},
+            per_case=(),
+        ),
+    )
+
+
+# S10-T43
+def test_results_of_both_tasks_are_written_read_back_and_ranked(tmp_path: Path) -> None:
+    write_result(tmp_path, a_result())
+    stance_path = write_result(tmp_path, a_stance_result())
+
+    results = read_results(tmp_path)
+    page = write_leaderboard(tmp_path).read_text(encoding="utf-8")
+
+    assert stance_path.name == "2027-01-10_abc1234_v1-dev_mistral-small.json"
+    assert results[stance_path.name] == a_stance_result()
+    assert {type(result) for result in results.values()} == {RetrievalResult, StanceEvalResult}
+    assert "### Recherche" in page
+    assert "### Position" in page
+
+
+def test_a_stance_config_is_read_named_after_its_file_and_bad_keys_named(
+    tmp_path: Path,
+) -> None:
+    good = tmp_path / "mistral-small-fewshot.yaml"
+    good.write_text(
+        "classifier: mistral\nmodel: mistral-small-2603\n"
+        "prices: {input_eur_per_mtok: 0.17, output_eur_per_mtok: 0.66}\n",
+        encoding="utf-8",
+    )
+    bad = tmp_path / "small-alias.yaml"
+    bad.write_text("classifier: mistral\nmodel: mistral-small-latest\n", encoding="utf-8")
+
+    assert read_stance_config(good).name == "mistral-small-fewshot"
+    with pytest.raises(EvalSetError, match=r"small-alias\.yaml: .*model"):
+        read_stance_config(bad)
+
+
+# S10-T44
+def test_the_committed_stance_configs_are_the_five_systems_of_the_evaluation() -> None:
+    configs = {p.stem: read_stance_config(p) for p in sorted((CONFIGS / "stance").glob("*.yaml"))}
+
+    assert sorted(configs) == [
+        "majority",
+        "mistral-large",
+        "mistral-small-fewshot",
+        "mistral-small-zero",
+        "nli",
+    ]
+    assert {c.classifier for c in configs.values()} == set(Classifier)
+    small = configs["mistral-small-fewshot"]
+    assert (small.model, small.examples) == ("mistral-small-2603", True)
+    assert (configs["mistral-small-zero"].examples, configs["mistral-large"].examples) == (
+        False,
+        True,
+    )
+    assert configs["mistral-large"].reasoning_effort != "none"
+    assert all(c.min_confidence is None for c in configs.values())

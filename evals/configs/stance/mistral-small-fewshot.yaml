@@ -1,0 +1,6 @@
+# (d) Mistral Small 4, few-shot with flags: the production configuration (settings.stance_model).
+# Prices in euros per million tokens on the EU endpoint (docs/ops/eval-stance.md).
+classifier: mistral
+model: mistral-small-2603
+examples: true
+prices: {input_eur_per_mtok: 0.17, output_eur_per_mtok: 0.66}

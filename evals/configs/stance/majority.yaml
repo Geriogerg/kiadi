@@ -1,0 +1,4 @@
+# Baseline (a): every passage gets the most frequent gold label of the dev split.
+# Provisional: off_topic until the dev split is annotated (S08b), then its most frequent label.
+classifier: majority
+majority_label: off_topic

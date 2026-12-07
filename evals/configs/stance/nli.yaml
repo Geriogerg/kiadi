@@ -1,0 +1,4 @@
+# Baseline (b): zero-shot NLI, mDeBERTa-v3 XNLI at the revision of the settings (evaluation only,
+# ADR-0017). Thresholds of nli_label at their provisional defaults (0.5 neutral, 0.2 margin),
+# to tune on the dev split once annotated (S08b).
+classifier: nli

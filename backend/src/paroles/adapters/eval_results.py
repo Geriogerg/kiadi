@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Files of the retrieval evaluation (roadmap S09, docs/07-evaluation.md §7.4).
+"""Files of the evaluations (roadmap S09, S10, docs/07-evaluation.md §7.4).
 
-- ``evals/configs/<name>.yaml``: one system to evaluate; its name is the file's.
+- ``evals/configs/<name>.yaml`` (retrieval) and ``evals/configs/stance/<name>.yaml``: one system
+  to evaluate; its name is the file's.
 - ``evals/results/<YYYY-MM-DD>_<revision>_<dataset>-<split>_<config>.json``: one run; a run
   of another split or dataset never replaces it.
 - ``evals/results/LEADERBOARD.md``: regenerated from every result.
@@ -11,14 +12,15 @@ import json
 import os
 import subprocess
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 import yaml
-from pydantic import ValidationError
+from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
-from paroles.domain.eval_leaderboard import render_leaderboard
+from paroles.domain.eval_leaderboard import Result, render_leaderboard
 from paroles.domain.eval_retrieval import RetrievalConfig, RetrievalResult
 from paroles.domain.eval_set import EvalSetError
+from paroles.domain.eval_stance import StanceConfig, StanceEvalResult
 
 LEADERBOARD = "LEADERBOARD.md"
 
@@ -30,12 +32,30 @@ def _reasons(exc: ValidationError) -> str:
     )
 
 
+_RESULT: TypeAdapter[Result] = TypeAdapter(
+    Annotated[RetrievalResult | StanceEvalResult, Field(discriminator="task")]
+)
+
+
 def read_retrieval_config(path: Path) -> RetrievalConfig:
-    """The config of a YAML file, named after the file.
+    """The retrieval config of a YAML file, named after the file.
 
     Raises:
         EvalSetError: Naming the file, and every bad key if any.
     """
+    return _read_config(path, RetrievalConfig)
+
+
+def read_stance_config(path: Path) -> StanceConfig:
+    """The stance config of a YAML file, named after the file.
+
+    Raises:
+        EvalSetError: Naming the file, and every bad key if any.
+    """
+    return _read_config(path, StanceConfig)
+
+
+def _read_config[C: BaseModel](path: Path, model: type[C]) -> C:
     try:
         content: Any = yaml.safe_load(path.read_text(encoding="utf-8"))
     except (OSError, yaml.YAMLError) as exc:
@@ -45,12 +65,12 @@ def read_retrieval_config(path: Path) -> RetrievalConfig:
     if "name" in content:
         raise EvalSetError(f"{path}: no name key, the file name ({path.stem}) is the name")
     try:
-        return RetrievalConfig.model_validate({"name": path.stem, **content})
+        return model.model_validate({"name": path.stem, **content})
     except ValidationError as exc:
         raise EvalSetError(f"{path}: {_reasons(exc)}") from None
 
 
-def result_file_name(result: RetrievalResult) -> str:
+def result_file_name(result: Result) -> str:
     day = result.run_at.date().isoformat()
     measured = f"{result.dataset}-{result.split}"
     return f"{day}_{result.git_revision}_{measured}_{result.config.name}.json"
@@ -63,7 +83,7 @@ def _write_text(path: Path, content: str) -> None:
     os.replace(partial, path)
 
 
-def write_result(folder: Path, result: RetrievalResult) -> Path:
+def write_result(folder: Path, result: Result) -> Path:
     """Write one run to ``folder``; a rerun (same config, split, day, revision) replaces it."""
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / result_file_name(result)
@@ -72,17 +92,17 @@ def write_result(folder: Path, result: RetrievalResult) -> Path:
     return path
 
 
-def read_results(folder: Path) -> dict[str, RetrievalResult]:
-    """Every result of ``folder``, by file name; none if the folder does not exist.
+def read_results(folder: Path) -> dict[str, Result]:
+    """Every result of ``folder``, of either task, by file name; none if there is no folder.
 
     Raises:
         EvalSetError: Naming every malformed result file.
     """
-    results: dict[str, RetrievalResult] = {}
+    results: dict[str, Result] = {}
     errors: list[str] = []
     for path in sorted(folder.glob("*.json")) if folder.is_dir() else []:
         try:
-            results[path.name] = RetrievalResult.model_validate_json(path.read_bytes())
+            results[path.name] = _RESULT.validate_json(path.read_bytes())
         except ValidationError as exc:
             errors.append(f"{path.name}: {_reasons(exc)}")
     if errors:
