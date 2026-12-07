@@ -26,6 +26,23 @@ CANDIDATES = 100
 RERANK_DEPTH = 50
 
 
+async def check_index_model(uow: UnitOfWork, model_id: str) -> None:
+    """Refuse to compare a query vector of ``model_id`` with the vectors of another model.
+
+    Raises:
+        ConfigurationError: If the vector index is empty or holds another model's vectors.
+    """
+    current = await uow.vector_index.model()
+    if current is None:
+        raise ConfigurationError("the vector index is empty: run `paroles index embed`")
+    if current != model_id:
+        raise ConfigurationError(
+            f"the vector index holds vectors of {current}, but queries are embedded with "
+            f"{model_id}: set PAROLES_EMBEDDER to the model of the index, or rebuild it "
+            "with `paroles index embed --replace`"
+        )
+
+
 class SearchPassages:
     def __init__(
         self,
@@ -55,15 +72,7 @@ class SearchPassages:
         # Outside any transaction: the model may take a moment, and loads on first use.
         vector = await asyncio.to_thread(self._embedder.embed_query, query)
         async with self._uow_factory() as uow:
-            current = await uow.vector_index.model()
-            if current is None:
-                raise ConfigurationError("the vector index is empty: run `paroles index embed`")
-            if current != model_id:
-                raise ConfigurationError(
-                    f"the vector index holds vectors of {current}, but queries are embedded with "
-                    f"{model_id}: set PAROLES_EMBEDDER to the model of the index, or rebuild it "
-                    "with `paroles index embed --replace`"
-                )
+            await check_index_model(uow, model_id)
             lexical = await uow.lexical_index.search(
                 person_id, query, filters, limit=self._candidates
             )

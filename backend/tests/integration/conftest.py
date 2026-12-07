@@ -5,8 +5,12 @@ Tests connect as the restricted application role ``paroles_app``, like the appli
 The owner is used for what only the owner does: migrations, the seed command, enabling the role.
 """
 
+import json
 from collections.abc import AsyncIterator, Iterator
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 import psycopg
@@ -16,6 +20,25 @@ from alembic.config import Config
 from sqlalchemy import Engine, create_engine, make_url
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from testcontainers.community.postgres import PostgresContainer
+
+from paroles.adapters.db.unit_of_work import SqlUnitOfWork
+from paroles.application.embed_passages import EmbedPassages
+from paroles.domain.entities import AppUser, Contribution, Person, Source, Statement
+from paroles.domain.enums import (
+    ContributionKind,
+    ContributionStatus,
+    DataLayer,
+    OriginKind,
+    PersonKind,
+    SourceKind,
+    UserKind,
+    VerificationLevel,
+    Visibility,
+)
+from paroles.domain.eval_set import Hypothesis, Phrasing
+from paroles.domain.ids import PersonId, StatementId, uuid7
+from paroles.domain.segmentation import segment_statement
+from paroles.ports.repositories import ChangeContext
 
 POSTGRES_IMAGE = "pgvector/pgvector:pg18"
 BACKEND_DIR = Path(__file__).resolve().parents[2]
@@ -122,3 +145,126 @@ async def session_factory(app_url: str) -> AsyncIterator[async_sessionmaker[Asyn
     engine = create_async_engine(app_url)
     yield async_sessionmaker(engine, expire_on_commit=False)
     await engine.dispose()
+
+
+# --- The synthetic corpus of tests/fixtures/search as one sitting (S08 pool, S09 evaluation) ---
+
+SEARCH_FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "search"
+SITTING_URL = "https://exemple.example/seance/1"
+MERGED = 3  # the first statements of A, said as one long statement: several passages
+
+
+def _fixture_rows(name: str) -> list[dict[str, Any]]:
+    lines = (SEARCH_FIXTURES / name).read_text(encoding="utf-8").splitlines()
+    return [json.loads(line) for line in lines]
+
+
+async def load_sitting(uow: SqlUnitOfWork) -> dict[str, Person]:
+    """The corpus as one sitting, statements in file order, a second apart."""
+    rows = _fixture_rows("corpus.jsonl")
+    first_of_a = [i for i, row in enumerate(rows) if row["person"] == "A"][:MERGED]
+    merged = " ".join(rows[i]["text"] for i in first_of_a)
+    rows = [{"person": "A", "text": merged}] + [
+        row for i, row in enumerate(rows) if i not in first_of_a
+    ]
+    now = datetime(2026, 12, 7, 9, 0, tzinfo=UTC)
+    author = AppUser(id=uuid7(), kind=UserKind.BOT, handle="bot:exemple", created_at=now)
+    context = ChangeContext(author_id=author.id, reason="test")
+    persons: dict[str, Person] = {}
+    async with uow:
+        await uow.users.add(author)
+        for name in sorted({row["person"] for row in rows}):
+            person = Person(
+                id=PersonId(uuid7()),
+                display_name=f"Personne {name}",
+                kind=PersonKind.POLITICIAN,
+                layer=DataLayer.CURATED,
+                wikidata_qid=f"Q{uuid7().int % 10**9 + 1}",
+            )
+            await uow.persons.add(person, context)
+            persons[name] = person
+        source = Source(
+            id=uuid7(),
+            kind=SourceKind.PARLIAMENT_RECORD,
+            canonical_url=SITTING_URL,
+            layer=DataLayer.CURATED,
+            origin=OriginKind.BULK_IMPORT,
+            external_id="seance-1",
+        )
+        contribution = Contribution(
+            id=uuid7(),
+            contributor_id=author.id,
+            kind=ContributionKind.ADD_STATEMENT,
+            payload={},
+            created_at=now,
+            status=ContributionStatus.PUBLISHED,
+        )
+        await uow.sources.add(source, context)
+        await uow.contributions.add(contribution)
+        for second, row in enumerate(rows):
+            statement = await uow.statements.add(
+                Statement(
+                    id=StatementId(uuid7()),
+                    source_id=source.id,
+                    person_id=persons[row["person"]].id,
+                    text=row["text"],
+                    language="fr",
+                    layer=DataLayer.CURATED,
+                    verification_level=VerificationLevel.OFFICIAL,
+                    visibility=Visibility.PUBLIC,
+                    contribution_id=contribution.id,
+                    start_ms=second * 1000,
+                    end_ms=second * 1000 + 999,
+                ),
+                context,
+            )
+            await uow.passages.replace_for_statement(statement.id, segment_statement(statement))
+        await uow.commit()
+    return persons
+
+
+@dataclass(frozen=True)
+class Sitting:
+    """The fictional persons of the sitting and the fake embedder that filled the index."""
+
+    persons: dict[str, Person]
+    embedder: Any
+
+    def hypotheses(self, count: int | None = None, *, kind: str | None = None) -> list[Hypothesis]:
+        """The queries of the fixture as hypotheses ``v1-000``…, in file order."""
+        queries = _fixture_rows("queries.jsonl")
+        return [
+            Hypothesis(
+                id=f"v1-{n:03d}",
+                person_qid=str(self.persons[query["person"]].wikidata_qid),
+                text=query["query"],
+                sensitive=False,
+                expected_in_corpus=True,
+                phrasing=Phrasing.AFFIRMATIVE,
+            )
+            for n, query in enumerate(queries[:count])
+            if kind is None or query["kind"] == kind
+        ]
+
+
+@pytest.fixture
+def uow_factory(session_factory: async_sessionmaker[AsyncSession]) -> Any:
+    return lambda: SqlUnitOfWork(session_factory)
+
+
+@pytest.fixture
+async def sitting(uow_factory: Any, hashing_embedder: Any) -> Sitting:
+    persons = await load_sitting(uow_factory())
+    embedder = hashing_embedder()
+    await EmbedPassages(uow_factory, embedder).run()
+    return Sitting(persons, embedder)
+
+
+@pytest.fixture
+def commands_use_test_database(
+    migrated_url: str, app_url: str, monkeypatch: pytest.MonkeyPatch
+) -> pytest.MonkeyPatch:
+    """Commands run by CliRunner connect to the test database."""
+    monkeypatch.setenv("PAROLES_DATABASE_URL", migrated_url)
+    monkeypatch.setenv("PAROLES_APP_DATABASE_URL", app_url)
+    return monkeypatch

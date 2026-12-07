@@ -16,9 +16,9 @@ import random
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 
+from paroles.application.hypothesis_persons import persons_by_qid
 from paroles.application.search_passages import SearchPassages
-from paroles.domain.entities import Passage, Person, Statement
-from paroles.domain.errors import NotFoundError
+from paroles.domain.entities import Passage, Statement
 from paroles.domain.eval_set import Hypothesis, JudgedItem, PoolOrigin
 from paroles.domain.ids import PassageId, PersonId
 from paroles.domain.search import SearchFilters
@@ -66,7 +66,7 @@ class BuildPool:
                 is searched then.
             ConfigurationError: If the vector index holds another model than the embedder's.
         """
-        persons = await self._persons({h.person_qid for h in hypotheses})
+        persons = await persons_by_qid(self._uow_factory, (h.person_qid for h in hypotheses))
         pooled = {(item.hypothesis_id, item.passage_id) for item in existing}
         known_origins = {(o.item_id, tuple(sorted(o.ranks.items()))) for o in existing_origins}
         rng = random.Random(seed)  # noqa: S311 (a reproducible order, not a secret)
@@ -84,18 +84,6 @@ class BuildPool:
             rng.shuffle(new)
             items.extend(await self._snapshots(hypothesis, new))
         return Pool(items=tuple(items), origins=tuple(origins))
-
-    async def _persons(self, qids: set[str]) -> dict[str, Person]:
-        found: dict[str, Person] = {}
-        async with self._uow_factory() as uow:
-            for qid in sorted(qids):
-                person = await uow.persons.get_by_wikidata_qid(qid)
-                if person is not None:
-                    found[qid] = person
-        missing = sorted(qids - found.keys())
-        if missing:
-            raise NotFoundError(f"no person with Wikidata ID {', '.join(missing)}")
-        return found
 
     async def _candidates(self, person_id: PersonId, query: str) -> dict[PassageId, dict[str, int]]:
         """Each candidate passage and its rank in each system that proposed it."""

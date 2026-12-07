@@ -6,143 +6,28 @@ as the application role.
 """
 
 import asyncio
-import json
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import pytest
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from typer.testing import CliRunner
 
-from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.application.build_pool import BuildPool
-from paroles.application.embed_passages import EmbedPassages
 from paroles.application.search_passages import SearchPassages
 from paroles.cli import eval as eval_cli
 from paroles.cli.main import app as cli
-from paroles.domain.entities import AppUser, Contribution, Person, Source, Statement
+from paroles.domain.entities import Person
 from paroles.domain.enums import (
-    ContributionKind,
-    ContributionStatus,
-    DataLayer,
-    OriginKind,
-    PersonKind,
     SourceKind,
-    UserKind,
-    VerificationLevel,
-    Visibility,
 )
 from paroles.domain.errors import NotFoundError
-from paroles.domain.eval_set import Hypothesis, JudgedItem, Phrasing, dump_jsonl
-from paroles.domain.ids import PassageId, PersonId, StatementId, uuid7
+from paroles.domain.eval_set import JudgedItem, dump_jsonl
+from paroles.domain.ids import PassageId, StatementId
 from paroles.domain.search import SearchFilters
-from paroles.domain.segmentation import segment_statement
-from paroles.ports.repositories import ChangeContext
 
 pytestmark = pytest.mark.integration
 
-FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "search"
-NOW = datetime(2026, 12, 7, 9, 0, tzinfo=UTC)
 SOURCE_URL = "https://exemple.example/seance/1"
-MERGED = 3  # the first statements of A, said as one long statement: several passages
-
-
-async def load_sitting(uow: SqlUnitOfWork) -> dict[str, Person]:
-    """The corpus as one sitting, statements in file order, a second apart."""
-    rows = [
-        json.loads(line)
-        for line in (FIXTURES / "corpus.jsonl").read_text(encoding="utf-8").splitlines()
-    ]
-    first_of_a = [i for i, row in enumerate(rows) if row["person"] == "A"][:MERGED]
-    merged = " ".join(rows[i]["text"] for i in first_of_a)
-    rows = [{"person": "A", "text": merged}] + [
-        row for i, row in enumerate(rows) if i not in first_of_a
-    ]
-    author = AppUser(id=uuid7(), kind=UserKind.BOT, handle="bot:exemple", created_at=NOW)
-    context = ChangeContext(author_id=author.id, reason="test")
-    persons: dict[str, Person] = {}
-    async with uow:
-        await uow.users.add(author)
-        for name in sorted({row["person"] for row in rows}):
-            person = Person(
-                id=PersonId(uuid7()),
-                display_name=f"Personne {name}",
-                kind=PersonKind.POLITICIAN,
-                layer=DataLayer.CURATED,
-                wikidata_qid=f"Q{uuid7().int % 10**9 + 1}",
-            )
-            await uow.persons.add(person, context)
-            persons[name] = person
-        source = Source(
-            id=uuid7(),
-            kind=SourceKind.PARLIAMENT_RECORD,
-            canonical_url=SOURCE_URL,
-            layer=DataLayer.CURATED,
-            origin=OriginKind.BULK_IMPORT,
-            external_id="seance-1",
-        )
-        contribution = Contribution(
-            id=uuid7(),
-            contributor_id=author.id,
-            kind=ContributionKind.ADD_STATEMENT,
-            payload={},
-            created_at=NOW,
-            status=ContributionStatus.PUBLISHED,
-        )
-        await uow.sources.add(source, context)
-        await uow.contributions.add(contribution)
-        for second, row in enumerate(rows):
-            statement = await uow.statements.add(
-                Statement(
-                    id=StatementId(uuid7()),
-                    source_id=source.id,
-                    person_id=persons[row["person"]].id,
-                    text=row["text"],
-                    language="fr",
-                    layer=DataLayer.CURATED,
-                    verification_level=VerificationLevel.OFFICIAL,
-                    visibility=Visibility.PUBLIC,
-                    contribution_id=contribution.id,
-                    start_ms=second * 1000,
-                    end_ms=second * 1000 + 999,
-                ),
-                context,
-            )
-            await uow.passages.replace_for_statement(statement.id, segment_statement(statement))
-        await uow.commit()
-    return persons
-
-
-def hypotheses_for(persons: dict[str, Person]) -> list[Hypothesis]:
-    queries = [
-        json.loads(line)
-        for line in (FIXTURES / "queries.jsonl").read_text(encoding="utf-8").splitlines()
-    ]
-    return [
-        Hypothesis(
-            id=f"v1-{n:03d}",
-            person_qid=str(persons[query["person"]].wikidata_qid),
-            text=query["query"],
-            sensitive=False,
-            expected_in_corpus=True,
-            phrasing=Phrasing.AFFIRMATIVE,
-        )
-        for n, query in enumerate(queries[:6])
-    ]
-
-
-@pytest.fixture
-def uow_factory(session_factory: async_sessionmaker[AsyncSession]) -> Any:
-    return lambda: SqlUnitOfWork(session_factory)
-
-
-@pytest.fixture
-async def sitting(uow_factory: Any, hashing_embedder: Any) -> tuple[dict[str, Person], Any]:
-    persons = await load_sitting(uow_factory())
-    embedder = hashing_embedder()
-    await EmbedPassages(uow_factory, embedder).run()
-    return persons, embedder
 
 
 async def systems_top(
@@ -160,11 +45,9 @@ async def systems_top(
 
 
 # 12
-async def test_pool_is_union_dedup_shuffled_with_snapshots(
-    uow_factory: Any, sitting: tuple[dict[str, Person], Any]
-) -> None:
-    persons, embedder = sitting
-    hypotheses = hypotheses_for(persons)
+async def test_pool_is_union_dedup_shuffled_with_snapshots(uow_factory: Any, sitting: Any) -> None:
+    persons, embedder = sitting.persons, sitting.embedder
+    hypotheses = sitting.hypotheses(6)
     by_qid = {str(p.wikidata_qid): p for p in persons.values()}
 
     pool = await BuildPool(uow_factory, embedder, k=5).run(hypotheses, existing=(), seed=1)
@@ -221,10 +104,10 @@ async def test_pool_is_union_dedup_shuffled_with_snapshots(
 
 # 13
 async def test_pool_rerun_adds_only_new_candidates_and_origins_kept_apart(
-    uow_factory: Any, sitting: tuple[dict[str, Person], Any]
+    uow_factory: Any, sitting: Any
 ) -> None:
-    persons, embedder = sitting
-    hypotheses = hypotheses_for(persons)
+    embedder = sitting.embedder
+    hypotheses = sitting.hypotheses(6)
 
     small = await BuildPool(uow_factory, embedder, k=3).run(hypotheses, existing=(), seed=1)
     existing = [JudgedItem.model_validate(i.model_dump()) for i in small.items]
@@ -257,36 +140,27 @@ async def test_pool_rerun_adds_only_new_candidates_and_origins_kept_apart(
 
 
 async def test_pool_refuses_unknown_persons_before_any_search(
-    uow_factory: Any, sitting: tuple[dict[str, Person], Any]
+    uow_factory: Any, sitting: Any
 ) -> None:
-    persons, embedder = sitting
-    hypotheses = hypotheses_for(persons)
+    embedder = sitting.embedder
+    hypotheses = sitting.hypotheses(6)
     unknown = [h.model_copy(update={"person_qid": "Q1"}) for h in hypotheses[:2]]
 
     with pytest.raises(NotFoundError, match="Q1"):
         await BuildPool(uow_factory, embedder, k=5).run([*hypotheses, *unknown], existing=())
 
 
-@pytest.fixture
-def commands_use_test_database(
-    migrated_url: str, app_url: str, monkeypatch: pytest.MonkeyPatch
-) -> pytest.MonkeyPatch:
-    monkeypatch.setenv("PAROLES_DATABASE_URL", migrated_url)
-    monkeypatch.setenv("PAROLES_APP_DATABASE_URL", app_url)
-    return monkeypatch
-
-
 async def test_cli_build_pool_appends_items_and_origins(
     uow_factory: Any,
-    sitting: tuple[dict[str, Person], Any],
+    sitting: Any,
     commands_use_test_database: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    persons, embedder = sitting
+    embedder = sitting.embedder
     commands_use_test_database.setattr(eval_cli, "load_embedder", lambda *_, **__: embedder)
     dataset = tmp_path / "v1"
     dataset.mkdir()
-    hypotheses = hypotheses_for(persons)
+    hypotheses = sitting.hypotheses(6)
     (dataset / "hypotheses.jsonl").write_text("".join(dump_jsonl(hypotheses)), encoding="utf-8")
 
     def build(k: int) -> Any:
