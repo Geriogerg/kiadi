@@ -183,6 +183,11 @@ def test_evidence_absent_empty_or_only_in_the_context_is_not_located(quote: str)
         ("Le solde sera de \u2212\u00bd point.", "\u00bd point"),
         ("Le solde sera de -,5 % cette année.", "5 % cette année"),
         ("Le taux passe à .5 % cette année.", "5 % cette année"),
+        # S10-T94 (sixth round): plus-minus as "+-" or "\u2213"; commercial and subscript minus.
+        ("La marge d'erreur est de +-2 % selon les cas.", "-2 % selon les cas"),
+        ("La marge d'erreur est de \u2213 2 % selon les cas.", "2 % selon les cas"),
+        ("Le solde sera de \u20522 % cette année.", "2 % cette année"),
+        ("Le solde sera de \u208b2 % cette année.", "2 % cette année"),
     ],
 )
 def test_a_quote_cut_out_of_a_longer_word_is_not_located(passage: str, quote: str) -> None:
@@ -229,6 +234,10 @@ def test_a_quote_found_first_inside_a_longer_word_is_located_on_its_own_words() 
         ("Le taux passe à .5 % cette année.", ".5 % cette année"),
         ("Nous ouvrirons\u2026\n\u202610\u00a0000 places en BTS.", "10 000 places en BTS"),
         ("Nous ouvrirons...10 000 places en BTS.", "10 000 places en BTS"),
+        # S10-T94 (sixth round): a slash with no sign before it; a dash before a Roman numeral.
+        ("/-2 % ce mois-ci", "-2 % ce mois-ci"),
+        ("Le chapitre \u2013 \u2163 traite des retraites.", "\u2163 traite des retraites"),
+        ("Le chapitre - \u2163 traite des retraites.", "\u2163 traite des retraites"),
     ],
 )
 def test_whole_numbers_and_whole_hyphenated_words_are_located(passage: str, quote: str) -> None:

@@ -167,7 +167,8 @@ class ClassifierRefusedError(ConfigurationError):
 _FOLDS = {
     **dict.fromkeys("\u2019\u2018\u201b\u02bc`", "'"),
     **dict.fromkeys("\u00ab\u00bb\u201c\u201d\u201e\u201f", '"'),
-    **dict.fromkeys("\u2010\u2011\u2012\u2013\u2212\ufe63\uff0d\u2796\u207b\u02d7", "-"),
+    **dict.fromkeys("\u2010\u2011\u2012\u2013", "-"),  # hyphens, figure dash, en dash
+    **dict.fromkeys("\u2212\ufe63\uff0d\u2796\u207b\u208b\u02d7\u2052", "-"),  # minus signs
     **dict.fromkeys("\uff0b\ufe62\u2795\u207a", "+"),
     **dict.fromkeys("\u00ad\u200b\u2060\ufeff\u180e", ""),
     "\u2026": "...",
@@ -206,15 +207,16 @@ def _clean_quote(quote: str) -> str:
 
 
 # Inside a token: a hyphen between two letters or digits ("non-cumul", "soixante-quatre"), the
-# sign of a number, glued to it or not ("-2 %", "- 0,8 %", "\u00b1 2 %", "+/- 2 %", spaces folded
-# to one), its decimal separator ("3,5", ".5"), its thousands separators ("1 500", "1'500"; not
-# the space of "2017 600 000" or "2023 3 millions") and an en dash between two numbers
-# ("2017\u20132022"). An en dash between two words is punctuation, as the em dash. The Assemblée
-# writes a minus "\u2013\u00a00,1\u00a0%" and opens an incise "dette \u2013\u00a051\u00a0milliards":
-# both read as a sign, so a quote starting right after such an incise is refused (41 of 81,733
-# clauses of the 17th legislature seed, 2 of them true minus signs) rather than a minus ever
-# being dropped.
-_HYPHEN, _EN_DASH, _SIGNS, _SIGN_PAIR = "-", "\u2013", "+-\u2013\u00b1", "/"
+# sign of a number, glued to it or not ("-2 %", "- 0,8 %", "\u00b1 2 %", "+/- 2 %", "+-2 %",
+# spaces folded to one), its decimal separator ("3,5", ".5"), its thousands separators ("1 500",
+# "1'500"; not the space of "2017 600 000" or "2023 3 millions") and an en dash between two
+# numbers ("2017\u20132022"). An en dash between two words is punctuation, as the em dash. The
+# Assemblée writes a minus "\u2013\u00a00,1\u00a0%" and opens an incise "dette
+# \u2013\u00a051\u00a0milliards": both read as a sign, so a quote starting right after such an
+# incise is refused (41 of 81,733 clauses of the 17th legislature seed, 2 of them true minus
+# signs) rather than a minus ever being dropped.
+_HYPHEN, _EN_DASH, _SIGN_PAIR = "-", "\u2013", "/"
+_SIGNS = frozenset("+-\u2013\u00b1\u2213")  # a set: the empty string is not a sign
 _DECIMAL_SEPARATORS, _THOUSANDS_SEPARATORS = ",.", " '"
 _THOUSANDS_GROUP = 3
 
@@ -235,7 +237,9 @@ def _signs_a_number(text: str, index: int) -> bool:
     after = text[index + 1 : index + 4]
     if after[:1] == " ":
         after = after[1:]
-    return after[:1].isnumeric() or (after[:1] in _DECIMAL_SEPARATORS and after[1:2].isdigit())
+    first, second = after[:1], after[1:2]
+    fraction = unicodedata.name(first, "").startswith("VULGAR FRACTION")
+    return first.isdigit() or fraction or (first in _DECIMAL_SEPARATORS and second.isdigit())
 
 
 def _digits_around(text: str, index: int) -> tuple[int, int]:
@@ -260,6 +264,7 @@ def _in_token(text: str, index: int) -> bool:
         char.isalnum()
         or _signs_a_number(text, index)
         or (char == " " and index > 0 and _signs_a_number(text, index - 1))
+        or (char in _SIGNS and index + 1 < len(text) and _signs_a_number(text, index + 1))
     ):
         return True
     before = text[index - 1] if index > 0 else ""
