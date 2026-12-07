@@ -1,6 +1,6 @@
 # 0015. Construire le produit d'abord, annoter le jeu d'évaluation avant la mise en ligne publique
 
-- Statut : proposed
+- Statut : accepted
 - Date : 2026-12-07
 - Décideur(s) : mainteneur
 
