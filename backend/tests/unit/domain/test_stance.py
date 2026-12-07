@@ -3,13 +3,23 @@
 an evidence span that lies inside the passage. Synthetic text, fictional speakers only.
 """
 
+import json
 import re
 
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from paroles.domain.stance import Span, locate_evidence
+from paroles.domain.enums import StanceFlag, StanceLabel
+from paroles.domain.errors import InvariantViolationError
+from paroles.domain.stance import (
+    InvalidOutputReason,
+    InvalidStanceOutputError,
+    Span,
+    StanceResult,
+    locate_evidence,
+    parse_stance_output,
+)
 
 PASSAGE = (
     "Je propose de repousser l'âge de départ à soixante-quatre ans. "
@@ -107,3 +117,88 @@ def test_a_located_span_reads_as_the_quote_in_the_original_text(
 )
 def test_evidence_absent_empty_or_only_in_the_context_is_not_located(quote: str) -> None:
     assert locate_evidence(PASSAGE, quote) is None
+
+
+def _output(**fields: object) -> str:
+    payload = {
+        "evidence": "repousser l'âge de départ à soixante-quatre ans",
+        "label": "supports",
+        "flags": [],
+        "confidence": 0.8,
+    }
+    return json.dumps(payload | fields, ensure_ascii=False)
+
+
+# S10-T6
+def test_a_valid_output_gives_a_result_with_its_span_sorted_flags_and_confidence() -> None:
+    result = parse_stance_output(_output(flags=["question", "conditional"]), PASSAGE)
+
+    quote = "repousser l'âge de départ à soixante-quatre ans"
+    assert result == StanceResult(
+        label=StanceLabel.SUPPORTS,
+        flags=(StanceFlag.CONDITIONAL, StanceFlag.QUESTION),
+        confidence=0.8,
+        evidence=Span(start=PASSAGE.index(quote), end=PASSAGE.index(quote) + len(quote)),
+    )
+
+
+# S10-T7
+@pytest.mark.parametrize(
+    ("raw", "reason"),
+    [
+        ("Je pense que le passage va dans le sens de l'hypothèse.", InvalidOutputReason.NOT_JSON),
+        ("[1, 2]", InvalidOutputReason.NOT_JSON),
+        (_output(label="agrees"), InvalidOutputReason.UNKNOWN_LABEL),
+        (_output(flags=["sarcasm"]), InvalidOutputReason.UNKNOWN_FLAG),
+        (_output(flags="question"), InvalidOutputReason.MALFORMED),
+        (_output(confidence=1.5), InvalidOutputReason.CONFIDENCE_OUT_OF_RANGE),
+        (_output(confidence="haute"), InvalidOutputReason.MALFORMED),
+        (json.dumps({"label": "supports"}), InvalidOutputReason.MALFORMED),
+        (_output(evidence=None), InvalidOutputReason.EVIDENCE_MISSING),
+        (_output(evidence="  "), InvalidOutputReason.EVIDENCE_MISSING),
+        (
+            _output(evidence="l'orateur veut reculer l'âge de la retraite"),
+            InvalidOutputReason.EVIDENCE_NOT_IN_PASSAGE,
+        ),
+    ],
+)
+def test_invalid_outputs_are_rejected_with_a_reason_code(
+    raw: str, reason: InvalidOutputReason
+) -> None:
+    with pytest.raises(InvalidStanceOutputError) as raised:
+        parse_stance_output(raw, PASSAGE)
+
+    assert raised.value.reason is reason
+    # Only the code: the model's words never reach a log, a result or an error message.
+    assert str(raised.value) == f"invalid stance output: {reason}"
+
+
+# S10-T8
+def test_an_off_topic_result_has_no_span() -> None:
+    result = parse_stance_output(_output(label="off_topic", evidence="je propose"), PASSAGE)
+
+    assert result.label is StanceLabel.OFF_TOPIC
+    assert result.evidence is None
+    assert parse_stance_output(_output(label="off_topic", evidence=None), PASSAGE) == result
+
+
+@pytest.mark.parametrize(
+    ("label", "evidence", "confidence"),
+    [
+        (StanceLabel.OFF_TOPIC, (0, 2), 0.5),
+        (StanceLabel.SUPPORTS, None, 0.5),
+        (StanceLabel.NUANCED, (3, 3), 0.5),
+        (StanceLabel.CONTRADICTS, (-1, 3), 0.5),
+        (StanceLabel.SUPPORTS, (0, 2), 1.01),
+    ],
+)
+def test_a_result_refuses_a_span_that_breaks_its_label_or_a_confidence_out_of_range(
+    label: StanceLabel, evidence: tuple[int, int] | None, confidence: float
+) -> None:
+    with pytest.raises(InvariantViolationError):
+        StanceResult(
+            label=label,
+            flags=(),
+            confidence=confidence,
+            evidence=None if evidence is None else Span(*evidence),
+        )

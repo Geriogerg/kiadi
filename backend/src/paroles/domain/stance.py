@@ -5,15 +5,68 @@ A label is about the relation between THIS passage and the hypothesis, never abo
 The evidence is a span of the passage itself: what is shown is always the speaker's own words.
 """
 
+import json
 from dataclasses import dataclass
+from enum import StrEnum
+
+from paroles.domain.enums import StanceFlag, StanceLabel
+from paroles.domain.errors import DomainError, InvariantViolationError
 
 
 @dataclass(frozen=True, slots=True)
 class Span:
-    """Character offsets ``[start, end)`` in the passage."""
+    """Character offsets ``[start, end)`` in the passage, never empty."""
 
     start: int
     end: int
+
+    def __post_init__(self) -> None:
+        if not 0 <= self.start < self.end:
+            raise InvariantViolationError(f"a span runs forward from 0: {self.start}-{self.end}")
+
+
+@dataclass(frozen=True, slots=True)
+class StanceResult:
+    """What a classifier says of one passage: a label, flags, a confidence and the evidence.
+
+    A passage that bears on the hypothesis (``supports``, ``contradicts``, ``nuanced``) shows
+    the words it rests on; an ``off_topic`` passage shows none. ``confidence`` is None when the
+    classifier gives none (a baseline). Flags are kept sorted, each once.
+    """
+
+    label: StanceLabel
+    flags: tuple[StanceFlag, ...]
+    confidence: float | None
+    evidence: Span | None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "flags", tuple(sorted(set(self.flags))))
+        if self.confidence is not None and not 0 <= self.confidence <= 1:
+            raise InvariantViolationError(f"a confidence lies in [0, 1], not {self.confidence}")
+        if self.label is StanceLabel.OFF_TOPIC and self.evidence is not None:
+            raise InvariantViolationError("an off-topic passage has no evidence")
+        if self.label is not StanceLabel.OFF_TOPIC and self.evidence is None:
+            raise InvariantViolationError(f"a {self.label} passage shows its evidence")
+
+
+class InvalidOutputReason(StrEnum):
+    """Why an output was refused. A closed list: the model's own words are never repeated."""
+
+    NOT_JSON = "not_json"
+    MALFORMED = "malformed"
+    UNKNOWN_LABEL = "unknown_label"
+    UNKNOWN_FLAG = "unknown_flag"
+    CONFIDENCE_OUT_OF_RANGE = "confidence_out_of_range"
+    EVIDENCE_MISSING = "evidence_missing"
+    EVIDENCE_NOT_IN_PASSAGE = "evidence_not_in_passage"
+
+
+class InvalidStanceOutputError(DomainError):
+    """A classifier's output breaks the contract; the message is the reason code only."""
+
+    def __init__(self, reason: InvalidOutputReason) -> None:
+        super().__init__(f"invalid stance output: {reason}")
+        self.reason = reason
 
 
 # Typographic variants an LLM may not copy as they are: apostrophes, quotes, the ellipsis.
@@ -69,3 +122,54 @@ def locate_evidence(passage: str, quote: str) -> Span | None:
     if at < 0:
         return None
     return Span(start=origin[at], end=origin[at + len(wanted) - 1] + 1)
+
+
+def _field(payload: dict[str, object], name: str) -> object:
+    if name not in payload:
+        raise InvalidStanceOutputError(InvalidOutputReason.MALFORMED)
+    return payload[name]
+
+
+def parse_stance_output(raw: str, passage: str) -> StanceResult:
+    """The result an LLM gave as JSON, its evidence located in ``passage``.
+
+    Expected: ``{"evidence": str | null, "label": str, "flags": [str], "confidence": number}``.
+    The evidence of an off-topic passage is ignored.
+
+    Raises:
+        InvalidStanceOutputError: With the reason, if the output breaks the contract.
+    """
+    try:
+        payload = json.loads(raw)
+    except ValueError:
+        raise InvalidStanceOutputError(InvalidOutputReason.NOT_JSON) from None
+    if not isinstance(payload, dict):
+        raise InvalidStanceOutputError(InvalidOutputReason.NOT_JSON)
+    label_value, flags_value = _field(payload, "label"), _field(payload, "flags")
+    confidence, quote = _field(payload, "confidence"), _field(payload, "evidence")
+    if not isinstance(label_value, str) or label_value not in StanceLabel:
+        raise InvalidStanceOutputError(InvalidOutputReason.UNKNOWN_LABEL)
+    if not isinstance(flags_value, list):
+        raise InvalidStanceOutputError(InvalidOutputReason.MALFORMED)
+    if any(not isinstance(flag, str) or flag not in StanceFlag for flag in flags_value):
+        raise InvalidStanceOutputError(InvalidOutputReason.UNKNOWN_FLAG)
+    if isinstance(confidence, bool) or not isinstance(confidence, int | float):
+        raise InvalidStanceOutputError(InvalidOutputReason.MALFORMED)
+    if not 0 <= confidence <= 1:
+        raise InvalidStanceOutputError(InvalidOutputReason.CONFIDENCE_OUT_OF_RANGE)
+    label = StanceLabel(label_value)
+    evidence = None
+    if label is not StanceLabel.OFF_TOPIC:
+        if quote is not None and not isinstance(quote, str):
+            raise InvalidStanceOutputError(InvalidOutputReason.MALFORMED)
+        if quote is None or not quote.strip():
+            raise InvalidStanceOutputError(InvalidOutputReason.EVIDENCE_MISSING)
+        evidence = locate_evidence(passage, quote)
+        if evidence is None:
+            raise InvalidStanceOutputError(InvalidOutputReason.EVIDENCE_NOT_IN_PASSAGE)
+    return StanceResult(
+        label=label,
+        flags=tuple(StanceFlag(flag) for flag in flags_value),
+        confidence=float(confidence),
+        evidence=evidence,
+    )
