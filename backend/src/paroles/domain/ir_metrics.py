@@ -102,11 +102,16 @@ def percentile(values: Sequence[float], p: float) -> float:
 
 @dataclass(frozen=True, slots=True)
 class Estimate:
-    """A statistic of the sample and its percentile bootstrap confidence interval."""
+    """A statistic of the sample and its percentile bootstrap confidence interval.
+
+    ``undefined`` counts the resamples where the statistic could not be computed (a class
+    missing from the resample): they are left out of the interval.
+    """
 
     value: float
     low: float
     high: float
+    undefined: int = 0
 
 
 def bootstrap(
@@ -122,13 +127,50 @@ def bootstrap(
     Values are resampled with replacement (one value per hypothesis), ``resamples`` times, from
     a generator seeded with ``seed``: the same call gives the same interval.
     """
-    if not values:
+    return bootstrap_groups(
+        [[value] for value in values],
+        statistic,
+        resamples=resamples,
+        seed=seed,
+        confidence=confidence,
+    )
+
+
+def bootstrap_groups[T](
+    groups: Sequence[Sequence[T]],
+    statistic: Callable[[Sequence[T]], float | None],
+    *,
+    resamples: int = 1000,
+    seed: int = 42,
+    confidence: float = 0.95,
+) -> Estimate | None:
+    """``statistic`` of all the members, with an interval from resampling whole groups.
+
+    The passages of one hypothesis are not independent: the groups (hypotheses) are drawn with
+    replacement, ``resamples`` times, from a generator seeded with ``seed``, and the statistic
+    is computed on the members of the groups drawn. Resamples where it is undefined (None) are
+    dropped and counted. None without groups or if the statistic of the whole sample is
+    undefined; if every resample is undefined, the interval is the value itself.
+    """
+    whole = statistic([member for group in groups for member in group]) if groups else None
+    if whole is None:
         return None
     rng = random.Random(seed)  # noqa: S311 (a reproducible sample, not a secret)
-    samples = [statistic(rng.choices(values, k=len(values))) for _ in range(resamples)]
+    samples: list[float] = []
+    undefined = 0
+    for _ in range(resamples):
+        drawn = rng.choices(groups, k=len(groups))
+        value = statistic([member for group in drawn for member in group])
+        if value is None:
+            undefined += 1
+        else:
+            samples.append(value)
+    if not samples:
+        return Estimate(value=whole, low=whole, high=whole, undefined=undefined)
     tail = (1 - confidence) / 2 * 100
     return Estimate(
-        value=statistic(values),
+        value=whole,
         low=percentile(samples, tail),
         high=percentile(samples, 100 - tail),
+        undefined=undefined,
     )

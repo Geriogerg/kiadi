@@ -3,7 +3,7 @@
 
 import math
 import statistics
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 import pytest
 
@@ -11,6 +11,7 @@ from paroles.domain.errors import InvariantViolationError
 from paroles.domain.ir_metrics import (
     Estimate,
     bootstrap,
+    bootstrap_groups,
     ndcg_at,
     percentile,
     precision_at,
@@ -132,3 +133,34 @@ def test_bootstrap_takes_any_statistic() -> None:
     assert p95 is not None
     assert p95.value == pytest.approx(19.05)
     assert p95.low <= p95.value <= p95.high <= 20.0
+
+
+# S10-T39
+def test_bootstrap_groups_resamples_whole_groups_and_drops_undefined_resamples() -> None:
+    groups = [[1, 1], [0, 0, 0]]
+    sizes: list[int] = []
+
+    def mean_with_a_one(sample: Sequence[int]) -> float | None:
+        sizes.append(len(sample))
+        return statistics.fmean(sample) if 1 in sample else None
+
+    estimate = bootstrap_groups(groups, mean_with_a_one, resamples=1000, seed=7)
+
+    assert estimate is not None
+    assert estimate.value == pytest.approx(2 / 5)
+    assert set(sizes) == {4, 5, 6}  # two groups drawn: 2+2, 2+3 or 3+3 cases, never one by one
+    assert 150 < estimate.undefined < 350  # both draws the group without a one: about 1 in 4
+    assert estimate.low <= estimate.value <= estimate.high
+    assert bootstrap_groups(groups, mean_with_a_one, resamples=1000, seed=7) == estimate
+    assert bootstrap_groups([[0]], mean_with_a_one) is None
+    assert bootstrap_groups([], mean_with_a_one) is None
+
+
+def test_bootstrap_of_values_is_bootstrap_of_one_value_groups() -> None:
+    values = [0.1, 0.5, 0.9, 0.4]
+
+    single = bootstrap(values, statistics.fmean, resamples=200, seed=3)
+
+    assert single == bootstrap_groups(
+        [[v] for v in values], statistics.fmean, resamples=200, seed=3
+    )
