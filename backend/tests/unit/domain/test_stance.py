@@ -90,6 +90,15 @@ _PIECES = st.sampled_from(
 )
 
 
+def _on_word_boundaries(passage: str, start: int, end: int) -> bool:
+    """Neither end of ``passage[start:end]`` cuts a word in two."""
+    cuts_start = (
+        0 < start < len(passage) and passage[start - 1].isalnum() and passage[start].isalnum()
+    )
+    cuts_end = 0 < end < len(passage) and passage[end - 1].isalnum() and passage[end].isalnum()
+    return not cuts_start and not cuts_end
+
+
 @given(
     st.lists(_PIECES, min_size=1, max_size=40).map("".join),
     st.integers(min_value=0),
@@ -103,12 +112,14 @@ def test_a_located_span_reads_as_the_quote_in_the_original_text(
 
     span = locate_evidence(passage, quote)
 
-    if not _fold(quote):
+    if span is not None:  # whatever is located reads as the quote, on whole words
+        assert 0 <= span.start < span.end <= len(passage)
+        assert _fold(passage[span.start : span.end]) == _fold(quote)
+        assert _on_word_boundaries(passage, span.start, span.end)
+    if not any(char.isalnum() for char in quote):
         assert span is None
-        return
-    assert span is not None
-    assert 0 <= span.start < span.end <= len(passage)
-    assert _fold(passage[span.start : span.end]) == _fold(quote)
+    elif _on_word_boundaries(passage, start, end):
+        assert span is not None
 
 
 # S10-T5
@@ -119,10 +130,48 @@ def test_a_located_span_reads_as_the_quote_in_the_original_text(
         "",
         "   ",
         "le gouvernement refuse tout recul",  # words of the context, not of the passage
+        "ropose de repousser",  # cut out of a word
+        ". ",  # no word at all
+        "\u00ab ... \u00bb",
     ],
 )
 def test_evidence_absent_empty_or_only_in_the_context_is_not_located(quote: str) -> None:
     assert locate_evidence(PASSAGE, quote) is None
+
+
+# S10-T72 (final review): a quote is found on whole words, never inside a longer word. A negative
+# prefix dropped from a quote ("acceptable" for "inacceptable") would reverse what it says.
+@pytest.mark.parametrize(
+    ("passage", "quote"),
+    [
+        ("Ce projet est inacceptable.", "acceptable"),
+        ("Je suis défavorable à cette hausse.", "favorable à cette hausse"),
+        ("Nous refusons cette réforme.", "efusons"),
+    ],
+)
+def test_a_quote_cut_out_of_a_longer_word_is_not_located(passage: str, quote: str) -> None:
+    assert locate_evidence(passage, quote) is None
+
+
+def test_a_quote_found_first_inside_a_longer_word_is_located_on_its_own_words() -> None:
+    passage = "Je suis pourtant contre cette taxe. Sur les retraites, je suis pour."
+
+    span = locate_evidence(passage, "je suis pour")
+
+    assert span is not None
+    assert passage[span.start : span.end] == "je suis pour"
+    assert span.start == passage.rindex("je suis pour")
+
+
+def test_evidence_cut_out_of_a_word_is_rejected_as_not_in_the_passage() -> None:
+    raw = json.dumps(
+        {"evidence": "acceptable", "label": "supports", "flags": [], "confidence": 0.9}
+    )
+
+    with pytest.raises(InvalidStanceOutputError) as raised:
+        parse_stance_output(raw, "Ce projet est inacceptable.")
+
+    assert raised.value.reason is InvalidOutputReason.EVIDENCE_NOT_IN_PASSAGE
 
 
 def _output(**fields: object) -> str:

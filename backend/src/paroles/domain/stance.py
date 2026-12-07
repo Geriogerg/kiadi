@@ -189,17 +189,26 @@ def _clean_quote(quote: str) -> str:
     return cleaned
 
 
+def _cuts_a_word(text: str, at: int) -> bool:
+    """Whether a cut of ``text`` before index ``at`` falls inside a word."""
+    return 0 < at < len(text) and text[at - 1].isalnum() and text[at].isalnum()
+
+
 def locate_evidence(passage: str, quote: str) -> Span | None:
     """Where ``quote`` lies in ``passage`` (its first occurrence), or None if it does not.
 
     The match tolerates the typographic variants of :func:`_fold`, but the span is given in the
-    passage's own characters: what is shown is always the original text, never the quote.
+    passage's own characters: what is shown is always the original text, never the quote. It
+    holds whole words only: a quote cut out of a longer word ("acceptable" in "inacceptable")
+    is not the speaker's words, and a quote without a letter or a digit quotes nothing.
     """
     wanted = _clean_quote(quote)
-    if not wanted:
+    if not any(char.isalnum() for char in wanted):
         return None
     folded, origin = _fold(passage)
     at = folded.find(wanted)
+    while at >= 0 and (_cuts_a_word(folded, at) or _cuts_a_word(folded, at + len(wanted))):
+        at = folded.find(wanted, at + 1)
     if at < 0:
         return None
     return Span(start=origin[at], end=origin[at + len(wanted) - 1] + 1)
