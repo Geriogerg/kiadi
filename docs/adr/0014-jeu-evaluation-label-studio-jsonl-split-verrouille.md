@@ -80,6 +80,7 @@ Preuves :
   - S09 peut étendre le *pool* sans refaire l'annotation déjà faite.
 - Négatives / dettes :
   - une image de 1,4 Go à télécharger pour annoter ;
+  - les fichiers du jeu sont gros pour Git : environ 3 Ko par item, quelques Mo pour 1 500 items. Le contrôle des gros fichiers de pre-commit (1 Mo) exclut donc `evals/datasets/`, qui a sa propre limite de 20 Mo ;
   - le format d'export de Label Studio peut changer : à chaque montée de version, refaire la vérification de bout en bout ci-dessus ;
   - les passages jamais remontés par un système sont supposés non pertinents (limite connue du *pooling*) ;
   - un item garde l'identifiant du passage au moment du *pool* : si la segmentation change, il faudra retrouver le passage par l'énoncé, la position (`char_start`, `char_end`) et la version du segmenteur, conservés dans l'instantané ;

@@ -20,6 +20,13 @@ repos:
         exclude: ^LICENSE$
       - id: check-added-large-files
         args: [--maxkb=1024]
+        exclude: ^evals/datasets/
+      # An evaluation set holds a snapshot of each passage and its context (S08, ADR-0014):
+      # about 3 KB per item, a few MB for ~1,500 items. Still capped.
+      - id: check-added-large-files
+        name: check for added large files (evaluation sets, 20 MB)
+        args: [--maxkb=20480]
+        files: ^evals/datasets/
       - id: detect-private-key
   - repo: https://github.com/gitleaks/gitleaks
     rev: v8.30.0
