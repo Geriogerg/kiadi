@@ -1,15 +1,23 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Every stance classifier passes the same suite (roadmap S10, docs/04-quality.md §4.4).
 
-The scripted fake runs everywhere. Synthetic French text with a fictional speaker only.
+The scripted fake, the majority baseline and the Mistral classifier (behind a fake API) run
+everywhere; the NLI baseline runs with its real model, under the ``ml`` marker. Synthetic
+French text with a fictional speaker only.
 """
 
+import json
+from collections.abc import AsyncIterator
 from typing import Any
 
+import httpx
 import pytest
 
+from paroles.adapters.ml.stance_classifiers import build_stance_classifier
 from paroles.domain.enums import StanceFlag, StanceLabel
+from paroles.domain.eval_stance import StanceConfig
 from paroles.domain.stance import StanceInput
+from paroles.settings import Settings
 
 HYPOTHESIS = "L'orateur veut repousser l'âge de départ à la retraite"
 FOR = StanceInput(
@@ -23,16 +31,57 @@ OFF = StanceInput(text="La forêt domaniale sera replantée après la tempête d
 PASSAGES = (FOR, AGAINST, OFF)
 
 
-@pytest.fixture(params=["scripted"])
-def classifier(request: pytest.FixtureRequest) -> Any:
-    script = request.getfixturevalue("scripted_stance")
-    return script(
-        {
-            FOR.text: (StanceLabel.SUPPORTS, "repousser progressivement l'âge légal", 0.9),
-            AGAINST.text: (StanceLabel.CONTRADICTS, "Il n'est pas question de reculer", 0.8),
-            OFF.text: (StanceLabel.OFF_TOPIC, None, 0.95),
-        }
+ANSWERS = {
+    FOR.text: (StanceLabel.SUPPORTS, "repousser progressivement l'âge légal", 0.9),
+    AGAINST.text: (StanceLabel.CONTRADICTS, "Il n'est pas question de reculer", 0.8),
+    OFF.text: (StanceLabel.OFF_TOPIC, None, 0.95),
+}
+SETTINGS = Settings(
+    _env_file=None,
+    database_url="postgresql+psycopg://user:not-a-real-password@localhost:5432/paroles_test",
+    mistral_api_key="not-a-real-mistral-key",
+)
+SMALL = StanceConfig(
+    name="mistral-small",
+    classifier="mistral",
+    model=SETTINGS.stance_model,
+    prices={"input_eur_per_mtok": 0.17, "output_eur_per_mtok": 0.66},
+)
+
+
+def fake_mistral(request: httpx.Request) -> httpx.Response:
+    """Answers the passage of the last user message as ``ANSWERS`` says."""
+    asked = json.loads(request.content)["messages"][-1]["content"]
+    label, quote, confidence = next(
+        answer for text, answer in ANSWERS.items() if f"\n{text}\n" in asked
     )
+    content = {"evidence": quote or "", "label": label, "flags": [], "confidence": confidence}
+    return httpx.Response(
+        200,
+        json={
+            "choices": [{"message": {"role": "assistant", "content": json.dumps(content)}}],
+            "usage": {"prompt_tokens": 1500, "completion_tokens": 40},
+        },
+    )
+
+
+@pytest.fixture(
+    params=["scripted", "majority", "mistral", pytest.param("nli", marks=pytest.mark.ml)]
+)
+async def classifier(request: pytest.FixtureRequest) -> AsyncIterator[Any]:
+    match request.param:
+        case "scripted":
+            built = request.getfixturevalue("scripted_stance")(ANSWERS)
+        case "majority":
+            config = StanceConfig(name="majority", classifier="majority", majority_label="nuanced")
+            built = build_stance_classifier(config, SETTINGS)
+        case "mistral":
+            transport = httpx.MockTransport(fake_mistral)
+            built = build_stance_classifier(SMALL, SETTINGS, transport=transport)
+        case _:
+            built = build_stance_classifier(StanceConfig(name="nli", classifier="nli"), SETTINGS)
+    yield built
+    await built.aclose()
 
 
 # S10-T11
