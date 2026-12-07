@@ -9,7 +9,7 @@ synthetic smoke cases) and measures the labels against the gold ones.
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict
 from enum import StrEnum
-from typing import Annotated, Literal, Self
+from typing import Annotated, Any, Literal, Self
 
 from pydantic import (
     AfterValidator,
@@ -17,8 +17,10 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    SerializerFunctionWrapHandler,
     StringConstraints,
     field_validator,
+    model_serializer,
     model_validator,
 )
 
@@ -103,19 +105,27 @@ class StanceConfig(_Record):
     resamples: int = Field(default=1000, ge=1)
     seed: int = 42
 
+    def _foreign_options(self) -> set[str]:
+        return set().union(*_OPTIONS.values()) - _OPTIONS[self.classifier]
+
     @model_validator(mode="after")
     def _options_fit_the_classifier(self) -> Self:
-        # A result file holds every field: an option of another classifier at its default is
-        # no option given.
-        others = set().union(*_OPTIONS.values()) - _OPTIONS[self.classifier]
-        fields = type(self).model_fields
-        if foreign := sorted(f for f in others if getattr(self, f) != fields[f].default):
+        if foreign := sorted(self._foreign_options() & self.model_fields_set):
             raise ValueError(f"not an option of {self.classifier}: {', '.join(foreign)}")
         if self.classifier is Classifier.MAJORITY and self.majority_label is None:
             raise ValueError("the majority baseline needs its majority_label")
         if self.classifier is Classifier.MISTRAL and (self.model is None or self.prices is None):
             raise ValueError("a mistral config needs a dated model and its prices")
         return self
+
+    @model_serializer(mode="wrap")
+    def _own_options_only(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        # A stored result holds the options of its own classifier only: what another
+        # classifier's defaults become later (the NLI thresholds, set at S08b) cannot make it
+        # unreadable.
+        stored: dict[str, Any] = handler(self)
+        foreign = self._foreign_options()
+        return {name: value for name, value in stored.items() if name not in foreign}
 
 
 class StanceCase(_Record):

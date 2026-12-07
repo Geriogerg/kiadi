@@ -66,6 +66,8 @@ def test_a_config_holds_its_classifier_and_the_options_of_that_classifier_only()
         {**SMALL, "min_confidence": 1.5},
         {**SMALL, "majority_label": "nuanced"},
         {**SMALL, "margin": 0.1},
+        {**SMALL, "off_topic_at": NLI_OFF_TOPIC_AT},  # given at all, even at its default
+        {"classifier": "nli", "examples": True},
         {"classifier": "majority"},
         {"classifier": "majority", "majority_label": "nuanced", "examples": False},
         {"classifier": "nli", "model": "mistral-small-2603"},
@@ -79,6 +81,34 @@ def test_a_config_refuses_an_alias_a_missing_price_or_another_classifier_option(
 ) -> None:
     with pytest.raises(ValidationError):
         StanceConfig(name="bad", **bad)
+
+
+# S10-T75 (final review): a result file held every option, those of the other classifiers at
+# their defaults; changing such a default (the NLI thresholds at S08b) made every stored result
+# of the other classifiers unreadable, and with them the leaderboard.
+@pytest.mark.parametrize(
+    ("config", "foreign"),
+    [
+        (SMALL, {"majority_label", "off_topic_at", "margin"}),
+        (
+            {"classifier": "nli"},
+            {"majority_label", "model", "prices", "examples", "reasoning_effort"},
+        ),
+        (
+            {"classifier": "majority", "majority_label": "off_topic"},
+            {"off_topic_at", "margin", "model", "prices", "examples", "reasoning_effort"},
+        ),
+    ],
+)
+def test_a_config_is_stored_with_the_options_of_its_own_classifier_only(
+    config: dict[str, Any], foreign: set[str]
+) -> None:
+    stance = StanceConfig(name="stored", **config)
+
+    stored = stance.model_dump(mode="json")
+
+    assert foreign.isdisjoint(stored)
+    assert StanceConfig.model_validate(stored) == stance
 
 
 HYPOTHESIS = Hypothesis(
