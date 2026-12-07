@@ -1,0 +1,78 @@
+{"id":"v1-001","person_qid":"Q17485936","text":"Éric Coquerel est contre l'allongement du délai légal pour avorter.","sensitive":true,"expected_in_corpus":false,"phrasing":"negative"}
+{"id":"v1-002","person_qid":"Q17485936","text":"Éric Coquerel veut légaliser le cannabis et que l'État encadre sa vente.","sensitive":false,"expected_in_corpus":true,"phrasing":"affirmative"}
+{"id":"v1-003","person_qid":"Q17485936","text":"Éric Coquerel soutient le fait de rendre plus difficile l'obtention de la nationalité française pour les enfants nés à Mayotte.","sensitive":true,"expected_in_corpus":true,"phrasing":"affirmative"}
+{"id":"v1-004","person_qid":"Q17485936","text":"Éric Coquerel trouve que la dette publique est un vrai danger pour le pays.","sensitive":false,"expected_in_corpus":true,"phrasing":"affirmative"}
+{"id":"v1-005","person_qid":"Q17485936","text":"Éric Coquerel serait prêt à ce que l'État rachète ArcelorMittal, au moins pour un temps, pour sauver l'acier français.","sensitive":false,"expected_in_corpus":true,"phrasing":"modal"}
+{"id":"v1-006","person_qid":"Q17485936","text":"Éric Coquerel veut que l'État construise beaucoup plus de logements sociaux.","sensitive":false,"expected_in_corpus":true,"phrasing":"affirmative"}
+{"id":"v1-007","person_qid":"Q17485936","text":"Éric Coquerel est pour augmenter le salaire net des salariés en baissant les cotisations.","sensitive":false,"expected_in_corpus":true,"phrasing":"affirmative"}
+{"id":"v1-008","person_qid":"Q46138822","text":"Jean-Philippe Tanguy veut interdire la corrida.","sensitive":false,"expected_in_corpus":false,"phrasing":"affirmative"}
+{"id":"v1-009","person_qid":"Q46138822","text":"Jean-Philippe Tanguy veut revenir sur la réforme des retraites et redescendre l'âge de départ sous les 64 ans.","sensitive":true,"expected_in_corpus":true,"phrasing":"affirmative"}
+{"id":"v1-010","person_qid":"Q46138822","text":"Jean-Philippe Tanguy veut arrêter la construction de nouvelles éoliennes.","sensitive":false,"expected_in_corpus":true,"phrasing":"affirmative"}
+{"id":"v1-011","person_qid":"Q46138822","text":"Jean-Philippe Tanguy veut que la France sorte de l'Europe.","sensitive":true,"expected_in_corpus":true,"phrasing":"affirmative"}
+{"id":"v1-012","person_qid":"Q46138822","text":"Jean-Philippe Tanguy est pour la taxe exceptionnelle sur les profits des grosses entreprises.","sensitive":false,"expected_in_corpus":true,"phrasing":"affirmative"}
+{"id":"v1-013","person_qid":"Q46138822","text":"Jean-Philippe Tanguy est contre tout retour d'un impôt sur la fortune.","sensitive":false,"expected_in_corpus":true,"phrasing":"negative"}
+{"id":"v1-014","person_qid":"Q46138822","text":"Jean-Philippe Tanguy serait prêt à nationaliser ArcelorMittal pour sauver la sidérurgie française.","sensitive":false,"expected_in_corpus":true,"phrasing":"modal"}
+{"id":"v1-015","person_qid":"Q21013136","text":"Sandrine Rousseau trouve normal qu'on parte à la retraite à 64 ans.","sensitive":true,"expected_in_corpus":true,"phrasing":"affirmative"}
+{"id":"v1-016","person_qid":"Q21013136","text":"Sandrine Rousseau soutient la loi pour sanctionner l'antisémitisme dans les universités.","sensitive":true,"expected_in_corpus":true,"phrasing":"affirmative"}
+{"id":"v1-017","person_qid":"Q21013136","text":"Sandrine Rousseau veut interdire les jets privés.","sensitive":false,"expected_in_corpus":false,"phrasing":"affirmative"}
+{"id":"v1-018","person_qid":"Q21013136","text":"Sandrine Rousseau est pour le retour de certains pesticides interdits dans les champs.","sensitive":false,"expected_in_corpus":true,"phrasing":"affirmative"}
+{"id":"v1-019","person_qid":"Q21013136","text":"Sandrine Rousseau accepterait que les produits sucrés coûtent plus cher si c'est pour protéger la santé.","sensitive":false,"expected_in_corpus":true,"phrasing":"modal"}
+{"id":"v1-020","person_qid":"Q21013136","text":"Sandrine Rousseau ne veut pas obliger les pères à prendre une partie du congé parental.","sensitive":false,"expected_in_corpus":true,"phrasing":"negative"}
+{"id":"v1-021","person_qid":"Q2926942","text":"Bruno Retailleau veut interdire le port du voile dans les compétitions sportives.","sensitive":true,"expected_in_corpus":false,"phrasing":"affirmative"}
+{"id":"v1-022","person_qid":"Q2926942","text":"Bruno Retailleau ferme les yeux sur les groupes violents d'extrême droite.","sensitive":true,"expected_in_corpus":true,"phrasing":"affirmative"}
+{"id":"v1-023","person_qid":"Q2926942","text":"Bruno Retailleau pourrait être favorable à la reconnaissance faciale pour identifier les casseurs après des émeutes.","sensitive":true,"expected_in_corpus":true,"phrasing":"modal"}
+{"id":"v1-024","person_qid":"Q2926942","text":"Bruno Retailleau refuse que les pompiers volontaires soient soumis aux règles européennes sur le temps de travail.","sensitive":false,"expected_in_corpus":true,"phrasing":"negative"}
+{"id":"v1-025","person_qid":"Q2926942","text":"Bruno Retailleau veut faire appel à des inspecteurs à la retraite pour réduire l'attente au permis de conduire.","sensitive":false,"expected_in_corpus":true,"phrasing":"affirmative"}
+{"id":"v1-026","person_qid":"Q2926942","text":"Bruno Retailleau veut que l'État aide les communes qui ne trouvent plus d'assureur face aux tempêtes et aux inondations.","sensitive":false,"expected_in_corpus":true,"phrasing":"affirmative"}
+{"id":"v1-027","person_qid":"Q20089181","text":"Sébastien Lecornu veut durcir les règles du droit d'asile.","sensitive":true,"expected_in_corpus":false,"phrasing":"affirmative"}
+{"id":"v1-028","person_qid":"Q20089181","text":"Sébastien Lecornu veut rétablir un service militaire obligatoire.","sensitive":false,"expected_in_corpus":true,"phrasing":"affirmative"}
+{"id":"v1-029","person_qid":"Q20089181","text":"Sébastien Lecornu est favorable à la taxe Zucman sur les plus grandes fortunes.","sensitive":false,"expected_in_corpus":true,"phrasing":"affirmative"}
+{"id":"v1-030","person_qid":"Q20089181","text":"Sébastien Lecornu ne veut pas utiliser le 49.3 pour faire adopter le budget.","sensitive":false,"expected_in_corpus":true,"phrasing":"negative"}
+{"id":"v1-031","person_qid":"Q20089181","text":"lecornu veut que la france sorte du nucleaire","sensitive":false,"expected_in_corpus":true,"phrasing":"affirmative"}
+{"id":"v1-032","person_qid":"Q20089181","text":"Sébastien Lecornu accepterait que le déficit soit plus élevé pour donner plus d'argent à l'armée.","sensitive":false,"expected_in_corpus":true,"phrasing":"modal"}
+{"id":"v1-033","person_qid":"Q30343128","text":"Mathilde Panot veut légaliser le cannabis.","sensitive":false,"expected_in_corpus":false,"phrasing":"affirmative"}
+{"id":"v1-034","person_qid":"Q30343128","text":"Mathilde Panot accepterait de garder la réforme des retraites si son application était simplement repoussée d'un an.","sensitive":true,"expected_in_corpus":true,"phrasing":"modal"}
+{"id":"v1-035","person_qid":"Q30343128","text":"Mathilde Panot est contre le fait de suspendre les aides sociales d'une famille dès qu'on la soupçonne de fraude.","sensitive":false,"expected_in_corpus":true,"phrasing":"negative"}
+{"id":"v1-036","person_qid":"Q30343128","text":"mathilde panot est d'accord pour supprimer deux jours feries","sensitive":false,"expected_in_corpus":true,"phrasing":"affirmative"}
+{"id":"v1-037","person_qid":"Q30343128","text":"Mathilde Panot veut qu'on interdise les pesticides dangereux pour la santé.","sensitive":false,"expected_in_corpus":true,"phrasing":"affirmative"}
+{"id":"v1-038","person_qid":"Q984375","text":"Laurent Wauquiez est pour la légalisation de l'aide active à mourir.","sensitive":true,"expected_in_corpus":false,"phrasing":"affirmative"}
+{"id":"v1-039","person_qid":"Q984375","text":"Laurent Wauquiez veut que la France mette fin à l'accord de 1968 avec l'Algérie.","sensitive":true,"expected_in_corpus":true,"phrasing":"affirmative"}
+{"id":"v1-040","person_qid":"Q984375","text":"Laurent Wauquiez veut limiter le montant des aides sociales pour que travailler rapporte toujours plus que de vivre des aides.","sensitive":false,"expected_in_corpus":true,"phrasing":"affirmative"}
+{"id":"v1-041","person_qid":"Q984375","text":"Wauquiez accepterait de taxer davantage les revenus de l'épargne, tant que les petits épargnants ne paient pas plus.","sensitive":false,"expected_in_corpus":true,"phrasing":"modal"}
+{"id":"v1-042","person_qid":"Q984375","text":"Laurent Wauquiez ne veut pas que les heures supplémentaires soient exonérées d'impôts et de charges.","sensitive":false,"expected_in_corpus":true,"phrasing":"negative"}
+{"id":"v1-043","person_qid":"Q29575749","text":"Manuel Bompard est contre le nucléaire.","sensitive":false,"expected_in_corpus":false,"phrasing":"negative"}
+{"id":"v1-044","person_qid":"Q29575749","text":"Manuel Bompard veut augmenter le SMIC.","sensitive":false,"expected_in_corpus":true,"phrasing":"affirmative"}
+{"id":"v1-045","person_qid":"Q29575749","text":"manuel bompard veut que les policiers qui tirent soient d office consideres en legitime defense","sensitive":true,"expected_in_corpus":true,"phrasing":"affirmative"}
+{"id":"v1-046","person_qid":"Q29575749","text":"Bompard accepterait de nouveaux data centers en France seulement s'ils sont encadrés.","sensitive":false,"expected_in_corpus":true,"phrasing":"modal"}
+{"id":"v1-047","person_qid":"Q29575749","text":"Manuel Bompard veut que l'Union européenne suspende ses accords avec Israël.","sensitive":true,"expected_in_corpus":true,"phrasing":"affirmative"}
+{"id":"v1-048","person_qid":"Q21294609","text":"Sébastien Chenu veut arrêter l'aide militaire de la France à l'Ukraine.","sensitive":true,"expected_in_corpus":false,"phrasing":"affirmative"}
+{"id":"v1-049","person_qid":"Q21294609","text":"Chenu veut empêcher les étrangers de se marier en France.","sensitive":true,"expected_in_corpus":true,"phrasing":"affirmative"}
+{"id":"v1-050","person_qid":"Q21294609","text":"Sébastien Chenu veut baisser les taxes sur l'essence, l'électricité et le gaz.","sensitive":false,"expected_in_corpus":true,"phrasing":"affirmative"}
+{"id":"v1-051","person_qid":"Q21294609","text":"Sébastien Chenu est contre les avantages fiscaux pour attirer les médecins dans les déserts médicaux.","sensitive":false,"expected_in_corpus":true,"phrasing":"negative"}
+{"id":"v1-052","person_qid":"Q21294609","text":"Sébastien Chenu accepterait un avantage fiscal pour les femmes qui s'appauvrissent après un divorce.","sensitive":false,"expected_in_corpus":true,"phrasing":"modal"}
+{"id":"v1-053","person_qid":"Q12927","text":"Marine Le Pen veut qu'un enfant né en France de parents étrangers ne devienne plus automatiquement français.","sensitive":true,"expected_in_corpus":true,"phrasing":"affirmative"}
+{"id":"v1-054","person_qid":"Q12927","text":"Le Pen est contre le traité commercial entre l'Europe et l'Amérique du Sud.","sensitive":false,"expected_in_corpus":true,"phrasing":"negative"}
+{"id":"v1-055","person_qid":"Q12927","text":"Marine Le Pen serait prête à laisser voter aux élections provinciales de Nouvelle-Calédonie les personnes nées sur l'île.","sensitive":true,"expected_in_corpus":true,"phrasing":"modal"}
+{"id":"v1-056","person_qid":"Q12927","text":"Marine Le Pen veut qu'on construise beaucoup plus d'éoliennes en France.","sensitive":false,"expected_in_corpus":true,"phrasing":"affirmative"}
+{"id":"v1-057","person_qid":"Q12927","text":"Marine Le Pen veut supprimer les zones à faibles émissions dans les grandes villes.","sensitive":false,"expected_in_corpus":false,"phrasing":"affirmative"}
+{"id":"v1-058","person_qid":"Q20020731","text":"Élisabeth Borne serait prête à revenir sur la retraite à 64 ans.","sensitive":true,"expected_in_corpus":false,"phrasing":"modal"}
+{"id":"v1-059","person_qid":"Q20020731","text":"Élisabeth Borne ne veut pas supprimer de postes de professeurs malgré la baisse du nombre d'élèves.","sensitive":false,"expected_in_corpus":true,"phrasing":"negative"}
+{"id":"v1-060","person_qid":"Q20020731","text":"Borne fait des économies sur le dos des enfants handicapés en rognant sur leurs accompagnants à l'école.","sensitive":false,"expected_in_corpus":true,"phrasing":"affirmative"}
+{"id":"v1-061","person_qid":"Q20020731","text":"Élisabeth Borne veut bannir les écrans de l'école.","sensitive":false,"expected_in_corpus":true,"phrasing":"affirmative"}
+{"id":"v1-062","person_qid":"Q29021094","text":"Boris Vallaud serait prêt à voter une loi autorisant l'aide à mourir.","sensitive":true,"expected_in_corpus":false,"phrasing":"modal"}
+{"id":"v1-063","person_qid":"Q29021094","text":"Boris Vallaud est contre l'envoi d'armes à l'Ukraine.","sensitive":true,"expected_in_corpus":true,"phrasing":"negative"}
+{"id":"v1-064","person_qid":"Q29021094","text":"Boris Vallaud est satisfait du budget de la Sécurité sociale pour 2026.","sensitive":false,"expected_in_corpus":true,"phrasing":"affirmative"}
+{"id":"v1-065","person_qid":"Q29021094","text":"boris vallaud veut augmenter les salaires","sensitive":false,"expected_in_corpus":true,"phrasing":"affirmative"}
+{"id":"v1-066","person_qid":"Q438465","text":"Michel Barnier veut supprimer le droit du sol.","sensitive":true,"expected_in_corpus":false,"phrasing":"affirmative"}
+{"id":"v1-067","person_qid":"Q438465","text":"Michel Barnier veut garder enfermés plus longtemps les étrangers expulsables jugés dangereux.","sensitive":true,"expected_in_corpus":true,"phrasing":"affirmative"}
+{"id":"v1-068","person_qid":"Q438465","text":"Michel Barnier est favorable à l'accord de libre-échange entre l'Union européenne et le Mercosur.","sensitive":false,"expected_in_corpus":true,"phrasing":"affirmative"}
+{"id":"v1-069","person_qid":"Q30339350","text":"Gabriel Attal ne veut pas qu'on utilise l'argent russe bloqué en Europe pour aider l'Ukraine.","sensitive":true,"expected_in_corpus":true,"phrasing":"negative"}
+{"id":"v1-070","person_qid":"Q30339350","text":"Gabriel Attal veut augmenter les impôts pour réduire le déficit.","sensitive":false,"expected_in_corpus":true,"phrasing":"affirmative"}
+{"id":"v1-071","person_qid":"Q30339350","text":"Gabriel Attal serait prêt à faire des économies sur l'assurance chômage pour équilibrer le budget.","sensitive":false,"expected_in_corpus":true,"phrasing":"modal"}
+{"id":"v1-072","person_qid":"Q3351018","text":"Olivier Faure veut qu'on interdise en France la vente des produits qui viennent des colonies israéliennes.","sensitive":true,"expected_in_corpus":true,"phrasing":"affirmative"}
+{"id":"v1-073","person_qid":"Q3351018","text":"Olivier Faure refuse de censurer le gouvernement de François Bayrou.","sensitive":false,"expected_in_corpus":true,"phrasing":"negative"}
+{"id":"v1-074","person_qid":"Q3351018","text":"Olivier Faure serait prêt à voter le budget du gouvernement Lecornu tel qu'il est présenté.","sensitive":false,"expected_in_corpus":true,"phrasing":"modal"}
+{"id":"v1-075","person_qid":"Q109969696","text":"Clémence Guetté veut renforcer les contrôles contre les faux mariages entre Français et étrangers.","sensitive":true,"expected_in_corpus":true,"phrasing":"affirmative"}
+{"id":"v1-076","person_qid":"Q109969696","text":"Clémence Guetté est contre la construction de nouveaux réacteurs nucléaires en France.","sensitive":false,"expected_in_corpus":true,"phrasing":"negative"}
+{"id":"v1-077","person_qid":"Q109969696","text":"Clémence Guetté veut interdire la chasse le dimanche.","sensitive":false,"expected_in_corpus":false,"phrasing":"affirmative"}
+{"id":"v1-078","person_qid":"Q157","text":"François Hollande est contre la prise en compte de la pénibilité dans le calcul de la retraite.","sensitive":true,"expected_in_corpus":true,"phrasing":"negative"}
