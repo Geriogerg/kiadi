@@ -13,9 +13,10 @@ import pytest
 from typer.testing import CliRunner
 
 from paroles.cli.main import app
+from paroles.domain.enums import StanceLabel
 from paroles.domain.errors import ConfigurationError
 from paroles.domain.eval_set import Hypothesis, JudgedItem, dump_jsonl
-from paroles.domain.stance import StanceInput, StanceOutcome
+from paroles.domain.stance import LlmUsage, Span, StanceInput, StanceOutcome, StanceResult
 
 SMOKE = Path(__file__).parents[1] / "fixtures/stance/smoke.jsonl"
 AT = datetime(2026, 12, 7, 10, 0, tzinfo=UTC).isoformat()
@@ -197,3 +198,45 @@ def test_recording_a_cassette_needs_the_key_and_replaying_needs_none(tmp_path: P
     assert replay.exit_code == 1  # no key asked for; the cassette holds no answer yet
     assert "PAROLES_MISTRAL_API_KEY" not in replay.output
     assert "re-record" in replay.output
+
+
+class Counting:
+    """Answers every case as nuanced and counts the calls."""
+
+    engine, engine_version, prompt_version = "mistral", "mistral-small-2603", "stance_v1@0"
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def classify(self, hypothesis: str, passage: StanceInput) -> StanceOutcome:
+        self.calls += 1
+        result = StanceResult(
+            label=StanceLabel.NUANCED, flags=(), confidence=0.5, evidence=Span(0, len(passage.text))
+        )
+        return StanceOutcome(result=result, error=None, usage=LlmUsage(cost_eur=0.001, attempts=1))
+
+    async def aclose(self) -> None:
+        return None
+
+
+# S10-T91 (fourth round): a cassette run sends each request once, so its replay gives the figures
+# of its recording; a live run warms up first.
+def test_a_cassette_run_makes_no_warm_up_call(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = write_config(tmp_path / "configs", "small", SMALL)
+    cases = len(SMOKE.read_text(encoding="utf-8").splitlines())
+    built: list[Counting] = []
+
+    def build(*_: object, **__: object) -> Counting:
+        built.append(Counting())
+        return built[-1]
+
+    monkeypatch.setattr("paroles.cli.eval.build_stance_classifier", build)
+    cassette = str(tmp_path / "unused.jsonl")
+
+    replayed = invoke("--config", str(config), "--cases", str(SMOKE), "--cassette", cassette)
+    live = invoke("--config", str(config), "--cases", str(SMOKE))
+
+    assert replayed.exit_code == live.exit_code == 0, replayed.output + live.output
+    assert [classifier.calls for classifier in built] == [cases, cases + 1]

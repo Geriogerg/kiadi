@@ -9,7 +9,8 @@ flight, so that a broken setting is not paid for case after case.
 
 As in the retrieval harness, the first case is classified once before the timed run: loading a
 model or opening the first connection stays out of the latency of the cases. That warm-up call
-is paid for (in ``cost_eur``) but measures nothing.
+is paid for (in ``cost_eur``) but measures nothing. A run over a cassette makes none
+(``warm_up=False``): each request is sent once, so a replay gives the figures of its recording.
 """
 
 import asyncio
@@ -33,9 +34,12 @@ class StanceRun:
 
 
 class EvaluateStance:
-    def __init__(self, classifier: StanceClassifier, *, concurrency: int) -> None:
+    def __init__(
+        self, classifier: StanceClassifier, *, concurrency: int, warm_up: bool = True
+    ) -> None:
         self._classifier = classifier
         self._concurrency = concurrency
+        self._warm_up = warm_up
 
     async def run(self, cases: Sequence[StanceCase]) -> StanceRun:
         """Raises:
@@ -44,7 +48,7 @@ class EvaluateStance:
         classifier = self._classifier
         outcomes: dict[str, StanceOutcome] = {}
         warm_up = 0.0
-        if cases:
+        if cases and self._warm_up:
             first = cases[0]
             warmed = await classifier.classify(normalize_hypothesis(first.hypothesis), first.input)
             warm_up = warmed.usage.cost_eur

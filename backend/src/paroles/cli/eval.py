@@ -525,7 +525,7 @@ def stance(
             transport=None if cassette is None else CassetteTransport(cassette, record=record),
             replay=cassette is not None and not record,
         )
-        done = asyncio.run(_run_stance(classifier, config, cases))
+        done = asyncio.run(_run_stance(classifier, config, cases, warm_up=cassette is None))
         report = measure_stance(config, cases, done.outcomes)
     except (DomainError, ValueError) as exc:
         raise _stop(exc) from None
@@ -553,10 +553,11 @@ def stance(
 
 
 async def _run_stance(
-    classifier: StanceClassifier, config: StanceConfig, cases: list[StanceCase]
+    classifier: StanceClassifier, config: StanceConfig, cases: list[StanceCase], *, warm_up: bool
 ) -> StanceRun:
     try:
-        return await EvaluateStance(classifier, concurrency=config.concurrency).run(cases)
+        evaluate = EvaluateStance(classifier, concurrency=config.concurrency, warm_up=warm_up)
+        return await evaluate.run(cases)
     finally:
         await classifier.aclose()
 

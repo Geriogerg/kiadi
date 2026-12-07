@@ -99,6 +99,17 @@ async def test_a_warm_up_call_keeps_the_first_load_out_of_the_latency_and_is_pai
     assert run.cost_eur == pytest.approx(4 * 0.001)  # what the run paid, warm-up included
 
 
+# S10-T91 (fourth round): with a cassette, the warm-up sent the first request twice; a recording
+# could then keep an answer that its measured call never got.
+async def test_a_run_without_warm_up_classifies_each_case_once() -> None:
+    classifier = Warming()
+
+    run = await EvaluateStance(classifier, concurrency=2, warm_up=False).run(CASES)
+
+    assert sorted(classifier.calls) == sorted(c.passage for c in CASES)
+    assert run.cost_eur == pytest.approx(3 * 0.001)
+
+
 async def test_a_run_without_cases_makes_no_call() -> None:
     classifier = Warming()
 
