@@ -1,6 +1,6 @@
 # 0013. Embeddings : un index, un modèle ; modèles locaux épinglés (extra `ml`) ; échange par fichiers JSONL ; recherche plein texte « la moitié des mots »
 
-- Statut : proposed
+- Statut : accepted
 - Date : 2026-12-07
 - Décideur(s) : mainteneur
 

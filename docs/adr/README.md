@@ -14,4 +14,4 @@
 | 0010 | [Résultat avec synthèse et conclusion chiffrée ; neutralité reportée ; TDD](0010-resultat-avec-synthese-et-conclusion.md) | accepted | 2026-12-02 |
 | 0011 | [Format d'entrée unique des données, jeu de départ Assemblée nationale, import réservé au mainteneur](0011-format-entree-unique-jeu-assemblee.md) | accepted | 2026-12-02 |
 | 0012 | [Segmentation en phrases par règles maison plutôt que spaCy ou pysbd (S06)](0012-segmentation-en-phrases-par-regles-maison.md) | accepted | 2026-12-05 |
-| 0013 | [Embeddings : un index, un modèle ; modèles locaux épinglés (extra `ml`) ; échange par fichiers JSONL ; recherche plein texte « la moitié des mots »](0013-index-vectoriel-un-modele-recherche-hybride.md) | proposed | 2026-12-07 |
+| 0013 | [Embeddings : un index, un modèle ; modèles locaux épinglés (extra `ml`) ; échange par fichiers JSONL ; recherche plein texte « la moitié des mots »](0013-index-vectoriel-un-modele-recherche-hybride.md) | accepted | 2026-12-07 |
