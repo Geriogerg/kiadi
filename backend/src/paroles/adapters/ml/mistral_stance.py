@@ -22,6 +22,7 @@ from tenacity import (
 from tenacity.wait import wait_base
 
 from paroles.adapters.ml.stance_prompt import StancePrompt
+from paroles.domain.errors import ConfigurationError
 from paroles.domain.hypothesis import hypothesis_hash
 from paroles.domain.stance import (
     InvalidStanceOutputError,
@@ -204,8 +205,19 @@ class MistralStanceClassifier:
         status = response.status_code
         if status == _HTTP_TOO_MANY_REQUESTS or status >= _HTTP_SERVER_ERROR:
             raise _RetryableError(f"HTTP {status}")
-        payload: dict[str, Any] = response.json()
-        return payload
+        if response.is_error:
+            # The same request would fail for every passage (key, model, billing, schema): stop.
+            raise ConfigurationError(
+                f"Mistral refused the request (HTTP {status}, {_error_kind(response)}): check "
+                "PAROLES_MISTRAL_API_KEY, the model name and the billing of the account"
+            )
+        try:
+            payload = response.json()
+            payload["choices"][0]["message"]["content"]
+        except (ValueError, LookupError, TypeError):
+            raise _RetryableError(f"HTTP {status} without an answer") from None
+        answer: dict[str, Any] = payload
+        return answer
 
 
 def _content(body: dict[str, Any]) -> str:
@@ -218,6 +230,18 @@ def _content(body: dict[str, Any]) -> str:
             if isinstance(chunk, dict) and chunk.get("type") == "text"
         )
     return str(content)
+
+
+def _error_kind(response: httpx.Response) -> str:
+    """The error type and code Mistral gives, never its message (it may echo the request)."""
+    try:
+        body = response.json()
+    except ValueError:
+        return "no detail"
+    if not isinstance(body, dict):
+        return "no detail"
+    kind = "/".join(str(body[key]) for key in ("type", "code") if body.get(key))
+    return kind or "no detail"
 
 
 def _usage(body: dict[str, Any]) -> tuple[int, int]:

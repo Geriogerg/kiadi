@@ -18,6 +18,7 @@ from tenacity import wait_none
 from paroles.adapters.ml.mistral_stance import MistralStanceClassifier
 from paroles.adapters.ml.stance_prompt import StancePrompt
 from paroles.domain.enums import StanceLabel
+from paroles.domain.errors import ConfigurationError
 from paroles.domain.hypothesis import hypothesis_hash
 from paroles.domain.stance import LlmUsage, Span, StanceInput
 from paroles.logging import configure_logging
@@ -334,3 +335,40 @@ async def test_an_unreachable_retry_keeps_the_cost_of_the_first_answer(
 
     assert outcome.error == "unreachable"
     assert (outcome.usage.attempts, outcome.usage.input_tokens) == (1, 900)
+
+
+# S10-T19
+@pytest.mark.parametrize(
+    ("status", "kind"),
+    [
+        (400, "invalid_model"),
+        (401, "unauthorized"),
+        (402, "payment_required"),
+        (403, "forbidden"),
+        (404, "not_found"),
+        (422, "invalid_request"),
+    ],
+)
+async def test_a_client_error_stops_with_a_configuration_error(
+    build: Callable[..., MistralStanceClassifier], status: int, kind: str
+) -> None:
+    api = FakeMistral(refusal(status, kind))
+
+    with pytest.raises(ConfigurationError) as raised:
+        await build(api, wait=wait_none()).classify(HYPOTHESIS, PASSAGE)
+
+    assert len(api.requests) == 1  # never retried: the next passage would fail the same way
+    assert f"HTTP {status}" in str(raised.value)
+    assert kind in str(raised.value)
+    assert KEY not in str(raised.value)
+
+
+async def test_a_success_without_an_answer_is_retried_then_unreachable(
+    build: Callable[..., MistralStanceClassifier],
+) -> None:
+    api = FakeMistral(httpx.Response(200, json={"object": "chat.completion"}), httpx.Response(200))
+
+    outcome = await build(api, max_attempts=2, wait=wait_none()).classify(HYPOTHESIS, PASSAGE)
+
+    assert outcome.error == "unreachable"
+    assert len(api.requests) == 2
