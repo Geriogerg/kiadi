@@ -33,6 +33,12 @@ from paroles.domain.hypothesis import hypothesis_hash, normalize_hypothesis
         ("L'orateur a dit \u00b4non\u00b4", "L'orateur a dit 'non'"),
         ("L'orateur a dit \u1ffdnon\u1ffd", "L'orateur a dit 'non'"),
         ("L'orateur a dit \u0384non\u0384", "L'orateur a dit 'non'"),
+        # S10-T93 (fifth round): a curly quote used the other way round keeps the word space.
+        ("a dit \u201cnon\u201c à la réforme", 'a dit "non" à la réforme'),
+        ("a dit \u201dnon\u201d à la réforme", 'a dit "non" à la réforme'),
+        ("a dit \u201enon\u201c à la réforme", 'a dit "non" à la réforme'),
+        ("a dit \u00bbnon\u00ab à la réforme", 'a dit "non" à la réforme'),
+        ("a dit \u00ab\u00a0non\u00a0\u00bb, à la réforme", 'a dit "non", à la réforme'),
     ],
 )
 def test_normalize_folds_width_spaces_and_quotes_and_keeps_case(

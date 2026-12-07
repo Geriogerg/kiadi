@@ -18,8 +18,11 @@ import unicodedata
 # typed after a space is the same apostrophe, and that space goes with it (only that one).
 _APOSTROPHES = str.maketrans(dict.fromkeys("\u2019\u2018\u201b`\u02bc\u00b4\u1ffd\u0384", "'"))
 _SPACED_ACUTE = re.compile(r"\s\u0301")
-_OPENING = re.compile(r"[«“„‟]\s*")
-_CLOSING = re.compile(r"\s*[»”]")
+# An opening mark eats the spaces after it, a closing one the spaces before it ("« non »"), unless
+# a word is glued to its other side: “non“, ”non” and „non“ keep the space around the quote.
+_OPENING = re.compile(r"(?<!\w)[«“„‟]\s*")
+_CLOSING = re.compile(r"\s*[»”](?!\w)")
+_QUOTES = str.maketrans(dict.fromkeys("«»“”„‟", '"'))
 _SPACES = re.compile(r"\s+")
 
 
@@ -27,7 +30,7 @@ def normalize_hypothesis(text: str) -> str:
     """The hypothesis as the classifier reads it and the cache keys it."""
     folded = unicodedata.normalize("NFKC", text.translate(_APOSTROPHES))
     folded = _SPACED_ACUTE.sub("'", folded).translate(_APOSTROPHES)
-    folded = _CLOSING.sub('"', _OPENING.sub('"', folded))
+    folded = _CLOSING.sub('"', _OPENING.sub('"', folded)).translate(_QUOTES)
     return _SPACES.sub(" ", folded).strip()
 
 
