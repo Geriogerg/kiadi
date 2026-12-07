@@ -33,6 +33,7 @@ DOCUMENTED_TABLES = {
     "claim_query",
     "stance_judgment",
     "stance_feedback",
+    "llm_usage",
     "contribution",
     "verification_check",
     "app_user",

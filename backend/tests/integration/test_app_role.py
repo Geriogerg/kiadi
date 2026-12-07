@@ -55,6 +55,8 @@ def app_engine(engine: Engine) -> Engine:
         "DELETE FROM audit_event",
         "TRUNCATE audit_event",
         "UPDATE alembic_version SET version_num = '0000'",
+        "UPDATE llm_usage SET cost_eur = 0",
+        "DELETE FROM llm_usage",
         "DELETE FROM person",
         "DROP TABLE claim_query",
         "CREATE TABLE intruder (id int)",
@@ -228,7 +230,8 @@ def test_app_role_privileges_are_exactly_the_intended_ones(engine: Engine) -> No
     """Fails if a migration grants the application role more (or less) than intended."""
     ordinary = {"SELECT", "INSERT", "UPDATE"}
     expected = dict.fromkeys(Base.metadata.tables, ordinary)
-    expected |= {key: {"SELECT", "INSERT"} for key in ("revision", "audit_event")}
+    # Append-only: history, audit, and the ledger of LLM spending the monthly budget reads.
+    expected |= {key: {"SELECT", "INSERT"} for key in ("revision", "audit_event", "llm_usage")}
     expected |= dict.fromkeys(("claim_query", "pipeline_step"), ordinary | {"DELETE"})
     # A projection of the person's current revision, replaced when the affiliations change.
     expected["person_affiliation"] = ordinary | {"DELETE"}

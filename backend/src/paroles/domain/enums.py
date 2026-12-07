@@ -131,6 +131,20 @@ class StanceFlag(StrEnum):
     NEGATION_SCOPE = "negation_scope"
 
 
+class LlmPurpose(StrEnum):
+    """What a paid LLM call was for (``llm_usage``)."""
+
+    STANCE = "stance"
+
+
+class LlmOutcome(StrEnum):
+    """How a paid LLM call ended: a valid answer, answers refused by the checks, or no answer."""
+
+    OK = "ok"
+    INVALID_OUTPUT = "invalid_output"
+    FAILED = "failed"
+
+
 class ContributionKind(StrEnum):
     ADD_PERSON = "add_person"
     ADD_SOURCE = "add_source"

@@ -8,6 +8,7 @@ every foreign key. Nothing is deleted in cascade: removals are explicit and trac
 """
 
 from datetime import date, datetime
+from decimal import Decimal
 from enum import StrEnum
 from typing import Annotated, Any
 from uuid import UUID
@@ -24,6 +25,7 @@ from sqlalchemy import (
     Index,
     LargeBinary,
     MetaData,
+    Numeric,
     PrimaryKeyConstraint,
     SmallInteger,
     Text,
@@ -51,6 +53,8 @@ from paroles.domain.enums import (
     ContributionStatus,
     DataLayer,
     DatePrecision,
+    LlmOutcome,
+    LlmPurpose,
     ModerationActionKind,
     OriginKind,
     PersonKind,
@@ -679,6 +683,35 @@ class StanceFeedbackRow(Base):
     comment: Mapped[str | None]
     user_id: Mapped[UUID | None] = mapped_column(ForeignKey("app_user.id"), index=True)
     created_at: Mapped[CreatedAt]
+
+
+class LlmUsageRow(Base):
+    """One classification paid to an LLM provider: what it cost, never what it read.
+
+    Append-only (migration 0014): the monthly budget sums it. No hypothesis and no passage text:
+    those live with the search (``claim_query``) and follow its retention.
+    """
+
+    __tablename__ = "llm_usage"
+    __table_args__ = (
+        *_not_empty("engine", "engine_version", "prompt_version"),
+        CheckConstraint(
+            "input_tokens >= 0 AND output_tokens >= 0 AND attempts >= 0 AND cost_eur >= 0",
+            name="non_negative",
+        ),
+    )
+
+    id: Mapped[UuidPk]
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now(), index=True)
+    purpose: Mapped[LlmPurpose]
+    engine: Mapped[str]
+    engine_version: Mapped[str]
+    prompt_version: Mapped[str]
+    input_tokens: Mapped[int]
+    output_tokens: Mapped[int]
+    attempts: Mapped[int]
+    cost_eur: Mapped[Decimal] = mapped_column(Numeric(12, 8))
+    outcome: Mapped[LlmOutcome]
 
 
 # --- Votes and reputation (V3; tables exist from the start, without logic) ---------------------
