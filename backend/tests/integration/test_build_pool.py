@@ -5,6 +5,7 @@ Synthetic corpus of fictional persons (``tests/fixtures/search/README.md``), fak
 as the application role.
 """
 
+import asyncio
 import json
 from datetime import UTC, datetime
 from pathlib import Path
@@ -12,11 +13,14 @@ from typing import Any
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from typer.testing import CliRunner
 
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.application.build_pool import BuildPool
 from paroles.application.embed_passages import EmbedPassages
 from paroles.application.search_passages import SearchPassages
+from paroles.cli import eval as eval_cli
+from paroles.cli.main import app as cli
 from paroles.domain.entities import AppUser, Contribution, Person, Source, Statement
 from paroles.domain.enums import (
     ContributionKind,
@@ -261,3 +265,44 @@ async def test_pool_refuses_unknown_persons_before_any_search(
 
     with pytest.raises(NotFoundError, match="Q1"):
         await BuildPool(uow_factory, embedder, k=5).run([*hypotheses, *unknown], existing=())
+
+
+@pytest.fixture
+def commands_use_test_database(
+    migrated_url: str, app_url: str, monkeypatch: pytest.MonkeyPatch
+) -> pytest.MonkeyPatch:
+    monkeypatch.setenv("PAROLES_DATABASE_URL", migrated_url)
+    monkeypatch.setenv("PAROLES_APP_DATABASE_URL", app_url)
+    return monkeypatch
+
+
+async def test_cli_build_pool_appends_items_and_origins(
+    uow_factory: Any,
+    sitting: tuple[dict[str, Person], Any],
+    commands_use_test_database: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    persons, embedder = sitting
+    commands_use_test_database.setattr(eval_cli, "load_embedder", lambda *_, **__: embedder)
+    dataset = tmp_path / "v1"
+    dataset.mkdir()
+    hypotheses = hypotheses_for(persons)
+    (dataset / "hypotheses.jsonl").write_text("".join(dump_jsonl(hypotheses)), encoding="utf-8")
+
+    def build(k: int) -> Any:
+        command = ["eval", "build-pool", "--dataset", str(dataset), "--k", str(k), "--seed", "1"]
+        return CliRunner().invoke(cli, command)
+
+    first = await asyncio.to_thread(build, 3)
+    assert first.exit_code == 0, first.output
+    items = (dataset / "items.jsonl").read_text(encoding="utf-8").splitlines()
+    origins = (dataset / "origins.jsonl").read_text(encoding="utf-8").splitlines()
+    assert f"{len(items)} new candidates for {len(hypotheses)} hypotheses" in first.output
+    assert len(origins) == len(items)
+
+    second = await asyncio.to_thread(build, 6)
+    assert second.exit_code == 0, second.output
+    grown = (dataset / "items.jsonl").read_text(encoding="utf-8").splitlines()
+    assert grown[: len(items)] == items  # appended, never rewritten
+    fresh = await BuildPool(uow_factory, embedder, k=6).run(hypotheses, existing=(), seed=1)
+    assert len(grown) == len(fresh.items)

@@ -20,6 +20,7 @@ from paroles.domain.eval_split import Split
 HYPOTHESES = "hypotheses.jsonl"
 ITEMS = "items.jsonl"
 QRELS = "qrels.jsonl"
+ORIGINS = "origins.jsonl"
 DEV = "dev.jsonl"
 TEST = "test.jsonl"
 LOCK = "LOCK.json"
@@ -43,6 +44,12 @@ def write_jsonl(path: Path, records: Iterable[BaseModel]) -> None:
     with partial.open("w", encoding="utf-8", newline="\n") as sink:
         sink.writelines(dump_jsonl(records))
     os.replace(partial, path)
+
+
+def append_jsonl(path: Path, records: Iterable[BaseModel]) -> None:
+    """Add records at the end of the file: what it holds is never rewritten."""
+    with path.open("a", encoding="utf-8", newline="\n") as sink:
+        sink.writelines(dump_jsonl(records))
 
 
 def write_split(folder: Path, split: Split, *, seed: int, test_ratio: float) -> None:

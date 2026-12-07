@@ -7,6 +7,7 @@ to annotate), ``export-ls`` (tasks for Label Studio), ``import-ls`` (the annotat
 locked test split).
 """
 
+import asyncio
 import json
 from enum import StrEnum
 from pathlib import Path
@@ -14,15 +15,21 @@ from typing import Annotated
 
 import typer
 
+from paroles.adapters.db.session import create_engine, create_session_factory
+from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.adapters.eval_files import (
     HYPOTHESES,
     ITEMS,
+    ORIGINS,
     QRELS,
+    append_jsonl,
     read_jsonl,
     write_jsonl,
     write_split,
 )
 from paroles.adapters.label_studio import from_export, to_tasks
+from paroles.adapters.ml.embedders import load_embedder
+from paroles.application.build_pool import BuildPool, Pool
 from paroles.domain.errors import DomainError
 from paroles.domain.eval_agreement import (
     ALPHA_THRESHOLD,
@@ -32,8 +39,9 @@ from paroles.domain.eval_agreement import (
 )
 from paroles.domain.eval_gold import settle_gold
 from paroles.domain.eval_passes import first_pass, merge_annotations, second_pass
-from paroles.domain.eval_set import Hypothesis, JudgedItem, Qrel
+from paroles.domain.eval_set import Hypothesis, JudgedItem, PoolOrigin, Qrel
 from paroles.domain.eval_split import split_by_hypothesis
+from paroles.settings import get_settings
 
 eval_app = typer.Typer(no_args_is_help=True, help="The evaluation set (S08).")
 
@@ -233,3 +241,43 @@ def gold(*, dataset: DatasetOption) -> None:
     )
     for item in report.conflicts:
         typer.echo(f"conflict: {item.item_id} ({item.hypothesis_id})")
+
+
+@eval_app.command("build-pool")
+def build_pool(
+    *,
+    dataset: DatasetOption,
+    k: Annotated[int, typer.Option("--k", min=1, max=100, help="Top k of each system.")] = 10,
+    seed: Annotated[int, typer.Option("--seed", help="Order of the new candidates.")] = 42,
+) -> None:
+    """Add to the pool the top k passages of each system for every hypothesis.
+
+    The systems: full text, vectors (the model of the index, PAROLES_EMBEDDER) and hybrid.
+    Candidates already in items.jsonl are skipped: run again with another model or a larger k,
+    it adds only what is new. Which system proposed what goes to origins.jsonl.
+    """
+    settings = get_settings()
+    try:
+        hypotheses = read_jsonl(dataset / HYPOTHESES, Hypothesis)
+        existing = read_jsonl(dataset / ITEMS, JudgedItem)
+        known_origins = read_jsonl(dataset / ORIGINS, PoolOrigin)
+    except DomainError as exc:
+        raise _stop(exc) from None
+
+    async def run() -> Pool:
+        engine = create_engine(settings)
+        try:
+            return await BuildPool(
+                lambda: SqlUnitOfWork(create_session_factory(engine)), embedder, k=k
+            ).run(hypotheses, existing=existing, seed=seed, existing_origins=known_origins)
+        finally:
+            await engine.dispose()
+
+    try:
+        embedder = load_embedder(settings)
+        pool = asyncio.run(run())
+    except DomainError as exc:
+        raise _stop(exc) from None
+    append_jsonl(dataset / ITEMS, pool.items)
+    append_jsonl(dataset / ORIGINS, pool.origins)
+    typer.echo(f"{len(pool.items)} new candidates for {len(hypotheses)} hypotheses")
