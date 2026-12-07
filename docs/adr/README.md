@@ -15,4 +15,4 @@
 | 0011 | [Format d'entrée unique des données, jeu de départ Assemblée nationale, import réservé au mainteneur](0011-format-entree-unique-jeu-assemblee.md) | accepted | 2026-12-02 |
 | 0012 | [Segmentation en phrases par règles maison plutôt que spaCy ou pysbd (S06)](0012-segmentation-en-phrases-par-regles-maison.md) | accepted | 2026-12-05 |
 | 0013 | [Embeddings : un index, un modèle ; modèles locaux épinglés (extra `ml`) ; échange par fichiers JSONL ; recherche plein texte « la moitié des mots »](0013-index-vectoriel-un-modele-recherche-hybride.md) | accepted | 2026-12-07 |
-| 0014 | [Jeu d'évaluation v1 : Label Studio pour l'annotation, format JSONL et split verrouillé](0014-jeu-evaluation-label-studio-jsonl-split-verrouille.md) | proposed | 2026-12-07 |
+| 0014 | [Jeu d'évaluation v1 : Label Studio pour l'annotation, format JSONL et split verrouillé](0014-jeu-evaluation-label-studio-jsonl-split-verrouille.md) | accepted | 2026-12-07 |

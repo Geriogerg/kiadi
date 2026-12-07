@@ -1,6 +1,6 @@
 # 0014. Jeu d'évaluation v1 : Label Studio pour l'annotation, format JSONL et split verrouillé
 
-- Statut : proposed
+- Statut : accepted
 - Date : 2026-12-07
 - Décideur(s) : mainteneur
 

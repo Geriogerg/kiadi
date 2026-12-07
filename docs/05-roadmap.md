@@ -308,7 +308,7 @@ Show EXPLAIN ANALYZE of the hybrid query on the demo dataset.
 - **Critères d'acceptation** : au moins 300 triplets de position, 30 % doublement annotés, α ≥ 0,67 (sinon révision du guide et nouvelle passe) ; split test verrouillé (hook) ; datasheet complète.
 - **Tests** : validation du schéma JSONL ; calcul de l'α sur des cas connus.
 - **Risques** : **temps d'annotation sous-estimé** (compter ~15 h) ; biais de l'annotateur unique → second annotateur sur 30 %.
-- **Outillage fait (7 décembre 2026), annotation à faire** (ADR-0014, proposé) :
+- **Outillage fait (7 décembre 2026), annotation à faire** (ADR-0014, accepté) :
   - **Annotation** :
     - Label Studio 1.23.2 en local (`make annotate`), configuration `evals/annotation/label_studio.xml` ;
     - trois passes, un projet chacune : tout le pool ; puis 30 % d'items doublement annotés, dont tous ceux des hypothèses sensibles ; puis l'arbitrage ;
