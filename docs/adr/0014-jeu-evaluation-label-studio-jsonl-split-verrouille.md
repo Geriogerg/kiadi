@@ -68,7 +68,7 @@ Preuves :
   - `test.jsonl` est écrit une seule fois (création exclusive), et `LOCK.json` garde son SHA-256 ;
   - quatre verrous : la commande refuse un dossier qui a déjà un split test ; un test (en CI) compare chaque `test.jsonl` à son `LOCK.json` ; un hook pre-commit en sh POSIX refuse de modifier, supprimer ou renommer un split verrouillé ; le hook Claude existant bloque l'édition.
 - **Accord inter-annotateurs**, calculé à la main en fractions exactes, sans dépendance :
-  - alpha de Krippendorff nominal sur la position, où un passage hors sujet compte comme la valeur `off_subject` ;
+  - alpha de Krippendorff nominal sur la position des passages que tous les annotateurs ont jugés pertinents (celui que le seuil de 0,67 juge), et un second alpha sur tous les items, où un passage hors sujet compte comme la valeur `off_subject` ;
   - kappa de Cohen pondéré (linéaire) sur la pertinence ;
   - matrice de confusion.
 

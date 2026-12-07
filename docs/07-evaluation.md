@@ -53,7 +53,8 @@ Pour éviter de favoriser un système : **pool = union des top 10** de BM25, du 
 - Cible : α ≥ 0,67 pour publier (seuil classique pour des conclusions « provisoires ») ; α ≥ 0,80 visé en v2 du jeu. En dessous : on analyse la matrice de confusion entre annotateurs, on révise le guide et on réannote.
 - Les désaccords sont **arbitrés** par discussion ; on garde les deux étiquettes d'origine dans le fichier (`annotations[]`) et l'étiquette arbitrée dans `gold`.
 - **Calcul** (`paroles eval agreement`) :
-  - l'alpha porte sur la position, où un passage jugé hors sujet (pertinence 0) compte comme la valeur `off_subject` : un annotateur qui ne voit pas de position est en désaccord avec un qui en voit une ;
+  - l'alpha tenu au seuil de 0,67 porte sur la position des passages que tous les annotateurs ont jugés pertinents. S'accorder sur un passage hors sujet ne dit rien des positions, et le pool en compte beaucoup : 90 passages hors sujet partagés et 10 positions accordées au hasard donneraient 0,68 au lieu de −0,14 ;
+  - un second alpha, affiché à côté, compte tous les items doublement annotés, la pertinence 0 valant `off_subject` ;
   - le kappa est pondéré linéairement ;
   - les étiquettes de l'arbitre ne comptent pas.
 - **Étiquette de référence** (`paroles eval gold`) :

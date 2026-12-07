@@ -308,6 +308,41 @@ Show EXPLAIN ANALYZE of the hybrid query on the demo dataset.
 - **Critères d'acceptation** : au moins 300 triplets de position, 30 % doublement annotés, α ≥ 0,67 (sinon révision du guide et nouvelle passe) ; split test verrouillé (hook) ; datasheet complète.
 - **Tests** : validation du schéma JSONL ; calcul de l'α sur des cas connus.
 - **Risques** : **temps d'annotation sous-estimé** (compter ~15 h) ; biais de l'annotateur unique → second annotateur sur 30 %.
+- **Outillage fait (7 décembre 2026), annotation à faire** (ADR-0014, proposé) :
+  - **Annotation** :
+    - Label Studio 1.23.2 en local (`make annotate`), configuration `evals/annotation/label_studio.xml` ;
+    - trois passes, un projet chacune : tout le pool ; puis 30 % d'items doublement annotés, dont tous ceux des hypothèses sensibles ; puis l'arbitrage ;
+    - guide complet dans `evals/annotation/GUIDE.md`, procédure dans `docs/ops/annotation.md`.
+  - **Commandes** `paroles eval` :
+    - `build-pool` : top k du plein texte, des vecteurs et de l'hybride ; incrémental, origines à part ;
+    - `export-ls` et `import-ls` : les numéros d'utilisateur deviennent des pseudonymes ;
+    - `gold` : étiquettes de référence, `qrels.jsonl`, liste des conflits ;
+    - `agreement` : alpha, kappa, matrice de confusion ;
+    - `split` : par hypothèse, stratifié, `LOCK.json`.
+  - **Fichiers** : JSONL validés ligne à ligne (`paroles.domain.eval_set`), un dossier par version du jeu.
+  - **Verrou du split test** : la commande, un test en CI (SHA-256), un hook pre-commit, le hook Claude.
+  - **Écart au plan** : deux comportements ajoutés pendant l'implémentation, la sélection de la seconde passe et la fusion des étiquettes (une étiquette par annotateur, la plus récente).
+  - **Vérifié** :
+    - α de l'exemple de Krippendorff (2011) : 0,743 ; α de l'exemple de Wikipédia : 56/81 ; κ pondéré du tableau Siskel-Ebert : 0,4269 ;
+    - de bout en bout contre une instance jetable de Label Studio 1.23.2 : configuration et tâches acceptées, tâche incomplète refusée, export relu, conflit trouvé ;
+    - couverture des nouveaux modules entre 91 et 100 %.
+  - **Revue indépendante** (4 relecteurs, chaque constat contre-vérifié deux fois), corrigé avec un test :
+    - une étiquette de référence périmée après de nouvelles étiquettes pouvait entrer dans le split test verrouillé ;
+    - l'alpha comptait les accords « hors sujet » comme des accords sur la position : 0,68 au lieu de −0,14 dans le cas du relecteur ; l'alpha tenu au seuil ne compte plus que les passages pertinents ;
+    - des identifiants d'hypothèse en double faisaient juger des passages contre une autre hypothèse ;
+    - un split pouvait verrouiller un test vide ;
+    - des erreurs d'utilisation finissaient en trace d'appel (export malformé, dossier absent, sortie sous `data/annotation/`) ;
+    - deux utilisateurs sous un même pseudonyme effaçaient un désaccord ;
+    - le contrôle des gros fichiers (1 Mo) aurait refusé le jeu : 20 Mo pour `evals/datasets/`.
+  - **Restent** (critères d'acceptation) :
+    - les 70 à 80 hypothèses (`docs/ops/annotation.md` §1) et ~15 h d'annotation ;
+    - au moins 300 triplets, 30 % doublement annotés, α ≥ 0,67 ;
+    - la fiche `DATASHEET.md` à compléter après l'annotation ;
+    - vérifier dans le navigateur que la position n'apparaît que pour un passage pertinent.
+  - **Suites** :
+    - S09 : étendre le pool avec BGE-M3 et les rerankers ; tirer les qrels de test de `test.jsonl` (le verrou ne couvre pas `qrels.jsonl`) ;
+    - un passage recoupé par une nouvelle segmentation serait proposé à nouveau sous un autre identifiant ;
+    - l'échantillon de la seconde passe change si on le réexporte après un import partiel.
 - **Durée** : 6 h de dev + 15 h d'annotation.
 
 **Prompt Claude Code :**
@@ -762,7 +797,7 @@ Goal: bridging-based validation of contributions.
 ## Suivi
 
 - [x] S00 · [x] S01 · [x] S02 · [x] S03 · [x] S04 · [x] S06
-- [x] S07 · [ ] S08 · [ ] S09 · [ ] S10 · [ ] S11
+- [x] S07 · [ ] S08 (outillage fait, annotation à faire) · [ ] S09 · [ ] S10 · [ ] S11
 - [ ] S12 · [ ] S13 · [ ] S14
 - [ ] S15 · [ ] S16 · [ ] S17 · [ ] S18 → **Démo MVP**
 - [ ] S19 … S25 → **V2**
