@@ -121,7 +121,7 @@ class TransformersEmbedder:
             raise ConfigurationError(
                 "embedding models need the ml extra: uv sync --all-groups --extra ml"
             ) from exc
-        device = torch.device(_resolve_device(self._device, torch))
+        device = torch.device(resolve_device(self._device, torch))
         tokenizer = AutoTokenizer.from_pretrained(
             self._repository,
             revision=self._revision,
@@ -143,7 +143,7 @@ class TransformersEmbedder:
         return tokenizer, model, device
 
 
-def _resolve_device(device: str, torch: Any) -> str:
+def resolve_device(device: str, torch: Any) -> str:
     if device != "auto":
         return device
     if torch.cuda.is_available():

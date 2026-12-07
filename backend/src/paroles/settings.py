@@ -12,6 +12,7 @@ Environment = Literal["dev", "test", "prod"]
 LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
 EmbedderName = Literal["qwen3-embedding-0.6b", "bge-m3"]
 EmbeddingDevice = Literal["cpu", "mps", "cuda", "auto"]
+RerankerName = Literal["none", "bge-reranker-v2-m3", "qwen3-reranker-0.6b"]
 _COMMIT = r"^[0-9a-f]{40}$"
 
 
@@ -65,6 +66,17 @@ class Settings(BaseSettings):
     embedding_device: EmbeddingDevice = "cpu"
     # Longer texts are cut: passages have at most 250 words, about 400 tokens.
     embedding_max_tokens: int = Field(default=512, ge=16)
+    # Rerankers (S09): off until the evaluation shows one is worth it (ADR-0004). Pinned like
+    # the embedders; they run on the CPU and read at most 512 tokens per (query, passage) pair.
+    reranker: RerankerName = "none"
+    bge_reranker_revision: str = Field(
+        default="953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e", pattern=_COMMIT
+    )
+    qwen3_reranker_revision: str = Field(
+        default="e61197ed45024b0ed8a2d74b80b4d909f1255473", pattern=_COMMIT
+    )
+    reranker_device: EmbeddingDevice = "cpu"
+    reranker_max_tokens: int = Field(default=512, ge=16)
 
 
 @lru_cache(maxsize=1)

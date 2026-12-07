@@ -118,3 +118,23 @@ def test_embedder_revisions_are_pinned_commit_hashes(monkeypatch: pytest.MonkeyP
     for field in ("qwen3_embedding_revision", "bge_m3_revision"):
         with pytest.raises(ValidationError, match=field):
             Settings(_env_file=None, **{field: "main"})
+
+
+# T22
+def test_reranker_is_off_by_default_and_revisions_are_pinned_commits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("PAROLES_DATABASE_URL", DB_URL)
+
+    settings = Settings(_env_file=None)
+
+    assert settings.reranker == "none"
+    assert settings.reranker_device == "cpu"
+    assert settings.reranker_max_tokens == 512
+    assert settings.bge_reranker_revision == "953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e"
+    assert settings.qwen3_reranker_revision == "e61197ed45024b0ed8a2d74b80b4d909f1255473"
+    for field in ("bge_reranker_revision", "qwen3_reranker_revision"):
+        with pytest.raises(ValidationError, match=field):
+            Settings(_env_file=None, **{field: "main"})
+    with pytest.raises(ValidationError, match="reranker"):
+        Settings(_env_file=None, reranker="colbert")

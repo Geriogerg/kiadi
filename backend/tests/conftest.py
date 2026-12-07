@@ -59,6 +59,38 @@ class HashingEmbedder:
         return self._vector(text)
 
 
+def _stems(text: str) -> set[str]:
+    folded = unicodedata.normalize("NFKD", text.lower())
+    folded = "".join(char for char in folded if not unicodedata.combining(char))
+    return {word[:6] for word in _WORD.findall(folded) if len(word) >= 4}
+
+
+class OverlapReranker:
+    """A deterministic stand-in for a reranker: the share of the query's words in the passage.
+
+    Words as for :class:`HashingEmbedder` (4 letters or more, no accents, cut to 6). Records
+    every call, so tests can see what it was asked to score.
+    """
+
+    def __init__(self, model_id: str = "test/overlap@1") -> None:
+        self.model_id = model_id
+        self.prompt_version: str | None = None
+        self.calls: list[tuple[str, list[str]]] = []
+
+    def score(self, query: str, texts: Sequence[str]) -> list[float]:
+        self.calls.append((query, list(texts)))
+        wanted = _stems(query)
+        if not wanted:
+            return [0.0 for _ in texts]
+        return [len(wanted & _stems(text)) / len(wanted) for text in texts]
+
+
+@pytest.fixture(scope="session")
+def overlap_reranker() -> type[OverlapReranker]:
+    """The class of the fake reranker."""
+    return OverlapReranker
+
+
 @pytest.fixture(scope="session")
 def hashing_embedder() -> type[HashingEmbedder]:
     """The class of the fake embedder: build one per model or failure scenario."""
