@@ -47,7 +47,7 @@ uv run paroles index embed --model qwen3-embedding-0.6b --replace
 
 `eval retrieval` charge l'embedder et le reranker nommés par la configuration, pas ceux de `.env`. Une configuration dont l'embedder n'est pas celui de l'index est refusée (`ConfigurationError`), sans résultat écrit.
 
-**Latence** : mesurer sur CPU (`PAROLES_EMBEDDING_DEVICE=cpu`, `PAROLES_RERANKER_DEVICE=cpu`, les valeurs par défaut), machine au repos. Le seuil de 3 s de p95 vaut pour le CPU du serveur : le confirmer sur le VPS en S17.
+**Latence** : première lecture, avant le jeu annoté : 50 passages synthétiques notés sur le CPU de la machine du mainteneur (float32, lots de 16, machine au repos, `tests/ml/test_reranker_latency.py`) : p95 de 4,43 s pour bge-reranker-v2-m3 et de 12,78 s pour Qwen3-Reranker-0.6B (p50 4,41 s et 12,49 s ; 4,40 s et 12,30 s à une seconde mesure) ; le seuil de 3 s n'est pas tenu sur le top 50. Mesurer sur CPU (`PAROLES_EMBEDDING_DEVICE=cpu`, `PAROLES_RERANKER_DEVICE=cpu`, les valeurs par défaut), machine au repos. Le seuil de 3 s de p95 vaut pour le CPU du serveur : le confirmer sur le VPS en S17.
 
 ## 3. Les résultats
 
