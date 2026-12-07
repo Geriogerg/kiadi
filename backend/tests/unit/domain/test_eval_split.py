@@ -6,7 +6,15 @@ from collections import Counter
 
 import pytest
 
-from paroles.domain.eval_set import Hypothesis, JudgedItem, Label, Phrasing, Relevance, Stance
+from paroles.domain.eval_set import (
+    Annotation,
+    Hypothesis,
+    JudgedItem,
+    Label,
+    Phrasing,
+    Relevance,
+    Stance,
+)
 from paroles.domain.eval_split import split_by_hypothesis
 
 STANCES = [Stance.SUPPORTS, Stance.CONTRADICTS, Stance.NUANCED, Stance.OFF_TOPIC]
@@ -47,6 +55,10 @@ def synthetic_set(seed: int = 7) -> tuple[list[Hypothesis], list[JudgedItem]]:
                         "text": "Un passage.",
                         "source_url": "https://example.org/seance",
                         "source_kind": "parliament_record" if n % 5 else "speech_text",
+                        "annotations": [
+                            gold.model_dump()
+                            | {"annotator": "ann1", "annotated_at": "2026-12-07T10:00:00+00:00"}
+                        ],
                         "gold": gold,
                     }
                 )
@@ -107,3 +119,33 @@ def test_split_refuses_items_without_gold_or_unknown_hypothesis() -> None:
         split_by_hypothesis(items, hypotheses[1:], test_ratio=0.6, seed=42)
     with pytest.raises(ValueError, match="test_ratio"):
         split_by_hypothesis(items, hypotheses, test_ratio=1.0, seed=42)
+
+
+def test_split_refuses_a_gold_label_its_annotations_no_longer_give() -> None:
+    hypotheses, items = synthetic_set()
+    first = items[0].model_copy(
+        update={
+            "annotations": (
+                Annotation.model_validate(
+                    {
+                        "annotator": "ann1",
+                        "relevance": 2,
+                        "stance": "supports",
+                        "annotated_at": "2026-12-07T10:00:00+00:00",
+                    }
+                ),
+                Annotation.model_validate(
+                    {
+                        "annotator": "ann2",
+                        "relevance": 2,
+                        "stance": "contradicts",
+                        "annotated_at": "2026-12-07T10:00:00+00:00",
+                    }
+                ),
+            ),
+            "gold": Label(relevance=Relevance.DIRECT, stance=Stance.SUPPORTS),
+        }
+    )
+
+    with pytest.raises(ValueError, match="paroles eval gold"):
+        split_by_hypothesis([first, *items[1:]], hypotheses, test_ratio=0.6, seed=42)

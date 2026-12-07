@@ -47,6 +47,16 @@ def write_dataset(folder: Path, *, with_gold: bool = True) -> list[JudgedItem]:
             item(
                 h * 4 + i,
                 f"v1-{h:03d}",
+                annotations=[
+                    {
+                        "annotator": "ann1",
+                        "relevance": 2,
+                        "stance": STANCES[(h + i) % 3],
+                        "annotated_at": AT,
+                    }
+                ]
+                if with_gold
+                else [],
                 gold={"relevance": 2, "stance": STANCES[(h + i) % 3]} if with_gold else None,
             )
         )

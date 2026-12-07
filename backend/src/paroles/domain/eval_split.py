@@ -13,6 +13,7 @@ from collections import Counter
 from collections.abc import Hashable, Sequence
 from dataclasses import dataclass
 
+from paroles.domain.eval_gold import settle_gold
 from paroles.domain.eval_set import Hypothesis, JudgedItem
 
 _DEV, _TEST = 0, 1
@@ -36,15 +37,21 @@ def split_by_hypothesis(
     """Split items with a gold label into dev and test, about ``test_ratio`` of them in test.
 
     Raises:
-        ValueError: If the ratio is not strictly between 0 and 1, an item has no gold label,
-            or an item's hypothesis is not among ``hypotheses``.
+        ValueError: If the ratio is not strictly between 0 and 1, an item has no gold label
+            or one its labels no longer give, or an item's hypothesis is not among
+            ``hypotheses``.
     """
     if not 0 < test_ratio < 1:
         raise ValueError(f"test_ratio must be between 0 and 1, got {test_ratio}")
     known = {hypothesis.id for hypothesis in hypotheses}
-    for item in items:
+    for item, settled in zip(items, settle_gold(items).items, strict=True):
         if item.gold is None:
             raise ValueError(f"{item.item_id} has no gold label: settle it first")
+        if settled.gold != item.gold:
+            raise ValueError(
+                f"{item.item_id}: its gold label is not what its labels give (labels changed "
+                "since, or a conflict): run `paroles eval gold` first"
+            )
         if item.hypothesis_id not in known:
             raise ValueError(f"{item.item_id} is about an unknown hypothesis {item.hypothesis_id}")
 

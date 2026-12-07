@@ -53,19 +53,24 @@ def merge_annotations(
     items: Sequence[JudgedItem], incoming: Iterable[tuple[str, Annotation]]
 ) -> list[JudgedItem]:
     """The items with the incoming labels, keyed by item ID; for an annotator who labelled an
-    item already, the latest label is kept.
+    item already, the latest label is kept. An item whose labels change loses its gold label.
 
     Raises:
         ValueError: If a label is for an item that is not in ``items``.
     """
     labels = {item.item_id: {a.annotator: a for a in item.annotations} for item in items}
+    changed: set[str] = set()
     for item_id, annotation in incoming:
         if item_id not in labels:
             raise ValueError(f"{item_id} is not an item of this set")
         current = labels[item_id].get(annotation.annotator)
         if current is None or annotation.annotated_at > current.annotated_at:
             labels[item_id][annotation.annotator] = annotation
+            changed.add(item_id)
+    # A gold label rests on the labels: when they change, it must be settled again.
     return [
-        item.model_copy(update={"annotations": tuple(labels[item.item_id].values())})
+        item.model_copy(update={"annotations": tuple(labels[item.item_id].values()), "gold": None})
+        if item.item_id in changed
+        else item
         for item in items
     ]

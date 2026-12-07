@@ -8,7 +8,15 @@ from typing import Any
 import pytest
 
 from paroles.domain.eval_passes import merge_annotations, second_pass
-from paroles.domain.eval_set import Annotation, Hypothesis, JudgedItem, Phrasing
+from paroles.domain.eval_set import (
+    Annotation,
+    Hypothesis,
+    JudgedItem,
+    Label,
+    Phrasing,
+    Relevance,
+    Stance,
+)
 
 AT = datetime(2026, 12, 7, 10, 0, tzinfo=UTC)
 
@@ -81,3 +89,21 @@ def test_merge_annotations_replaces_same_annotator_and_refuses_unknown_items() -
     assert merge_annotations(merged, [(item.item_id, older)]) == merged
     with pytest.raises(ValueError, match="i-00000000abcd"):
         merge_annotations([item], [("i-00000000abcd", second)])
+
+
+def test_merge_clears_the_gold_label_of_an_item_whose_labels_change() -> None:
+    settled = judged(1, "v1-000", label("ann1", 2, AT, stance="supports"))
+    settled = settled.model_copy(
+        update={"gold": Label(relevance=Relevance.DIRECT, stance=Stance.SUPPORTS)}
+    )
+    other = judged(2, "v1-000", label("ann1", 0, AT))
+    other = other.model_copy(update={"gold": Label(relevance=Relevance.OFF_SUBJECT)})
+    older = label("ann1", 1, AT - timedelta(minutes=5), stance="nuanced")
+    second = label("ann2", 2, AT, stance="contradicts")
+
+    merged = merge_annotations([settled, other], [(settled.item_id, second)])
+
+    # Its gold label no longer says what its labels say: settle it again.
+    assert merged[0].gold is None
+    assert merged[1].gold == other.gold
+    assert merge_annotations([settled], [(settled.item_id, older)])[0].gold == settled.gold
