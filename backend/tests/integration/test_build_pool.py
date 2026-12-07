@@ -139,6 +139,40 @@ async def test_pool_rerun_adds_only_new_candidates_and_origins_kept_apart(
     assert again.origins == ()
 
 
+# S09 T39
+async def test_pool_with_reranker_adds_its_ranking_to_origins(
+    uow_factory: Any, sitting: Any, overlap_reranker: Any
+) -> None:
+    embedder = sitting.embedder
+    hypotheses = sitting.hypotheses(4)
+    reranker = overlap_reranker()
+    system = f"hybrid:{embedder.model_id}+rerank:{reranker.model_id}"
+
+    plain = await BuildPool(uow_factory, embedder, k=3).run(hypotheses, existing=(), seed=1)
+    pool = await BuildPool(uow_factory, embedder, k=3, reranker=reranker).run(
+        hypotheses, existing=(), seed=1
+    )
+
+    assert all(system not in origin.ranks for origin in plain.origins)
+    ranks = {origin.item_id: origin.ranks for origin in pool.origins}
+    by_item = {item.item_id: item for item in pool.items}
+    by_qid = {str(p.wikidata_qid): p for p in sitting.persons.values()}
+    for hypothesis in hypotheses:
+        hits = await SearchPassages(uow_factory, embedder, reranker=overlap_reranker()).run(
+            by_qid[hypothesis.person_qid].id, hypothesis.text, SearchFilters(), limit=3
+        )
+        reranked = {
+            by_item[item_id].passage_id: item_ranks[system]
+            for item_id, item_ranks in ranks.items()
+            if system in item_ranks and by_item[item_id].hypothesis_id == hypothesis.id
+        }
+        assert reranked == {hit.passage.id: rank for rank, hit in enumerate(hits, start=1)}
+    # Passages only the reranker proposed join the pool.
+    assert {(i.hypothesis_id, i.passage_id) for i in plain.items} < {
+        (i.hypothesis_id, i.passage_id) for i in pool.items
+    }
+
+
 async def test_pool_refuses_unknown_persons_before_any_search(
     uow_factory: Any, sitting: Any
 ) -> None:

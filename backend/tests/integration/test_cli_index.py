@@ -289,3 +289,49 @@ async def test_search_command_prints_ranked_passages_with_their_statement(
     unknown = await invoke("search", "Q1", "retraite")
     assert unknown.exit_code == 1
     assert "no person with Wikidata ID Q1" in unknown.output
+
+
+class MuseumReranker:
+    """Prefers passages about the museum: an order the hybrid search would never give."""
+
+    model_id = "test/museum@1"
+    prompt_version = None
+
+    def score(self, query: str, texts: Any) -> list[float]:
+        return [1.0 if "musée" in text else 0.0 for text in texts]
+
+
+# S09 T40
+async def test_search_command_with_reranker_prints_the_reranked_order(
+    session_factory: async_sessionmaker[AsyncSession],
+    hashing_embedder: Any,
+    use_embedder: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    person = await say(session_factory, *SPEECHES)
+    use_embedder(hashing_embedder())
+    assert (await invoke("index", "embed")).exit_code == 0
+    asked: list[str | None] = []
+
+    def load(*_: Any, name: str | None = None, **__: Any) -> Any:
+        asked.append(name)
+        return None if name in (None, "none") else MuseumReranker()
+
+    monkeypatch.setattr(index, "load_reranker", load)
+    query = "Repousser l'âge de départ à la retraite"
+    qid = str(person.wikidata_qid)
+
+    plain = await invoke("search", qid, query, "--limit", "3")
+    reranked = await invoke(
+        "search", qid, query, "--limit", "3", "--reranker", "bge-reranker-v2-m3"
+    )
+
+    assert plain.exit_code == 0, plain.output
+    assert plain.output.splitlines()[1].strip() == SPEECHES[0]
+    assert "rerank" not in plain.output
+    assert reranked.exit_code == 0, reranked.output
+    lines = reranked.output.splitlines()
+    assert lines[1].strip() == SPEECHES[2]
+    assert "rerank 1.000" in lines[0]
+    assert lines[3].strip() == SPEECHES[0]
+    assert asked == [None, "bge-reranker-v2-m3"]

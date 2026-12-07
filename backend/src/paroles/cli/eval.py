@@ -285,10 +285,17 @@ def build_pool(
     dataset: DatasetOption,
     k: Annotated[int, typer.Option("--k", min=1, max=100, help="Top k of each system.")] = 10,
     seed: Annotated[int, typer.Option("--seed", help="Order of the new candidates.")] = 42,
+    reranker_name: Annotated[
+        str | None,
+        typer.Option(
+            "--reranker", help="Also the hybrid reranked by this model (bge-reranker-v2-m3…)."
+        ),
+    ] = None,
 ) -> None:
     """Add to the pool the top k passages of each system for every hypothesis.
 
-    The systems: full text, vectors (the model of the index, PAROLES_EMBEDDER) and hybrid.
+    The systems: full text, vectors (the model of the index, PAROLES_EMBEDDER), hybrid and,
+    with --reranker, hybrid reranked.
     Candidates already in items.jsonl are skipped: run again with another model or a larger k,
     it adds only what is new. Which system proposed what goes to origins.jsonl.
     """
@@ -304,13 +311,17 @@ def build_pool(
         engine = create_engine(settings)
         try:
             return await BuildPool(
-                lambda: SqlUnitOfWork(create_session_factory(engine)), embedder, k=k
+                lambda: SqlUnitOfWork(create_session_factory(engine)),
+                embedder,
+                k=k,
+                reranker=reranker,
             ).run(hypotheses, existing=existing, seed=seed, existing_origins=known_origins)
         finally:
             await engine.dispose()
 
     try:
         embedder = load_embedder(settings)
+        reranker = load_reranker(settings, name=reranker_name or "none")
         pool = asyncio.run(run())
     except DomainError as exc:
         raise _stop(exc) from None

@@ -6,8 +6,9 @@ the hybrid search, without duplicates. Candidates are shuffled within their hypo
 which system proposed each one is returned apart (the origins), so that annotators cannot tell.
 
 The pool grows: candidates already in the pool are skipped, so a new system (another model, a
-reranker) only adds the passages it is the first to propose. Each candidate is a snapshot of
-what the annotator sees: the passage, one neighbouring passage on each side, its source.
+reranker on top of the hybrid search) only adds the passages it is the first to propose. Each
+candidate is a snapshot of what the annotator sees: the passage, one neighbouring passage on
+each side, its source.
 """
 
 import asyncio
@@ -23,6 +24,7 @@ from paroles.domain.eval_set import Hypothesis, JudgedItem, PoolOrigin
 from paroles.domain.ids import PassageId, PersonId
 from paroles.domain.search import SearchFilters
 from paroles.ports.repositories import UnitOfWork
+from paroles.ports.reranker import Reranker
 from paroles.ports.search import Embedder
 
 LEXICAL = "lexical"
@@ -44,11 +46,17 @@ def item_id(hypothesis_id: str, passage_id: PassageId) -> str:
 
 class BuildPool:
     def __init__(
-        self, uow_factory: Callable[[], UnitOfWork], embedder: Embedder, *, k: int = 10
+        self,
+        uow_factory: Callable[[], UnitOfWork],
+        embedder: Embedder,
+        *,
+        k: int = 10,
+        reranker: Reranker | None = None,
     ) -> None:
         self._uow_factory = uow_factory
         self._embedder = embedder
         self._k = k
+        self._reranker = reranker
         self._filters = SearchFilters()
 
     async def run(
@@ -103,6 +111,12 @@ class BuildPool:
             f"dense:{model_id}": list(dense),
             f"hybrid:{model_id}": [hit.passage.id for hit in hybrid],
         }
+        if self._reranker is not None:
+            reranked = await SearchPassages(
+                self._uow_factory, self._embedder, reranker=self._reranker
+            ).run(person_id, query, self._filters, limit=self._k)
+            system = f"hybrid:{model_id}+rerank:{self._reranker.model_id}"
+            rankings[system] = [hit.passage.id for hit in reranked]
         ranks: dict[PassageId, dict[str, int]] = {}
         for system, ranking in rankings.items():
             for rank, passage_id in enumerate(ranking, start=1):

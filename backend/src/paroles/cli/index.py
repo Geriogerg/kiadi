@@ -18,6 +18,7 @@ from paroles.adapters.db.models import EMBEDDING_DIMENSIONS
 from paroles.adapters.db.session import create_engine, create_session_factory
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.adapters.ml.embedders import load_embedder
+from paroles.adapters.ml.rerankers import load_reranker
 from paroles.adapters.vector_files import read_texts, read_vectors, text_line, vector_line
 from paroles.application.embed_passages import EmbedPassages
 from paroles.application.embed_texts import embed_texts
@@ -29,6 +30,7 @@ from paroles.domain.errors import ConflictError, DomainError, NotFoundError
 from paroles.domain.ids import PassageId
 from paroles.domain.search import SearchFilters, SearchHit
 from paroles.ports.repositories import UnitOfWork
+from paroles.ports.reranker import Reranker
 from paroles.ports.search import Embedder, Vector
 from paroles.settings import EmbedderName, EmbeddingDevice, Settings, get_settings
 
@@ -221,12 +223,13 @@ async def _search(
     *,
     filters: SearchFilters,
     limit: int,
+    reranker: Reranker | None = None,
 ) -> list[Found]:
     async with uow_factory() as uow:
         person = await uow.persons.get_by_wikidata_qid(qid)
     if person is None:
         raise NotFoundError(f"no person with Wikidata ID {qid}")
-    search = SearchPassages(uow_factory, embedder)
+    search = SearchPassages(uow_factory, embedder, reranker=reranker)
     hits = await search.run(person.id, hypothesis, filters, limit=limit)
     found: list[Found] = []
     async with uow_factory() as uow:
@@ -258,8 +261,16 @@ def search_passages(
     include_unverifiable: Annotated[
         bool, typer.Option("--include-unverifiable", help="Also public unverifiable content.")
     ] = False,
+    reranker_name: Annotated[
+        str | None,
+        typer.Option(
+            "--reranker",
+            help="Rerank the top 50: bge-reranker-v2-m3, qwen3-reranker-0.6b or none "
+            "(default: PAROLES_RERANKER).",
+        ),
+    ] = None,
 ) -> None:
-    """Search the passages of a person, by full text and by vector, best first (S07)."""
+    """Search the passages of a person, by full text and by vector, best first (S07, S09)."""
     settings = get_settings()
     try:
         filters = SearchFilters(
@@ -269,11 +280,18 @@ def search_passages(
             source_kinds=frozenset(source_kinds or ()),
         )
         embedder = load_embedder(settings)
+        reranker = load_reranker(settings, name=reranker_name)
         found = asyncio.run(
             _with_database(
                 settings,
                 lambda uow: _search(
-                    uow, embedder, person, hypothesis, filters=filters, limit=limit
+                    uow,
+                    embedder,
+                    person,
+                    hypothesis,
+                    filters=filters,
+                    limit=limit,
+                    reranker=reranker,
                 ),
             )
         )
@@ -284,6 +302,8 @@ def search_passages(
         typer.echo("No passage found")
     for rank, (hit, statement, url) in enumerate(found, start=1):
         ranks = f"full text {hit.lexical_rank or '-'}, vector {hit.semantic_rank or '-'}"
+        if hit.rerank_score is not None:
+            ranks += f", rerank {hit.rerank_score:.3f}"
         spoken = statement.spoken_display() or "undated"
         typer.echo(
             f"{rank}. {hit.score:.4f} ({ranks}) · {spoken} · {url} · statement {statement.id}"
