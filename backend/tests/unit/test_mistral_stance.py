@@ -13,6 +13,7 @@ from typing import Any
 import httpx
 import pytest
 from pydantic import SecretStr
+from tenacity import wait_none
 
 from paroles.adapters.ml.mistral_stance import MistralStanceClassifier
 from paroles.adapters.ml.stance_prompt import StancePrompt
@@ -277,3 +278,59 @@ async def test_a_second_invalid_answer_gives_an_error_code_and_no_model_text(
     assert json.loads(line)["error"] == "evidence_not_in_passage"
     for private in ("Pas du JSON", "Enfin", HYPOTHESIS, KEY):
         assert private not in line
+
+
+def refusal(status: int, kind: str = "rate_limited") -> httpx.Response:
+    error = {"object": "error", "message": "...", "type": kind, "code": "3505"}
+    return httpx.Response(status, json=error)
+
+
+# S10-T18
+async def test_rate_limits_server_and_network_errors_are_retried(
+    build: Callable[..., MistralStanceClassifier],
+) -> None:
+    api = FakeMistral(
+        refusal(429),
+        refusal(503, "service_unavailable"),
+        httpx.ConnectTimeout("slow"),
+        answer(stance()),
+    )
+
+    outcome = await build(api, max_attempts=4, wait=wait_none()).classify(HYPOTHESIS, PASSAGE)
+
+    assert outcome.result is not None
+    assert len(api.requests) == 4
+    assert outcome.usage.attempts == 1  # attempts count the answers paid for
+
+
+@pytest.mark.parametrize(
+    "failures",
+    [
+        [refusal(429), refusal(429), refusal(429)],
+        [refusal(500, "internal"), refusal(502, "bad_gateway"), httpx.ReadTimeout("slow")],
+    ],
+)
+async def test_after_the_last_attempt_the_api_is_unreachable(
+    build: Callable[..., MistralStanceClassifier], failures: list[httpx.Response | Exception]
+) -> None:
+    api = FakeMistral(*failures)
+
+    outcome = await build(api, max_attempts=3, wait=wait_none()).classify(HYPOTHESIS, PASSAGE)
+
+    assert outcome.result is None
+    assert outcome.error == "unreachable"
+    assert outcome.usage.attempts == 0
+    assert len(api.requests) == 3
+
+
+async def test_an_unreachable_retry_keeps_the_cost_of_the_first_answer(
+    build: Callable[..., MistralStanceClassifier],
+) -> None:
+    api = FakeMistral(
+        answer("pas du JSON", prompt_tokens=900, completion_tokens=40), refusal(503), refusal(503)
+    )
+
+    outcome = await build(api, max_attempts=2, wait=wait_none()).classify(HYPOTHESIS, PASSAGE)
+
+    assert outcome.error == "unreachable"
+    assert (outcome.usage.attempts, outcome.usage.input_tokens) == (1, 900)

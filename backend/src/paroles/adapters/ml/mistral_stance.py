@@ -13,6 +13,13 @@ from typing import Any
 import httpx
 import structlog
 from pydantic import SecretStr
+from tenacity import (
+    AsyncRetrying,
+    retry_if_exception_type,
+    stop_after_attempt,
+    wait_exponential_jitter,
+)
+from tenacity.wait import wait_base
 
 from paroles.adapters.ml.stance_prompt import StancePrompt
 from paroles.domain.hypothesis import hypothesis_hash
@@ -30,6 +37,15 @@ logger = structlog.get_logger(__name__)
 ENGINE = "mistral"
 # A refused answer is sent back once with the reason; a second refusal is an error.
 ANSWERS = 2
+UNREACHABLE = "unreachable"
+_HTTP_TOO_MANY_REQUESTS = 429
+_HTTP_SERVER_ERROR = 500
+
+
+class _RetryableError(Exception):
+    """A rate limit or a server error: worth another attempt after a pause."""
+
+
 SEED = 20261207
 MAX_TOKENS = 400
 
@@ -57,6 +73,8 @@ class MistralStanceClassifier:
         reasoning_effort: str = "none",
         temperature: float = 0.0,
         max_tokens: int = MAX_TOKENS,
+        max_attempts: int = 4,
+        wait: wait_base | None = None,
         clock: Callable[[], float] = time.perf_counter,
     ) -> None:
         self._client = client
@@ -68,6 +86,8 @@ class MistralStanceClassifier:
         self._reasoning_effort = reasoning_effort
         self._temperature = temperature
         self._max_tokens = max_tokens
+        self._max_attempts = max_attempts
+        self._wait = wait or wait_exponential_jitter(initial=1, max=30)
         self._clock = clock
 
     @property
@@ -92,7 +112,11 @@ class MistralStanceClassifier:
         result: StanceResult | None = None
         error: str | None = None
         while result is None and answers < ANSWERS:
-            body = await self._complete(messages)
+            try:
+                body = await self._complete(messages)
+            except (_RetryableError, httpx.TransportError):
+                error = UNREACHABLE
+                break
             used_in, used_out = _usage(body)
             tokens_in, tokens_out, answers = tokens_in + used_in, tokens_out + used_out, answers + 1
             content = _content(body)
@@ -141,6 +165,22 @@ class MistralStanceClassifier:
         )
 
     async def _complete(self, messages: list[dict[str, str]]) -> dict[str, Any]:
+        """One answer, after up to ``max_attempts`` tries on rate limits and server errors.
+
+        Raises:
+            _RetryableError, httpx.TransportError: From the last attempt.
+        """
+        async for attempt in AsyncRetrying(
+            stop=stop_after_attempt(self._max_attempts),
+            wait=self._wait,
+            retry=retry_if_exception_type((_RetryableError, httpx.TransportError)),
+            reraise=True,
+        ):
+            with attempt:
+                return await self._post(messages)
+        raise _RetryableError("no attempt made")  # pragma: no cover (the loop always returns)
+
+    async def _post(self, messages: list[dict[str, str]]) -> dict[str, Any]:
         response = await self._client.post(
             self._url,
             json={
@@ -161,6 +201,9 @@ class MistralStanceClassifier:
             },
             headers={"Authorization": f"Bearer {self._api_key.get_secret_value()}"},
         )
+        status = response.status_code
+        if status == _HTTP_TOO_MANY_REQUESTS or status >= _HTTP_SERVER_ERROR:
+            raise _RetryableError(f"HTTP {status}")
         payload: dict[str, Any] = response.json()
         return payload
 
