@@ -20,7 +20,7 @@ from paroles.adapters.ml.stance_prompt import StancePrompt
 from paroles.domain.enums import StanceLabel
 from paroles.domain.errors import ConfigurationError
 from paroles.domain.hypothesis import hypothesis_hash
-from paroles.domain.stance import LlmUsage, Span, StanceInput
+from paroles.domain.stance import Span, StanceInput
 from paroles.logging import configure_logging
 from paroles.settings import Settings
 
@@ -203,13 +203,10 @@ async def test_a_valid_answer_gives_a_result_its_usage_and_its_cost(
     assert outcome.result is not None
     assert outcome.result.label is StanceLabel.SUPPORTS
     assert outcome.result.evidence == Span(14, 51)
-    assert outcome.usage == LlmUsage(
-        input_tokens=900,
-        output_tokens=40,
-        cost_eur=pytest.approx(900 * 0.2 / 1e6 + 40 * 0.6 / 1e6),
-        attempts=1,
-        latency_s=pytest.approx(0.25),
-    )
+    usage = outcome.usage
+    assert (usage.input_tokens, usage.output_tokens, usage.attempts) == (900, 40, 1)
+    assert usage.cost_eur == pytest.approx(900 * 0.2 / 1e6 + 40 * 0.6 / 1e6)
+    assert usage.latency_s == pytest.approx(0.25)
     line = capsys.readouterr().out.strip()
     event = json.loads(line)
     assert event["event"] == "stance_classified"

@@ -290,3 +290,22 @@ def test_the_budget_month_starts_on_the_first_of_the_utc_month(
 def test_the_budget_month_refuses_a_time_without_zone() -> None:
     with pytest.raises(InvariantViolationError, match="time zone"):
         month_start(datetime(2026, 12, 7, 15, 30))  # noqa: DTZ001 (the case under test)
+
+
+# S10-T67 (database review): a NaN cost passes `cost_eur >= 0` in Postgres and makes the month's
+# sum NaN, after which no budget comparison is ever true: the budget would stop blocking.
+@pytest.mark.parametrize(
+    "usage",
+    [
+        {"cost_eur": float("nan")},
+        {"cost_eur": float("inf")},
+        {"cost_eur": -0.001},
+        {"latency_s": float("nan")},
+        {"input_tokens": -1},
+        {"output_tokens": -1},
+        {"attempts": -1},
+    ],
+)
+def test_a_usage_refuses_a_negative_or_non_finite_amount(usage: dict[str, float]) -> None:
+    with pytest.raises(InvariantViolationError):
+        LlmUsage(**usage)  # type: ignore[arg-type]  # ints and floats mixed in one table

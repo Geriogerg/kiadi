@@ -6,6 +6,7 @@ The evidence is a span of the passage itself: what is shown is always the speake
 """
 
 import json
+import math
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -73,6 +74,12 @@ class LlmUsage:
     cost_eur: float = 0.0
     attempts: int = 0
     latency_s: float = 0.0
+
+    def __post_init__(self) -> None:
+        # A NaN cost would make the month's spending NaN, and the budget would stop blocking.
+        amounts = (self.input_tokens, self.output_tokens, self.attempts, self.cost_eur)
+        if not all(math.isfinite(x) and x >= 0 for x in (*amounts, self.latency_s)):
+            raise InvariantViolationError("a usage counts finite, non-negative amounts")
 
 
 @dataclass(frozen=True, slots=True)

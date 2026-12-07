@@ -89,6 +89,8 @@ class SqlLlmUsageRepository:
         await self._session.flush()
 
     async def spent_since(self, since: datetime) -> float:
+        # created_at is now(), the start of the writing transaction: each call is recorded in a
+        # transaction of its own, so a row lands in the month its call ended in.
         total = await self._session.scalar(
             select(func.coalesce(func.sum(LlmUsageRow.cost_eur), 0)).where(
                 LlmUsageRow.created_at >= since
