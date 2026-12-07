@@ -58,6 +58,14 @@ class VectorIndex(Protocol):
         """The model whose vectors fill the index; None before the first one."""
         ...
 
+    async def claim_model(self, model_id: str) -> str | None:
+        """Lock the model of the index until the transaction ends; return it.
+
+        If the index has no model yet, ``model_id`` becomes its model and None is returned. Of
+        two transactions claiming at once, the second waits for the first to end.
+        """
+        ...
+
     async def replace_model(self, model_id: str) -> None:
         """Make ``model_id`` the model of the index; every vector of another model is cleared."""
         ...
@@ -65,7 +73,7 @@ class VectorIndex(Protocol):
     async def missing(
         self, *, after: PassageId | None, limit: int
     ) -> Sequence[tuple[PassageId, str]]:
-        """Public passages without a vector, by ID: (ID, text)."""
+        """Public passages of active persons without a vector, by ID: (ID, text)."""
         ...
 
     async def search(

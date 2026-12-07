@@ -92,7 +92,8 @@ async def use_model(
                 f"{model_id} gives vectors of {dimensions} dimensions; the vector index holds "
                 f"vectors of {uow.vector_index.dimensions}"
             )
-        current = await uow.vector_index.model()
+        # Locked until the commit: what is decided here is what is stored and audited.
+        current = await uow.vector_index.claim_model(model_id)
         if current == model_id:
             return None
         if current is not None and not replace:
@@ -100,7 +101,8 @@ async def use_model(
                 f"the vector index holds vectors of {current}; {action} needs --replace, which "
                 "clears every vector first"
             )
-        await uow.vector_index.replace_model(model_id)
+        if current is not None:
+            await uow.vector_index.replace_model(model_id)
         await uow.audit.record(
             "vector_index.model_set" if current is None else "vector_index.model_replaced",
             target_type="embedding_index",

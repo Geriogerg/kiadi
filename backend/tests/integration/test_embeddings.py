@@ -4,6 +4,7 @@
 Synthetic text, fictional persons, a fake embedder; as the application role.
 """
 
+import asyncio
 from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
@@ -13,7 +14,7 @@ from sqlalchemy import Engine, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
-from paroles.application.embed_passages import EmbedPassages
+from paroles.application.embed_passages import EmbedPassages, use_model
 from paroles.domain.entities import AppUser, Contribution, Person, Source, Statement
 from paroles.domain.enums import (
     ContributionKind,
@@ -21,6 +22,7 @@ from paroles.domain.enums import (
     DataLayer,
     OriginKind,
     PersonKind,
+    PersonStatus,
     SourceKind,
     UserKind,
     VerificationLevel,
@@ -313,3 +315,50 @@ async def test_passages_cut_again_after_a_revision_are_embedded_by_the_next_run(
     assert report.passages == 1
     assert list(stored) == [speech(2)]
     assert stored[speech(2)][1] == pytest.approx(embedder.embed_query(speech(2)), abs=1e-3)
+
+
+# Schema review of S07: the text of a person who is not active never leaves to be embedded.
+async def test_passages_of_a_person_who_is_not_active_get_no_vector(
+    uow: SqlUnitOfWork,
+    author: AppUser,
+    session_factory: async_sessionmaker[AsyncSession],
+    hashing_embedder: Any,
+) -> None:
+    await stored_statement(uow, author, text=speech(1))
+    inactive = await stored_statement(uow, author, text=speech(2))
+    async with uow:
+        person = await uow.persons.get(inactive.person_id)
+        assert person is not None
+        await uow.persons.update(
+            replace(person, status=PersonStatus.REJECTED),
+            ChangeContext(author_id=author.id, reason="test"),
+        )
+        await uow.commit()
+
+    report = await EmbedPassages(lambda: SqlUnitOfWork(session_factory), hashing_embedder()).run()
+
+    assert report.passages == 1
+    assert (await vectors(session_factory))[inactive.text] == (None, None)
+
+
+# Schema review of S07: two first runs at once, with two models.
+async def test_two_first_models_at_once_leave_one_model_and_refuse_the_other(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    def factory() -> SqlUnitOfWork:
+        return SqlUnitOfWork(session_factory)
+
+    results = await asyncio.gather(
+        use_model(factory, "test/a@1", 1024, replace=False, action="embedding with test/a@1"),
+        use_model(factory, "test/b@1", 1024, replace=False, action="embedding with test/b@1"),
+        return_exceptions=True,
+    )
+
+    assert sorted(type(result).__name__ for result in results) == ["ConflictError", "NoneType"]
+    async with session_factory() as session:
+        models = (await session.scalars(text("SELECT model_id FROM embedding_index"))).all()
+        events = await session.scalar(
+            text("SELECT count(*) FROM audit_event WHERE action = 'vector_index.model_set'")
+        )
+    assert len(models) == 1
+    assert events == 1

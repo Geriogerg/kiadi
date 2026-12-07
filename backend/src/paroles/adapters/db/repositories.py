@@ -400,7 +400,9 @@ class SqlPassageRepository:
         if not passage_ids:
             return {}
         rows = await self._session.scalars(
-            select(PassageRow).where(PassageRow.id.in_(list(passage_ids)))
+            select(PassageRow).where(
+                PassageRow.id.in_(list(passage_ids)), PassageRow.visibility == Visibility.PUBLIC
+            )
         )
         return {PassageId(row.id): mappers.passage_to_domain(row) for row in rows}
 

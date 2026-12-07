@@ -17,12 +17,18 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
-from sqlalchemy import func, insert, select, text, update
+from sqlalchemy import exists, func, select, text, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from paroles.adapters.db.models import EMBEDDING_DIMENSIONS, EmbeddingIndexRow, PassageRow
-from paroles.domain.enums import Visibility
+from paroles.adapters.db.models import (
+    EMBEDDING_DIMENSIONS,
+    EmbeddingIndexRow,
+    PassageRow,
+    PersonRow,
+)
+from paroles.domain.enums import PersonStatus, Visibility
 from paroles.domain.errors import ConflictError
 from paroles.domain.ids import PassageId, PersonId
 from paroles.domain.search import SearchFilters
@@ -173,7 +179,8 @@ def vector_query(
     )
 
 
-async def _apply(session: AsyncSession, query: SearchQuery) -> None:
+async def apply_settings(session: AsyncSession, query: SearchQuery) -> None:
+    """Set the settings of ``query`` for the current transaction only (``SET LOCAL``)."""
     for name, value in query.settings.items():
         await session.execute(
             text("SELECT set_config(:name, :value, true)"), {"name": name, "value": value}
@@ -181,7 +188,7 @@ async def _apply(session: AsyncSession, query: SearchQuery) -> None:
 
 
 async def run(session: AsyncSession, query: SearchQuery) -> list[PassageId]:
-    await _apply(session, query)
+    await apply_settings(session, query)
     rows = await session.scalars(text(query.sql), dict(query.params))
     return [PassageId(passage_id) for passage_id in rows]
 
@@ -222,13 +229,22 @@ class SqlVectorIndex:
     async def model(self) -> str | None:
         return await self._session.scalar(select(EmbeddingIndexRow.model_id))
 
+    async def claim_model(self, model_id: str) -> str | None:
+        # A first model is inserted; a second transaction inserting at once waits for the first
+        # to end, then finds the row. Either way the row stays locked until the commit.
+        inserted = await self._session.scalar(
+            insert(EmbeddingIndexRow)
+            .values(model_id=model_id)
+            .on_conflict_do_nothing(index_elements=[EmbeddingIndexRow.id])
+            .returning(EmbeddingIndexRow.model_id)
+        )
+        if inserted is not None:
+            return None
+        return await self._session.scalar(select(EmbeddingIndexRow.model_id).with_for_update())
+
     async def replace_model(self, model_id: str) -> None:
-        # The row stays locked until the commit: two replacements cannot interleave.
-        current = await self._session.scalar(select(EmbeddingIndexRow.model_id).with_for_update())
-        if current is None:
-            await self._session.execute(insert(EmbeddingIndexRow).values(model_id=model_id))
-            return
-        if current == model_id:
+        current = await self.claim_model(model_id)
+        if current is None or current == model_id:
             return
         # Clear first: the foreign key refuses a new model while a vector of the old one is left.
         await self._session.execute(
@@ -244,7 +260,12 @@ class SqlVectorIndex:
         self, *, after: PassageId | None, limit: int
     ) -> Sequence[tuple[PassageId, str]]:
         query = select(PassageRow.id, PassageRow.text).where(
-            PassageRow.embedding.is_(None), PassageRow.visibility == Visibility.PUBLIC
+            PassageRow.embedding.is_(None),
+            PassageRow.visibility == Visibility.PUBLIC,
+            # The text of a person who is not active (proposed, rejected) is never sent away.
+            exists().where(
+                PersonRow.id == PassageRow.person_id, PersonRow.status == PersonStatus.ACTIVE
+            ),
         )
         if after is not None:
             query = query.where(PassageRow.id > after)

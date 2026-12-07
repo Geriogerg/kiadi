@@ -602,3 +602,17 @@ async def test_search_refuses_an_embedder_other_than_the_model_of_the_index(
     with pytest.raises(ConfigurationError, match=r"vectors of test/hashing@1.*with test/other@1"):
         await hybrid.search(person, "retraite", embedder=other)
     assert await hybrid.texts(person, "retraite") == [RETIREMENT_AGE]
+
+
+# Schema review of S07: reading passages by ID never returns hidden ones.
+async def test_passages_read_by_id_are_public_ones_only(corpus: Corpus) -> None:
+    person = await corpus.person()
+    await corpus.say(person, RETIREMENT_AGE)
+    await corpus.say(person, PENSIONS, verification_level=VerificationLevel.UNVERIFIABLE)
+    await corpus.say(person, MUSEUM, visibility=Visibility.HIDDEN_MODERATED)
+    ids = [corpus.passage_ids[speech] for speech in (RETIREMENT_AGE, PENSIONS, MUSEUM)]
+
+    async with corpus.uow as uow:
+        found = await uow.passages.get_many(ids)
+
+    assert {passage.text for passage in found.values()} == {RETIREMENT_AGE, PENSIONS}

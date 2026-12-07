@@ -142,7 +142,7 @@ class PassageRepository(Protocol):
         ...
 
     async def get_many(self, passage_ids: Sequence[PassageId]) -> Mapping[PassageId, Passage]:
-        """Internal read: the passages of these IDs that exist, whatever their visibility."""
+        """The public passages among these IDs (unverifiable ones included); none hidden."""
         ...
 
     async def replace_for_statement(
