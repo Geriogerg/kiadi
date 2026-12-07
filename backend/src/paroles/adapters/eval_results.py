@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 from paroles.domain.eval_leaderboard import Result, render_leaderboard
 from paroles.domain.eval_retrieval import RetrievalConfig, RetrievalResult
 from paroles.domain.eval_set import EvalSetError
-from paroles.domain.eval_stance import StanceConfig, StanceEvalResult
+from paroles.domain.eval_stance import Bound, StanceConfig, StanceEvalResult
 
 LEADERBOARD = "LEADERBOARD.md"
 
@@ -32,6 +32,7 @@ def _reasons(exc: ValidationError) -> str:
     )
 
 
+_THRESHOLDS: TypeAdapter[dict[str, dict[str, Bound]]] = TypeAdapter(dict[str, dict[str, Bound]])
 _RESULT: TypeAdapter[Result] = TypeAdapter(
     Annotated[RetrievalResult | StanceEvalResult, Field(discriminator="task")]
 )
@@ -55,13 +56,30 @@ def read_stance_config(path: Path) -> StanceConfig:
     return _read_config(path, StanceConfig)
 
 
-def _read_config[C: BaseModel](path: Path, model: type[C]) -> C:
+def read_thresholds(path: Path) -> dict[str, dict[str, Bound]]:
+    """The bounds of ``evals/thresholds.yaml``: per gate (``stance``…), per figure.
+
+    Raises:
+        EvalSetError: Naming the file, and every bad bound if any.
+    """
+    try:
+        return _THRESHOLDS.validate_python(_read_mapping(path, "thresholds"))
+    except ValidationError as exc:
+        raise EvalSetError(f"{path}: {_reasons(exc)}") from None
+
+
+def _read_mapping(path: Path, what: str) -> dict[str, Any]:
     try:
         content: Any = yaml.safe_load(path.read_text(encoding="utf-8"))
     except (OSError, yaml.YAMLError) as exc:
-        raise EvalSetError(f"{path}: cannot read the config ({exc})") from None
+        raise EvalSetError(f"{path}: cannot read the {what} ({exc})") from None
     if not isinstance(content, dict):
-        raise EvalSetError(f"{path}: a config is a mapping of keys to values")
+        raise EvalSetError(f"{path}: the {what} file is a mapping of keys to values")
+    return content
+
+
+def _read_config[C: BaseModel](path: Path, model: type[C]) -> C:
+    content = _read_mapping(path, "config")
     if "name" in content:
         raise EvalSetError(f"{path}: no name key, the file name ({path.stem}) is the name")
     try:

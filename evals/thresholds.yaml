@@ -1,0 +1,10 @@
+# The gates of CI (docs/07-evaluation.md §7.4), checked by the tests, never by hand.
+#
+# stance: the production configuration (evals/configs/stance/mistral-small-fewshot.yaml) on the
+# 30 synthetic cases of backend/tests/fixtures/stance/smoke.jsonl, replayed from its cassette
+# (backend/tests/cassettes/stance/). Bounds of the roadmap (S10), set before the recording:
+# macro-F1 at least 0.70, critical flip rate at most 3 % (safety metric no. 1). They gate a
+# regression on synthetic text; the real measure is the dev split of evals/datasets/v1 (S08b).
+stance:
+  macro_f1: {min: 0.70}
+  critical_flip_rate: {max: 0.03}

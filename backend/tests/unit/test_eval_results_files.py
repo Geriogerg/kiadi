@@ -12,6 +12,7 @@ from paroles.adapters.eval_results import (
     read_results,
     read_retrieval_config,
     read_stance_config,
+    read_thresholds,
     result_file_name,
     write_leaderboard,
     write_result,
@@ -27,6 +28,7 @@ from paroles.domain.eval_retrieval import (
 )
 from paroles.domain.eval_set import EvalSetError
 from paroles.domain.eval_stance import (
+    Bound,
     Classifier,
     Measure,
     StanceConfig,
@@ -283,3 +285,20 @@ def test_the_committed_stance_configs_are_the_five_systems_of_the_evaluation() -
     )
     assert configs["mistral-large"].reasoning_effort != "none"
     assert all(c.min_confidence is None for c in configs.values())
+
+
+THRESHOLDS = CONFIGS.parent / "thresholds.yaml"
+
+
+# S10-T66 (the bounds, written before any recording)
+def test_the_thresholds_file_holds_the_stance_gate_of_the_roadmap(tmp_path: Path) -> None:
+    gate = read_thresholds(THRESHOLDS)["stance"]
+
+    assert gate == {
+        "macro_f1": Bound(min=0.70),
+        "critical_flip_rate": Bound(max=0.03),
+    }
+    bad = tmp_path / "thresholds.yaml"
+    bad.write_text("stance:\n  macro_f1: {}\n", encoding="utf-8")
+    with pytest.raises(EvalSetError, match=r"thresholds\.yaml: .*macro_f1"):
+        read_thresholds(bad)
