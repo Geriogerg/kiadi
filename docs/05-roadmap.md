@@ -308,7 +308,11 @@ Show EXPLAIN ANALYZE of the hybrid query on the demo dataset.
 - **Critères d'acceptation** : au moins 300 triplets de position, 30 % doublement annotés, α ≥ 0,67 (sinon révision du guide et nouvelle passe) ; split test verrouillé (hook) ; datasheet complète.
 - **Tests** : validation du schéma JSONL ; calcul de l'α sur des cas connus.
 - **Risques** : **temps d'annotation sous-estimé** (compter ~15 h) ; biais de l'annotateur unique → second annotateur sur 30 %.
-- **Outillage fait (7 décembre 2026), annotation à faire** (ADR-0014, accepté) :
+- **Plan révisé (7 décembre 2026)** : S08 est coupée en deux.
+  - **S08a, outillage** : fait (détail ci-dessous).
+  - **S08b, annotation** : reportée juste avant S18, pour construire le produit d'abord. Les hypothèses sont écrites dès maintenant (`evals/datasets/v1/hypotheses.jsonl`), avant que le produit existe, pour qu'elles ne penchent pas vers ce qu'il sait déjà faire ; elles ne changent plus. Restent : importer et vectoriser le jeu de départ complet, construire le *pool*, ~15 h d'annotation, la seconde passe sur 30 %, l'arbitrage, α ≥ 0,67, le split, `DATASHEET.md`. Puis les mesures reportées de S09, S10 et S14.
+  - **Condition de mise en ligne publique** : S08b faite et ses mesures publiées (S18).
+- **S08a : outillage fait (7 décembre 2026)** (ADR-0014, accepté) :
   - **Annotation** :
     - Label Studio 1.23.2 en local (`make annotate`), configuration `evals/annotation/label_studio.xml` ;
     - trois passes, un projet chacune : tout le pool ; puis 30 % d'items doublement annotés, dont tous ceux des hypothèses sensibles ; puis l'arbitrage ;
@@ -367,6 +371,7 @@ Goal: tooling for the v1 evaluation set (I do the annotation myself).
 - **Prérequis** : S08 (qrels).
 - **Tâches** : port `Reranker` ; adaptateurs bge-reranker-v2-m3 et Qwen3-Reranker-0.6B ; `paroles eval retrieval --config evals/configs/*.yaml` → Recall@k, P@k, nDCG@10, MRR, latence p50/p95 ; génération de `LEADERBOARD.md` ; ADR-0004 (choix de l'embedder et du reranker) basé sur les chiffres.
 - **Critères d'acceptation** : résultats de 6 configurations dans `evals/results/` ; ADR rédigé avec les chiffres ; reranker activé seulement s'il améliore le nDCG@10 d'au moins 2 points **et** reste sous 3 s p95 sur CPU.
+- **Plan révisé (7 décembre 2026)** : tout le code se fait maintenant (port, adaptateurs, métriques, harnais, `LEADERBOARD.md`), testé sur des données synthétiques ; le reranker reste désactivé par défaut. Les 6 configurations mesurées, ADR-0004 et la décision sur le reranker attendent les qrels de S08b.
 - **Tests** : métriques IR sur des cas calculés à la main ; contrat `Reranker`.
 - **Durée** : 6 h.
 
@@ -388,6 +393,7 @@ Tests: metric functions on hand-computed examples; reranker contract.
 - **Prérequis** : S08, S09 ; clé Mistral ; compte Langfuse UE.
 - **Tâches** : port `StanceClassifier` ; prompt versionné (`prompts/stance_v1.md`) : hypothèse **de l'utilisateur**, passage, contexte, définitions des étiquettes et drapeaux, sortie JSON validée par Pydantic, **span justificatif obligatoirement présent dans le passage** ; adaptateurs Mistral (sortie structurée, température 0, nouvelles tentatives, plafond budgétaire) et NLI (baseline) ; cache `stance_judgment` ; traces Langfuse ; `paroles eval stance` → F1 macro, F1 par classe, matrice de confusion, **taux d'inversion critique** (`supports↔contradicts`) ; itération de prompt **sur le split dev uniquement** ; évaluation finale sur test ; ADR-0005.
 - **Critères d'acceptation** : F1 macro sur test publié avec un intervalle de confiance ; inversion critique ≤ 3 % (sinon réglage du seuil et repli `nuanced`) ; coût moyen par recherche mesuré ; la sortie du classement est une étiquette, un span et une confiance (la synthèse est produite à S11).
+- **Plan révisé (7 décembre 2026)** : tout le code se fait maintenant (port, prompt `stance_v1`, adaptateurs Mistral et NLI, cache, `eval stance`, cassettes du *smoke eval* sur des exemples synthétiques). Sans split dev, les exemples du prompt sont écrits à la main avec des personnes fictives ; ils seront remplacés par des exemples du split dev après S08b. Le F1 mesuré, le seuil d'inversion critique et ADR-0005 attendent S08b.
 - **Tests** : validation du JSON (sortie invalide → nouvelle tentative, puis `error`) ; span hors du passage → rejet ; cassettes pour le *smoke eval* de la CI.
 - **Risques** : surapprentissage du prompt sur dev ; dérive du modèle d'API (version datée épinglée, réévaluation à chaque changement).
 - **Durée** : 10 h.
@@ -492,6 +498,7 @@ Backend: add GET /v1/methodology if missing. E2E test: from a search result, rea
 - **Objectif** : profil = identité, thèmes, frise chronologique.
 - **Tâches** : `topics.yaml` (~25 thèmes, définitions relues) ; `TopicAssigner` (similarité aux centroïdes + arbitrage LLM, étiquette uniquement) ; évaluation sur 200 passages annotés (F1 micro) ; notebook BERTopic d'exploration ; page `/personne/[id]` : affiliations datées (Wikidata), thèmes (nombre de passages), frise filtrable par thème et par période, lien « Interroger cette personne sur une hypothèse ».
 - **Critères d'acceptation** : F1 micro des thèmes ≥ 0,75 sur l'échantillon annoté ; temps de rendu serveur < 1 s.
+- **Plan révisé (7 décembre 2026)** : l'échantillon de 200 passages (distinct du jeu de S08) est annoté avec S08b ; le F1 est mesuré à ce moment-là.
 - **Durée** : 12 h.
 
 **Prompt Claude Code :**
@@ -510,6 +517,8 @@ Goal: topics + profile page.
 ---
 
 ## Phase 4 : mise en ligne du MVP
+
+Pas de mise en ligne publique avant que S08b soit faite et que les mesures de S09, S10 et S14 soient publiées (plan révisé du 7 décembre 2026).
 
 ### S15 · Signalements, droit de réponse et pages légales (minimum avant la mise en ligne)
 
@@ -565,6 +574,7 @@ Goal: deployment + one-command local demo.
 
 ### S18 · Publication des évaluations et README « portfolio »
 
+- **Prérequis** : S08b (annotation) et les mesures reportées de S09, S10 et S14.
 - **Tâches** : `README.md` (problème, principes, démo GIF, architecture, résultats chiffrés, limites connues) ; `docs/methodology.md` finalisée ; `LEADERBOARD.md` ; billet technique (optionnel) ; analyse des erreurs publiée ; licences en place.
 - **Critères d'acceptation** : un lecteur externe comprend en 2 minutes ce que fait la plateforme, ce qu'elle ne fait pas, et à quel point elle se trompe.
 - **Durée** : 4 h.
@@ -797,9 +807,9 @@ Goal: bridging-based validation of contributions.
 ## Suivi
 
 - [x] S00 · [x] S01 · [x] S02 · [x] S03 · [x] S04 · [x] S06
-- [x] S07 · [ ] S08 (outillage fait, annotation à faire) · [ ] S09 · [ ] S10 · [ ] S11
+- [x] S07 · [x] S08a (outillage) · [ ] S09 · [ ] S10 · [ ] S11
 - [ ] S12 · [ ] S13 · [ ] S14
-- [ ] S15 · [ ] S16 · [ ] S17 · [ ] S18 → **Démo MVP**
+- [ ] S15 · [ ] S16 · [ ] S17 · [ ] S08b (annotation, puis mesures de S09, S10, S14) · [ ] S18 → **Démo MVP**
 - [ ] S19 … S25 → **V2**
 - [ ] S26 … S29 → **V3**
 - [ ] S30 → **international**

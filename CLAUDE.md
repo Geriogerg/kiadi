@@ -133,7 +133,7 @@ entry of this format through `paroles import`; a source is an adapter that produ
 - Do not bypass the Contribution pipeline to insert statements (bulk imports are bot contributions), nor write statements
   from anything but a validated `paroles.statement/1` entry. An entry never sets `verification_level`, `layer` or `visibility`.
 - Do not put invented words of a real person anywhere (fixtures, examples, demos): synthetic text uses fictional persons.
-- Do not open bulk import to the public before V2, nor deploy a public site before the legal checklist is done
+- Do not open bulk import to the public before V2, nor deploy a public site before the legal checklist is done and the evaluation (S08b) is published
   (`docs/08-legal-checklist.md`; a password-protected staging only, ADR-0011).
 - Do not attribute a statement to a person from an unchecked name (`search_aliases`), nor show a day or a month that
   the source did not state.
