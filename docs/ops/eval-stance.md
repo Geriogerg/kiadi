@@ -47,7 +47,7 @@ uv run paroles eval stance --config ../evals/configs/stance/mistral-small-fewsho
 uv run paroles eval stance --config ../evals/configs/stance/mistral-large.yaml --dataset ../evals/datasets/v1
 ```
 
-- Un run Mistral est payé : il n'est ni plafonné par le budget mensuel, ni inscrit dans `llm_usage`, et il affiche ce qu'il a coûté. Un premier cas est classé une fois avant la mesure (échauffement, payé, compté dans le coût du run) ; un run sur une cassette, enregistrement ou rejeu, n'en fait pas : chaque requête n'y part qu'une fois. Ordre de grandeur pour Small 4 : environ 0,0003 € par passage.
+- Un run Mistral est payé : il n'est ni plafonné par le budget mensuel, ni inscrit dans `llm_usage`, et il affiche ce qu'il a coûté. Un premier cas est classé une fois avant la mesure (échauffement, payé, compté dans le coût du run) ; un run sur une cassette, enregistrement ou rejeu, n'en fait pas : la première requête n'y part pas une fois de plus avant la mesure. Ordre de grandeur pour Small 4 : environ 0,0003 € par passage.
 - Une clé refusée, un modèle inconnu ou un quota épuisé arrêtent le run tout de suite (`ConfigurationError`), sans résultat écrit.
 - Chaque run écrit `evals/results/<AAAA-MM-JJ>_<révision>_<jeu>-<split>_<config>.json` (configuration, moteur, modèle et version de prompt exacts, empreinte SHA-256 du split, métriques avec intervalles, et chaque cas avec son étiquette, sa preuve, son coût et sa latence pour l'analyse d'erreurs) et régénère `evals/results/LEADERBOARD.md` (tableau « Position »).
 - Itérer sur le prompt, les seuils NLI et `min_confidence` **sur dev seulement**. Si les exemples du prompt sont remplacés par des cas de dev, retirer ces cas de la mesure.

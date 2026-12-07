@@ -10,7 +10,8 @@ flight, so that a broken setting is not paid for case after case.
 As in the retrieval harness, the first case is classified once before the timed run: loading a
 model or opening the first connection stays out of the latency of the cases. That warm-up call
 is paid for (in ``cost_eur``) but measures nothing. A run over a cassette makes none
-(``warm_up=False``): each request is sent once, so a replay gives the figures of its recording.
+(``warm_up=False``): the first request is not sent an extra time, so a replay gives the figures
+of its recording.
 """
 
 import asyncio
