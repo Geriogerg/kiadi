@@ -248,6 +248,11 @@ def shown_label(result: StanceResult, min_confidence: float | None) -> StanceLab
     return result.label
 
 
+# Provisional thresholds of the NLI baseline; tuned on the dev split once it is annotated (S08b).
+NLI_OFF_TOPIC_AT = 0.5
+NLI_MARGIN = 0.2
+
+
 def nli_label(
     entailment: float, neutral: float, contradiction: float, *, off_topic_at: float, margin: float
 ) -> StanceLabel:

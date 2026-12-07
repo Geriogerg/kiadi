@@ -24,6 +24,8 @@ from paroles.adapters.ml.transformers_embedder import resolve_device
 from paroles.domain.enums import StanceLabel
 from paroles.domain.errors import ConfigurationError
 from paroles.domain.stance import (
+    NLI_MARGIN,
+    NLI_OFF_TOPIC_AT,
     LlmUsage,
     Span,
     StanceInput,
@@ -34,9 +36,6 @@ from paroles.domain.stance import (
 
 ENGINE = "nli"
 REPOSITORY = "MoritzLaurer/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7"
-# Provisional thresholds; tuned on the dev split once it is annotated (S08b).
-OFF_TOPIC_AT = 0.5
-MARGIN = 0.2
 MAX_TOKENS = 512
 CLASSES = ("entailment", "neutral", "contradiction")
 
@@ -56,8 +55,8 @@ class NliStanceClassifier:
         revision: str,
         device: str = "cpu",
         max_tokens: int = MAX_TOKENS,
-        off_topic_at: float = OFF_TOPIC_AT,
-        margin: float = MARGIN,
+        off_topic_at: float = NLI_OFF_TOPIC_AT,
+        margin: float = NLI_MARGIN,
         probabilities: Probabilities | None = None,
         clock: Callable[[], float] = time.perf_counter,
     ) -> None:
