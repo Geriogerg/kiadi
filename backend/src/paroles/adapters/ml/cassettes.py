@@ -56,7 +56,9 @@ class CassetteTransport(httpx.AsyncBaseTransport):
         # any call (no key) leaves the cassette as it was.
         self._fresh = record
         if not record and path.exists():
-            for line in path.read_text(encoding="utf-8").splitlines():  # the last answer wins
+            # One exchange per "\n": splitlines() would also cut at a U+2028 inside a text.
+            lines = path.read_text(encoding="utf-8").split("\n")
+            for line in filter(None, lines):  # the last answer wins
                 exchange = json.loads(line)
                 request = exchange["request"]
                 key = _key(request["method"], request["path"], request["body"])

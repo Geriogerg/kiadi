@@ -152,3 +152,16 @@ async def test_recording_sends_every_request_and_the_last_answer_is_replayed(
 
     assert (first.text, retry.json(), api.calls) == ("<html>proxy</html>", ANSWER, 2)
     assert replayed.json() == ANSWER
+
+
+# S10-T90 (fourth round): a line separator inside a recorded text (U+2028, U+2029, U+0085) split
+# the exchange in two when the cassette was read, and the replay failed on broken JSON.
+async def test_a_recorded_text_with_line_separators_is_replayed(tmp_path: Path) -> None:
+    cassette = tmp_path / "smoke.jsonl"
+    text = "Un\u2028deux\u2029trois\u0085quatre"
+    body = {**BODY, "messages": [{"role": "user", "content": text}]}
+    await post(CassetteTransport(cassette, record=True, real=httpx.MockTransport(Api())), body)
+
+    replayed = await post(CassetteTransport(cassette), body)
+
+    assert (replayed.status_code, replayed.json()) == (200, ANSWER)
