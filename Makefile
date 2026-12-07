@@ -8,7 +8,7 @@ CI_TESTS := not ml and not live
 API_PORT ?= 8000
 WEB_PORT ?= 3000
 
-.PHONY: help db db-down migrate seed api web worker up-full down logs psql test test-int lint fmt typecheck
+.PHONY: help db db-down migrate seed api web worker up-full down logs psql test test-int lint fmt typecheck annotate annotate-down
 
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  %-10s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -42,6 +42,12 @@ down: ## Stop and remove all containers (data is kept)
 
 logs: ## Follow container logs
 	$(COMPOSE) --profile full logs -f --tail=100
+
+annotate: ## Start Label Studio for the evaluation set (http://127.0.0.1:8080, docs/ops/annotation.md)
+	$(COMPOSE) --profile annotation up -d --wait label-studio
+
+annotate-down: ## Stop Label Studio (annotations are kept in its volume)
+	$(COMPOSE) --profile annotation stop label-studio
 
 psql: ## Open psql in the db container
 	$(COMPOSE) exec db sh -c 'psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"'

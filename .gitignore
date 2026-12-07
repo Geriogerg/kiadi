@@ -22,6 +22,7 @@ out/
 data/cache/
 data/raw/
 data/seed/
+data/annotation/
 *.parquet
 # audio/video never committed (public repo)
 *.mp3

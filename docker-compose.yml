@@ -73,5 +73,33 @@ services:
       retries: 6
     restart: unless-stopped
 
+  # Annotation of the evaluation set (S08, ADR-0014), local only: `make annotate`.
+  # Community edition, Apache-2.0. Its own SQLite store lives in the volume: tooling, not an
+  # application datastore. Exports may name users: they go to data/annotation/ (not committed).
+  label-studio:
+    image: heartexlabs/label-studio:1.23.2
+    profiles: ["annotation"]
+    ports:
+      # Not named LABEL_STUDIO_PORT: Label Studio reads that name itself.
+      - "127.0.0.1:${ANNOTATION_PORT:-8080}:8080"
+    environment:
+      LABEL_STUDIO_DISABLE_SIGNUP_WITHOUT_LINK: "true"
+      # First account, created at start when both are set (.env). Not required (`:?`):
+      # compose reads this file for `make db` too.
+      LABEL_STUDIO_USERNAME: ${LABEL_STUDIO_USERNAME:-}
+      LABEL_STUDIO_PASSWORD: ${LABEL_STUDIO_PASSWORD:-}
+      LABEL_STUDIO_COLLECT_ANALYTICS: "false"
+      LABEL_STUDIO_LATEST_VERSION_CHECK: "false"
+    volumes:
+      - labelstudio:/label-studio/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health/"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+    restart: unless-stopped
+
 volumes:
   pgdata:
+  labelstudio:
