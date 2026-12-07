@@ -3,8 +3,14 @@
 
 Targets: 30 % of the items annotated twice, every item of a sensitive hypothesis annotated
 twice, and a stance alpha of at least 0.67 to publish. The adjudicator's labels are not counted:
-they come after the disagreement. On the stance, a passage judged off the subject counts as the
-value ``off_subject``: an annotator who sees no stance disagrees with one who sees one.
+they come after the disagreement.
+
+- The **stance alpha**, the one held to the threshold, counts the passages that every annotator
+  found relevant: agreeing that a passage is off the subject says nothing of the stance labels,
+  and pools are mostly off-subject passages.
+- The **label alpha** counts every double-annotated passage, a passage judged off the subject
+  taking the value ``off_subject``: an annotator who sees no stance disagrees with one who does.
+- The relevance kappa measures the agreement on the relevance itself.
 """
 
 from collections.abc import Callable, Sequence
@@ -30,8 +36,11 @@ class AgreementReport:
     double: int
     sensitive_annotated: int
     sensitive_double: int
+    stance_units: int  # double-annotated passages every annotator found relevant
     stance_alpha: float | None
     stance_alpha_undefined: str | None
+    label_alpha: float | None
+    label_alpha_undefined: str | None
     relevance_kappa: float | None
     relevance_kappa_undefined: str | None
     confusion: list[list[int]]  # rows: first annotator of each item, columns: second
@@ -47,6 +56,7 @@ def measure_agreement(
     sensitive = {hypothesis.id for hypothesis in hypotheses if hypothesis.sensitive}
     annotated = double = sensitive_annotated = sensitive_double = 0
     units: list[list[str]] = []
+    stances: list[list[str]] = []
     pairs: list[tuple[Annotation, Annotation]] = []
     for item in items:
         labels = sorted(
@@ -63,9 +73,12 @@ def measure_agreement(
         double += 1
         sensitive_double += is_sensitive
         units.append([stance_value(annotation) for annotation in labels])
+        if all(annotation.relevance is not Relevance.OFF_SUBJECT for annotation in labels):
+            stances.append([stance_value(annotation) for annotation in labels])
         pairs.append((labels[0], labels[1]))
 
-    alpha, alpha_undefined = _measured(lambda: krippendorff_alpha_nominal(units))
+    alpha, alpha_undefined = _measured(lambda: krippendorff_alpha_nominal(stances))
+    label_alpha, label_alpha_undefined = _measured(lambda: krippendorff_alpha_nominal(units))
     kappa, kappa_undefined = _measured(
         lambda: cohen_kappa(
             [(first.relevance, second.relevance) for first, second in pairs],
@@ -79,8 +92,11 @@ def measure_agreement(
         double=double,
         sensitive_annotated=sensitive_annotated,
         sensitive_double=sensitive_double,
+        stance_units=len(stances),
         stance_alpha=alpha,
         stance_alpha_undefined=alpha_undefined,
+        label_alpha=label_alpha,
+        label_alpha_undefined=label_alpha_undefined,
         relevance_kappa=kappa,
         relevance_kappa_undefined=kappa_undefined,
         confusion=confusion_matrix(

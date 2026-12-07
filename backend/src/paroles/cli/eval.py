@@ -96,15 +96,21 @@ def _print_agreement(report: AgreementReport) -> None:
         f"sensitive hypotheses: {report.sensitive_double} of {report.sensitive_annotated} items "
         "double-annotated, target all"
     )
+    stance = f"stance alpha (nominal, {report.stance_units} passages both found relevant)"
     if report.stance_alpha is None:
-        typer.echo(f"stance alpha (nominal): undefined, {report.stance_alpha_undefined}")
+        typer.echo(f"{stance}: undefined, {report.stance_alpha_undefined}")
     else:
         verdict = (
-            "meets"
+            "meets the 0.67 threshold"
             if report.stance_alpha >= ALPHA_THRESHOLD
             else "below the 0.67 threshold: review the guide and annotate again"
         )
-        typer.echo(f"stance alpha (nominal): {report.stance_alpha:.3f}, {verdict}")
+        typer.echo(f"{stance}: {report.stance_alpha:.3f}, {verdict}")
+    labels = "label alpha (nominal, off_subject for relevance 0)"
+    if report.label_alpha is None:
+        typer.echo(f"{labels}: undefined, {report.label_alpha_undefined}")
+    else:
+        typer.echo(f"{labels}: {report.label_alpha:.3f}")
     if report.relevance_kappa is None:
         typer.echo(f"relevance kappa (linear): undefined, {report.relevance_kappa_undefined}")
     else:

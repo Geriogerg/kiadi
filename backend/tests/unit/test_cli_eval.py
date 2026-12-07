@@ -148,10 +148,13 @@ def test_agreement_prints_alpha_kappa_and_confusion(tmp_path: Path) -> None:
     assert "annotated items: 10 of 11" in out
     assert "double-annotated: 6 (60%)" in out
     assert "sensitive hypotheses: 4 of 6 items double-annotated" in out
-    # Stance, off_subject for relevance 0, six units: totals supports 4, contradicts 2,
-    # nuanced 3, off_subject 3 (n = 12); 4 disagreeing pairs; 1 - 11 * 4 / (144 - 38) = 0.585.
-    assert "stance alpha (nominal): 0.585" in out
+    # Stance, the 4 passages both found relevant (items 1, 2, 3, 9): supports 3, contradicts 2,
+    # nuanced 3 (n = 8); 2 disagreeing pairs; 1 - 7 * 2 / (64 - 22) = 0.667.
+    assert "stance alpha (nominal, 4 passages both found relevant): 0.667" in out
     assert "below the 0.67 threshold" in out
+    # Labels, off_subject for relevance 0, six units: supports 4, contradicts 2, nuanced 3,
+    # off_subject 3 (n = 12); 4 disagreeing pairs; 1 - 11 * 4 / (144 - 38) = 0.585.
+    assert "label alpha (nominal, off_subject for relevance 0): 0.585" in out
     assert "relevance kappa (linear): " in out
     assert "supports" in out
     assert "off_subject" in out
