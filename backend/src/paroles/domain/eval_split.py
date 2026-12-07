@@ -1,0 +1,107 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""The dev/test split of the evaluation set (roadmap S08, docs/07-evaluation.md §7.1).
+
+A hypothesis and all its items go to one split: no leakage between dev and test. Hypotheses are
+assigned one by one, largest first (ties in an order drawn from the seed), each to the split
+that keeps every stratum closest to the target ratio. The strata are the gold labels crossed
+with the source kinds, the items, the hypotheses, and the sensitive and out-of-corpus
+hypotheses. Same items, hypotheses and seed: same split.
+"""
+
+import random
+from collections import Counter
+from collections.abc import Hashable, Sequence
+from dataclasses import dataclass
+
+from paroles.domain.eval_set import Hypothesis, JudgedItem
+
+_DEV, _TEST = 0, 1
+
+
+@dataclass(frozen=True, slots=True)
+class Split:
+    dev: tuple[JudgedItem, ...]
+    test: tuple[JudgedItem, ...]
+    dev_hypotheses: tuple[str, ...]
+    test_hypotheses: tuple[str, ...]
+
+
+def split_by_hypothesis(
+    items: Sequence[JudgedItem],
+    hypotheses: Sequence[Hypothesis],
+    *,
+    test_ratio: float,
+    seed: int,
+) -> Split:
+    """Split items with a gold label into dev and test, about ``test_ratio`` of them in test.
+
+    Raises:
+        ValueError: If the ratio is not strictly between 0 and 1, an item has no gold label,
+            or an item's hypothesis is not among ``hypotheses``.
+    """
+    if not 0 < test_ratio < 1:
+        raise ValueError(f"test_ratio must be between 0 and 1, got {test_ratio}")
+    known = {hypothesis.id for hypothesis in hypotheses}
+    for item in items:
+        if item.gold is None:
+            raise ValueError(f"{item.item_id} has no gold label: settle it first")
+        if item.hypothesis_id not in known:
+            raise ValueError(f"{item.item_id} is about an unknown hypothesis {item.hypothesis_id}")
+
+    grouped: dict[str, list[JudgedItem]] = {hypothesis.id: [] for hypothesis in hypotheses}
+    for item in items:
+        grouped[item.hypothesis_id].append(item)
+    strata = {h.id: _strata(h, grouped[h.id]) for h in hypotheses}
+    totals: Counter[Hashable] = Counter()
+    for counts in strata.values():
+        totals.update(counts)
+    ratios = (1 - test_ratio, test_ratio)
+
+    order = sorted(hypotheses, key=lambda hypothesis: hypothesis.id)
+    rng = random.Random(seed)  # noqa: S311 (a reproducible split, not a secret)
+    rng.shuffle(order)
+    order.sort(key=lambda hypothesis: -strata[hypothesis.id]["items"])  # stable: keeps ties
+
+    filled: tuple[Counter[Hashable], Counter[Hashable]] = (Counter(), Counter())
+    chosen: dict[str, int] = {}
+    for hypothesis in order:
+        counts = strata[hypothesis.id]
+
+        def cost(side: int, counts: Counter[Hashable] = counts) -> float:
+            return sum(
+                ((filled[s][key] + (counts[key] if s == side else 0) - ratios[s] * total) / total)
+                ** 2
+                for key, total in totals.items()
+                for s in (_DEV, _TEST)
+            )
+
+        dev_cost, test_cost = cost(_DEV), cost(_TEST)
+        if dev_cost == test_cost:
+            side = _TEST if rng.random() < test_ratio else _DEV
+        else:
+            side = _TEST if test_cost < dev_cost else _DEV
+        filled[side].update(counts)
+        chosen[hypothesis.id] = side
+
+    return Split(
+        dev=tuple(item for item in items if chosen[item.hypothesis_id] == _DEV),
+        test=tuple(item for item in items if chosen[item.hypothesis_id] == _TEST),
+        dev_hypotheses=tuple(sorted(h for h, side in chosen.items() if side == _DEV)),
+        test_hypotheses=tuple(sorted(h for h, side in chosen.items() if side == _TEST)),
+    )
+
+
+def _strata(hypothesis: Hypothesis, items: Sequence[JudgedItem]) -> Counter[Hashable]:
+    """The strata of one hypothesis and its own items."""
+    counts: Counter[Hashable] = Counter({"hypotheses": 1})
+    if hypothesis.sensitive:
+        counts["sensitive"] += 1
+    if not hypothesis.expected_in_corpus:
+        counts["out_of_corpus"] += 1
+    for item in items:
+        if item.gold is None:  # checked by the caller
+            continue
+        counts["items"] += 1
+        label = item.gold.stance or "off_subject"
+        counts["label", str(label), str(item.source_kind)] += 1
+    return counts
