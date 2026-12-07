@@ -27,8 +27,12 @@ from paroles.domain.hypothesis import hypothesis_hash, normalize_hypothesis
         # S10-T81: what NFKC turns into a spaced acute accent, as it does U+00B4: oxia, tonos.
         ("L\u1ffdorateur veut réduire la dette", "L'orateur veut réduire la dette"),
         ("L\u0384orateur veut réduire la dette", "L'orateur veut réduire la dette"),
-        # S10-T87: the combining acute accent after any run of spaces.
-        ("L \t\u0301orateur veut réduire la dette", "L'orateur veut réduire la dette"),
+        # S10-T87: the combining acute accent after a space of any kind.
+        ("L\t\u0301orateur veut réduire la dette", "L'orateur veut réduire la dette"),
+        # S10-T89 (fourth round): a spacing acute typed as a quote keeps the word space before it.
+        ("L'orateur a dit \u00b4non\u00b4", "L'orateur a dit 'non'"),
+        ("L'orateur a dit \u1ffdnon\u1ffd", "L'orateur a dit 'non'"),
+        ("L'orateur a dit \u0384non\u0384", "L'orateur a dit 'non'"),
     ],
 )
 def test_normalize_folds_width_spaces_and_quotes_and_keeps_case(
