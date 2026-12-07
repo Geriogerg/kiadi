@@ -164,6 +164,8 @@ EXPECTED_VALUES = {
         "correct_attribution",
     },
     enums.ReplyStatus: {"received", "verified", "published", "refused"},
+    enums.LlmPurpose: {"stance"},
+    enums.LlmOutcome: {"ok", "invalid_output", "failed"},
 }
 
 
