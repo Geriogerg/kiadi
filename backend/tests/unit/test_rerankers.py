@@ -5,6 +5,7 @@ import hashlib
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -79,3 +80,63 @@ def test_qwen3_reranker_formats_pairs_like_the_model_card_and_versions_its_instr
     )
     assert SUFFIX == "<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
     assert "\n" not in instruction
+
+
+class _Batch(dict):  # type: ignore[type-arg]  # stands in for transformers' BatchEncoding
+    def to(self, device: object) -> "_Batch":
+        return self
+
+
+class _FakeTokenizer:
+    """Just enough of a tokenizer for YesNoReranker: one token per word, left padding."""
+
+    def __init__(self, torch: Any) -> None:
+        self._torch = torch
+
+    def encode(self, text: str, *, add_special_tokens: bool) -> list[int]:
+        return [7] * len(text.split())
+
+    def __call__(self, texts: list[str], **_: Any) -> dict[str, list[list[int]]]:
+        return {"input_ids": [[5] * len(text.split()) for text in texts]}
+
+    def pad(self, encoded: dict[str, list[list[int]]], **_: Any) -> _Batch:
+        rows = encoded["input_ids"]
+        width = max(len(row) for row in rows)
+        ids = [[0] * (width - len(row)) + row for row in rows]
+        mask = [[0] * (width - len(row)) + [1] * len(row) for row in rows]
+        return _Batch(input_ids=self._torch.tensor(ids), attention_mask=self._torch.tensor(mask))
+
+    def convert_tokens_to_ids(self, token: str) -> int:
+        return {"no": 0, "yes": 1}[token]
+
+
+class _FakeLanguageModel:
+    """Records its calls; gives logits for the positions asked (all of them by default)."""
+
+    def __init__(self, torch: Any) -> None:
+        self._torch = torch
+        self.calls: list[dict[str, Any]] = []
+
+    def __call__(self, **kwargs: Any) -> Any:
+        self.calls.append(kwargs)
+        rows, width = kwargs["input_ids"].shape
+        kept = kwargs.get("logits_to_keep", 0) or width
+        logits = self._torch.zeros(rows, kept, 3)
+        logits[:, -1, 1] = 2.0  # "yes" at the last position
+        return type("Output", (), {"logits": logits})()
+
+
+# Review: Qwen3-Reranker ran out of memory on the Mac GPU (test_search_quality.py).
+def test_qwen3_reranker_computes_the_vocabulary_logits_of_the_last_position_only() -> None:
+    torch = pytest.importorskip("torch")
+    reranker = qwen3_reranker(revision=QWEN3, device="cpu", max_tokens=512)
+    model = _FakeLanguageModel(torch)
+    reranker._loaded = (_FakeTokenizer(torch), model, torch.device("cpu"))
+
+    scores = reranker.score("une requête", ["un passage court", "un passage un peu plus long"])
+
+    assert scores == pytest.approx([torch.sigmoid(torch.tensor(2.0)).item()] * 2)
+    (call,) = model.calls
+    # The vocabulary projection of every position of every pair is what filled the GPU.
+    assert call["logits_to_keep"] == 1
+    assert call["use_cache"] is False

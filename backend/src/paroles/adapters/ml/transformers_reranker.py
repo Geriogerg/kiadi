@@ -141,7 +141,9 @@ class YesNoReranker(_TransformersReranker):
         yes = tokenizer.convert_tokens_to_ids("yes")
         no = tokenizer.convert_tokens_to_ids("no")
         with torch.inference_mode():
-            last = model(**batch).logits[:, -1, :]
+            # Only the last position's scores over the vocabulary: all of them, for every
+            # position of every pair, take gigabytes (out of memory on a Mac GPU).
+            last = model(**batch, logits_to_keep=1, use_cache=False).logits[:, -1, :]
             pair = torch.stack([last[:, no], last[:, yes]], dim=1).float()
             scores: list[float] = torch.softmax(pair, dim=1)[:, 1].cpu().tolist()
         return scores
