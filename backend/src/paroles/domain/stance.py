@@ -6,6 +6,7 @@ The evidence is a span of the passage itself: what is shown is always the speake
 """
 
 import json
+import re
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -213,6 +214,21 @@ def parse_stance_output(raw: str, passage: str) -> StanceResult:
 
 
 _STRONG = (StanceLabel.SUPPORTS, StanceLabel.CONTRADICTS)
+_VERSIONED = re.compile(r"^[a-z0-9][a-z0-9.-]*\d[a-z0-9.-]*$")
+
+
+def check_pinned_model(name: str) -> str:
+    """``name`` if it names one version of an API model (``mistral-small-2603``).
+
+    An alias (``mistral-small-latest``, ``mistral-large``) may change model without notice: a
+    stored judgment would then name a model that did not make it (docs/05-roadmap.md S10).
+
+    Raises:
+        ValueError: If ``name`` is an alias.
+    """
+    if name.endswith("-latest") or not _VERSIONED.match(name):
+        raise ValueError(f"{name!r} is an alias: pin a versioned model, e.g. mistral-small-2603")
+    return name
 
 
 def shown_label(result: StanceResult, min_confidence: float | None) -> StanceLabel:

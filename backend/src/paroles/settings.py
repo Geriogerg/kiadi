@@ -3,10 +3,12 @@
 
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import Field, SecretStr
+from pydantic import AfterValidator, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from paroles.domain.stance import check_pinned_model
 
 Environment = Literal["dev", "test", "prod"]
 LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
@@ -77,6 +79,23 @@ class Settings(BaseSettings):
     )
     reranker_device: EmbeddingDevice = "cpu"
     reranker_max_tokens: int = Field(default=512, ge=16)
+    # Stance classification (S10, ADR-0017). The key is needed for live calls and for recording
+    # cassettes only; replaying cassettes needs none. The EU endpoint guarantees that inference
+    # runs in the EU (10 % dearer than api.mistral.ai, which promises no location).
+    mistral_api_key: SecretStr | None = None
+    mistral_base_url: str = "https://api.eu.mistral.ai"
+    mistral_timeout_s: float = Field(default=30.0, gt=0)
+    # Attempts on a rate limit, a server error or a network error, with exponential backoff.
+    mistral_max_attempts: int = Field(default=4, ge=1)
+    # A versioned model, never an alias: every judgment names the model that made it.
+    stance_model: Annotated[str, AfterValidator(check_pinned_model)] = "mistral-small-2603"
+    # Euros per million tokens of stance_model on the EU endpoint (docs/ops/eval-stance.md).
+    stance_price_input_eur_per_mtok: float = Field(default=0.17, gt=0)
+    stance_price_output_eur_per_mtok: float = Field(default=0.66, gt=0)
+    # Monthly ceiling of LLM spending; over it, passages stay unclassified. 0: none is classified.
+    llm_monthly_budget_eur: float = Field(default=10.0, ge=0)
+    # The NLI baseline (evaluation only, ADR-0017): mDeBERTa-v3 XNLI, pinned like the embedders.
+    nli_revision: str = Field(default="b5113eb38ab63efdd7f280f8c144ea8b13f978ce", pattern=_COMMIT)
 
 
 @lru_cache(maxsize=1)

@@ -138,3 +138,50 @@ def test_reranker_is_off_by_default_and_revisions_are_pinned_commits(
             Settings(_env_file=None, **{field: "main"})
     with pytest.raises(ValidationError, match="reranker"):
         Settings(_env_file=None, reranker="colbert")
+
+
+# S10-T13
+def test_stance_settings_have_safe_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PAROLES_DATABASE_URL", DB_URL)
+
+    settings = Settings(_env_file=None)
+
+    assert settings.mistral_api_key is None
+    assert settings.mistral_base_url == "https://api.eu.mistral.ai"  # EU inference guaranteed
+    assert settings.stance_model == "mistral-small-2603"
+    assert settings.stance_price_input_eur_per_mtok > 0
+    assert settings.stance_price_output_eur_per_mtok > 0
+    assert settings.llm_monthly_budget_eur == 10.0
+    assert settings.mistral_max_attempts >= 1
+    assert len(settings.nli_revision) == 40
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("PAROLES_STANCE_MODEL", "mistral-small-latest"),
+        ("PAROLES_STANCE_MODEL", "mistral-large"),
+        ("PAROLES_LLM_MONTHLY_BUDGET_EUR", "-1"),
+        ("PAROLES_STANCE_PRICE_INPUT_EUR_PER_MTOK", "0"),
+        ("PAROLES_NLI_REVISION", "main"),
+    ],
+)
+def test_stance_settings_refuse_an_alias_a_negative_budget_a_free_model_or_a_branch(
+    monkeypatch: pytest.MonkeyPatch, name: str, value: str
+) -> None:
+    monkeypatch.setenv("PAROLES_DATABASE_URL", DB_URL)
+    monkeypatch.setenv(name, value)
+
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)
+
+
+def test_the_mistral_key_is_hidden(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PAROLES_DATABASE_URL", DB_URL)
+    monkeypatch.setenv("PAROLES_MISTRAL_API_KEY", "not-a-real-mistral-key")
+
+    settings = Settings(_env_file=None)
+
+    assert "not-a-real-mistral-key" not in repr(settings)
+    assert "not-a-real-mistral-key" not in settings.model_dump_json()
+    assert settings.mistral_api_key is not None
