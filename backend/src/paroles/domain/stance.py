@@ -160,10 +160,13 @@ class ClassifierRefusedError(ConfigurationError):
         self.usage = usage
 
 
-# Typographic variants an LLM may not copy as they are: apostrophes, quotes, the ellipsis.
+# Typographic variants an LLM may not copy as they are: apostrophes, quotes, the ellipsis, the
+# hyphens and minus signs (not the em dash, a punctuation mark), and the invisible soft hyphen.
 _FOLDS = {
     **dict.fromkeys("\u2019\u2018\u201b\u02bc`", "'"),
     **dict.fromkeys("\u00ab\u00bb\u201c\u201d\u201e\u201f", '"'),
+    **dict.fromkeys("\u2010\u2011\u2012\u2013\u2212", "-"),
+    "\u00ad": "",
     "\u2026": "...",
 }
 
@@ -199,21 +202,40 @@ def _clean_quote(quote: str) -> str:
     return cleaned
 
 
-# Inside a token: a hyphen between two letters or digits ("non-cumul", "soixante-quatre"), and
-# the decimal or thousands separator of a number ("3,5", "1 500", spaces folded to one).
-_HYPHEN, _NUMBER_SEPARATORS = "-", ",. "
+# Inside a token: a hyphen between two letters or digits ("non-cumul", "soixante-quatre"), the
+# sign of a number ("-2 %"), its decimal separator ("3,5") and its thousands separators ("1 500",
+# "1'500", spaces folded to one; not the space of "2017 600 000" or "2023 3 millions").
+_HYPHEN, _SIGNS, _DECIMAL_SEPARATORS, _THOUSANDS_SEPARATORS = "-", "+-", ",.", " '"
+_THOUSANDS_GROUP = 3
+
+
+def _digits_around(text: str, index: int) -> tuple[int, int]:
+    """How many digits run right before and right after ``text[index]``."""
+    left = index
+    while left > 0 and text[left - 1].isdigit():
+        left -= 1
+    right = index + 1
+    while right < len(text) and text[right].isdigit():
+        right += 1
+    return index - left, right - index - 1
 
 
 def _in_token(text: str, index: int) -> bool:
     char = text[index]
     if char.isalnum():
         return True
-    if not 0 < index < len(text) - 1:
-        return False
-    before, after = text[index - 1], text[index + 1]
+    before = text[index - 1] if index > 0 else ""
+    after = text[index + 1] if index + 1 < len(text) else ""
+    if char in _SIGNS and after.isdigit() and not before.isalnum():
+        return True
     if char == _HYPHEN:
         return before.isalnum() and after.isalnum()
-    return char in _NUMBER_SEPARATORS and before.isdigit() and after.isdigit()
+    if not (before.isdigit() and after.isdigit()):
+        return False
+    if char in _DECIMAL_SEPARATORS:
+        return True
+    left, right = _digits_around(text, index)
+    return char in _THOUSANDS_SEPARATORS and left <= _THOUSANDS_GROUP == right
 
 
 # Scripts written without spaces between words: no boundary can be checked between their letters.

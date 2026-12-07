@@ -155,6 +155,15 @@ def test_evidence_absent_empty_or_only_in_the_context_is_not_located(quote: str)
         ("Le départ à soixante-quatre ans.", "quatre ans"),
         ("Le départ à soixante-quatre ans.", "-quatre ans"),
         ("Le départ à soixante-quatre ans.", "à soixante-"),
+        # S10-T85 (third round): other hyphens, an apostrophe between thousands, a dropped sign.
+        ("Je suis pour le non\u2011cumul des mandats.", "cumul des mandats"),
+        ("Je suis pour le non\u2010cumul des mandats.", "cumul des mandats"),
+        ("Je suis pour le non\u00adcumul des mandats.", "cumul des mandats"),
+        ("Une prime de 1'500 francs.", "500 francs"),
+        ("Une prime de 1\u2019500 francs.", "500 francs"),
+        ("Une baisse de -2 % du pouvoir d'achat.", "2 % du pouvoir d'achat"),
+        ("Une baisse de \u22122 % du PIB.", "2 % du PIB"),
+        ("Une baisse de \u20132 % du PIB.", "2 % du PIB"),
     ],
 )
 def test_a_quote_cut_out_of_a_longer_word_is_not_located(passage: str, quote: str) -> None:
@@ -180,6 +189,14 @@ def test_a_quote_found_first_inside_a_longer_word_is_located_on_its_own_words() 
         ("Le départ à soixante-quatre ans.", "soixante-quatre ans"),
         ("Est-ce le moment ? Nous le pensons.", "Nous le pensons"),
         ("Aujourd'hui, l'âge de départ est fixé.", "l'âge de départ"),
+        # S10-T86 (third round): a space joins digits only between groups of thousands.
+        ("Depuis 2017 600 000 emplois ont été créés.", "600 000 emplois ont été créés"),
+        ("En 2023 3 millions de Français étaient au chômage.", "3 millions de Français"),
+        ("En 2024 1 500 personnes sont parties.", "1 500 personnes"),
+        ("Un budget de 1 000 000 euros.", "1 000 000 euros"),
+        ("Une baisse de -2 % du PIB.", "-2 % du PIB"),
+        ("Le virus COVID-19 a tout changé.", "COVID-19 a tout changé"),
+        ("Le plan\u2014s'il passe\u2014changera tout.", "Le plan"),  # the em dash parts words
     ],
 )
 def test_whole_numbers_and_whole_hyphenated_words_are_located(passage: str, quote: str) -> None:
@@ -187,6 +204,16 @@ def test_whole_numbers_and_whole_hyphenated_words_are_located(passage: str, quot
 
     assert span is not None
     assert _fold(passage[span.start : span.end]) == _fold(quote)
+
+
+# S10-T85: a hyphen variant matches the plain hyphen, and the span keeps the passage's own one.
+def test_a_hyphen_variant_is_located_in_the_passage_s_own_characters() -> None:
+    passage = "Je suis pour le non\u2011cumul des mandats."
+
+    span = locate_evidence(passage, "le non-cumul des mandats")
+
+    assert span is not None
+    assert passage[span.start : span.end] == "le non\u2011cumul des mandats"
 
 
 # S10-T80 (verification of the fixes): scripts written without spaces have no word boundary to
