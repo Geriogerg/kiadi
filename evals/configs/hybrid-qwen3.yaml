@@ -1,4 +1,5 @@
-# Baseline (4): hybrid RRF (k = 60) on 100 + 100 candidates. Change the embedder to the best dense one.
+# Baseline (4): hybrid RRF (k = 60) on 100 + 100 candidates, Qwen3. If BGE-M3 wins at (2)/(3),
+# copy this file and (5)/(6) with embedder: bge-m3; never edit them in place (docs/ops/eval-retrieval.md).
 retriever: hybrid
 embedder: qwen3-embedding-0.6b
 candidates: 100

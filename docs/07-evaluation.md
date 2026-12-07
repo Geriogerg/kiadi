@@ -140,7 +140,7 @@ Conventions (ADR-0016, harnais `paroles eval retrieval`, procédure `docs/ops/ev
 
 ## 7.4 Suivi des résultats dans le temps
 
-- `paroles eval <task> --config evals/configs/<name>.yaml --split dev|test` → `evals/results/<YYYY-MM-DD>_<git-sha>_<config>.json` (métriques, IC, versions exactes des modèles et prompts, hash du jeu, coût). Pour la recherche (S09) : `paroles eval retrieval --config … --dataset evals/datasets/v1 [--split dev|test]` ; la révision finit en `-dirty` si des fichiers suivis n'étaient pas commités.
+- `paroles eval <task> --config evals/configs/<name>.yaml --split dev|test` → `evals/results/<YYYY-MM-DD>_<git-sha>_<config>.json` (métriques, IC, versions exactes des modèles et prompts, hash du jeu, coût). Pour la recherche (S09) : `paroles eval retrieval --config … --dataset evals/datasets/v1 [--split dev|test]` écrit `evals/results/<date>_<révision>_<jeu>-<split>_<config>.json` (un run de test ne remplace jamais celui de dev) ; la révision finit en `-dirty` si des fichiers suivis hors `evals/results/` n'étaient pas commités.
 - `LEADERBOARD.md` régénéré automatiquement (tableau par tâche, meilleure configuration en gras, lien vers le JSON).
 - **CI** : `eval smoke` à chaque `push` et chaque _pull request_ (30 items, cassettes, déterministe) ; échec si la régression dépasse les seuils de `evals/thresholds.yaml`.
 - **Hebdomadaire** (workflow manuel ou cron) : eval complète sur dev avec les vraies API, pour détecter la **dérive du fournisseur** (même version annoncée, comportement différent).

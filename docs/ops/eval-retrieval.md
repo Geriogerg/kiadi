@@ -8,7 +8,7 @@ Procédure pour comparer les six systèmes de `docs/07-evaluation.md` §7.3 sur 
 - Le *pool* couvre tous les systèmes mesurés (`docs/ops/annotation.md` §2) ; sinon judged@10 baisse et les systèmes absents du *pool* sont sous-estimés.
 - L'extra `ml` est installé (`uv sync --all-groups --extra ml`) et les modèles sont téléchargés (épinglés dans `paroles.settings`).
 - La base de développement contient le jeu de départ complet, avec l'index d'un seul modèle (ADR-0013).
-- Les fichiers suivis par git sont commités : sinon la révision du résultat finit en `-dirty`.
+- Les fichiers suivis par git sont commités : sinon la révision du résultat finit en `-dirty`. `evals/results/` ne compte pas : chaque run y réécrit `LEADERBOARD.md`.
 
 ## 1. Les configurations
 
@@ -19,13 +19,13 @@ Une par fichier dans `evals/configs/`, nommée d'après le fichier :
 | `lexical.yaml` | (1) plein texte seul |
 | `dense-qwen3.yaml` | (2) vecteurs Qwen3-Embedding-0.6B |
 | `dense-bge-m3.yaml` | (3) vecteurs BGE-M3 |
-| `hybrid-qwen3.yaml` | (4) hybride RRF avec le meilleur des deux embedders |
+| `hybrid-qwen3.yaml` | (4) hybride RRF avec Qwen3 |
 | `hybrid-qwen3-bge-reranker.yaml` | (5) (4) + bge-reranker-v2-m3 sur le top 50 |
 | `hybrid-qwen3-qwen3-reranker.yaml` | (6) (4) + Qwen3-Reranker-0.6B sur le top 50 |
 
 Clés : `retriever` (`lexical`, `dense`, `hybrid`), `embedder`, `reranker`, `ks` (rangs mesurés, par défaut 5, 10, 20, 50), `candidates` (100), `rerank_depth` (50), `min_relevance` (1 : un passage périphérique compte), `resamples` (1 000) et `seed` (42) du bootstrap. Une clé inconnue est refusée.
 
-Si BGE-M3 l'emporte en (2)/(3), copiez (4), (5) et (6) avec `embedder: bge-m3` (par exemple `hybrid-bge-m3.yaml`).
+Si BGE-M3 l'emporte en (2)/(3), **copiez** (4), (5) et (6) avec `embedder: bge-m3` (par exemple `hybrid-bge-m3.yaml`, `hybrid-bge-m3-bge-reranker.yaml`), sans modifier les fichiers Qwen3 : le verdict du reranker compare chaque configuration à celle du même embedder sans reranker. Le *pool* doit alors contenir aussi les rerankers avec BGE-M3 (`docs/ops/annotation.md` §2).
 
 ## 2. L'ordre des runs
 
@@ -51,8 +51,8 @@ uv run paroles index embed --model qwen3-embedding-0.6b --replace
 
 ## 3. Les résultats
 
-- Chaque run écrit `evals/results/<AAAA-MM-JJ>_<révision>_<config>.json` : configuration, modèles et versions de prompt exacts, empreinte SHA-256 du split, métriques avec leur intervalle à 95 %, et pour chaque hypothèse son classement, ses métriques et sa latence (pour l'analyse d'erreurs).
-- `evals/results/LEADERBOARD.md` est régénéré à chaque run (ou par `uv run paroles eval leaderboard --results ../evals/results`) : la dernière mesure de chaque configuration, la meilleure valeur de chaque colonne en gras, et le verdict du reranker (+0,02 de nDCG@10 par rapport à la même configuration sans reranker, et p95 sous 3 s).
+- Chaque run écrit `evals/results/<AAAA-MM-JJ>_<révision>_<jeu>-<split>_<config>.json` (un run de test ne remplace jamais celui de dev ; relancer la même configuration sur le même split, le même jour et à la même révision remplace le fichier) : configuration, modèles et versions de prompt exacts, empreinte SHA-256 du split, métriques avec leur intervalle à 95 %, et pour chaque hypothèse son classement, ses métriques et sa latence (pour l'analyse d'erreurs).
+- `evals/results/LEADERBOARD.md` est régénéré à chaque run (ou par `uv run paroles eval leaderboard --results ../evals/results`) : la dernière mesure de chaque configuration, un tableau par jeu, split et seuil de pertinence, la meilleure valeur de chaque colonne en gras, et le verdict du reranker (+0,02 de nDCG@10 par rapport à la même configuration sans reranker, et p95 sous 3 s).
 - Commitez les résultats et le classement avec le code qui les a produits.
 
 ## 4. Après les mesures

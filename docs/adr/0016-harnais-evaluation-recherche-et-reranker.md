@@ -46,7 +46,7 @@ Pour le reranker :
 - **Reranker** : option 2, sur les 50 premiers passages de l'hybride, désactivé par défaut (`PAROLES_RERANKER=none`) jusqu'à la décision chiffrée d'ADR-0004. Deux adaptateurs locaux, à révision épinglée, sans nouvelle dépendance (extra `ml`) :
   - bge-reranker-v2-m3 : classifieur de paires, score = sigmoïde du logit ;
   - Qwen3-Reranker-0.6B : modèle de langue, score = probabilité de « yes », gabarit de la fiche du modèle et instruction versionnée (`prompts/qwen3_reranker_instruction_v1.md`).
-- **Résultats** : `evals/results/<date>_<révision>_<config>.json` (configuration, modèles et versions de prompt exacts, empreinte du split, métriques par hypothèse et classements), révision marquée `-dirty` si des fichiers suivis ont changé ; `LEADERBOARD.md` régénéré à chaque run, avec le verdict du reranker calculé par le code.
+- **Résultats** : `evals/results/<date>_<révision>_<jeu>-<split>_<config>.json` (configuration, modèles et versions de prompt exacts, empreinte du split, métriques par hypothèse et classements), révision marquée `-dirty` si des fichiers suivis ont changé hors de `evals/results/` (chaque run y réécrit `LEADERBOARD.md`) ; `LEADERBOARD.md` régénéré à chaque run, avec le verdict du reranker calculé par le code et un tableau à part pour un autre seuil de pertinence.
 
 ## Conséquences
 - Positives :
