@@ -1,0 +1,55 @@
+<!--
+  Labeling config of the evaluation set (roadmap S08, docs/07-evaluation.md §7.1, ADR-0014).
+  Label Studio 1.23.2. A choice stores its alias: the aliases are the values of the schema
+  (backend/src/paroles/domain/eval_set.py), checked by tests/unit/test_label_studio.py.
+  Stance and flags are shown, required and submitted only when the relevance is 1 or 2.
+  Guide: evals/annotation/GUIDE.md.
+-->
+<View>
+  <Text name="earlier" value="$earlier"/>
+
+  <Header value="Hypothèse" size="3"/>
+  <Text name="hypothesis" value="$hypothesis"/>
+
+  <Header value="Contexte avant" size="5"/>
+  <Text name="context_before" value="$context_before"/>
+
+  <Header value="Passage à juger" size="3"/>
+  <Text name="passage" value="$passage"/>
+
+  <Header value="Contexte après" size="5"/>
+  <Text name="context_after" value="$context_after"/>
+
+  <Choices name="relevance" toName="passage" choice="single-radio" required="true"
+           requiredMessage="Indiquez la pertinence du passage (0, 1 ou 2).">
+    <Header value="Pertinence du passage pour l'hypothèse" size="4"/>
+    <Choice alias="2" value="2 : traite directement le sujet de l'hypothèse"/>
+    <Choice alias="1" value="1 : en rapport, mais périphérique"/>
+    <Choice alias="0" value="0 : hors sujet"/>
+  </Choices>
+
+  <Choices name="stance" toName="passage" choice="single-radio" required="true"
+           requiredMessage="Indiquez la position du passage."
+           visibleWhen="choice-selected" whenTagName="relevance" whenChoiceValue="1,2">
+    <Header value="Position de la personne par rapport à l'hypothèse" size="4"/>
+    <Choice alias="supports" value="Va dans le sens de l'hypothèse"/>
+    <Choice alias="contradicts" value="Va contre l'hypothèse"/>
+    <Choice alias="nuanced" value="Nuancé : les deux, conditions, réserves, ou doute"/>
+    <Choice alias="off_topic" value="Ne se prononce pas (hypothèse trop vague : ajoutez une note)"/>
+  </Choices>
+
+  <Choices name="flags" toName="passage" choice="multiple"
+           visibleWhen="choice-selected" whenTagName="relevance" whenChoiceValue="1,2">
+    <Header value="Signaux (facultatif, plusieurs possibles)" size="4"/>
+    <Choice alias="reported_speech" value="Discours rapporté : cite ou résume un adversaire"/>
+    <Choice alias="irony_suspected" value="Ironie possible"/>
+    <Choice alias="conditional" value="Condition : « si… alors »"/>
+    <Choice alias="question" value="Question rhétorique"/>
+    <Choice alias="negation_scope" value="Négation qui inverse le sens"/>
+    <Choice alias="needs_context" value="Inclassable sans le contexte"/>
+  </Choices>
+
+  <Header value="Note (facultatif)" size="5"/>
+  <TextArea name="note" toName="passage" rows="2" maxSubmissions="1" editable="true"
+            placeholder="Cas difficile, à reporter dans la jurisprudence du guide"/>
+</View>
