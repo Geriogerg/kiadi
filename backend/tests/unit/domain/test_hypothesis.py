@@ -2,7 +2,7 @@
 """The user's hypothesis, normalized and hashed (roadmap S10): the key of the stance cache."""
 
 import pytest
-from hypothesis import given
+from hypothesis import example, given
 from hypothesis import strategies as st
 
 from paroles.domain.hypothesis import hypothesis_hash, normalize_hypothesis
@@ -27,6 +27,8 @@ from paroles.domain.hypothesis import hypothesis_hash, normalize_hypothesis
         # S10-T81: what NFKC turns into a spaced acute accent, as it does U+00B4: oxia, tonos.
         ("L\u1ffdorateur veut réduire la dette", "L'orateur veut réduire la dette"),
         ("L\u0384orateur veut réduire la dette", "L'orateur veut réduire la dette"),
+        # S10-T87: the combining acute accent after any run of spaces.
+        ("L \t\u0301orateur veut réduire la dette", "L'orateur veut réduire la dette"),
     ],
 )
 def test_normalize_folds_width_spaces_and_quotes_and_keeps_case(
@@ -36,6 +38,10 @@ def test_normalize_folds_width_spaces_and_quotes_and_keeps_case(
 
 
 @given(st.text(max_size=200))
+# S10-T87 (third round): a combining acute accent after a space that is not U+0020.
+@example("L\t\u0301orateur veut réduire la dette")
+@example("L \t\u0301orateur veut réduire la dette")
+@example("L\u2028\u0301orateur veut réduire la dette")
 def test_normalizing_twice_changes_nothing(text: str) -> None:
     once = normalize_hypothesis(text)
 
