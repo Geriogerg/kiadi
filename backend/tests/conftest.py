@@ -126,6 +126,9 @@ class ScriptedStanceClassifier:
         self.usage = usage
         self.calls: list[tuple[str, StanceInput]] = []
 
+    async def aclose(self) -> None:
+        """Nothing to release."""
+
     async def classify(self, hypothesis: str, passage: StanceInput) -> StanceOutcome:
         self.calls.append((hypothesis, passage))
         entry = self.script.get(passage.text, (StanceLabel.OFF_TOPIC, None, 0.5))

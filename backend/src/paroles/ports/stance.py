@@ -36,3 +36,7 @@ class StanceClassifier(Protocol):
                 model): the caller stops instead of failing passage after passage.
         """
         ...
+
+    async def aclose(self) -> None:
+        """Release what the classifier holds (connections); nothing for most."""
+        ...

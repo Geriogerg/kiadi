@@ -36,3 +36,6 @@ class MajorityStanceClassifier:
         evidence = None if self._label is StanceLabel.OFF_TOPIC else Span(0, len(passage.text))
         result = StanceResult(label=self._label, flags=(), confidence=None, evidence=evidence)
         return StanceOutcome(result=result, error=None, usage=LlmUsage())
+
+    async def aclose(self) -> None:
+        """Nothing to release."""

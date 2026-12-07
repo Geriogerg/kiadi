@@ -105,6 +105,9 @@ class NliStanceClassifier:
         result = StanceResult(label=label, flags=(), confidence=confidence, evidence=evidence)
         return StanceOutcome(result=result, error=None, usage=LlmUsage(latency_s=latency))
 
+    async def aclose(self) -> None:
+        """Nothing to release."""
+
     def _model_probabilities(self, premise: str, hypothesis: str) -> tuple[float, float, float]:
         import torch  # noqa: PLC0415 (optional dependency, loaded on first use)
 
