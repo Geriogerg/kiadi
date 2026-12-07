@@ -161,7 +161,8 @@ class ClassifierRefusedError(ConfigurationError):
 
 
 # Typographic variants an LLM may not copy as they are: apostrophes, quotes, the ellipsis, the
-# hyphens and minus signs (not the em dash, a punctuation mark), and the invisible soft hyphen.
+# hyphens, minus signs and the en dash (not the em dash), and the invisible soft hyphen. The word
+# boundaries are still checked on the en dash itself (:func:`_boundary_view`).
 _FOLDS = {
     **dict.fromkeys("\u2019\u2018\u201b\u02bc`", "'"),
     **dict.fromkeys("\u00ab\u00bb\u201c\u201d\u201e\u201f", '"'),
@@ -203,10 +204,32 @@ def _clean_quote(quote: str) -> str:
 
 
 # Inside a token: a hyphen between two letters or digits ("non-cumul", "soixante-quatre"), the
-# sign of a number ("-2 %"), its decimal separator ("3,5") and its thousands separators ("1 500",
-# "1'500", spaces folded to one; not the space of "2017 600 000" or "2023 3 millions").
-_HYPHEN, _SIGNS, _DECIMAL_SEPARATORS, _THOUSANDS_SEPARATORS = "-", "+-", ",.", " '"
+# sign of a number, glued to it or not ("-2 %", "- 0,8 %", spaces folded to one), its decimal
+# separator ("3,5"), its thousands separators ("1 500", "1'500"; not the space of "2017 600 000"
+# or "2023 3 millions") and an en dash between two numbers ("2017\u20132022"). An en dash between
+# two words is punctuation, as the em dash. The Assemblée writes a minus "\u2013\u00a00,1\u00a0%"
+# and opens an incise "dette \u2013\u00a051\u00a0milliards": both read as a sign, so a quote
+# starting right after such an incise is refused (41 of 81,733 clauses of the 17th legislature
+# seed, 2 of them true minus signs) rather than a minus ever being dropped.
+_HYPHEN, _EN_DASH, _SIGNS = "-", "\u2013", "+-\u2013"
+_DECIMAL_SEPARATORS, _THOUSANDS_SEPARATORS = ",.", " '"
 _THOUSANDS_GROUP = 3
+
+
+def _boundary_view(passage: str, folded: str, origin: list[int]) -> str:
+    """``folded`` with the passage's en dashes back: the fold makes them hyphens."""
+    return "".join(
+        _EN_DASH if char == _HYPHEN and passage[index] == _EN_DASH else char
+        for char, index in zip(folded, origin, strict=True)
+    )
+
+
+def _signs_a_number(text: str, index: int) -> bool:
+    """Whether ``text[index]`` is the sign of the number after it, glued to it or one space away."""
+    if text[index] not in _SIGNS or (index > 0 and text[index - 1].isalnum()):
+        return False
+    after = text[index + 1 : index + 3]
+    return after[:1].isdigit() or (after[:1] == " " and after[1:].isdigit())
 
 
 def _digits_around(text: str, index: int) -> tuple[int, int]:
@@ -222,17 +245,17 @@ def _digits_around(text: str, index: int) -> tuple[int, int]:
 
 def _in_token(text: str, index: int) -> bool:
     char = text[index]
-    if char.isalnum():
+    if char.isalnum() or _signs_a_number(text, index):
+        return True
+    if char == " " and index > 0 and _signs_a_number(text, index - 1):
         return True
     before = text[index - 1] if index > 0 else ""
     after = text[index + 1] if index + 1 < len(text) else ""
-    if char in _SIGNS and after.isdigit() and not before.isalnum():
-        return True
     if char == _HYPHEN:
         return before.isalnum() and after.isalnum()
     if not (before.isdigit() and after.isdigit()):
         return False
-    if char in _DECIMAL_SEPARATORS:
+    if char in _DECIMAL_SEPARATORS or char == _EN_DASH:
         return True
     left, right = _digits_around(text, index)
     return char in _THOUSANDS_SEPARATORS and left <= _THOUSANDS_GROUP == right
@@ -271,15 +294,16 @@ def locate_evidence(passage: str, quote: str) -> Span | None:
     The match tolerates the typographic variants of :func:`_fold`, but the span is given in the
     passage's own characters: what is shown is always the original text, never the quote. It
     holds whole words only: a quote cut out of a longer word ("acceptable" in "inacceptable",
-    "cumul" in "non-cumul") or a number ("500" in "1 500") is not the speaker's words, and a
-    quote without a letter or a digit quotes nothing.
+    "cumul" in "non-cumul") or a number ("500" in "1 500", "2 %" in "- 2 %") is not the speaker's
+    words, and a quote without a letter or a digit quotes nothing.
     """
     wanted = _clean_quote(quote)
     if not any(char.isalnum() for char in wanted):
         return None
     folded, origin = _fold(passage)
+    view = _boundary_view(passage, folded, origin)
     at = folded.find(wanted)
-    while at >= 0 and (_cuts_a_word(folded, at) or _cuts_a_word(folded, at + len(wanted))):
+    while at >= 0 and (_cuts_a_word(view, at) or _cuts_a_word(view, at + len(wanted))):
         at = folded.find(wanted, at + 1)
     if at < 0:
         return None

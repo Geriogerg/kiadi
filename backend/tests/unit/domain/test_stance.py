@@ -164,6 +164,13 @@ def test_evidence_absent_empty_or_only_in_the_context_is_not_located(quote: str)
         ("Une baisse de -2 % du pouvoir d'achat.", "2 % du pouvoir d'achat"),
         ("Une baisse de \u22122 % du PIB.", "2 % du PIB"),
         ("Une baisse de \u20132 % du PIB.", "2 % du PIB"),
+        ("De 2017\u20132022, le chômage a baissé.", "2022, le chômage a baissé"),
+        # S10-T88 (fourth round): the Assemblée puts a no-break space between a sign and its number.
+        ("Le solde est porté à -\u00a00,8\u00a0% cette année.", "0,8 % cette année"),
+        ("La hausse s\u2019établira à +\u00a017\u00a0% en moyenne.", "17 % en moyenne"),
+        ("La dette sera de \u2212\u00a02\u00a0% du PIB.", "2 % du PIB"),
+        ("Le solde est porté à \u2013\u00a085,1\u00a0milliards d\u2019euros.", "85,1 milliards"),
+        ("Le solde est porté à -\u00a00,8\u00a0% cette année.", "porté à -"),
     ],
 )
 def test_a_quote_cut_out_of_a_longer_word_is_not_located(passage: str, quote: str) -> None:
@@ -197,6 +204,13 @@ def test_a_quote_found_first_inside_a_longer_word_is_located_on_its_own_words() 
         ("Une baisse de -2 % du PIB.", "-2 % du PIB"),
         ("Le virus COVID-19 a tout changé.", "COVID-19 a tout changé"),
         ("Le plan\u2014s'il passe\u2014changera tout.", "Le plan"),  # the em dash parts words
+        # S10-T88 (fourth round): a sign spaced from its number; an en dash parts words, not digits.
+        ("Le solde est porté à -\u00a00,8\u00a0% cette année.", "- 0,8 % cette année"),
+        ("Le solde est porté à -\u00a00,8\u00a0% cette année.", "Le solde est porté à"),
+        ("La dette \u2013\u00a051\u00a0milliards\u00a0\u2013 pèse.", "La dette"),
+        ("Le plan\u2013s'il passe\u2013changera tout.", "Le plan"),
+        ("Le plan\u2013s'il passe\u2013changera tout.", "s'il passe"),
+        ("De 2017\u20132022, le chômage a baissé.", "De 2017\u20132022"),
     ],
 )
 def test_whole_numbers_and_whole_hyphenated_words_are_located(passage: str, quote: str) -> None:
