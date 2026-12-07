@@ -130,7 +130,8 @@ def test_the_test_split_needs_its_lock(tmp_path: Path) -> None:
 
 # S10-T63
 def test_cassettes_replay_the_smoke_cases_only(tmp_path: Path) -> None:
-    dataset = tmp_path / "v1"
+    # As T61: a run would write to datasets/../results, the folder checked below.
+    dataset = tmp_path / "datasets" / "v1"
     write_dev_split(dataset)
     config = write_config(tmp_path / "configs", "small", SMALL)
     cassette = str(tmp_path / "small.jsonl")
