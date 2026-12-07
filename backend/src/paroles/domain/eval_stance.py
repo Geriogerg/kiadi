@@ -6,14 +6,26 @@ the options of that classifier only. A run classifies the relevant passages of a
 synthetic smoke cases) and measures the labels against the gold ones.
 """
 
+from collections.abc import Iterable
 from enum import StrEnum
 from typing import Annotated, Literal, Self
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
 from paroles.domain.enums import StanceLabel
 from paroles.domain.eval_retrieval import ConfigName
-from paroles.domain.stance import NLI_MARGIN, NLI_OFF_TOPIC_AT, check_pinned_model
+from paroles.domain.eval_set import EvalSetError, Flag, Hypothesis, HypothesisId, JudgedItem, Text
+from paroles.domain.stance import NLI_MARGIN, NLI_OFF_TOPIC_AT, StanceInput, check_pinned_model
+
+CaseId = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9-]{0,39}$")]
 
 Probability = Annotated[float, Field(ge=0, le=1)]
 
@@ -81,3 +93,69 @@ class StanceConfig(_Record):
         if self.classifier is Classifier.MISTRAL and (self.model is None or self.prices is None):
             raise ValueError("a mistral config needs a dated model and its prices")
         return self
+
+
+class StanceCase(_Record):
+    """A passage, the hypothesis it is judged against, and its gold label and flags.
+
+    The lines of the smoke set (``tests/fixtures/stance/smoke.jsonl``) have this form; the items
+    of a split become cases through :func:`cases_from_split`.
+    """
+
+    case_id: CaseId
+    hypothesis_id: HypothesisId
+    hypothesis: Text
+    passage: Text
+    context_before: tuple[str, ...] = ()
+    context_after: tuple[str, ...] = ()
+    gold: StanceLabel
+    gold_flags: tuple[Flag, ...] = ()
+
+    @field_validator("gold_flags")
+    @classmethod
+    def _sorted_flags(cls, flags: tuple[Flag, ...]) -> tuple[Flag, ...]:
+        return tuple(sorted(set(flags)))
+
+    @property
+    def input(self) -> StanceInput:
+        """What the classifier reads."""
+        return StanceInput(
+            text=self.passage, context_before=self.context_before, context_after=self.context_after
+        )
+
+
+def cases_from_split(
+    items: Iterable[JudgedItem], hypotheses: Iterable[Hypothesis]
+) -> list[StanceCase]:
+    """One case per item, in order. An off-subject item (relevance 0) is gold ``off_topic``:
+    the classifier sees every retrieved passage, relevant or not.
+
+    Raises:
+        EvalSetError: Naming the items without a gold label and the unknown hypotheses.
+    """
+    texts = {hypothesis.id: hypothesis.text for hypothesis in hypotheses}
+    cases: list[StanceCase] = []
+    problems: list[str] = []
+    for item in items:
+        if item.gold is None:
+            problems.append(f"{item.item_id}: no gold label")
+            continue
+        if item.hypothesis_id not in texts:
+            problems.append(f"{item.item_id}: unknown hypothesis {item.hypothesis_id}")
+            continue
+        stance = item.gold.stance
+        cases.append(
+            StanceCase(
+                case_id=item.item_id,
+                hypothesis_id=item.hypothesis_id,
+                hypothesis=texts[item.hypothesis_id],
+                passage=item.text,
+                context_before=item.context_before,
+                context_after=item.context_after,
+                gold=StanceLabel.OFF_TOPIC if stance is None else StanceLabel(stance),
+                gold_flags=item.gold.flags,
+            )
+        )
+    if problems:
+        raise EvalSetError("; ".join(problems))
+    return cases

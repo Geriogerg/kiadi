@@ -1,14 +1,19 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """The stance evaluation: configs, cases, metrics, leaderboard (roadmap S10, ADR-0017)."""
 
+from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 import pytest
 from pydantic import ValidationError
 
-from paroles.domain.enums import StanceLabel
-from paroles.domain.eval_stance import Classifier, StanceConfig
-from paroles.domain.stance import NLI_MARGIN, NLI_OFF_TOPIC_AT
+from paroles.domain.enums import SourceKind, StanceLabel
+from paroles.domain.eval_set import EvalSetError, Flag, Hypothesis, JudgedItem, Label, Relevance
+from paroles.domain.eval_stance import Classifier, StanceCase, StanceConfig, cases_from_split
+from paroles.domain.stance import NLI_MARGIN, NLI_OFF_TOPIC_AT, StanceInput
+
+SMOKE = Path(__file__).parents[2] / "fixtures/stance/smoke.jsonl"
 
 PRICES = {"input_eur_per_mtok": 0.17, "output_eur_per_mtok": 0.66}
 SMALL = {"classifier": "mistral", "model": "mistral-small-2603", "prices": PRICES}
@@ -57,3 +62,68 @@ def test_a_config_refuses_an_alias_a_missing_price_or_another_classifier_option(
 ) -> None:
     with pytest.raises(ValidationError):
         StanceConfig(name="bad", **bad)
+
+
+HYPOTHESIS = Hypothesis(
+    id="v1-001",
+    person_qid="Q1",
+    text="L'orateur veut replanter la forêt.",
+    sensitive=False,
+    expected_in_corpus=True,
+    phrasing="affirmative",
+)
+
+
+def item(number: int, gold: Label | None, hypothesis: str = "v1-001") -> JudgedItem:
+    return JudgedItem(
+        item_id=f"i-{number:012x}",
+        hypothesis_id=hypothesis,
+        person_qid="Q1",
+        passage_id=UUID(int=number),
+        statement_id=UUID(int=1000 + number),
+        segmenter_version="s@1",
+        text=f"Passage synthétique {number}.",
+        context_before=("Le président : La parole est à l'orateur.",),
+        source_url="https://exemple.example/1",
+        source_kind=SourceKind.PARLIAMENT_RECORD,
+        gold=gold,
+    )
+
+
+# S10-T34
+def test_cases_are_the_gold_items_of_a_split_and_an_off_subject_item_is_off_topic() -> None:
+    items = [
+        item(1, Label(relevance=Relevance.DIRECT, stance="supports", flags=("conditional",))),
+        item(2, Label(relevance=Relevance.OFF_SUBJECT)),
+        item(3, Label(relevance=Relevance.PERIPHERAL, stance="off_topic")),
+    ]
+
+    cases = cases_from_split(items, [HYPOTHESIS])
+
+    assert [(c.case_id, c.gold, c.gold_flags) for c in cases] == [
+        ("i-000000000001", StanceLabel.SUPPORTS, (Flag.CONDITIONAL,)),
+        ("i-000000000002", StanceLabel.OFF_TOPIC, ()),
+        ("i-000000000003", StanceLabel.OFF_TOPIC, ()),
+    ]
+    assert cases[0].hypothesis == HYPOTHESIS.text
+    assert cases[0].hypothesis_id == "v1-001"
+    assert cases[0].input == StanceInput(
+        text="Passage synthétique 1.",
+        context_before=("Le président : La parole est à l'orateur.",),
+    )
+
+
+def test_cases_refuse_an_item_without_gold_or_of_an_unknown_hypothesis() -> None:
+    with pytest.raises(EvalSetError, match="i-000000000001"):
+        cases_from_split([item(1, None)], [HYPOTHESIS])
+    with pytest.raises(EvalSetError, match="v1-404"):
+        cases_from_split([item(2, Label(relevance=Relevance.OFF_SUBJECT), "v1-404")], [HYPOTHESIS])
+
+
+def test_the_smoke_set_holds_valid_cases() -> None:
+    lines = SMOKE.read_text(encoding="utf-8").splitlines()
+
+    cases = [StanceCase.model_validate_json(line) for line in lines]
+
+    assert len({case.case_id for case in cases}) == 30
+    assert {case.gold for case in cases} == set(StanceLabel)
