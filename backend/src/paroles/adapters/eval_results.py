@@ -2,7 +2,8 @@
 """Files of the retrieval evaluation (roadmap S09, docs/07-evaluation.md §7.4).
 
 - ``evals/configs/<name>.yaml``: one system to evaluate; its name is the file's.
-- ``evals/results/<YYYY-MM-DD>_<revision>_<config>.json``: one run.
+- ``evals/results/<YYYY-MM-DD>_<revision>_<dataset>-<split>_<config>.json``: one run; a run
+  of another split or dataset never replaces it.
 - ``evals/results/LEADERBOARD.md``: regenerated from every result.
 """
 
@@ -49,7 +50,9 @@ def read_retrieval_config(path: Path) -> RetrievalConfig:
 
 
 def result_file_name(result: RetrievalResult) -> str:
-    return f"{result.run_at.date().isoformat()}_{result.git_revision}_{result.config.name}.json"
+    day = result.run_at.date().isoformat()
+    measured = f"{result.dataset}-{result.split}"
+    return f"{day}_{result.git_revision}_{measured}_{result.config.name}.json"
 
 
 def _write_text(path: Path, content: str) -> None:
@@ -60,7 +63,7 @@ def _write_text(path: Path, content: str) -> None:
 
 
 def write_result(folder: Path, result: RetrievalResult) -> Path:
-    """Write one run to ``folder``; a run of the same config, day and revision is replaced."""
+    """Write one run to ``folder``; a rerun (same config, split, day, revision) replaces it."""
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / result_file_name(result)
     payload = result.model_dump(mode="json")
@@ -99,11 +102,12 @@ def write_leaderboard(folder: Path) -> Path:
     return path
 
 
-def git_revision(repository: Path) -> str:
+def git_revision(repository: Path, *, ignore: Path | None = None) -> str:
     """The short commit of ``repository``, ``-dirty`` if tracked files changed since.
 
-    ``unknown`` outside a repository or without git: a result still records that it cannot
-    be traced to a commit.
+    Changes under ``ignore`` do not count: the results folder, whose leaderboard every run
+    rewrites, would otherwise mark every run after the first as dirty. ``unknown`` outside a
+    repository or without git: a result still records that it cannot be traced to a commit.
     """
 
     def git(*args: str) -> str:
@@ -117,7 +121,13 @@ def git_revision(repository: Path) -> str:
 
     try:
         revision = git("rev-parse", "--short=7", "HEAD")
-        changed = git("status", "--porcelain", "--untracked-files=no")
+        paths = [":(top)"]
+        if ignore is not None:
+            top = Path(git("rev-parse", "--show-toplevel")).resolve()
+            inside = ignore.resolve()
+            if inside.is_relative_to(top) and inside != top:
+                paths.append(f":(top,exclude){inside.relative_to(top).as_posix()}")
+        changed = git("status", "--porcelain", "--untracked-files=no", "--", *paths)
     except (OSError, subprocess.CalledProcessError):
         return "unknown"
     return f"{revision}-dirty" if changed else revision

@@ -81,6 +81,7 @@ class EvaluateRetrieval:
             ConfigurationError: If the vector index holds another model than the embedder's.
         """
         persons = await persons_by_qid(self._uow_factory, (h.person_qid for h in hypotheses))
+        await self._check_index()
         if hypotheses:  # warm-up, not timed
             first = hypotheses[0]
             await self._rank(persons[first.person_qid].id, first.text)
@@ -92,6 +93,21 @@ class EvaluateRetrieval:
             latencies[hypothesis.id] = self._clock() - start
             rankings[hypothesis.id] = ranking
         return RetrievalRun(rankings=rankings, latencies=latencies, systems=self.systems)
+
+    async def _check_index(self) -> None:
+        """Refuse a config whose embedder is not the model of the index, with the way out."""
+        if self._embedder is None:
+            return
+        async with self._uow_factory() as uow:
+            current = await uow.vector_index.model()
+        model_id = self._embedder.model_id
+        if current != model_id:
+            held = "no vector" if current is None else f"vectors of {current}"
+            raise ConfigurationError(
+                f"{self._config.name} embeds queries with {model_id}, but the vector index "
+                f"holds {held}: rebuild it with `paroles index embed --model "
+                f"{self._config.embedder} --replace` (docs/ops/eval-retrieval.md §2)"
+            )
 
     async def _rank(self, person_id: PersonId, query: str) -> tuple[PassageId, ...]:
         depth = self._config.depth

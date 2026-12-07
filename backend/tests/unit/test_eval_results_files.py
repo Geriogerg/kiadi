@@ -29,12 +29,18 @@ from paroles.domain.eval_set import EvalSetError
 CONFIGS = Path(__file__).resolve().parents[3] / "evals" / "configs"
 
 
-def a_result(name: str = "hybrid-qwen3", revision: str = "abc1234") -> RetrievalResult:
+def a_result(
+    name: str = "hybrid-qwen3",
+    revision: str = "abc1234",
+    *,
+    split: str = "dev",
+    dataset: str = "v1",
+) -> RetrievalResult:
     interval = Interval(value=0.5, low=0.4, high=0.6)
     return RetrievalResult(
         config=RetrievalConfig(name=name, retriever="hybrid", embedder="qwen3-embedding-0.6b"),
-        dataset="v1",
-        split="dev",
+        dataset=dataset,
+        split=split,  # type: ignore[arg-type]  # a literal checked by pydantic
         split_sha256="a" * 64,
         git_revision=revision,
         run_at=datetime(2027, 1, 10, 14, 30, tzinfo=UTC),
@@ -85,11 +91,21 @@ def test_result_json_is_named_date_revision_config_and_reads_back(tmp_path: Path
 
     path = write_result(tmp_path / "results", result)
 
-    assert result_file_name(result) == "2027-01-10_abc1234_hybrid-qwen3.json"
-    assert path == tmp_path / "results" / "2027-01-10_abc1234_hybrid-qwen3.json"
+    assert result_file_name(result) == "2027-01-10_abc1234_v1-dev_hybrid-qwen3.json"
+    assert path == tmp_path / "results" / "2027-01-10_abc1234_v1-dev_hybrid-qwen3.json"
     assert path.read_text(encoding="utf-8").endswith("}\n")
     assert read_results(tmp_path / "results") == {path.name: result}
     assert read_results(tmp_path / "absent") == {}
+
+
+# Review fix A
+def test_dev_and_test_results_of_one_config_never_share_a_file(tmp_path: Path) -> None:
+    runs = [a_result(), a_result(split="test"), a_result(dataset="v2")]
+
+    paths = [write_result(tmp_path, run) for run in runs]
+
+    assert len(set(paths)) == 3
+    assert read_results(tmp_path) == {path.name: run for path, run in zip(paths, runs, strict=True)}
 
 
 # T33
@@ -111,7 +127,7 @@ def test_leaderboard_is_written_next_to_the_results(tmp_path: Path) -> None:
 
     assert path == tmp_path / "LEADERBOARD.md"
     page = path.read_text(encoding="utf-8")
-    assert "[JSON](2027-01-10_abc1234_hybrid-qwen3.json)" in page
+    assert "[JSON](2027-01-10_abc1234_v1-dev_hybrid-qwen3.json)" in page
     assert "LEADERBOARD.md" not in read_results(tmp_path)
 
 
@@ -140,6 +156,34 @@ def test_git_revision_is_marked_dirty_with_uncommitted_changes(tmp_path: Path) -
     assert len(clean) == 7
     assert all(c in "0123456789abcdef" for c in clean)
     assert git_revision(tmp_path) == f"{clean}-dirty"
+
+
+# Review fix B
+def test_git_revision_ignores_changes_to_the_results_folder(tmp_path: Path) -> None:
+    def git(*args: str) -> None:
+        subprocess.run(  # noqa: S603 (fixed arguments)
+            ["git", "-C", str(tmp_path), *args],  # noqa: S607 (git from PATH, as in CI)
+            check=True,
+            capture_output=True,
+        )
+
+    results = tmp_path / "evals" / "results"
+    results.mkdir(parents=True)
+    (results / "LEADERBOARD.md").write_text("# 1\n", encoding="utf-8")
+    (tmp_path / "code.py").write_text("x = 1\n", encoding="utf-8")
+    git("init", "-q")
+    git("config", "user.email", "test@example.invalid")
+    git("config", "user.name", "Test")
+    git("add", ".")
+    git("commit", "-q", "-m", "first")
+    clean = git_revision(tmp_path, ignore=results)
+
+    (results / "LEADERBOARD.md").write_text("# 2\n", encoding="utf-8")  # a run rewrote it
+    assert git_revision(tmp_path, ignore=results) == clean
+    assert git_revision(tmp_path / "evals", ignore=results) == clean  # from a subfolder
+    assert git_revision(tmp_path) == f"{clean}-dirty"
+    (tmp_path / "code.py").write_text("x = 2\n", encoding="utf-8")
+    assert git_revision(tmp_path, ignore=results) == f"{clean}-dirty"
 
 
 # T35

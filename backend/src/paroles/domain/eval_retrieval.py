@@ -259,15 +259,22 @@ class RerankerVerdict:
 def reranker_verdict(baseline: RetrievalResult, candidate: RetrievalResult) -> RerankerVerdict:
     """Is the reranker of ``candidate`` worth switching on, against ``baseline`` without one?
 
-    Kept only if it adds at least 2 points of nDCG@10 and its p95 latency stays under 3 s.
+    Kept only if it adds at least 2 points of nDCG@10 and its p95 latency stays under 3 s. Not
+    kept when either figure could not be computed (no hypothesis with a relevant passage).
     """
     metric = f"ndcg@{NDCG_K}"
-    gain = candidate.report.metrics[metric].value - baseline.report.metrics[metric].value
-    p95 = candidate.report.latency_ms["p95"].value
+    before, after = baseline.report.metrics.get(metric), candidate.report.metrics.get(metric)
+    p95_interval = candidate.report.latency_ms.get("p95")
+    gain = math.nan if before is None or after is None else after.value - before.value
+    p95 = math.nan if p95_interval is None else p95_interval.value
     reasons = []
-    if round(gain, 6) < RERANKER_MIN_NDCG_GAIN:
+    if math.isnan(gain):
+        reasons.append("nDCG@10 non calculable (aucune hypothèse avec un passage pertinent)")
+    elif round(gain, 6) < RERANKER_MIN_NDCG_GAIN:
         reasons.append(f"gain de nDCG@10 sous {RERANKER_MIN_NDCG_GAIN:.2f}")
-    if p95 >= RERANKER_MAX_P95_MS:
+    if math.isnan(p95):
+        reasons.append("latence p95 non mesurée")
+    elif p95 >= RERANKER_MAX_P95_MS:
         reasons.append(f"latence p95 d'au moins {RERANKER_MAX_P95_MS / 1000:.0f} s")
     return RerankerVerdict(
         kept=not reasons,
@@ -315,11 +322,13 @@ def render_leaderboard(results: Mapping[str, RetrievalResult]) -> str:
             latest[key][0],
         ):
             latest[key] = (file_name, result)
-    groups: dict[tuple[str, str], list[tuple[str, RetrievalResult]]] = defaultdict(list)
+    # Configs that count relevance from another grade measure something else: their own table.
+    groups: dict[tuple[str, str, int], list[tuple[str, RetrievalResult]]] = defaultdict(list)
     for (dataset, split, _), entry in sorted(latest.items()):
-        groups[(dataset, split)].append(entry)
-    for (dataset, split), entries in groups.items():
-        lines += [f"## {dataset} · {split}", "", "### Recherche", ""]
+        groups[(dataset, split, entry[1].config.min_relevance)].append(entry)
+    for (dataset, split, level), entries in sorted(groups.items()):
+        threshold = "" if level == 1 else f" · pertinent si grade ≥ {level}"
+        lines += [f"## {dataset} · {split}{threshold}", "", "### Recherche", ""]
         lines += _table(entries)
         lines += _verdicts(entries)
     return "\n".join(lines).rstrip("\n") + "\n"
@@ -373,10 +382,11 @@ def _verdicts(entries: Sequence[tuple[str, RetrievalResult]]) -> list[str]:
             continue
         verdict = reranker_verdict(baseline, result)
         decision = "conservé" if verdict.kept else "non retenu"
+        gain = "–" if math.isnan(verdict.ndcg_gain) else f"{verdict.ndcg_gain:+.3f}"
+        p95 = "–" if math.isnan(verdict.p95_ms) else f"{verdict.p95_ms:.0f} ms"
         lines.append(
-            f"- {result.config.name} : nDCG@10 {verdict.ndcg_gain:+.3f} par rapport à "
-            f"{baseline.config.name}, p95 {verdict.p95_ms:.0f} ms → **{decision}** "
-            f"({verdict.reason})"
+            f"- {result.config.name} : nDCG@10 {gain} par rapport à "
+            f"{baseline.config.name}, p95 {p95} → **{decision}** ({verdict.reason})"
         )
     if not lines:
         return []

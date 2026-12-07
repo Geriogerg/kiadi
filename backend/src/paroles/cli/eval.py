@@ -409,17 +409,17 @@ def retrieval(
         report = measure_retrieval(config, done.rankings, qrels, done.latencies)
     except DomainError as exc:
         raise _stop(exc) from None
+    folder = _results_folder(dataset, results)
     result = RetrievalResult(
         config=config,
         dataset=dataset.resolve().name,
         split=split.value,
         split_sha256=hashlib.sha256(split_file.read_bytes()).hexdigest(),
-        git_revision=git_revision(Path.cwd()),
+        git_revision=git_revision(Path.cwd(), ignore=folder),
         run_at=datetime.now(UTC),
         systems=done.systems,
         report=report,
     )
-    folder = _results_folder(dataset, results)
     path = write_result(folder, result)
     try:
         write_leaderboard(folder)

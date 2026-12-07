@@ -146,11 +146,17 @@ def result(
     retriever: str = "hybrid",
     split: str = "dev",
     dataset: str = "v1",
+    min_relevance: int = 1,
+    empty: bool = False,
 ) -> RetrievalResult:
     def interval(value: float) -> Interval:
         return Interval(value=value, low=value - 0.05, high=value + 0.05)
 
-    config: dict[str, Any] = {"name": name, "retriever": retriever}
+    config: dict[str, Any] = {
+        "name": name,
+        "retriever": retriever,
+        "min_relevance": min_relevance,
+    }
     if retriever != "lexical":
         config["embedder"] = embedder
     if reranker:
@@ -167,7 +173,9 @@ def result(
             hypotheses=10,
             evaluated=9,
             without_relevant=("h10",),
-            metrics={
+            metrics={}
+            if empty
+            else {
                 "recall@20": interval(recall),
                 "ndcg@10": interval(ndcg),
                 "precision@5": interval(0.3),
@@ -238,3 +246,35 @@ def test_leaderboard_without_results_says_so() -> None:
 
     assert page.startswith("# ")
     assert "Aucun résultat" in page
+
+
+# Review fix C
+def test_leaderboard_renders_runs_without_any_evaluable_hypothesis() -> None:
+    results = {
+        "a.json": result("hybrid", empty=True),
+        "b.json": result("rerank", reranker="bge-reranker-v2-m3", empty=True),
+    }
+
+    page = render_leaderboard(results)
+    verdict = reranker_verdict(results["a.json"], results["b.json"])
+
+    assert not verdict.kept
+    assert "nDCG@10" in verdict.reason
+    assert "non retenu" in page
+    assert "| hybrid | – |" in page
+
+
+# Review fix D
+def test_leaderboard_separates_configs_of_different_relevance_thresholds() -> None:
+    results = {
+        "a.json": result("hybrid", recall=0.60),
+        "b.json": result("hybrid-direct", recall=0.85, min_relevance=2),
+    }
+
+    page = render_leaderboard(results)
+
+    loose, strict = page.split("## v1 · dev · pertinent si grade ≥ 2")
+    assert "## v1 · dev" in loose
+    assert "**0.600**" in loose
+    assert "hybrid-direct" not in loose
+    assert "**0.850**" in strict

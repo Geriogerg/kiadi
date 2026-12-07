@@ -78,8 +78,11 @@ async def test_dense_config_ranks_by_vectors_and_refuses_another_model_than_the_
         assert run.rankings[hypothesis.id] == tuple(expected)
         assert len(expected) == 10
     other = hashing_embedder("test/other@1")
-    with pytest.raises(ConfigurationError, match="test/other@1"):
+    with pytest.raises(ConfigurationError, match="test/other@1") as refused:
         await EvaluateRetrieval(uow_factory, config("dense"), embedder=other).run(hypotheses)
+    # Review fix I: the hint fits `eval retrieval`, which takes its embedder from the config.
+    assert "paroles index embed --model hashing --replace" in str(refused.value)
+    assert "PAROLES_EMBEDDER" not in str(refused.value)
     with pytest.raises(ConfigurationError, match="embedder"):
         EvaluateRetrieval(uow_factory, config("dense"))
 
