@@ -27,6 +27,12 @@ repos:
       - id: gitleaks
   - repo: local
     hooks:
+      - id: locked-test-splits
+        name: locked test splits (evals/datasets/*/test.jsonl)
+        entry: scripts/check-locked-splits.sh
+        language: script
+        pass_filenames: false
+        always_run: true
       - id: mypy
         name: mypy (strict)
         entry: uv run --directory backend mypy src
