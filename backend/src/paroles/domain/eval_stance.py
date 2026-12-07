@@ -360,3 +360,30 @@ def measure_stance(
         latency_ms={name: value for name, value in latencies.items() if value is not None},
         per_case=tuple(results),
     )
+
+
+class Bound(_Record):
+    """The bounds a figure must stay within (``evals/thresholds.yaml``)."""
+
+    min: float | None = None
+    max: float | None = None
+
+    @model_validator(mode="after")
+    def _at_least_one(self) -> Self:
+        if self.min is None and self.max is None:
+            raise ValueError("a bound needs a min, a max or both")
+        return self
+
+
+def check_thresholds(report: StanceMetrics, bounds: Mapping[str, Bound]) -> list[str]:
+    """One message per figure out of its bounds or that could not be computed; none if all hold."""
+    failures: list[str] = []
+    for name, bound in bounds.items():
+        measure = report.metrics.get(name)
+        if measure is None:
+            failures.append(f"{name} could not be computed")
+        elif bound.min is not None and measure.value < bound.min:
+            failures.append(f"{name} = {measure.value:.3f}, under its minimum {bound.min}")
+        elif bound.max is not None and measure.value > bound.max:
+            failures.append(f"{name} = {measure.value:.3f}, over its maximum {bound.max}")
+    return failures

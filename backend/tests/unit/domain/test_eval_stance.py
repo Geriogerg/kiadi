@@ -12,10 +12,12 @@ from paroles.domain.enums import SourceKind, StanceFlag, StanceLabel
 from paroles.domain.errors import InvariantViolationError
 from paroles.domain.eval_set import EvalSetError, Flag, Hypothesis, JudgedItem, Label, Relevance
 from paroles.domain.eval_stance import (
+    Bound,
     Classifier,
     StanceCase,
     StanceConfig,
     cases_from_split,
+    check_thresholds,
     measure_stance,
 )
 from paroles.domain.stance import (
@@ -240,3 +242,28 @@ def test_a_report_refuses_a_case_without_an_outcome() -> None:
 
     with pytest.raises(InvariantViolationError, match="c4"):
         measure_stance(config, CASES, {k: v for k, v in OUTCOMES.items() if k != "c4"})
+
+
+# S10-T41
+def test_thresholds_name_every_figure_out_of_bounds_or_undefined() -> None:
+    config = StanceConfig(name="m", classifier="majority", majority_label="nuanced", resamples=50)
+    report = measure_stance(config, CASES, OUTCOMES)  # macro-F1 2/9, flip rate 1/2
+
+    assert (
+        check_thresholds(report, {"macro_f1": Bound(min=0.2), "critical_flip_rate": Bound(max=0.5)})
+        == []
+    )
+    assert check_thresholds(
+        report,
+        {
+            "macro_f1": Bound(min=0.7),
+            "critical_flip_rate": Bound(max=0.03),
+            "precision_contradicts": Bound(min=0.5),
+        },
+    ) == [
+        "macro_f1 = 0.222, under its minimum 0.7",
+        "critical_flip_rate = 0.500, over its maximum 0.03",
+        "precision_contradicts could not be computed",
+    ]
+    with pytest.raises(ValidationError):
+        Bound()
