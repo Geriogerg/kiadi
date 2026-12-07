@@ -22,6 +22,11 @@ def _labellers(item: JudgedItem) -> set[str]:
     return {a.annotator for a in item.annotations if a.annotator != ADJUDICATOR}
 
 
+def first_pass(items: Iterable[JudgedItem]) -> list[JudgedItem]:
+    """The items nobody has labelled yet."""
+    return [item for item in items if not item.annotations]
+
+
 def second_pass(
     items: Sequence[JudgedItem], hypotheses: Sequence[Hypothesis], *, share: float, seed: int
 ) -> list[JudgedItem]:

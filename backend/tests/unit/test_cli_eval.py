@@ -145,3 +145,33 @@ def test_agreement_prints_alpha_kappa_and_confusion(tmp_path: Path) -> None:
     assert "relevance kappa (linear): " in out
     assert "supports" in out
     assert "off_subject" in out
+
+
+def test_export_ls_writes_the_tasks_of_each_pass(tmp_path: Path) -> None:
+    dataset = tmp_path / "v1"
+    write_dataset(dataset)
+    items = [
+        annotated(1, "v1-000", ("ann1", 2, "supports")),  # sensitive, labelled once
+        annotated(2, "v1-001", ("ann1", 2, "supports"), ("ann2", 2, "contradicts")),
+        JudgedItem.model_validate(item(3, "v1-001")),
+        annotated(4, "v1-001", ("ann1", 0, None)),
+    ]
+    (dataset / "items.jsonl").write_text("".join(dump_jsonl(items)), encoding="utf-8")
+
+    def export(*args: str) -> list[dict[str, Any]]:
+        out = tmp_path / "tasks.json"
+        command = ["eval", "export-ls", "--dataset", str(dataset), "--out", str(out), *args]
+        result = CliRunner().invoke(app, command)
+        assert result.exit_code == 0, result.output
+        tasks: list[dict[str, Any]] = json.loads(out.read_text(encoding="utf-8"))
+        return tasks
+
+    def ids(tasks: list[dict[str, Any]]) -> list[str]:
+        return [task["data"]["item_id"] for task in tasks]
+
+    assert ids(export("--pass", "first")) == [items[2].item_id]
+    # 3 annotated, 1 double: a share of 0.3 needs none more, but the sensitive item goes.
+    assert ids(export("--pass", "second", "--share", "0.3")) == [items[0].item_id]
+    adjudication = export("--pass", "adjudication")
+    assert ids(adjudication) == [items[1].item_id]
+    assert adjudication[0]["data"]["earlier"].startswith("Étiquettes précédentes")

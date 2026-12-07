@@ -7,12 +7,15 @@ to annotate), ``export-ls`` (tasks for Label Studio), ``import-ls`` (the annotat
 locked test split).
 """
 
+import json
+from enum import StrEnum
 from pathlib import Path
 from typing import Annotated
 
 import typer
 
 from paroles.adapters.eval_files import HYPOTHESES, ITEMS, read_jsonl, write_split
+from paroles.adapters.label_studio import to_tasks
 from paroles.domain.errors import DomainError
 from paroles.domain.eval_agreement import (
     ALPHA_THRESHOLD,
@@ -20,6 +23,8 @@ from paroles.domain.eval_agreement import (
     AgreementReport,
     measure_agreement,
 )
+from paroles.domain.eval_gold import settle_gold
+from paroles.domain.eval_passes import first_pass, second_pass
 from paroles.domain.eval_set import Hypothesis, JudgedItem
 from paroles.domain.eval_split import split_by_hypothesis
 
@@ -105,3 +110,48 @@ def agreement(*, dataset: DatasetOption) -> None:
     except DomainError as exc:
         raise _stop(exc) from None
     _print_agreement(measure_agreement(items, hypotheses))
+
+
+class AnnotationPass(StrEnum):
+    FIRST = "first"
+    SECOND = "second"
+    ADJUDICATION = "adjudication"
+
+
+@eval_app.command("export-ls")
+def export_label_studio(
+    *,
+    dataset: DatasetOption,
+    out: Annotated[Path, typer.Option("--out", dir_okay=False, help="JSON file of tasks.")],
+    annotation_pass: Annotated[
+        AnnotationPass, typer.Option("--pass", help="Which items: see the guide.")
+    ] = AnnotationPass.FIRST,
+    share: Annotated[
+        float, typer.Option("--share", min=0.0, max=1.0, help="Second pass: items labelled twice.")
+    ] = 0.3,
+    seed: Annotated[int, typer.Option("--seed")] = 42,
+) -> None:
+    """Write the tasks of one pass of annotation, to import into a Label Studio project.
+
+    first: the items nobody labelled. second: every item of a sensitive hypothesis and a sample
+    of the others labelled once, until SHARE of the items are labelled twice; use a project of
+    its own, so that the second annotator does not see the first labels. adjudication: the items
+    in conflict, with the labels so far.
+    """
+    try:
+        hypotheses = read_jsonl(dataset / HYPOTHESES, Hypothesis)
+        items = read_jsonl(dataset / ITEMS, JudgedItem)
+        match annotation_pass:
+            case AnnotationPass.FIRST:
+                chosen = first_pass(items)
+            case AnnotationPass.SECOND:
+                chosen = second_pass(items, hypotheses, share=share, seed=seed)
+            case AnnotationPass.ADJUDICATION:
+                chosen = list(settle_gold(items).conflicts)
+        tasks = to_tasks(
+            chosen, hypotheses, show_earlier=annotation_pass is AnnotationPass.ADJUDICATION
+        )
+    except (DomainError, ValueError) as exc:
+        raise _stop(exc) from None
+    out.write_text(json.dumps(tasks, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    typer.echo(f"{len(tasks)} tasks of the {annotation_pass} pass written to {out}")
