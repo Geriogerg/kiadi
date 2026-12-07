@@ -6,6 +6,7 @@ as the application role.
 """
 
 import asyncio
+import json
 from pathlib import Path
 from typing import Any
 
@@ -214,3 +215,45 @@ async def test_cli_build_pool_appends_items_and_origins(
     assert grown[: len(items)] == items  # appended, never rewritten
     fresh = await BuildPool(uow_factory, embedder, k=6).run(hypotheses, existing=(), seed=1)
     assert len(grown) == len(fresh.items)
+
+
+# Review fix E: the CLI wires --reranker, and a configured reranker is not used without it.
+async def test_cli_build_pool_adds_the_reranked_system_only_with_the_option(
+    sitting: Any,
+    commands_use_test_database: pytest.MonkeyPatch,
+    overlap_reranker: Any,
+    tmp_path: Path,
+) -> None:
+    embedder = sitting.embedder
+    reranker = overlap_reranker()
+    asked: list[str | None] = []
+
+    def load(*_: Any, name: str | None = None, **__: Any) -> Any:
+        asked.append(name)
+        return None if name in (None, "none") else reranker
+
+    commands_use_test_database.setattr(eval_cli, "load_embedder", lambda *_, **__: embedder)
+    commands_use_test_database.setattr(eval_cli, "load_reranker", load)
+    # Even once a reranker is switched on for the search, the pool only uses one when asked.
+    commands_use_test_database.setenv("PAROLES_RERANKER", "bge-reranker-v2-m3")
+    dataset = tmp_path / "v1"
+    dataset.mkdir()
+    hypotheses = sitting.hypotheses(3)
+    (dataset / "hypotheses.jsonl").write_text("".join(dump_jsonl(hypotheses)), encoding="utf-8")
+    system = f"hybrid:{embedder.model_id}+rerank:{reranker.model_id}"
+
+    def build(*options: str) -> Any:
+        command = ["eval", "build-pool", "--dataset", str(dataset), "--k", "3", *options]
+        return CliRunner().invoke(cli, command)
+
+    def systems() -> set[str]:
+        lines = (dataset / "origins.jsonl").read_text(encoding="utf-8").splitlines()
+        return {name for line in lines for name in json.loads(line)["ranks"]}
+
+    plain = await asyncio.to_thread(build)
+    assert plain.exit_code == 0, plain.output
+    assert system not in systems()
+    reranked = await asyncio.to_thread(build, "--reranker", "bge-reranker-v2-m3")
+    assert reranked.exit_code == 0, reranked.output
+    assert system in systems()
+    assert asked == ["none", "bge-reranker-v2-m3"]

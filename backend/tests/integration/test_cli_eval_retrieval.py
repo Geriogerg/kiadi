@@ -38,8 +38,9 @@ async def test_cli_eval_retrieval_on_dev_writes_result_and_leaderboard(
         gold = Label(relevance=Relevance.DIRECT, stance="supports") if relevant else None
         gold = gold or Label(relevance=Relevance.OFF_SUBJECT)
         items.append(JudgedItem.model_validate(item.model_dump() | {"gold": gold}))
-    dataset = tmp_path / "v1"
-    dataset.mkdir()
+    # Laid out like the repository: results go to evals/results by default (review fix E).
+    dataset = tmp_path / "evals" / "datasets" / "v1"
+    dataset.mkdir(parents=True)
     (dataset / "hypotheses.jsonl").write_text(
         "".join(dump_jsonl([*hypotheses, *sitting.hypotheses(6)[4:]])), encoding="utf-8"
     )
@@ -51,17 +52,17 @@ async def test_cli_eval_retrieval_on_dev_writes_result_and_leaderboard(
         "retriever: hybrid\nembedder: qwen3-embedding-0.6b\nks: [5, 10]\nresamples: 50\n",
         encoding="utf-8",
     )
-    results = tmp_path / "results"
+    results = tmp_path / "evals" / "results"
 
     def run() -> Any:
         command = ["eval", "retrieval", "--config", str(config), "--dataset", str(dataset)]
-        return CliRunner().invoke(cli, [*command, "--results", str(results)])
+        return CliRunner().invoke(cli, command)
 
     done = await asyncio.to_thread(run)
 
     assert done.exit_code == 0, done.output
     (written,) = results.glob("*.json")
-    assert written.name.endswith("_hybrid-qwen3.json")
+    assert written.name.endswith("_v1-dev_hybrid-qwen3.json")
     result = json.loads(written.read_text(encoding="utf-8"))
     assert result["dataset"] == "v1"
     assert result["split"] == "dev"

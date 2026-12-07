@@ -20,7 +20,7 @@ DB_URL = "postgresql+psycopg://user:not-a-real-password@localhost:5432/paroles_t
 
 
 def settings(**values: object) -> Settings:
-    return Settings(_env_file=None, database_url=DB_URL, **values)  # type: ignore[arg-type]
+    return Settings(_env_file=None, database_url=DB_URL, **values)  # type: ignore[arg-type]  # values are checked by pydantic
 
 
 # T20
