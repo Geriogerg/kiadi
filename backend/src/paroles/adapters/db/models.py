@@ -656,7 +656,8 @@ class StanceJudgmentRow(Base):
     )
 
     id: Mapped[UuidPk]
-    passage_id: Mapped[UUID] = mapped_column(ForeignKey("passage.id"))
+    # A new cut of the statement drops the labels of the passages it replaces (migration 0013).
+    passage_id: Mapped[UUID] = mapped_column(ForeignKey("passage.id", ondelete="CASCADE"))
     hypothesis_hash: Mapped[str]
     label: Mapped[StanceLabel]
     flags: Mapped[TextArray]

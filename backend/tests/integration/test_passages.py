@@ -384,3 +384,42 @@ async def test_passages_follow_the_time_span_of_their_statement(
         stored = await uow.passages.list_for_statement(statement.id)
 
     assert {(passage.start_ms, passage.end_ms) for passage in stored} == {(None, None)}
+
+
+async def _judgments(session_factory: async_sessionmaker[AsyncSession]) -> int:
+    async with session_factory() as session:
+        return int(await session.scalar(text("SELECT count(*) FROM stance_judgment")) or 0)
+
+
+# S10-T48: a passage cut again from a changed text is a new passage; the labels of the old one
+# judged words that are gone, and go with it.
+async def test_resegmenting_drops_the_stance_judgments_of_old_passages(
+    uow: SqlUnitOfWork, author: AppUser, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    statement = await stored_statement(uow, author)
+    async with uow:
+        await uow.passages.replace_for_statement(statement.id, segment_statement(statement))
+        await uow.commit()
+    async with uow:
+        judged = (await uow.passages.list_for_statement(statement.id))[0]
+    async with session_factory() as session:
+        await session.execute(
+            text(
+                "INSERT INTO stance_judgment (passage_id, hypothesis_hash, label, engine,"
+                " engine_version, prompt_version) VALUES (:passage, :hash, 'supports', 'test',"
+                " 'scripted@1', 'script@1')"
+            ),
+            {"passage": judged.id, "hash": "0" * 64},
+        )
+        await session.commit()
+    async with uow:
+        revised = await uow.statements.update(
+            replace(statement, text=sentences(3)), ChangeContext(author.id, "corrected text")
+        )
+        await uow.commit()
+
+    async with uow:
+        await uow.passages.replace_for_statement(statement.id, segment_statement(revised))
+        await uow.commit()
+
+    assert await _judgments(session_factory) == 0
