@@ -211,7 +211,7 @@ Pas de code de production sans un test en échec qui le demande. Une correction 
 
 **Règle d'or** : les tests unitaires et la CI n'appellent **jamais** une API externe réelle (marqueur `live`). Les LLM et l'ASR sont remplacés par des faux en mémoire ou des cassettes.
 
-**Cassettes** (S10, ADR-0017, `adapters/ml/cassettes.py`) : un transport httpx qui rejoue des échanges enregistrés une fois. Un fichier JSONL, une ligne par échange ; la clé de rejeu est l'empreinte de la méthode, du chemin et du corps JSON canonique ; **aucun en-tête n'est stocké** (donc ni clé ni cookie). Une requête absente de la cassette est refusée (« re-record ») : un changement de prompt, de modèle ou de cas se voit tout de suite. Enregistrer demande la clé et `--record` ; un enregistrement refusé n'efface pas la cassette existante. Procédure : `docs/ops/eval-stance.md` §4.
+**Cassettes** (S10, ADR-0017, `adapters/ml/cassettes.py`) : un transport httpx qui rejoue des échanges enregistrés une fois. Un fichier JSONL, une ligne par échange ; la clé de rejeu est l'empreinte de la méthode, du chemin et du corps JSON canonique ; **aucun en-tête n'est stocké** (donc ni clé ni cookie). Une requête absente de la cassette est refusée (« re-record ») : un changement de prompt, de modèle ou de cas se voit tout de suite. Enregistrer demande la clé et `--record` ; seules les réponses (2xx) sont gardées : une erreur (limite de débit, refus) repart vers l'appelant sans être écrite, si bien qu'une nouvelle tentative atteint l'API et qu'un enregistrement refusé n'efface pas la cassette existante. Procédure : `docs/ops/eval-stance.md` §4.
 
 ## 4.5 CI/CD (GitHub Actions) et pre-commit
 

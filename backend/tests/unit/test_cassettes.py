@@ -80,3 +80,47 @@ async def test_recording_stores_the_exchange_without_any_header_or_secret(tmp_pa
         "body": BODY,
     }
     assert exchange["response"] == {"status": 200, "body": ANSWER}
+
+
+class Scripted:
+    """The real API answering each request with the next status of its script."""
+
+    def __init__(self, *statuses: int) -> None:
+        self.statuses = list(statuses)
+        self.calls = 0
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.calls += 1
+        status = self.statuses.pop(0)
+        if status == 200:
+            return httpx.Response(200, json=ANSWER)
+        return httpx.Response(status, json={"message": "Rate limit exceeded"})
+
+
+# S10-T73 (final review): a rate limit met while recording was kept and replayed to the retries,
+# so the case ended unreachable and the cassette held the error.
+async def test_recording_passes_an_error_through_without_keeping_it(tmp_path: Path) -> None:
+    cassette = tmp_path / "smoke.jsonl"
+    api = Scripted(429, 200)
+    transport = CassetteTransport(cassette, record=True, real=httpx.MockTransport(api))
+
+    first, retry = await post(transport, BODY), await post(transport, BODY)
+
+    assert (first.status_code, retry.status_code, api.calls) == (429, 200, 2)
+    [exchange] = [json.loads(line) for line in cassette.read_text(encoding="utf-8").splitlines()]
+    assert exchange["response"] == {"status": 200, "body": ANSWER}
+
+
+# S10-T74 (final review): a refusal from the API wiped the cassette it was recording over.
+async def test_a_recording_refused_by_the_api_leaves_the_cassette_as_it_was(
+    tmp_path: Path,
+) -> None:
+    cassette = tmp_path / "smoke.jsonl"
+    recorded_before = '{"request": {}, "response": {}}\n'
+    cassette.write_text(recorded_before, encoding="utf-8")
+    transport = CassetteTransport(cassette, record=True, real=httpx.MockTransport(Scripted(401)))
+
+    refused = await post(transport, BODY)
+
+    assert refused.status_code == 401
+    assert cassette.read_text(encoding="utf-8") == recorded_before

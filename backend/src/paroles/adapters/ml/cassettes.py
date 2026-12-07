@@ -8,8 +8,10 @@ path and canonical body (keys sorted), so the host and the order of the keys do 
 
 Replaying refuses a request the cassette does not hold: the prompt, the model or the cases
 changed since the recording, and the cassette must be recorded again. Recording starts the
-cassette afresh at its first answer and calls the real API once per new request. Home-made,
-to add no dependency.
+cassette afresh at its first answer and calls the real API once per new request. Only answers
+(2xx) are kept: an error (a rate limit, a server error, a refusal) goes back to the caller as it
+came, unkept, so that a retry reaches the API again and a refused recording erases nothing.
+Home-made, to add no dependency.
 """
 
 import hashlib
@@ -67,8 +69,15 @@ class CassetteTransport(httpx.AsyncBaseTransport):
                     f"{self._path} holds no answer to this request (the prompt, the model or "
                     "the cases changed): re-record the cassette with --record"
                 )
-            self._exchanges[key] = await self._call(request, body)
-        response = self._exchanges[key]
+            response = await self._call(request, body)
+            if not httpx.codes.is_success(response["status"]):
+                return self._response(response)
+            self._write(request, body, response)
+            self._exchanges[key] = response
+        return self._response(self._exchanges[key])
+
+    @staticmethod
+    def _response(response: dict[str, Any]) -> httpx.Response:
         if "text" in response:
             return httpx.Response(response["status"], text=response["text"])
         return httpx.Response(response["status"], json=response["body"])
@@ -82,8 +91,11 @@ class CassetteTransport(httpx.AsyncBaseTransport):
         response: dict[str, Any] = {"status": answer.status_code}
         try:
             response["body"] = json.loads(content)
-        except ValueError:  # an error page of a proxy: kept as it came
+        except ValueError:  # an error page of a proxy: passed on as it came
             response["text"] = content.decode("utf-8", errors="replace")
+        return response
+
+    def _write(self, request: httpx.Request, body: Any, response: dict[str, Any]) -> None:
         exchange = {
             "request": {"method": request.method, "path": request.url.path, "body": body},
             "response": response,
@@ -94,7 +106,6 @@ class CassetteTransport(httpx.AsyncBaseTransport):
             self._fresh = False
         with self._path.open("a", encoding="utf-8", newline="\n") as file:
             file.write(json.dumps(exchange, ensure_ascii=False, separators=(",", ":")) + "\n")
-        return response
 
     async def aclose(self) -> None:
         if self._real is not None:
