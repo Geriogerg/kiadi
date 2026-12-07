@@ -172,3 +172,26 @@ async def test_a_judgment_waits_for_a_deletion_in_flight_then_stores_nothing(
     assert waited
     assert await count(session_factory, "stance_judgment") == 0
     assert await count(session_factory, "llm_usage") == 1
+
+
+async def judge(uow_factory: Any, passage_id: PassageId, key: JudgmentKey) -> None:
+    async with uow_factory() as uow:
+        await uow.stance_judgments.add(passage_id, key, FOR)
+        await uow.commit()
+
+
+# S10-T84 (verification of the fixes): the passage lock is FOR KEY SHARE, which only a deletion
+# waits for; FOR NO KEY UPDATE made two searches judging one passage wait for each other.
+async def test_two_judgments_of_one_passage_do_not_wait_for_each_other(
+    uow_factory: Any, sitting: Any, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    [passage] = await passage_ids(session_factory, 1)
+    async with uow_factory() as first:
+        await first.stance_judgments.add(passage, KEY, FOR)  # its lock held until it commits
+        second = asyncio.create_task(judge(uow_factory, passage, replace(KEY, engine="nli")))
+        done, _ = await asyncio.wait({second}, timeout=3)
+        await first.commit()
+    await second
+
+    assert done == {second}
+    assert await count(session_factory, "stance_judgment") == 2

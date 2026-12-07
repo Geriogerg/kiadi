@@ -52,7 +52,9 @@ class SqlStanceJudgmentRepository:
         again) gets none, without failing the transaction that records what the call cost: the
         lock waits for a deletion in flight, then finds the passage gone."""
         alive = await self._session.scalar(
-            select(PassageRow.id).where(PassageRow.id == passage_id).with_for_update(key_share=True)
+            select(PassageRow.id)
+            .where(PassageRow.id == passage_id)
+            .with_for_update(read=True, key_share=True)  # FOR KEY SHARE: only a deletion waits
         )
         if alive is None:
             return
