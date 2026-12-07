@@ -198,9 +198,26 @@ def _clean_quote(quote: str) -> str:
     return cleaned
 
 
+# Inside a token: a hyphen between two letters or digits ("non-cumul", "soixante-quatre"), and
+# the decimal or thousands separator of a number ("3,5", "1 500", spaces folded to one).
+_HYPHEN, _NUMBER_SEPARATORS = "-", ",. "
+
+
+def _in_token(text: str, index: int) -> bool:
+    char = text[index]
+    if char.isalnum():
+        return True
+    if not 0 < index < len(text) - 1:
+        return False
+    before, after = text[index - 1], text[index + 1]
+    if char == _HYPHEN:
+        return before.isalnum() and after.isalnum()
+    return char in _NUMBER_SEPARATORS and before.isdigit() and after.isdigit()
+
+
 def _cuts_a_word(text: str, at: int) -> bool:
-    """Whether a cut of ``text`` before index ``at`` falls inside a word."""
-    return 0 < at < len(text) and text[at - 1].isalnum() and text[at].isalnum()
+    """Whether a cut of ``text`` before index ``at`` falls inside a word or a number."""
+    return 0 < at < len(text) and _in_token(text, at - 1) and _in_token(text, at)
 
 
 def locate_evidence(passage: str, quote: str) -> Span | None:
@@ -208,8 +225,9 @@ def locate_evidence(passage: str, quote: str) -> Span | None:
 
     The match tolerates the typographic variants of :func:`_fold`, but the span is given in the
     passage's own characters: what is shown is always the original text, never the quote. It
-    holds whole words only: a quote cut out of a longer word ("acceptable" in "inacceptable")
-    is not the speaker's words, and a quote without a letter or a digit quotes nothing.
+    holds whole words only: a quote cut out of a longer word ("acceptable" in "inacceptable",
+    "cumul" in "non-cumul") or a number ("500" in "1 500") is not the speaker's words, and a
+    quote without a letter or a digit quotes nothing.
     """
     wanted = _clean_quote(quote)
     if not any(char.isalnum() for char in wanted):

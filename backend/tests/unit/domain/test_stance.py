@@ -147,6 +147,14 @@ def test_evidence_absent_empty_or_only_in_the_context_is_not_located(quote: str)
         ("Ce projet est inacceptable.", "acceptable"),
         ("Je suis défavorable à cette hausse.", "favorable à cette hausse"),
         ("Nous refusons cette réforme.", "efusons"),
+        # S10-T79 (verification of the fixes): a number and a hyphenated word are one token.
+        ("Une hausse de 3,5 % du point d'indice.", "5 % du point d'indice"),
+        ("Une prime de 1\u00a0500 euros par soignant.", "500 euros par soignant"),
+        ("Un budget de 1 000 000 euros.", "1 000"),
+        ("Je suis pour le non-cumul des mandats.", "cumul des mandats"),
+        ("Le départ à soixante-quatre ans.", "quatre ans"),
+        ("Le départ à soixante-quatre ans.", "-quatre ans"),
+        ("Le départ à soixante-quatre ans.", "à soixante-"),
     ],
 )
 def test_a_quote_cut_out_of_a_longer_word_is_not_located(passage: str, quote: str) -> None:
@@ -161,6 +169,24 @@ def test_a_quote_found_first_inside_a_longer_word_is_located_on_its_own_words() 
     assert span is not None
     assert passage[span.start : span.end] == "je suis pour"
     assert span.start == passage.rindex("je suis pour")
+
+
+@pytest.mark.parametrize(
+    ("passage", "quote"),
+    [
+        ("Une hausse de 3,5 % du point d'indice.", "3,5 % du point"),
+        ("Une prime de 1\u00a0500 euros, soit 3, 4 ou 5 fois plus.", "1 500 euros"),
+        ("Nous voulons 3, 4 ou 5 mesures.", "voulons 3"),
+        ("Le départ à soixante-quatre ans.", "soixante-quatre ans"),
+        ("Est-ce le moment ? Nous le pensons.", "Nous le pensons"),
+        ("Aujourd'hui, l'âge de départ est fixé.", "l'âge de départ"),
+    ],
+)
+def test_whole_numbers_and_whole_hyphenated_words_are_located(passage: str, quote: str) -> None:
+    span = locate_evidence(passage, quote)
+
+    assert span is not None
+    assert _fold(passage[span.start : span.end]) == _fold(quote)
 
 
 def test_evidence_cut_out_of_a_word_is_rejected_as_not_in_the_passage() -> None:
