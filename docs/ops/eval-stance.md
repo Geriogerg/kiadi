@@ -47,7 +47,7 @@ uv run paroles eval stance --config ../evals/configs/stance/mistral-small-fewsho
 uv run paroles eval stance --config ../evals/configs/stance/mistral-large.yaml --dataset ../evals/datasets/v1
 ```
 
-- Un run Mistral est payé : il n'est ni plafonné par le budget mensuel, ni inscrit dans `llm_usage`, et il affiche ce qu'il a coûté. Un premier cas est classé une fois avant la mesure (échauffement, payé, compté dans le coût du run). Ordre de grandeur pour Small 4 : environ 0,0003 € par passage.
+- Un run Mistral est payé : il n'est ni plafonné par le budget mensuel, ni inscrit dans `llm_usage`, et il affiche ce qu'il a coûté. Un premier cas est classé une fois avant la mesure (échauffement, payé, compté dans le coût du run) ; un run sur une cassette, enregistrement ou rejeu, n'en fait pas : chaque requête n'y part qu'une fois. Ordre de grandeur pour Small 4 : environ 0,0003 € par passage.
 - Une clé refusée, un modèle inconnu ou un quota épuisé arrêtent le run tout de suite (`ConfigurationError`), sans résultat écrit.
 - Chaque run écrit `evals/results/<AAAA-MM-JJ>_<révision>_<jeu>-<split>_<config>.json` (configuration, moteur, modèle et version de prompt exacts, empreinte SHA-256 du split, métriques avec intervalles, et chaque cas avec son étiquette, sa preuve, son coût et sa latence pour l'analyse d'erreurs) et régénère `evals/results/LEADERBOARD.md` (tableau « Position »).
 - Itérer sur le prompt, les seuils NLI et `min_confidence` **sur dev seulement**. Si les exemples du prompt sont remplacés par des cas de dev, retirer ces cas de la mesure.
@@ -66,7 +66,7 @@ Reporté le 7 décembre 2026 faute de clé (ADR-0017). Une fois la clé dans `.e
    ```
 
    La cassette ne stocke aucun en-tête (donc pas la clé) : une ligne par échange, la requête (méthode, chemin, corps) et la réponse. Seules les réponses 2xx y entrent, et la dernière réponse à une requête est celle qui est rejouée. Une limite de débit (429) ou une erreur du serveur (5xx) est retentée auprès de l'API sans être écrite : si toutes les tentatives échouent, la requête manque à la cassette et le rejeu la refuse (« re-record »). Une réponse 200 sans contenu utilisable est écrite, puis retentée : si toutes les tentatives en donnent une, elle reste la dernière et le rejeu reproduit l'erreur du cas. Dans les deux cas, le rapport affiché compte le cas en erreur : relancer alors l'enregistrement (au besoin avec une `concurrency` plus basse dans la configuration, qui ne change pas les requêtes). Relire le fichier avant de le commiter ; `test_stance_prompt.py` vérifie qu'aucune personne du registre n'y est nommée.
-2. Vérifier le rejeu sans clé : la même commande sans `--record` donne les mêmes chiffres.
+2. Vérifier le rejeu sans clé : la même commande sans `--record` donne les mêmes métriques, les mêmes erreurs et le même coût (la latence d'un rejeu ne mesure rien).
 3. Ajouter le test qui rejoue la cassette contre `evals/thresholds.yaml`, `backend/tests/unit/test_stance_smoke.py` :
 
    ```python
@@ -107,9 +107,10 @@ Reporté le 7 décembre 2026 faute de clé (ADR-0017). Une fois la clé dans `.e
        )
 
        try:
-           run = await EvaluateStance(classifier, concurrency=config.concurrency).run(
-               cases
+           evaluate = EvaluateStance(
+               classifier, concurrency=config.concurrency, warm_up=False
            )
+           run = await evaluate.run(cases)
        finally:
            await classifier.aclose()
        report = measure_stance(config, cases, run.outcomes)

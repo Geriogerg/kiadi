@@ -133,7 +133,7 @@ Conventions (ADR-0017, harnais `paroles eval stance`, procédure `docs/ops/eval-
 - les chiffres portent sur l'étiquette **telle qu'elle serait montrée** (après le plancher `min_confidence`, qui montre `nuanced` sous une confiance donnée) ; la calibration (ECE, 10 classes de confiance) porte sur l'étiquette et la confiance brutes du classifieur ; un cas sans confiance n'y entre pas ;
 - un cas en erreur compte comme manqué dans le F1 et faux dans l'exactitude ;
 - drapeaux : exactitude des étiquettes des cas qui portent le drapeau, précision et rappel du drapeau rendu par le classifieur ; `needs_context` est un drapeau d'annotation, que le classifieur ne rend pas ;
-- latence et coût de chaque appel (tentatives comprises), après un appel d'échauffement ; coût par recherche = coût moyen d'un passage × 20 ;
+- latence et coût de chaque appel (tentatives comprises), après un appel d'échauffement (aucun sur une cassette, où la latence ne mesure rien) ; coût par recherche = coût moyen d'un passage × 20 ;
 - bootstrap percentile sur les hypothèses (1 000 tirages, graine 42) ; les tirages où un chiffre n'est pas défini sont écartés et comptés (`undefined`) ;
 - un run d'évaluation n'a ni budget, ni journal (`llm_usage`), ni cache : il affiche ce qu'il a coûté.
 
