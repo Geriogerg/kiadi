@@ -72,3 +72,20 @@ def write_split(folder: Path, split: Split, *, seed: int, test_ratio: float) -> 
     }
     with (folder / LOCK).open("x", encoding="utf-8", newline="\n") as sink:
         sink.write(json.dumps(lock, ensure_ascii=False, indent=2) + "\n")
+
+
+def check_lock(folder: Path) -> list[str]:
+    """What is wrong with the locked test split of a folder; empty if it is intact."""
+    test, lock = folder / TEST, folder / LOCK
+    if not lock.exists():
+        return [f"{test} has no LOCK.json: it was not written by `paroles eval split`"]
+    if not test.exists():
+        return [f"{test} is missing, but {lock} locks it"]
+    try:
+        expected = json.loads(lock.read_text(encoding="utf-8"))["sha256"]
+    except (json.JSONDecodeError, KeyError, TypeError):
+        return [f"{lock} is malformed"]
+    actual = hashlib.sha256(test.read_bytes()).hexdigest()
+    if actual != expected:
+        return [f"{test} changed since it was locked: SHA-256 {actual}, {lock} says {expected}"]
+    return []
