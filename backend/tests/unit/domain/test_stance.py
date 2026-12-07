@@ -189,6 +189,23 @@ def test_whole_numbers_and_whole_hyphenated_words_are_located(passage: str, quot
     assert _fold(passage[span.start : span.end]) == _fold(quote)
 
 
+# S10-T80 (verification of the fixes): scripts written without spaces have no word boundary to
+# check; a quote taken from inside their sentence is located (multilingual by design).
+@pytest.mark.parametrize(
+    ("passage", "quote"),
+    [
+        ("我们支持这项改革。", "支持这项改革"),
+        ("私たちはこの改革を支持します。", "この改革を支持します"),
+        ("ผมสนับสนุนการปฏิรูปนี้", "สนับสนุนการปฏิรูปนี้"),
+    ],
+)
+def test_a_quote_inside_a_sentence_without_spaces_is_located(passage: str, quote: str) -> None:
+    span = locate_evidence(passage, quote)
+
+    assert span is not None
+    assert passage[span.start : span.end] == quote
+
+
 def test_evidence_cut_out_of_a_word_is_rejected_as_not_in_the_passage() -> None:
     raw = json.dumps(
         {"evidence": "acceptable", "label": "supports", "flags": [], "confidence": 0.9}

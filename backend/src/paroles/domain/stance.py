@@ -8,6 +8,7 @@ The evidence is a span of the passage itself: what is shown is always the speake
 import json
 import math
 import re
+import unicodedata
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -215,9 +216,31 @@ def _in_token(text: str, index: int) -> bool:
     return char in _NUMBER_SEPARATORS and before.isdigit() and after.isdigit()
 
 
+# Scripts written without spaces between words: no boundary can be checked between their letters.
+_SPACELESS_SCRIPTS = (
+    "CJK",
+    "HIRAGANA",
+    "KATAKANA",
+    "HALFWIDTH KATAKANA",
+    "THAI",
+    "LAO",
+    "KHMER",
+    "MYANMAR",
+    "TIBETAN",
+    "YI",
+)
+
+
+def _spaceless(char: str) -> bool:
+    return unicodedata.name(char, "").startswith(_SPACELESS_SCRIPTS)
+
+
 def _cuts_a_word(text: str, at: int) -> bool:
-    """Whether a cut of ``text`` before index ``at`` falls inside a word or a number."""
-    return 0 < at < len(text) and _in_token(text, at - 1) and _in_token(text, at)
+    """Whether a cut of ``text`` before index ``at`` falls inside a word or a number (never
+    between two letters of a script written without spaces)."""
+    if not 0 < at < len(text) or _spaceless(text[at - 1]) or _spaceless(text[at]):
+        return False
+    return _in_token(text, at - 1) and _in_token(text, at)
 
 
 def locate_evidence(passage: str, quote: str) -> Span | None:
