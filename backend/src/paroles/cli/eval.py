@@ -14,8 +14,15 @@ from typing import Annotated
 
 import typer
 
-from paroles.adapters.eval_files import HYPOTHESES, ITEMS, read_jsonl, write_split
-from paroles.adapters.label_studio import to_tasks
+from paroles.adapters.eval_files import (
+    HYPOTHESES,
+    ITEMS,
+    QRELS,
+    read_jsonl,
+    write_jsonl,
+    write_split,
+)
+from paroles.adapters.label_studio import from_export, to_tasks
 from paroles.domain.errors import DomainError
 from paroles.domain.eval_agreement import (
     ALPHA_THRESHOLD,
@@ -24,8 +31,8 @@ from paroles.domain.eval_agreement import (
     measure_agreement,
 )
 from paroles.domain.eval_gold import settle_gold
-from paroles.domain.eval_passes import first_pass, second_pass
-from paroles.domain.eval_set import Hypothesis, JudgedItem
+from paroles.domain.eval_passes import first_pass, merge_annotations, second_pass
+from paroles.domain.eval_set import Hypothesis, JudgedItem, Qrel
 from paroles.domain.eval_split import split_by_hypothesis
 
 eval_app = typer.Typer(no_args_is_help=True, help="The evaluation set (S08).")
@@ -155,3 +162,74 @@ def export_label_studio(
         raise _stop(exc) from None
     out.write_text(json.dumps(tasks, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     typer.echo(f"{len(tasks)} tasks of the {annotation_pass} pass written to {out}")
+
+
+def _annotator_mapping(pairs: list[str]) -> dict[int, str]:
+    mapping: dict[int, str] = {}
+    for pair in pairs:
+        user, _, pseudonym = pair.partition("=")
+        if not user.strip().isdigit() or not pseudonym:
+            raise typer.BadParameter(f"{pair!r}: expected USER_ID=PSEUDONYM, e.g. 2=ann1")
+        mapping[int(user)] = pseudonym.strip()
+    return mapping
+
+
+@eval_app.command("import-ls")
+def import_label_studio(
+    export: Annotated[
+        Path, typer.Argument(exists=True, dir_okay=False, help="JSON export of Label Studio.")
+    ],
+    *,
+    dataset: DatasetOption,
+    annotators: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--annotator",
+            help="Label Studio user ID and its pseudonym, e.g. 2=ann1 (repeat for each user).",
+        ),
+    ] = None,
+) -> None:
+    """Merge the labels of a Label Studio JSON export into the items of the set.
+
+    Never commit the export itself: keep it out of the repository. Only pseudonyms enter the
+    files. A newer label of the same annotator replaces the older one.
+    """
+    try:
+        mapping = _annotator_mapping(annotators or [])
+        imported = from_export(json.loads(export.read_text(encoding="utf-8")), annotators=mapping)
+        items = read_jsonl(dataset / ITEMS, JudgedItem)
+        merged = merge_annotations(items, imported.labels)
+    except (DomainError, ValueError) as exc:
+        raise _stop(exc) from None
+    write_jsonl(dataset / ITEMS, merged)
+    typer.echo(f"{len(imported.labels)} labels imported, {imported.cancelled} skipped tasks")
+
+
+@eval_app.command("gold")
+def gold(*, dataset: DatasetOption) -> None:
+    """Set the gold label of each item and write the relevance judgments (qrels.jsonl).
+
+    Lists the items in conflict: export them with ``export-ls --pass adjudication``.
+    """
+    try:
+        report = settle_gold(read_jsonl(dataset / ITEMS, JudgedItem))
+    except DomainError as exc:
+        raise _stop(exc) from None
+    write_jsonl(dataset / ITEMS, report.items)
+    qrels = [
+        Qrel(
+            hypothesis_id=item.hypothesis_id,
+            passage_id=item.passage_id,
+            relevance=item.gold.relevance,
+        )
+        for item in report.items
+        if item.gold is not None
+    ]
+    write_jsonl(dataset / QRELS, qrels)
+    conflicts = len(report.conflicts)
+    typer.echo(
+        f"{len(qrels)} gold labels, {conflicts} conflict{'s' if conflicts != 1 else ''}, "
+        f"{report.unlabelled} item{'s' if report.unlabelled != 1 else ''} not labelled"
+    )
+    for item in report.conflicts:
+        typer.echo(f"conflict: {item.item_id} ({item.hypothesis_id})")

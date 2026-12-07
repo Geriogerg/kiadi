@@ -175,3 +175,82 @@ def test_export_ls_writes_the_tasks_of_each_pass(tmp_path: Path) -> None:
     adjudication = export("--pass", "adjudication")
     assert ids(adjudication) == [items[1].item_id]
     assert adjudication[0]["data"]["earlier"].startswith("Étiquettes précédentes")
+
+
+def ls_task(item_id: str, user: int, relevance: str, stance: str | None) -> dict[str, Any]:
+    results = [
+        {"type": "choices", "value": {"choices": [relevance]}, "from_name": "relevance"},
+        *(
+            [{"type": "choices", "value": {"choices": [stance]}, "from_name": "stance"}]
+            if stance
+            else []
+        ),
+    ]
+    return {
+        "id": 1,
+        "data": {"item_id": item_id},
+        "annotations": [
+            {
+                "completed_by": user,
+                "result": results,
+                "was_cancelled": False,
+                "updated_at": "2026-12-07T11:00:00Z",
+            }
+        ],
+    }
+
+
+def test_import_ls_merges_labels_into_the_items(tmp_path: Path) -> None:
+    dataset = tmp_path / "v1"
+    items = write_dataset(dataset, with_gold=False)
+    export = tmp_path / "export.json"
+    export.write_text(
+        json.dumps(
+            [ls_task(items[0].item_id, 7, "2", "supports"), ls_task(items[1].item_id, 7, "0", None)]
+        ),
+        encoding="utf-8",
+    )
+    command = ["eval", "import-ls", str(export), "--dataset", str(dataset), "--annotator", "7=ann2"]
+
+    result = CliRunner().invoke(app, command)
+
+    assert result.exit_code == 0, result.output
+    assert "2 labels imported" in result.output
+    lines = (dataset / "items.jsonl").read_text(encoding="utf-8").splitlines()
+    merged = [JudgedItem.model_validate_json(line) for line in lines]
+    assert [a.annotator for a in merged[0].annotations] == ["ann2"]
+    assert merged[0].annotations[0].stance == "supports"
+    assert merged[2].annotations == ()
+
+    unmapped = CliRunner().invoke(app, command[:-2])
+    assert unmapped.exit_code == 1
+    assert "user 7 has no pseudonym" in unmapped.output
+
+
+def test_gold_settles_labels_writes_qrels_and_lists_conflicts(tmp_path: Path) -> None:
+    dataset = tmp_path / "v1"
+    write_dataset(dataset)
+    items = [
+        annotated(1, "v1-000", ("ann1", 2, "supports"), ("ann2", 2, "supports")),
+        annotated(2, "v1-000", ("ann1", 2, "supports"), ("ann2", 1, "contradicts")),
+        annotated(3, "v1-001", ("ann1", 0, None)),
+        JudgedItem.model_validate(item(4, "v1-001")),
+    ]
+    (dataset / "items.jsonl").write_text("".join(dump_jsonl(items)), encoding="utf-8")
+
+    result = CliRunner().invoke(app, ["eval", "gold", "--dataset", str(dataset)])
+
+    assert result.exit_code == 0, result.output
+    assert "2 gold labels, 1 conflict, 1 item not labelled" in result.output
+    assert items[1].item_id in result.output  # the conflict, to adjudicate
+    lines = (dataset / "items.jsonl").read_text(encoding="utf-8").splitlines()
+    settled = [JudgedItem.model_validate_json(line) for line in lines]
+    assert [item.gold is not None for item in settled] == [True, False, True, False]
+    qrels = [
+        json.loads(line)
+        for line in (dataset / "qrels.jsonl").read_text(encoding="utf-8").splitlines()
+    ]
+    assert qrels == [
+        {"hypothesis_id": "v1-000", "passage_id": str(items[0].passage_id), "relevance": 2},
+        {"hypothesis_id": "v1-001", "passage_id": str(items[2].passage_id), "relevance": 0},
+    ]

@@ -19,6 +19,7 @@ from paroles.domain.eval_split import Split
 
 HYPOTHESES = "hypotheses.jsonl"
 ITEMS = "items.jsonl"
+QRELS = "qrels.jsonl"
 DEV = "dev.jsonl"
 TEST = "test.jsonl"
 LOCK = "LOCK.json"
