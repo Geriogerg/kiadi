@@ -24,6 +24,9 @@ from paroles.domain.hypothesis import hypothesis_hash, normalize_hypothesis
         # S10-T76 (final review): NFKC turns the acute accent into a space and a combining accent.
         ("L\u00b4orateur veut réduire la dette", "L'orateur veut réduire la dette"),
         ("L\u1feforateur veut réduire la dette", "L'orateur veut réduire la dette"),  # Greek varia
+        # S10-T81: what NFKC turns into a spaced acute accent, as it does U+00B4: oxia, tonos.
+        ("L\u1ffdorateur veut réduire la dette", "L'orateur veut réduire la dette"),
+        ("L\u0384orateur veut réduire la dette", "L'orateur veut réduire la dette"),
     ],
 )
 def test_normalize_folds_width_spaces_and_quotes_and_keeps_case(

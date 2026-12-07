@@ -12,8 +12,11 @@ import hashlib
 import re
 import unicodedata
 
-# Right and left single quotes, reversed-9, grave and acute accents, modifier apostrophe.
-_APOSTROPHES = str.maketrans(dict.fromkeys("\u2019\u2018\u201b`\u00b4\u02bc", "'"))
+# Right and left single quotes, reversed-9, grave accent, modifier apostrophe. NFKC turns the
+# acute accent (and its Greek look-alikes, oxia and tonos) into a space and a combining accent:
+# that pair is an apostrophe too.
+_APOSTROPHES = str.maketrans(dict.fromkeys("\u2019\u2018\u201b`\u02bc", "'"))
+_SPACED_ACUTE = " \u0301"
 _OPENING = re.compile(r"[«“„‟]\s*")
 _CLOSING = re.compile(r"\s*[»”]")
 _SPACES = re.compile(r"\s+")
@@ -21,9 +24,7 @@ _SPACES = re.compile(r"\s+")
 
 def normalize_hypothesis(text: str) -> str:
     """The hypothesis as the classifier reads it and the cache keys it."""
-    # Before NFKC, which turns the acute accent into a space and a combining accent; after it
-    # too, for the characters it turns into a grave accent (the Greek varia).
-    folded = unicodedata.normalize("NFKC", text.translate(_APOSTROPHES)).translate(_APOSTROPHES)
+    folded = unicodedata.normalize("NFKC", text).replace(_SPACED_ACUTE, "'").translate(_APOSTROPHES)
     folded = _CLOSING.sub('"', _OPENING.sub('"', folded))
     return _SPACES.sub(" ", folded).strip()
 
