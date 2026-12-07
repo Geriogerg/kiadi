@@ -8,6 +8,7 @@ passage by :func:`paroles.domain.stance.parse_stance_output`.
 
 import time
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -32,10 +33,14 @@ from paroles.domain.stance import (
     StanceResult,
     parse_stance_output,
 )
+from paroles.settings import Settings
 
 logger = structlog.get_logger(__name__)
 
 ENGINE = "mistral"
+PROMPT = Path(__file__).parent / "prompts" / "stance_v1.md"
+# Sent instead of a key when replaying cassettes: the replaying transport never forwards it.
+_REPLAY_KEY = SecretStr("replaying-cassettes-needs-no-key")
 # A refused answer is sent back once with the reason; a second refusal is an error.
 ANSWERS = 2
 UNREACHABLE = "unreachable"
@@ -94,6 +99,10 @@ class MistralStanceClassifier:
     @property
     def engine(self) -> str:
         return ENGINE
+
+    async def aclose(self) -> None:
+        """Close the HTTP client."""
+        await self._client.aclose()
 
     @property
     def engine_version(self) -> str:
@@ -247,3 +256,47 @@ def _error_kind(response: httpx.Response) -> str:
 def _usage(body: dict[str, Any]) -> tuple[int, int]:
     usage = body.get("usage") or {}
     return int(usage.get("prompt_tokens", 0)), int(usage.get("completion_tokens", 0))
+
+
+def mistral_stance(
+    settings: Settings,
+    *,
+    model: str | None = None,
+    prices: tuple[float, float] | None = None,
+    examples: bool = True,
+    reasoning_effort: str = "none",
+    transport: httpx.AsyncBaseTransport | None = None,
+    replay: bool = False,
+    prompt_path: Path = PROMPT,
+) -> MistralStanceClassifier:
+    """The classifier of the settings, or of ``model`` at ``prices`` (euros per million tokens).
+
+    ``transport`` replaces the network (cassettes); with ``replay``, no key is needed.
+
+    Raises:
+        ConfigurationError: Without a key for live calls or recording, or for another model
+            than the settings' without its prices.
+    """
+    key = settings.mistral_api_key
+    if key is None and not replay:
+        raise ConfigurationError(
+            "the Mistral classifier needs PAROLES_MISTRAL_API_KEY (in .env) to call the API "
+            "or to record cassettes; replaying cassettes needs none"
+        )
+    if model is not None and model != settings.stance_model and prices is None:
+        raise ConfigurationError(f"no price for {model}: give its prices in euros per Mtok")
+    price_in, price_out = prices or (
+        settings.stance_price_input_eur_per_mtok,
+        settings.stance_price_output_eur_per_mtok,
+    )
+    return MistralStanceClassifier(
+        httpx.AsyncClient(transport=transport, timeout=settings.mistral_timeout_s),
+        api_key=_REPLAY_KEY if key is None else key,
+        base_url=settings.mistral_base_url,
+        model=model or settings.stance_model,
+        prompt=StancePrompt.load(prompt_path, examples=examples),
+        price_input_eur_per_mtok=price_in,
+        price_output_eur_per_mtok=price_out,
+        reasoning_effort=reasoning_effort,
+        max_attempts=settings.mistral_max_attempts,
+    )

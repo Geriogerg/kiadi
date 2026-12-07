@@ -15,13 +15,14 @@ import pytest
 from pydantic import SecretStr
 from tenacity import wait_none
 
-from paroles.adapters.ml.mistral_stance import MistralStanceClassifier
+from paroles.adapters.ml.mistral_stance import MistralStanceClassifier, mistral_stance
 from paroles.adapters.ml.stance_prompt import StancePrompt
 from paroles.domain.enums import StanceLabel
 from paroles.domain.errors import ConfigurationError
 from paroles.domain.hypothesis import hypothesis_hash
 from paroles.domain.stance import LlmUsage, Span, StanceInput
 from paroles.logging import configure_logging
+from paroles.settings import Settings
 
 KEY = "not-a-real-mistral-key"
 HYPOTHESIS = "L'orateur veut repousser l'âge de départ à la retraite"
@@ -372,3 +373,47 @@ async def test_a_success_without_an_answer_is_retried_then_unreachable(
 
     assert outcome.error == "unreachable"
     assert len(api.requests) == 2
+
+
+DB_URL = "postgresql+psycopg://user:not-a-real-password@localhost:5432/paroles_test"
+
+
+def settings_without_key(monkeypatch: pytest.MonkeyPatch) -> Settings:
+    monkeypatch.delenv("PAROLES_MISTRAL_API_KEY", raising=False)
+    return Settings(_env_file=None, database_url=DB_URL)  # type: ignore[call-arg]  # pydantic-settings reads the rest from the environment
+
+
+# S10-T20
+def test_a_live_classifier_without_a_key_is_refused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    settings = settings_without_key(monkeypatch)
+
+    with pytest.raises(ConfigurationError, match="PAROLES_MISTRAL_API_KEY"):
+        mistral_stance(settings, prompt_path=write_prompt(tmp_path))
+
+
+async def test_replaying_needs_no_key(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    api = FakeMistral(answer(stance()))
+    settings = settings_without_key(monkeypatch)
+
+    classifier = mistral_stance(
+        settings,
+        prompt_path=write_prompt(tmp_path),
+        transport=httpx.MockTransport(api),
+        replay=True,
+    )
+    outcome = await classifier.classify(HYPOTHESIS, PASSAGE)
+    await classifier.aclose()
+
+    assert outcome.result is not None
+    assert classifier.engine_version == settings.stance_model
+    assert str(api.requests[0].url).startswith(settings.mistral_base_url)
+
+
+def test_another_model_needs_its_prices(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("PAROLES_MISTRAL_API_KEY", KEY)
+    settings = Settings(_env_file=None, database_url=DB_URL)  # type: ignore[call-arg]  # pydantic-settings reads the rest from the environment
+
+    with pytest.raises(ConfigurationError, match="price"):
+        mistral_stance(settings, model="mistral-large-4-0", prompt_path=write_prompt(tmp_path))
