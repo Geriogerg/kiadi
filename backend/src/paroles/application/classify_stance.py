@@ -1,0 +1,151 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Classify passages against a user's hypothesis (roadmap S10, docs/03-architecture.md §3.3.5).
+
+The hypothesis is normalized: the classifier reads the normalized text, and its hash, with the
+exact system (engine, model, prompt), keys the stored judgments. A passage judged before under
+that key is served from storage at no cost; another spelling of the same hypothesis finds it.
+
+The other passages go to the classifier while the month's spending (UTC month, from the ledger)
+stays under the budget; beyond it, they stay unclassified. Every call is recorded in the ledger
+with what it cost, whatever its outcome. A label is stored with its versions; an error is never
+stored as a label, so the next search tries again. A ``ConfigurationError`` (refused key,
+unknown model) stops at once, cancelling the calls in flight: what was paid for before stays.
+
+At most ``concurrency`` calls run at once. The budget is checked when a call starts, against the
+spending recorded so far: the calls in flight may overshoot it by their own cost (about 0.0003 €
+each), as may other searches running at the same time.
+"""
+
+import asyncio
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Literal
+
+from paroles.domain.enums import LlmOutcome, LlmPurpose
+from paroles.domain.errors import ConfigurationError
+from paroles.domain.hypothesis import hypothesis_hash, normalize_hypothesis
+from paroles.domain.ids import PassageId
+from paroles.domain.stance import (
+    InvalidOutputReason,
+    JudgmentKey,
+    LlmSpending,
+    StanceInput,
+    StanceOutcome,
+    StanceResult,
+    month_start,
+)
+from paroles.ports.repositories import UnitOfWork
+from paroles.ports.stance import StanceClassifier
+
+CONCURRENCY = 4
+# Spending is summed in floating point: a sum that lands a hair under the budget is the budget.
+_TOLERANCE_EUR = 1e-8
+
+
+@dataclass(frozen=True, slots=True)
+class Classified:
+    result: StanceResult
+    cached: bool
+
+
+@dataclass(frozen=True, slots=True)
+class Unclassified:
+    """No label: over the monthly ``budget``, or an ``error`` (its reason code, never text)."""
+
+    reason: Literal["budget", "error"]
+    error: str | None = None
+
+
+def _ledger_outcome(outcome: StanceOutcome) -> LlmOutcome:
+    if outcome.result is not None:
+        return LlmOutcome.OK
+    if outcome.error in set(InvalidOutputReason):
+        return LlmOutcome.INVALID_OUTPUT
+    return LlmOutcome.FAILED
+
+
+class ClassifyStance:
+    def __init__(
+        self,
+        uow_factory: Callable[[], UnitOfWork],
+        classifier: StanceClassifier,
+        *,
+        monthly_budget_eur: float,
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        concurrency: int = CONCURRENCY,
+    ) -> None:
+        self._uow_factory = uow_factory
+        self._classifier = classifier
+        self._budget = monthly_budget_eur
+        self._clock = clock
+        self._concurrency = concurrency
+
+    async def run(
+        self, hypothesis: str, passages: Sequence[tuple[PassageId, StanceInput]]
+    ) -> dict[PassageId, Classified | Unclassified]:
+        """The label of each passage, or why it has none, in the order of ``passages``.
+
+        Raises:
+            ConfigurationError: If the classifier cannot work at all (refused key, model).
+        """
+        classifier = self._classifier
+        text = normalize_hypothesis(hypothesis)
+        key = JudgmentKey(
+            hypothesis_hash=hypothesis_hash(text),
+            engine=classifier.engine,
+            engine_version=classifier.engine_version,
+            prompt_version=classifier.prompt_version,
+        )
+        ids = [passage_id for passage_id, _ in passages]
+        async with self._uow_factory() as uow:
+            stored = await uow.stance_judgments.get_many(ids, key)
+            spent = await uow.llm_usage.spent_since(month_start(self._clock()))
+        results: dict[PassageId, Classified | Unclassified] = {
+            passage_id: Classified(result, cached=True) for passage_id, result in stored.items()
+        }
+        slots = asyncio.Semaphore(self._concurrency)
+        stopped = False
+
+        async def classify(passage_id: PassageId, passage: StanceInput) -> None:
+            nonlocal spent, stopped
+            async with slots:
+                if stopped:  # a refused call: the passages waiting for a slot are not sent
+                    return
+                if spent >= self._budget - _TOLERANCE_EUR:
+                    results[passage_id] = Unclassified("budget")
+                    return
+                try:
+                    outcome = await classifier.classify(text, passage)
+                except ConfigurationError:
+                    stopped = True
+                    raise
+                spent += outcome.usage.cost_eur
+                async with self._uow_factory() as uow:
+                    if outcome.result is not None:
+                        await uow.stance_judgments.add(passage_id, key, outcome.result)
+                    await uow.llm_usage.add(
+                        LlmSpending(
+                            purpose=LlmPurpose.STANCE,
+                            engine=key.engine,
+                            engine_version=key.engine_version,
+                            prompt_version=key.prompt_version,
+                            usage=outcome.usage,
+                            outcome=_ledger_outcome(outcome),
+                        )
+                    )
+                    await uow.commit()
+                results[passage_id] = (
+                    Unclassified("error", outcome.error)
+                    if outcome.result is None
+                    else Classified(outcome.result, cached=False)
+                )
+
+        try:
+            async with asyncio.TaskGroup() as group:
+                for passage_id, passage in passages:
+                    if passage_id not in stored:
+                        group.create_task(classify(passage_id, passage))
+        except* ConfigurationError as stop:
+            raise stop.exceptions[0] from None
+        return {passage_id: results[passage_id] for passage_id in ids}
