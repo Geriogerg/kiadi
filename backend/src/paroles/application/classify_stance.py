@@ -112,7 +112,18 @@ class ClassifyStance:
         async def record(
             judgment: tuple[PassageId, StanceResult] | None, usage: LlmUsage, outcome: LlmOutcome
         ) -> None:
-            """The judgment, if any, and what the call cost, in one transaction."""
+            """The judgment, if any, and what the call cost, in one transaction that a refusal
+            elsewhere (which cancels this task) does not interrupt: the call is paid for."""
+            writing = asyncio.ensure_future(write(judgment, usage, outcome))
+            try:
+                await asyncio.shield(writing)
+            except asyncio.CancelledError:
+                await writing
+                raise
+
+        async def write(
+            judgment: tuple[PassageId, StanceResult] | None, usage: LlmUsage, outcome: LlmOutcome
+        ) -> None:
             async with self._uow_factory() as uow:
                 if judgment is not None:
                     await uow.stance_judgments.add(judgment[0], key, judgment[1])

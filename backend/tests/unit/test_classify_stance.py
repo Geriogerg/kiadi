@@ -4,6 +4,7 @@
 In-memory repositories and the scripted classifier; synthetic text, a fictional speaker.
 """
 
+import asyncio
 from datetime import UTC, datetime
 from types import TracebackType
 from typing import Any, Self
@@ -22,6 +23,7 @@ from paroles.domain.stance import (
     LlmUsage,
     Span,
     StanceInput,
+    StanceOutcome,
     StanceResult,
 )
 
@@ -236,3 +238,91 @@ async def test_a_refusal_records_what_was_paid_before_it_then_stops(scripted_sta
     assert [(row.outcome, row.usage) for row in store.llm_usage.rows] == [(LlmOutcome.FAILED, paid)]
     assert store.stance_judgments.rows == {}
     assert store.commits == 1
+
+
+class Staged:
+    """Rows a unit of work adds, kept apart until it commits."""
+
+    def __init__(self, target: Any) -> None:
+        self.target = target
+        self.rows: list[tuple[Any, ...]] = []
+
+    async def add(self, *row: Any) -> None:
+        self.rows.append(row)
+
+    async def get_many(self, ids: Any, key: JudgmentKey) -> dict[PassageId, StanceResult]:
+        return await self.target.get_many(ids, key)  # type: ignore[no-any-return]
+
+    async def spent_since(self, since: datetime) -> float:
+        return await self.target.spent_since(since)  # type: ignore[no-any-return]
+
+
+class SlowUnit:
+    """A unit of work whose rows reach the store only when its commit, 10 ms long, ends."""
+
+    def __init__(self, store: Store) -> None:
+        self.store = store
+        self.stance_judgments = Staged(store.stance_judgments)
+        self.llm_usage = Staged(store.llm_usage)
+
+    async def __aenter__(self) -> Self:
+        return self
+
+    async def __aexit__(self, *exc: object) -> None:
+        return None
+
+    async def commit(self) -> None:
+        await asyncio.sleep(0.01)
+        for row in self.stance_judgments.rows:
+            await self.store.stance_judgments.add(*row)
+        for row in self.llm_usage.rows:
+            await self.store.llm_usage.add(*row)
+        self.store.commits += 1
+
+
+class SlowStore(Store):
+    def __call__(self) -> Any:  # type: ignore[override]  # a unit of work of its own
+        return SlowUnit(self)
+
+
+PAID = LlmUsage(input_tokens=1500, output_tokens=40, cost_eur=0.0003, attempts=1)
+
+
+class RefusedThenAnswered:
+    """Refuses FOR after 2 ms, with an answer it paid for; answers AGAINST after 4 ms. FOR's
+    refusal is recorded by 12 ms, while AGAINST's answer is still being recorded (4 to 14 ms)."""
+
+    engine, engine_version, prompt_version = "test", "timed@1", "none@1"
+
+    async def classify(self, hypothesis: str, passage: StanceInput) -> StanceOutcome:
+        if passage.text == FOR[1].text:
+            await asyncio.sleep(0.002)
+            raise ClassifierRefusedError("Mistral refused (HTTP 402, payment_required)", usage=PAID)
+        await asyncio.sleep(0.004)
+        result = StanceResult(
+            label=StanceLabel.CONTRADICTS, flags=(), confidence=0.8, evidence=Span(0, 7)
+        )
+        return StanceOutcome(result=result, error=None, usage=LlmUsage(cost_eur=0.001, attempts=1))
+
+    async def aclose(self) -> None:
+        return None
+
+
+# S10-T83 (verification of the fixes): a refusal cancels the other tasks; one that was recording
+# a call already paid for lost its ledger row when cancelled mid-transaction.
+async def test_a_refusal_lets_the_calls_already_paid_for_finish_recording() -> None:
+    store = SlowStore()
+    uow_factory: Any = store
+    classify_stance = ClassifyStance(
+        uow_factory,
+        RefusedThenAnswered(),
+        monthly_budget_eur=10.0,
+        clock=lambda: NOW,
+        concurrency=2,
+    )
+
+    with pytest.raises(ConfigurationError, match="HTTP 402"):
+        await classify_stance.run(HYPOTHESIS, [FOR, AGAINST])
+
+    assert sorted(row.outcome for row in store.llm_usage.rows) == [LlmOutcome.FAILED, LlmOutcome.OK]
+    assert list(store.stance_judgments.rows) == [(AGAINST[0], key(RefusedThenAnswered()))]
