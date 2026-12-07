@@ -8,6 +8,7 @@ The evidence is a span of the passage itself: what is shown is always the speake
 import json
 import re
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from enum import StrEnum
 
 from paroles.domain.enums import LlmOutcome, LlmPurpose, StanceFlag, StanceLabel
@@ -96,6 +97,18 @@ class JudgmentKey:
     engine: str
     engine_version: str
     prompt_version: str
+
+
+def month_start(now: datetime) -> datetime:
+    """The first instant of the UTC month of ``now``: the period of the monthly LLM budget.
+
+    Raises:
+        InvariantViolationError: If ``now`` has no time zone.
+    """
+    if now.tzinfo is None:
+        raise InvariantViolationError("the budget month needs a time with a time zone")
+    utc = now.astimezone(UTC)
+    return datetime(utc.year, utc.month, 1, tzinfo=UTC)
 
 
 @dataclass(frozen=True, slots=True)

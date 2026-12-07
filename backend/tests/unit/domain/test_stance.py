@@ -5,6 +5,7 @@ an evidence span that lies inside the passage. Synthetic text, fictional speaker
 
 import json
 import re
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 from hypothesis import given
@@ -20,6 +21,7 @@ from paroles.domain.stance import (
     StanceOutcome,
     StanceResult,
     locate_evidence,
+    month_start,
     nli_label,
     parse_stance_output,
     shown_label,
@@ -261,3 +263,30 @@ def test_an_outcome_is_either_a_result_or_an_error() -> None:
         StanceOutcome(result=result, error="not_json", usage=LlmUsage())
     with pytest.raises(InvariantViolationError):
         StanceOutcome(result=None, error=None, usage=LlmUsage())
+
+
+# S10-T53
+@pytest.mark.parametrize(
+    ("now", "start"),
+    [
+        (datetime(2026, 12, 7, 15, 30, tzinfo=UTC), datetime(2026, 12, 1, tzinfo=UTC)),
+        # 23:30 on 31 December at UTC-2 is already January in UTC.
+        (
+            datetime(2026, 12, 31, 23, 30, tzinfo=timezone(timedelta(hours=-2))),
+            datetime(2027, 1, 1, tzinfo=UTC),
+        ),
+        (
+            datetime(2027, 3, 1, 0, 30, tzinfo=timezone(timedelta(hours=1))),
+            datetime(2027, 2, 1, tzinfo=UTC),
+        ),
+    ],
+)
+def test_the_budget_month_starts_on_the_first_of_the_utc_month(
+    now: datetime, start: datetime
+) -> None:
+    assert month_start(now) == start
+
+
+def test_the_budget_month_refuses_a_time_without_zone() -> None:
+    with pytest.raises(InvariantViolationError, match="time zone"):
+        month_start(datetime(2026, 12, 7, 15, 30))  # noqa: DTZ001 (the case under test)
