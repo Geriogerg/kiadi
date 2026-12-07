@@ -125,6 +125,18 @@ Conventions (ADR-0016, harnais `paroles eval retrieval`, procédure `docs/ops/ev
 - performance par drapeau (`reported_speech`, `irony_suspected`…) : c'est là que se trouvent les erreurs intéressantes ;
 - coût moyen par recherche et latence.
 
+Conventions (ADR-0017, harnais `paroles eval stance`, procédure `docs/ops/eval-stance.md`) :
+- les cas viennent des étiquettes *gold* du fichier du split ; un passage de pertinence 0 compte comme `off_topic` ;
+- le classifieur lit l'hypothèse normalisée, le passage et son contexte, comme en production ;
+- F1 macro sur `{supports, contradicts, nuanced}`, **non défini** (jamais 0) si l'un des trois l'est ; `off_topic` a son propre F1 ; précision de `supports` et de `contradicts` ; exactitude ; matrice de confusion (lignes : *gold* ; colonnes : étiquette montrée, ou `error`) ;
+- taux d'inversion critique sur les cas à étiquette *gold* forte (`supports` ou `contradicts`) ;
+- les chiffres portent sur l'étiquette **telle qu'elle serait montrée** (après le plancher `min_confidence`, qui montre `nuanced` sous une confiance donnée) ; la calibration (ECE, 10 classes de confiance) porte sur l'étiquette et la confiance brutes du classifieur ; un cas sans confiance n'y entre pas ;
+- un cas en erreur compte comme manqué dans le F1 et faux dans l'exactitude ;
+- drapeaux : exactitude des étiquettes des cas qui portent le drapeau, précision et rappel du drapeau rendu par le classifieur ; `needs_context` est un drapeau d'annotation, que le classifieur ne rend pas ;
+- latence et coût de chaque appel (tentatives comprises), après un appel d'échauffement ; coût par recherche = coût moyen d'un passage × 20 ;
+- bootstrap percentile sur les hypothèses (1 000 tirages, graine 42) ; les tirages où un chiffre n'est pas défini sont écartés et comptés (`undefined`) ;
+- un run d'évaluation n'a ni budget, ni journal (`llm_usage`), ni cache : il affiche ce qu'il a coûté.
+
 **Synthèse** (ADR-0010) : relecture manuelle de 30 synthèses du split dev ; part des phrases dont les passages cités soutiennent bien le contenu (fidélité, cible ≥ 95 %) ; la vérification automatique des renvois et des citations mot pour mot est un test unitaire, pas une métrique.
 
 **Bout en bout** (sur 30 hypothèses de test) : proportion de passages affichés dans la bonne colonne parmi ceux affichés (précision affichée) et rappel des passages *gold* pertinents.
@@ -138,11 +150,13 @@ Conventions (ADR-0016, harnais `paroles eval retrieval`, procédure `docs/ops/ev
 | Segmentation des tours (après le MVP) | Règles v1 vs règles + LLM pour les cas ambigus |
 | Thèmes | Similarité aux centroïdes seule vs centroïdes + arbitrage LLM |
 
+Position (S10, ADR-0017) : une configuration par système dans `evals/configs/stance/` : (a) `majority.yaml`, (b) `nli.yaml` (mDeBERTa-v3 XNLI, révision épinglée), (c) `mistral-small-zero.yaml`, (d) `mistral-small-fewshot.yaml` (la production, Mistral Small 4 `mistral-small-2603`), (e) `mistral-large.yaml` (Mistral Large 4 `mistral-large-4-0`, qui raisonne toujours). L'option (f) n'est pas construite.
+
 ## 7.4 Suivi des résultats dans le temps
 
-- `paroles eval <task> --config evals/configs/<name>.yaml --split dev|test` → `evals/results/<YYYY-MM-DD>_<git-sha>_<config>.json` (métriques, IC, versions exactes des modèles et prompts, hash du jeu, coût). Pour la recherche (S09) : `paroles eval retrieval --config … --dataset evals/datasets/v1 [--split dev|test]` écrit `evals/results/<date>_<révision>_<jeu>-<split>_<config>.json` (un run de test ne remplace jamais celui de dev) ; la révision finit en `-dirty` si des fichiers suivis hors `evals/results/` n'étaient pas commités.
+- `paroles eval <task> --config evals/configs/<name>.yaml --split dev|test` → `evals/results/<YYYY-MM-DD>_<git-sha>_<config>.json` (métriques, IC, versions exactes des modèles et prompts, hash du jeu, coût). Pour la recherche (S09) : `paroles eval retrieval --config … --dataset evals/datasets/v1 [--split dev|test]` écrit `evals/results/<date>_<révision>_<jeu>-<split>_<config>.json` (un run de test ne remplace jamais celui de dev) ; la révision finit en `-dirty` si des fichiers suivis hors `evals/results/` n'étaient pas commités. Pour la position (S10) : `paroles eval stance --config evals/configs/stance/<nom>.yaml --dataset evals/datasets/v1 [--split dev|test]`, même nommage ; `--cases FICHIER` mesure des cas synthétiques sans rien écrire (`--cassette` pour rejouer les réponses de Mistral sans clé, `--record` pour les enregistrer).
 - `LEADERBOARD.md` régénéré automatiquement (tableau par tâche, meilleure configuration en gras, lien vers le JSON).
-- **CI** : `eval smoke` à chaque `push` et chaque _pull request_ (30 items, cassettes, déterministe) ; échec si la régression dépasse les seuils de `evals/thresholds.yaml`.
+- **CI** : `eval smoke` à chaque `push` et chaque _pull request_ (30 items, cassettes, déterministe) ; échec si la régression dépasse les seuils de `evals/thresholds.yaml`. Pour la position, c'est un test pytest qui rejoue la cassette de la configuration de production sur `backend/tests/fixtures/stance/smoke.jsonl` ; ⚠️ pas encore en place : la cassette attend une clé Mistral (ADR-0017, `docs/ops/eval-stance.md` §4).
 - **Hebdomadaire** (workflow manuel ou cron) : eval complète sur dev avec les vraies API, pour détecter la **dérive du fournisseur** (même version annoncée, comportement différent).
 - **Chaque changement de modèle ou de prompt en production** exige un résultat sur `test` et un ADR (ou une mise à jour de l'ADR-0005).
 - La page `/methodologie` affiche les **métriques de la version en production**, avec leur date.

@@ -120,7 +120,7 @@ Ensuite, **validation dans l'interface d'administration** : une décision par é
 
 | Option | FR | € | Commentaire |
 |---|---|---|---|
-| NLI zéro-shot (mDeBERTa-v3 XNLI ⚠️ licence du checkpoint à vérifier) | 3 | 5 | Baseline utile ; faible sur l'ironie, le discours rapporté et le conditionnel |
+| NLI zéro-shot (mDeBERTa-v3 XNLI : poids MIT, données d'entraînement CC BY-NC, donc évaluation seulement) | 3 | 5 | Baseline utile ; faible sur l'ironie, le discours rapporté et le conditionnel |
 | Fine-tune sur **X-Stance** | 3 | 4 | 67 000 commentaires de candidats suisses sur plus de 150 questions politiques, en allemand, français et italien. Mais le jeu de données est sous CC BY-NC 4.0 (© smartvote.ch) : réservé à la **recherche et l'évaluation**, pas à un modèle déployé |
 | **LLM API UE (Mistral Small) en sortie structurée** | 5 | 4 | Gère la nuance et le contexte ; ~0,002 $ par recherche (20 passages × ~800 tokens). Mistral Small 4 est affiché à 0,10 $ par million de tokens en entrée et 0,30 $ en sortie (⚠️ les grilles relevées varient entre 0,10 et 0,15 $ selon les sources) |
 | LLM ouvert auto-hébergé (Mistral Small 3.2, Apache 2.0) | 5 | 2 | 24B paramètres : impossible sur le VPS. C'est l'option « souveraineté » pour plus tard |
@@ -131,8 +131,15 @@ Règles de conception (non négociables, reprises dans `CLAUDE.md`) :
 - Le prompt traite l'affirmation comme **« l'hypothèse de l'utilisateur »** et classe la relation entre **ce passage** et cette hypothèse, jamais « ce que pense X ».
 - Étiquettes : `supports` | `contradicts` | `nuanced` | `off_topic`, plus des drapeaux : `reported_speech` (la personne cite un adversaire), `irony_suspected`, `conditional`, `question`, `negation_scope`.
 - Sortie : étiquette, confiance et **span justificatif** (positions de caractères dans le passage). Le classement ne produit pas de justification en prose ; la synthèse d'un résultat est un composant distinct (ADR-0010, S11).
-- Température 0, `prompt_version` stockée, cache sur `(passage_id, hypothesis_hash, model, prompt_version)`.
-- Plafond de dépense mensuel côté application (`LLM_MONTHLY_BUDGET_EUR`), avec repli « résultats non classés » en cas de dépassement.
+- Température 0, `prompt_version` stockée, cache sur `(passage_id, hypothesis_hash, engine, engine_version, prompt_version)`.
+- Plafond de dépense mensuel côté application (`PAROLES_LLM_MONTHLY_BUDGET_EUR`), avec repli « résultats non classés » en cas de dépassement.
+
+**Mise à jour S10 (7 décembre 2026, ADR-0017)** :
+- `mistral-small-2506` est retiré : la production épingle **Mistral Small 4** (`mistral-small-2603`, Apache 2.0), raisonnement désactivé (`reasoning_effort: "none"`), température 0, graine fixe, sortie JSON stricte, sur `api.eu.mistral.ai` (inférence garantie dans l'UE, +10 %). Prix catalogue : 0,15 $ et 0,60 $ par million de jetons en entrée et en sortie, soit environ 0,0003 € par passage et 0,006 € par recherche de 20 passages. ⚠️ À confirmer sur la facture.
+- Le plafond de qualité de l'évaluation est **Mistral Large 4** (`mistral-large-4-0`, 0,70 $ et 2,10 $), qui raisonne toujours.
+- La licence du checkpoint NLI est vérifiée : poids sous MIT, mais tous les modèles NLI multilingues à 3 classes examinés sont entraînés sur XNLI ou ANLI (CC BY-NC). La baseline NLI (`MoritzLaurer/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7`) sert donc à l'**évaluation seulement**, jamais de repli en production.
+- Le span justificatif est demandé comme une citation mot pour mot ; le code la retrouve dans le passage et stocke ses positions dans le texte original.
+- Traces : `stance_judgment` (versions), table `llm_usage` (coût de chaque appel) et journaux structlog ; Langfuse est reporté à S16.
 
 ---
 

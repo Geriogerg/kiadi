@@ -70,7 +70,8 @@ paroles/
 │                  # Orchestration du domaine via les ports. Pas de SQL, pas de HTTP.
 ├── adapters/      # Implémentations concrètes des ports
 │   ├── db/        #   SQLAlchemy (modèles ORM, dépôts), requêtes de recherche hybride
-│   ├── ml/        #   voxtral.py, whisperx.py, qwen3_embedder.py, bge_reranker.py, mistral_stance.py, nli_stance.py
+│   ├── ml/        #   voxtral.py, whisperx.py, qwen3_embedder.py, bge_reranker.py, mistral_stance.py, nli_stance.py,
+│   │              #   majority_stance.py, cassettes.py (rejeu des appels d'API en CI), prompts/*.md versionnés
 │   ├── sources/   #   an_syceron.py (adaptateur AN), jsonl_reader.py (lecture du format d'entrée), wikidata.py,
 │   │              #   registry_files.py (lecture de data/registry) ; après le MVP : vie_publique.py, rss_podcast.py
 │   ├── archive/   #   wayback.py, internal_snapshot.py
@@ -216,6 +217,15 @@ sequenceDiagram
 - En ligne de commande : `paroles search Q… "hypothèse" [--limit] [--from] [--to] [--source-kind] [--include-unverifiable] [--reranker NOM]`. L'API (S11) et le cache `claim_query` viennent ensuite.
 
 - Les passages `off_topic` sont écartés de l'affichage, mais comptés dans les statistiques de transparence (« 20 passages examinés, 7 jugés hors sujet »).
+**Classement de la position (S10, ADR-0017)** — `application/classify_stance.py` (`ClassifyStance`), port `StanceClassifier` :
+
+- L'hypothèse est normalisée (`domain/hypothesis.py` : largeurs, espaces, guillemets ; la casse est gardée) : le classifieur lit ce texte, et son empreinte, avec le moteur, le modèle et la version du prompt, est la clé du cache `stance_judgment`. Un passage déjà jugé sous cette clé est servi sans appel ; une autre graphie de la même hypothèse le retrouve.
+- Les autres passages partent au classifieur (au plus 4 appels à la fois) tant que la dépense du mois (mois UTC, lue dans `llm_usage`) reste sous `PAROLES_LLM_MONTHLY_BUDGET_EUR` ; au-delà, ils restent « non classés » (raison `budget`). Le budget est vérifié au départ de chaque appel : les appels en cours peuvent le dépasser de leur propre coût.
+- Chaque appel payé écrit une ligne de `llm_usage` (issue `ok`, `invalid_output` ou `failed`), et une étiquette valide écrit son jugement, dans la même transaction. Une erreur n'est jamais stockée comme étiquette : la recherche suivante réessaie.
+- Adaptateur Mistral (`adapters/ml/mistral_stance.py`) : `POST /v1/chat/completions`, modèle daté épinglé, température 0, graine fixe, raisonnement désactivé, sortie JSON stricte. La preuve est demandée mot pour mot ; le code la retrouve dans le passage (`locate_evidence`) et stocke ses positions dans le texte original. Sortie invalide → une nouvelle tentative corrective, puis une erreur avec un code fixe (jamais le texte du modèle). 429, 5xx et erreurs réseau : nouvelles tentatives avec attente croissante, puis une erreur. Autre 4xx (clé, modèle, quota) : `ConfigurationError`, qui arrête tout le classement et annule les appels en cours. Un événement structlog par appel (jetons, coût, latence, empreinte de l'hypothèse ; jamais la clé ni le texte de l'hypothèse).
+- À l'affichage, un plancher de confiance réglable montre `nuanced` à la place d'une étiquette forte trop peu sûre, sans réécrire le jugement stocké (désactivé jusqu'au réglage sur dev, S08b).
+- L'API (S11) branchera ce cas d'usage dans le flux SSE ci-dessus.
+
 - `method_version` = `{retrieval: "hybrid-rrf@1", embedder: "qwen3-0.6b@<rev>", reranker: "bge-v2-m3@<rev>", stance: "mistral-small@<date>/prompt@3"}`, affiché en pied de page et lié à la méthodologie.
 
 ### 3.3.6 Classification des thèmes
@@ -403,7 +413,8 @@ claim_query (
   client_fingerprint_hash text            -- anti-abus (haché, salé, conservé 30 jours)
 )
 stance_judgment (
-  id uuid PK, passage_id FK, hypothesis_hash text,
+  id uuid PK, passage_id FK ON DELETE CASCADE,  -- refaire les passages efface leurs jugements (migration 0013)
+  hypothesis_hash text,                   -- empreinte de l'hypothèse normalisée (domain/hypothesis.py)
   label stance_label,                     -- supports | contradicts | nuanced | off_topic
   flags text[],                           -- reported_speech, irony_suspected, conditional, question, negation_scope
   confidence real, evidence_char_start int, evidence_char_end int,
@@ -419,7 +430,17 @@ claim_summary (                          -- synthèse d'une recherche (ADR-0010)
 stance_feedback (                         -- « Ce classement me semble faux »
   id uuid PK, stance_judgment_id FK, suggested_label stance_label, comment text, created_at, user_id NULL
 )
+llm_usage (                               -- une ligne par appel payé à un LLM (S10, migration 0014)
+  id uuid PK, purpose text,               -- stance (puis summary à S11)
+  engine text, engine_version text, prompt_version text,
+  input_tokens int, output_tokens int, attempts int,
+  cost_eur numeric(12,8),                 -- ≥ 0 ; la dépense du mois est sa somme depuis le 1er (UTC)
+  outcome text,                           -- ok | invalid_output | failed
+  created_at                              -- indexée (dépense du mois)
+)
 ```
+
+`llm_usage` ne contient ni l'hypothèse, ni le passage, ni l'utilisateur : rien de personnel, donc aucune purge à prévoir (`docs/legal/retention.md`). Un run d'évaluation (`paroles eval stance`) n'y écrit pas. Limite connue (S12) : `stance_feedback.stance_judgment_id` n'est pas en cascade : un jugement qui a reçu un retour empêche de refaire les passages de sa prise de parole.
 
 ### 3.4.5 Contributions et vérifications (créées dès le MVP, utilisées par le robot d'import)
 
@@ -507,7 +528,7 @@ pipeline_step (id uuid PK, entity_type text, entity_id uuid, step text, status t
 - **`audit_event`** (en ajout seul) : `(id, actor_id NULL, action, target_type, target_id, details jsonb, created_at)` ; actions sensibles (connexions d'administrateur, modération, changements de configuration ML, exports).
 - **Écriture** : un dépôt d'entité versionnée exige un `ChangeContext` (auteur, motif, contribution éventuelle) ; sans auteur ou sans motif, l'écriture est refusée. L'entité et sa révision sont envoyées ensemble dans la transaction de l'unité de travail (`SqlUnitOfWork`), qui n'enregistre rien sans `commit()` explicite. Une mise à jour qui ne change rien n'écrit pas de révision. La ligne est verrouillée et relue avant comparaison : deux mises à jour simultanées reçoivent des numéros consécutifs. Pour une prise de parole, une mise à jour préparée à partir d'une version périmée (`current_revision` différent de celui en base) est refusée ; pour les autres entités, la dernière écriture l'emporte.
 - **Limite assumée** : cette garantie repose sur le passage par les dépôts. La base n'empêche pas une écriture SQL directe sur une table versionnée sans révision ; aucun code applicatif n'écrit ces tables en dehors des dépôts.
-- **Droits SQL** (migration `0002`) : l'API, le worker, les imports (`paroles registry sync`) et les tests d'intégration se connectent avec le rôle `paroles_app` (`PAROLES_APP_DATABASE_URL`), en développement comme en production. Il n'y a **pas de repli** sur le propriétaire : sans cette URL, l'application refuse de démarrer. Seules les migrations, `paroles admin seed` et `paroles admin enable-app-role` utilisent l'URL du propriétaire (`PAROLES_DATABASE_URL`). Ce rôle peut lire, insérer et modifier les tables ordinaires ; sur `revision` et `audit_event` il peut seulement **insérer et lire** (ni `UPDATE`, ni `DELETE`, ni `TRUNCATE`) ; il ne supprime que dans `claim_query` et `pipeline_step` (purges prévues), dans `person_affiliation` (projection de la personne, migration `0004`) et dans `passage` (passages refaits d'une prise de parole, migration `0011`) ; il ne peut ni créer ni supprimer de table. Le rôle est créé sans mot de passe et sans droit de connexion : `paroles admin enable-app-role` (lancée par `make migrate`, avec le propriétaire) lui donne le mot de passe de `PAROLES_APP_DATABASE_URL`. Le mot de passe est haché côté client (SCRAM-SHA-256) : il ne circule pas en clair. Si le serveur journalise les instructions (`log_statement = ddl` ou `all`), son journal contient ce hachage, pas le mot de passe : traiter ce journal comme sensible. Toute migration qui crée une table doit lui donner ses droits (un test le vérifie).
+- **Droits SQL** (migration `0002`) : l'API, le worker, les imports (`paroles registry sync`) et les tests d'intégration se connectent avec le rôle `paroles_app` (`PAROLES_APP_DATABASE_URL`), en développement comme en production. Il n'y a **pas de repli** sur le propriétaire : sans cette URL, l'application refuse de démarrer. Seules les migrations, `paroles admin seed` et `paroles admin enable-app-role` utilisent l'URL du propriétaire (`PAROLES_DATABASE_URL`). Ce rôle peut lire, insérer et modifier les tables ordinaires ; sur `revision` et `audit_event` il peut seulement **insérer et lire** (ni `UPDATE`, ni `DELETE`, ni `TRUNCATE`) ; il ne supprime que dans `claim_query` et `pipeline_step` (purges prévues), dans `person_affiliation` (projection de la personne, migration `0004`) et dans `passage` (passages refaits d'une prise de parole, migration `0011`) ; sur `llm_usage` (journal des coûts, migration `0014`) il peut seulement **lire et insérer** ; il ne peut ni créer ni supprimer de table. Le rôle est créé sans mot de passe et sans droit de connexion : `paroles admin enable-app-role` (lancée par `make migrate`, avec le propriétaire) lui donne le mot de passe de `PAROLES_APP_DATABASE_URL`. Le mot de passe est haché côté client (SCRAM-SHA-256) : il ne circule pas en clair. Si le serveur journalise les instructions (`log_statement = ddl` ou `all`), son journal contient ce hachage, pas le mot de passe : traiter ce journal comme sensible. Toute migration qui crée une table doit lui donner ses droits (un test le vérifie).
 - Suppression pour raison légale (`removed_legal`) : on retire le texte des instantanés publics, mais on garde une trace minimale (identifiant, motif, date) pour justifier la décision. Comme l'application ne peut jamais réécrire l'historique, ce caviardage de `revision.data` sera une opération d'administration distincte, exécutée avec le rôle propriétaire et elle-même consignée dans `audit_event` (livrée avec la modération, S15).
 - Comptes robots : `paroles admin seed` crée `bot:vie-publique`, `bot:an`, `bot:podcast` et `bot:registry` s'ils n'existent pas (commande relançable sans effet).
 - **Registre → base** (`paroles registry sync`) : pour chaque entrée de `persons.yaml`, le nom affiché et le périmètre viennent du registre ; Wikidata apporte les autres noms (libellés et alias en français, en anglais et sous le code `mul`, rangés dans `search_aliases` ; `match_aliases` ne vient que du registre), la nationalité (P27 → code ISO), les partis (P102) et fonctions (P39) avec leurs dates et la précision de chacune (P580, P582), et l'identifiant de député (P4123, d'où `an_actor_ref` = « PA » + valeur, seulement si Wikidata en donne un seul). Chaque personne créée ou modifiée est une contribution `add_person` de `bot:registry`, publiée d'office (entrée du registre validé, avec fiche Wikidata), et référencée par la révision. Il n'y a pas de type distinct pour une mise à jour : une contribution `add_person` **avec une cible** (`target_type = 'person'`) est une mise à jour d'une personne existante par le registre ; son contenu (`origin = registry_sync`, `changed_fields`) permet de la distinguer d'une création. Une personne inchangée n'écrit rien : ni contribution, ni révision. Tout le lot est écrit dans une seule transaction ; `--dry-run` fait le même travail puis l'annule. Les réponses brutes de Wikidata sont gardées 24 h dans `data/cache/wikidata/` (hors dépôt) ; `--refresh` force une nouvelle requête.
