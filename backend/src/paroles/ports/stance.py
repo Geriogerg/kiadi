@@ -61,7 +61,8 @@ class StanceJudgmentRepository(Protocol):
         ...
 
     async def add(self, passage_id: PassageId, key: JudgmentKey, result: StanceResult) -> None:
-        """Store a judgment. One already stored for the passage under ``key`` is kept."""
+        """Store a judgment. One already stored for the passage under ``key`` is kept; a
+        passage that no longer exists gets none, and the transaction goes on."""
         ...
 
 

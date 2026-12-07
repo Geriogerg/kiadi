@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from paroles.adapters.db.models import LlmUsageRow, StanceJudgmentRow
+from paroles.adapters.db.models import LlmUsageRow, PassageRow, StanceJudgmentRow
 from paroles.domain.enums import StanceFlag
 from paroles.domain.ids import PassageId
 from paroles.domain.stance import JudgmentKey, LlmSpending, Span, StanceResult
@@ -48,6 +48,14 @@ class SqlStanceJudgmentRepository:
         return {PassageId(row.passage_id): _result(row) for row in rows}
 
     async def add(self, passage_id: PassageId, key: JudgmentKey, result: StanceResult) -> None:
+        """Store a judgment; the first one stays. A passage deleted meanwhile (its statement cut
+        again) gets none, without failing the transaction that records what the call cost: the
+        lock waits for a deletion in flight, then finds the passage gone."""
+        alive = await self._session.scalar(
+            select(PassageRow.id).where(PassageRow.id == passage_id).with_for_update(key_share=True)
+        )
+        if alive is None:
+            return
         evidence = result.evidence
         await self._session.execute(
             insert(StanceJudgmentRow)

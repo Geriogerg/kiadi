@@ -4,6 +4,7 @@
 Synthetic passages of a fictional sitting (``tests/fixtures/search``).
 """
 
+import asyncio
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -131,3 +132,43 @@ async def test_spending_since_an_instant_sums_the_calls_recorded_from_then_on(
     assert quarter == pytest.approx(5.000331)
     assert future == 0.0
     assert await count(session_factory, "llm_usage") == 3
+
+
+async def judge_and_pay(uow_factory: Any, passage_id: PassageId) -> None:
+    async with uow_factory() as uow:
+        await uow.stance_judgments.add(passage_id, KEY, FOR)
+        await uow.llm_usage.add(SPENDING)
+        await uow.commit()
+
+
+# S10-T77 (final review): a passage deleted while its call ran (re-segmentation) made the insert
+# of its judgment fail, which rolled back the ledger row of a call already paid for.
+async def test_the_judgment_of_a_deleted_passage_is_not_stored_but_its_cost_is(
+    uow_factory: Any, sitting: Any, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    [gone] = await passage_ids(session_factory, 1)
+    async with session_factory() as session:
+        await session.execute(text("DELETE FROM passage WHERE id = :id"), {"id": gone})
+        await session.commit()
+
+    await judge_and_pay(uow_factory, gone)
+
+    assert await count(session_factory, "stance_judgment") == 0
+    assert await count(session_factory, "llm_usage") == 1
+
+
+async def test_a_judgment_waits_for_a_deletion_in_flight_then_stores_nothing(
+    uow_factory: Any, sitting: Any, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    [gone] = await passage_ids(session_factory, 1)
+    async with session_factory() as deleter:
+        await deleter.execute(text("DELETE FROM passage WHERE id = :id"), {"id": gone})
+        judging = asyncio.create_task(judge_and_pay(uow_factory, gone))
+        await asyncio.sleep(0.3)
+        waited = not judging.done()  # the passage row is locked by the deletion
+        await deleter.commit()
+        await asyncio.wait_for(judging, timeout=10)
+
+    assert waited
+    assert await count(session_factory, "stance_judgment") == 0
+    assert await count(session_factory, "llm_usage") == 1
