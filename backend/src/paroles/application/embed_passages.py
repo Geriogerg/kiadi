@@ -41,8 +41,15 @@ class EmbedPassages:
             ConfigurationError: If the embedder's vectors are not the size of the index's.
             ConflictError: If the index holds vectors of another model and ``replace`` is false.
         """
-        report = EmbedReport(replaced_model=await self._use_model(replace=replace))
         model_id = self._embedder.model_id
+        replaced = await use_model(
+            self._uow_factory,
+            model_id,
+            self._embedder.dimensions,
+            replace=replace,
+            action=f"embedding with {model_id}",
+        )
+        report = EmbedReport(replaced_model=replaced)
         after: PassageId | None = None
         while True:
             async with self._uow_factory() as uow:
@@ -61,28 +68,43 @@ class EmbedPassages:
                 await uow.commit()
             after = batch[-1][0]
 
-    async def _use_model(self, *, replace: bool) -> str | None:
-        """Make the embedder's model the model of the index; return the model it replaced."""
-        model_id = self._embedder.model_id
-        async with self._uow_factory() as uow:
-            if self._embedder.dimensions != uow.vector_index.dimensions:
-                raise ConfigurationError(
-                    f"{model_id} gives vectors of {self._embedder.dimensions} dimensions; the "
-                    f"vector index holds vectors of {uow.vector_index.dimensions}"
-                )
-            current = await uow.vector_index.model()
-            if current == model_id:
-                return None
-            if current is not None and not replace:
-                raise ConflictError(
-                    f"the vector index holds vectors of {current}; embedding with {model_id} "
-                    "needs --replace, which clears every vector first"
-                )
-            await uow.vector_index.replace_model(model_id)
-            await uow.audit.record(
-                "vector_index.model_set" if current is None else "vector_index.model_replaced",
-                target_type="embedding_index",
-                details={"from": current, "to": model_id},
+
+async def use_model(
+    uow_factory: Callable[[], UnitOfWork],
+    model_id: str,
+    dimensions: int,
+    *,
+    replace: bool,
+    action: str,
+) -> str | None:
+    """Make ``model_id`` the model of the vector index; return the model it replaced, if any.
+
+    Args:
+        action: What needs the model, for the error message ("embedding with <model>").
+
+    Raises:
+        ConfigurationError: If the model's vectors are not the size of the index's.
+        ConflictError: If the index holds vectors of another model and ``replace`` is false.
+    """
+    async with uow_factory() as uow:
+        if dimensions != uow.vector_index.dimensions:
+            raise ConfigurationError(
+                f"{model_id} gives vectors of {dimensions} dimensions; the vector index holds "
+                f"vectors of {uow.vector_index.dimensions}"
             )
-            await uow.commit()
-            return current
+        current = await uow.vector_index.model()
+        if current == model_id:
+            return None
+        if current is not None and not replace:
+            raise ConflictError(
+                f"the vector index holds vectors of {current}; {action} needs --replace, which "
+                "clears every vector first"
+            )
+        await uow.vector_index.replace_model(model_id)
+        await uow.audit.record(
+            "vector_index.model_set" if current is None else "vector_index.model_replaced",
+            target_type="embedding_index",
+            details={"from": current, "to": model_id},
+        )
+        await uow.commit()
+        return current

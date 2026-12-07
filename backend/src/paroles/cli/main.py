@@ -18,6 +18,7 @@ from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.application.seed import seed_bot_users
 from paroles.cli.adapt import adapt_app
 from paroles.cli.data import data_app, export_entries, import_entries, segment_statements
+from paroles.cli.index import index_app, search_passages
 from paroles.cli.registry import registry_app
 from paroles.domain.errors import ConfigurationError
 from paroles.logging import configure_logging
@@ -29,9 +30,11 @@ app.add_typer(admin_app, name="admin")
 app.add_typer(registry_app, name="registry")
 app.add_typer(data_app, name="data")
 app.add_typer(adapt_app, name="adapt")
+app.add_typer(index_app, name="index")
 app.command("import")(import_entries)
 app.command("export")(export_entries)
 app.command("segment")(segment_statements)
+app.command("search")(search_passages)
 
 
 @app.callback()

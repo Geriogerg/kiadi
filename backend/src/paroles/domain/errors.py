@@ -68,5 +68,9 @@ class ImportRefusedError(DomainError):
     """A bulk import cannot run: wrong account, or an entry the preflight should have refused."""
 
 
+class VectorFileError(DomainError):
+    """A file of texts to embed or of their vectors is malformed; the message names the line."""
+
+
 class SourceReadError(DomainError):
     """A source file cannot be read safely: malformed, unsafe (XML entities) or incomplete."""
