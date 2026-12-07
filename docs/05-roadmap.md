@@ -372,6 +372,13 @@ Goal: tooling for the v1 evaluation set (I do the annotation myself).
 - **Tâches** : port `Reranker` ; adaptateurs bge-reranker-v2-m3 et Qwen3-Reranker-0.6B ; `paroles eval retrieval --config evals/configs/*.yaml` → Recall@k, P@k, nDCG@10, MRR, latence p50/p95 ; génération de `LEADERBOARD.md` ; ADR-0004 (choix de l'embedder et du reranker) basé sur les chiffres.
 - **Critères d'acceptation** : résultats de 6 configurations dans `evals/results/` ; ADR rédigé avec les chiffres ; reranker activé seulement s'il améliore le nDCG@10 d'au moins 2 points **et** reste sous 3 s p95 sur CPU.
 - **Plan révisé (7 décembre 2026)** : tout le code se fait maintenant (port, adaptateurs, métriques, harnais, `LEADERBOARD.md`), testé sur des données synthétiques ; le reranker reste désactivé par défaut. Les 6 configurations mesurées, ADR-0004 et la décision sur le reranker attendent les qrels de S08b.
+- **Code fait (7 décembre 2026)** (ADR-0016, proposé) :
+  - **Métriques** (`domain/ir_metrics.py`, bibliothèque standard seule) : Recall@k, P@k, nDCG@k, MRR, percentile linéaire, bootstrap percentile reproductible.
+  - **Conventions** : jugements tirés des étiquettes *gold* du fichier du split (jamais `qrels.jsonl`) ; pertinent à partir du grade 1 ; passage non jugé = non pertinent, avec judged@10 pour voir les trous du *pool* ; moyennes sur les hypothèses qui ont un passage pertinent ; latence de toute la recherche, après une recherche d'échauffement.
+  - **Reranker** : port `Reranker`, adaptateurs bge-reranker-v2-m3 (sigmoïde du logit) et Qwen3-Reranker-0.6B (probabilité de « yes », gabarit de la fiche du modèle, instruction versionnée), révisions épinglées, sans nouvelle dépendance. `SearchPassages` réordonne les 50 premiers passages de la fusion ; **désactivé par défaut** (`PAROLES_RERANKER=none`).
+  - **Commandes** : `paroles eval retrieval --config … --dataset … [--split dev|test]` (le split test exige un verrou intact) → `evals/results/<date>_<révision>_<config>.json` et `LEADERBOARD.md` régénéré, avec le verdict du reranker calculé par le code ; `paroles eval leaderboard` ; `build-pool --reranker` (suite de S08a) ; `paroles search --reranker`.
+  - **Configurations** : les six de §7.3 dans `evals/configs/`. Procédure et ordre des runs (un index, un modèle) : `docs/ops/eval-retrieval.md`.
+  - **Restent pour S08b** : les six mesures sur dev, la révision d'ADR-0004 avec les chiffres et la décision sur le reranker ; la latence sur le CPU du VPS (S17).
 - **Tests** : métriques IR sur des cas calculés à la main ; contrat `Reranker`.
 - **Durée** : 6 h.
 
@@ -807,7 +814,7 @@ Goal: bridging-based validation of contributions.
 ## Suivi
 
 - [x] S00 · [x] S01 · [x] S02 · [x] S03 · [x] S04 · [x] S06
-- [x] S07 · [x] S08a (outillage) · [ ] S09 · [ ] S10 · [ ] S11
+- [x] S07 · [x] S08a (outillage) · [x] S09 (code ; mesures à S08b) · [ ] S10 · [ ] S11
 - [ ] S12 · [ ] S13 · [ ] S14
 - [ ] S15 · [ ] S16 · [ ] S17 · [ ] S08b (annotation, puis mesures de S09, S10, S14) · [ ] S18 → **Démo MVP**
 - [ ] S19 … S25 → **V2**

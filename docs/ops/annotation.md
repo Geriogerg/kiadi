@@ -35,6 +35,10 @@ uv run paroles eval build-pool --dataset ../evals/datasets/v1 --k 10
 - La commande ajoute à `items.jsonl` les 10 premiers passages de chaque système, pour chaque hypothèse : plein texte, vecteurs et hybride. Quel système a proposé quoi va dans `origins.jsonl`.
 - Elle s'arrête si une hypothèse nomme une personne absente de la base.
 - Relancée (plus d'hypothèses, un autre modèle avec `PAROLES_EMBEDDER`, un `--k` plus grand), elle n'ajoute que les candidats nouveaux.
+- **Étendre le *pool* à tous les systèmes évalués en S09** (`docs/ops/eval-retrieval.md`), pour que chacun soit mesuré sur des passages jugés :
+  1. avec l'index Qwen3 : `uv run paroles eval build-pool --dataset ../evals/datasets/v1 --k 10 --reranker bge-reranker-v2-m3`, puis la même commande avec `--reranker qwen3-reranker-0.6b` ;
+  2. reconstruire l'index avec BGE-M3 (`uv run paroles index embed --model bge-m3 --replace`, ou le chemin GPU) et relancer `build-pool` avec `PAROLES_EMBEDDER=bge-m3` ;
+  3. revenir à l'index Qwen3 avant de mesurer.
 - Comptez 15 à 25 candidats par hypothèse.
 
 ## 3. Lancer Label Studio

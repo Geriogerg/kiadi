@@ -107,6 +107,16 @@ Le schéma est dans `backend/src/paroles/domain/eval_set.py`. Un champ inconnu e
 - taux de « rien trouvé » correct sur les hypothèses hors corpus ;
 - latence p50/p95.
 
+Conventions (ADR-0016, harnais `paroles eval retrieval`, procédure `docs/ops/eval-retrieval.md`) :
+- les jugements viennent des étiquettes *gold* du fichier du split (`dev.jsonl` ou `test.jsonl`), jamais de `qrels.jsonl`, que le verrou ne couvre pas ;
+- un passage est pertinent à partir du grade 1 (périphérique) ; seuil réglable par configuration (`min_relevance`) ;
+- un passage non jugé compte comme non pertinent ; **judged@10** (part des 10 premiers passages qui ont été jugés) signale les trous du *pool* ;
+- nDCG : le grade comme gain, `log2(rang + 1)` comme remise (comme trec_eval) ; classement idéal construit sur tous les passages jugés de l'hypothèse ;
+- Recall@{5, 10, 20, 50}, P@{5, 10}, nDCG@10 et MRR sont moyennés sur les hypothèses qui ont au moins un passage pertinent ; les autres sont comptées à part ;
+- latence : toute la recherche (embedding de la requête, base, reranker), mesurée après une recherche d'échauffement, p50 et p95 sur toutes les hypothèses ;
+- bootstrap percentile sur les hypothèses, 1 000 tirages, graine 42 ;
+- le taux de « rien trouvé » correct demande le classement de la position : mesuré avec S10.
+
 **Position** :
 - **F1 macro** sur `{supports, contradicts, nuanced}` (+ `off_topic` rapporté séparément) ;
 - **taux d'inversion critique** = proportion de `supports` prédits `contradicts` ou l'inverse (**métrique de sécurité n°1**, seuil ≤ 3 %) ;
@@ -130,7 +140,7 @@ Le schéma est dans `backend/src/paroles/domain/eval_set.py`. Un champ inconnu e
 
 ## 7.4 Suivi des résultats dans le temps
 
-- `paroles eval <task> --config evals/configs/<name>.yaml --split dev|test` → `evals/results/<YYYY-MM-DD>_<git-sha>_<config>.json` (métriques, IC, versions exactes des modèles et prompts, hash du jeu, coût).
+- `paroles eval <task> --config evals/configs/<name>.yaml --split dev|test` → `evals/results/<YYYY-MM-DD>_<git-sha>_<config>.json` (métriques, IC, versions exactes des modèles et prompts, hash du jeu, coût). Pour la recherche (S09) : `paroles eval retrieval --config … --dataset evals/datasets/v1 [--split dev|test]` ; la révision finit en `-dirty` si des fichiers suivis n'étaient pas commités.
 - `LEADERBOARD.md` régénéré automatiquement (tableau par tâche, meilleure configuration en gras, lien vers le JSON).
 - **CI** : `eval smoke` à chaque `push` et chaque _pull request_ (30 items, cassettes, déterministe) ; échec si la régression dépasse les seuils de `evals/thresholds.yaml`.
 - **Hebdomadaire** (workflow manuel ou cron) : eval complète sur dev avec les vraies API, pour détecter la **dérive du fournisseur** (même version annoncée, comportement différent).

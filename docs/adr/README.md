@@ -17,3 +17,4 @@
 | 0013 | [Embeddings : un index, un modèle ; modèles locaux épinglés (extra `ml`) ; échange par fichiers JSONL ; recherche plein texte « la moitié des mots »](0013-index-vectoriel-un-modele-recherche-hybride.md) | accepted | 2026-12-07 |
 | 0014 | [Jeu d'évaluation v1 : Label Studio pour l'annotation, format JSONL et split verrouillé](0014-jeu-evaluation-label-studio-jsonl-split-verrouille.md) | accepted | 2026-12-07 |
 | 0015 | [Construire le produit d'abord, annoter le jeu d'évaluation avant la mise en ligne publique](0015-produit-d-abord-annotation-avant-la-mise-en-ligne.md) | accepted | 2026-12-07 |
+| 0016 | [Harnais d'évaluation de la recherche et reranker (qrels du split, pertinence au grade 1, reranker sur le top 50)](0016-harnais-evaluation-recherche-et-reranker.md) | proposed | 2026-12-07 |
