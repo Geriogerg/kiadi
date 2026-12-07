@@ -1,0 +1,3 @@
+# Baseline (1), docs/07-evaluation.md §7.3: full text alone (paroles_fr).
+retriever: lexical
+ks: [5, 10, 20, 50]

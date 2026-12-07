@@ -1,0 +1,123 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Files of the retrieval evaluation (roadmap S09, docs/07-evaluation.md §7.4).
+
+- ``evals/configs/<name>.yaml``: one system to evaluate; its name is the file's.
+- ``evals/results/<YYYY-MM-DD>_<revision>_<config>.json``: one run.
+- ``evals/results/LEADERBOARD.md``: regenerated from every result.
+"""
+
+import json
+import os
+import subprocess
+from pathlib import Path
+from typing import Any
+
+import yaml
+from pydantic import ValidationError
+
+from paroles.domain.eval_retrieval import RetrievalConfig, RetrievalResult, render_leaderboard
+from paroles.domain.eval_set import EvalSetError
+
+LEADERBOARD = "LEADERBOARD.md"
+
+
+def _reasons(exc: ValidationError) -> str:
+    return "; ".join(
+        f"{'.'.join(str(part) for part in error['loc']) or 'file'}: {error['msg']}"
+        for error in exc.errors()
+    )
+
+
+def read_retrieval_config(path: Path) -> RetrievalConfig:
+    """The config of a YAML file, named after the file.
+
+    Raises:
+        EvalSetError: Naming the file, and every bad key if any.
+    """
+    try:
+        content: Any = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError) as exc:
+        raise EvalSetError(f"{path}: cannot read the config ({exc})") from None
+    if not isinstance(content, dict):
+        raise EvalSetError(f"{path}: a config is a mapping of keys to values")
+    if "name" in content:
+        raise EvalSetError(f"{path}: no name key, the file name ({path.stem}) is the name")
+    try:
+        return RetrievalConfig.model_validate({"name": path.stem, **content})
+    except ValidationError as exc:
+        raise EvalSetError(f"{path}: {_reasons(exc)}") from None
+
+
+def result_file_name(result: RetrievalResult) -> str:
+    return f"{result.run_at.date().isoformat()}_{result.git_revision}_{result.config.name}.json"
+
+
+def _write_text(path: Path, content: str) -> None:
+    """Replace the file at once: a reader never sees half of it."""
+    partial = path.with_name(f".{path.name}.partial")
+    partial.write_text(content, encoding="utf-8", newline="\n")
+    os.replace(partial, path)
+
+
+def write_result(folder: Path, result: RetrievalResult) -> Path:
+    """Write one run to ``folder``; a run of the same config, day and revision is replaced."""
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / result_file_name(result)
+    payload = result.model_dump(mode="json")
+    _write_text(path, json.dumps(payload, ensure_ascii=False, indent=1) + "\n")
+    return path
+
+
+def read_results(folder: Path) -> dict[str, RetrievalResult]:
+    """Every result of ``folder``, by file name; none if the folder does not exist.
+
+    Raises:
+        EvalSetError: Naming every malformed result file.
+    """
+    results: dict[str, RetrievalResult] = {}
+    errors: list[str] = []
+    for path in sorted(folder.glob("*.json")) if folder.is_dir() else []:
+        try:
+            results[path.name] = RetrievalResult.model_validate_json(path.read_bytes())
+        except ValidationError as exc:
+            errors.append(f"{path.name}: {_reasons(exc)}")
+    if errors:
+        raise EvalSetError("\n".join(errors))
+    return results
+
+
+def write_leaderboard(folder: Path) -> Path:
+    """Regenerate ``LEADERBOARD.md`` from the results of ``folder``.
+
+    Raises:
+        EvalSetError: If a result file is malformed; the leaderboard is left as it was.
+    """
+    page = render_leaderboard(read_results(folder))
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / LEADERBOARD
+    _write_text(path, page)
+    return path
+
+
+def git_revision(repository: Path) -> str:
+    """The short commit of ``repository``, ``-dirty`` if tracked files changed since.
+
+    ``unknown`` outside a repository or without git: a result still records that it cannot
+    be traced to a commit.
+    """
+
+    def git(*args: str) -> str:
+        done = subprocess.run(  # noqa: S603 (fixed arguments)
+            ["git", "-C", str(repository), *args],  # noqa: S607 (git from PATH)
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        return done.stdout.strip()
+
+    try:
+        revision = git("rev-parse", "--short=7", "HEAD")
+        changed = git("status", "--porcelain", "--untracked-files=no")
+    except (OSError, subprocess.CalledProcessError):
+        return "unknown"
+    return f"{revision}-dirty" if changed else revision

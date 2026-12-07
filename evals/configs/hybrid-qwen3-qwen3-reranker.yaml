@@ -1,0 +1,7 @@
+# Baseline (6): (4), then Qwen3-Reranker-0.6B on the top 50.
+retriever: hybrid
+embedder: qwen3-embedding-0.6b
+candidates: 100
+reranker: qwen3-reranker-0.6b
+rerank_depth: 50
+ks: [5, 10, 20, 50]

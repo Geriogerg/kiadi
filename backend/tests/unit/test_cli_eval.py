@@ -337,3 +337,51 @@ def test_commands_refuse_a_missing_dataset_folder(tmp_path: Path) -> None:
         result = CliRunner().invoke(app, command)
         assert result.exit_code == 2, command
         assert "does not exist" in result.output, command
+
+
+def write_config(folder: Path, name: str = "lexical", body: str = "retriever: lexical\n") -> Path:
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{name}.yaml"
+    path.write_text(body, encoding="utf-8")
+    return path
+
+
+# S09 T36
+def test_eval_retrieval_refuses_test_split_with_a_broken_lock(tmp_path: Path) -> None:
+    dataset = tmp_path / "v1"
+    write_dataset(dataset)
+    config = write_config(tmp_path / "configs")
+    command = ["eval", "retrieval", "--config", str(config), "--dataset", str(dataset)]
+    results = ["--results", str(tmp_path / "results")]
+
+    no_split = CliRunner().invoke(app, [*command, *results])
+    assert no_split.exit_code == 1
+    assert "dev.jsonl" in no_split.output
+    assert "paroles eval split" in no_split.output
+
+    (dataset / "test.jsonl").write_text("", encoding="utf-8")  # no LOCK.json
+    unlocked = CliRunner().invoke(app, [*command, "--split", "test", *results])
+    assert unlocked.exit_code == 1
+    assert "LOCK.json" in unlocked.output
+
+    bad = write_config(tmp_path / "configs", "bad", "retriever: lexical\nembeder: bge-m3\n")
+    malformed = CliRunner().invoke(
+        app, ["eval", "retrieval", "--config", str(bad), "--dataset", str(dataset), *results]
+    )
+    assert malformed.exit_code == 1
+    assert "embeder" in malformed.output
+    assert not (tmp_path / "results").exists()
+
+
+# S09 T37
+def test_eval_leaderboard_regenerates_the_file(tmp_path: Path) -> None:
+    results = tmp_path / "results"
+
+    empty = CliRunner().invoke(app, ["eval", "leaderboard", "--results", str(results)])
+
+    assert empty.exit_code == 0, empty.output
+    assert "Aucun résultat" in (results / "LEADERBOARD.md").read_text(encoding="utf-8")
+    (results / "2027-01-10_abc1234_x.json").write_text("{", encoding="utf-8")
+    broken = CliRunner().invoke(app, ["eval", "leaderboard", "--results", str(results)])
+    assert broken.exit_code == 1
+    assert "2027-01-10_abc1234_x.json" in broken.output

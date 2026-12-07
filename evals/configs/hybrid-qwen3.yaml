@@ -1,0 +1,5 @@
+# Baseline (4): hybrid RRF (k = 60) on 100 + 100 candidates. Change the embedder to the best dense one.
+retriever: hybrid
+embedder: qwen3-embedding-0.6b
+candidates: 100
+ks: [5, 10, 20, 50]

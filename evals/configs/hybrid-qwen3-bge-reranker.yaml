@@ -1,0 +1,7 @@
+# Baseline (5): (4), then bge-reranker-v2-m3 on the top 50.
+retriever: hybrid
+embedder: qwen3-embedding-0.6b
+candidates: 100
+reranker: bge-reranker-v2-m3
+rerank_depth: 50
+ks: [5, 10, 20, 50]

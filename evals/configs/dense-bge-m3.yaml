@@ -1,0 +1,4 @@
+# Baseline (3): vectors alone, BGE-M3. Rebuild the index first: paroles index embed --model bge-m3 --replace
+retriever: dense
+embedder: bge-m3
+ks: [5, 10, 20, 50]

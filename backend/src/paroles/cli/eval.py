@@ -4,11 +4,14 @@
 A set lives in one folder, ``evals/datasets/<version>/``. The cycle: ``build-pool`` (candidates
 to annotate), ``export-ls`` (tasks for Label Studio), ``import-ls`` (the annotations back),
 ``gold`` (gold labels and qrels), ``agreement`` (between annotators), ``split`` (dev and the
-locked test split).
+locked test split). Then ``retrieval`` measures a search system on a split (S09) and
+``leaderboard`` regenerates ``evals/results/LEADERBOARD.md``.
 """
 
 import asyncio
+import hashlib
 import json
+from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated
@@ -23,14 +26,23 @@ from paroles.adapters.eval_files import (
     ORIGINS,
     QRELS,
     append_jsonl,
+    check_lock,
     read_hypotheses,
     read_jsonl,
     write_jsonl,
     write_split,
 )
+from paroles.adapters.eval_results import (
+    git_revision,
+    read_retrieval_config,
+    write_leaderboard,
+    write_result,
+)
 from paroles.adapters.label_studio import from_export, to_tasks
 from paroles.adapters.ml.embedders import load_embedder
+from paroles.adapters.ml.rerankers import load_reranker
 from paroles.application.build_pool import BuildPool, Pool
+from paroles.application.evaluate_retrieval import EvaluateRetrieval, RetrievalRun
 from paroles.domain.errors import DomainError
 from paroles.domain.eval_agreement import (
     ALPHA_THRESHOLD,
@@ -40,6 +52,12 @@ from paroles.domain.eval_agreement import (
 )
 from paroles.domain.eval_gold import settle_gold
 from paroles.domain.eval_passes import first_pass, merge_annotations, second_pass
+from paroles.domain.eval_retrieval import (
+    RetrievalConfig,
+    RetrievalResult,
+    measure_retrieval,
+    qrels_from_items,
+)
 from paroles.domain.eval_set import JudgedItem, PoolOrigin, Qrel
 from paroles.domain.eval_split import split_by_hypothesis
 from paroles.settings import get_settings
@@ -299,3 +317,129 @@ def build_pool(
     append_jsonl(dataset / ITEMS, pool.items)
     append_jsonl(dataset / ORIGINS, pool.origins)
     typer.echo(f"{len(pool.items)} new candidates for {len(hypotheses)} hypotheses")
+
+
+class Split(StrEnum):
+    DEV = "dev"
+    TEST = "test"
+
+
+ResultsOption = Annotated[
+    Path | None,
+    typer.Option(
+        "--results",
+        file_okay=False,
+        help="Folder of results and LEADERBOARD.md (default: evals/results, next to datasets/).",
+    ),
+]
+
+
+def _check_split(dataset: Path, split: Split, split_file: Path) -> None:
+    """Raises: ValueError if the split is absent, or is the test split and its lock is broken."""
+    if not split_file.exists():
+        raise ValueError(f"{split_file} does not exist: run `paroles eval split` first")
+    if split is Split.TEST and (problems := check_lock(dataset)):
+        raise ValueError("; ".join(problems))
+
+
+def _results_folder(dataset: Path, results: Path | None) -> Path:
+    return results if results is not None else dataset.resolve().parent.parent / "results"
+
+
+@eval_app.command("retrieval")
+def retrieval(
+    *,
+    config_path: Annotated[
+        Path, typer.Option("--config", dir_okay=False, help="evals/configs/<name>.yaml")
+    ],
+    dataset: DatasetOption,
+    split: Annotated[
+        Split, typer.Option("--split", help="Tune on dev only; test is for the final run.")
+    ] = Split.DEV,
+    results: ResultsOption = None,
+) -> None:
+    """Measure one search system on the hypotheses of a split, against its gold relevance.
+
+    Writes evals/results/<date>_<revision>_<config>.json and regenerates LEADERBOARD.md. A
+    dense or hybrid config needs the vector index to hold its embedder's vectors.
+    """
+    split_file = dataset / f"{split}.jsonl"
+    try:
+        config = read_retrieval_config(config_path)
+        _check_split(dataset, split, split_file)
+        items = read_jsonl(split_file, JudgedItem)
+        qrels = qrels_from_items(items)
+        hypotheses = [h for h in read_hypotheses(dataset / HYPOTHESES) if h.id in qrels]
+    except (DomainError, ValueError) as exc:
+        raise _stop(exc) from None
+    settings = get_settings()
+    try:
+        embedder = (
+            None if config.embedder is None else load_embedder(settings, name=config.embedder)
+        )
+        reranker = load_reranker(settings, name=config.reranker) if config.reranker else None
+    except DomainError as exc:
+        raise _stop(exc) from None
+
+    async def run() -> RetrievalRun:
+        engine = create_engine(settings)
+        try:
+            return await EvaluateRetrieval(
+                lambda: SqlUnitOfWork(create_session_factory(engine)),
+                config,
+                embedder=embedder,
+                reranker=reranker,
+            ).run(hypotheses)
+        finally:
+            await engine.dispose()
+
+    try:
+        done = asyncio.run(run())
+        report = measure_retrieval(config, done.rankings, qrels, done.latencies)
+    except DomainError as exc:
+        raise _stop(exc) from None
+    result = RetrievalResult(
+        config=config,
+        dataset=dataset.resolve().name,
+        split=split.value,
+        split_sha256=hashlib.sha256(split_file.read_bytes()).hexdigest(),
+        git_revision=git_revision(Path.cwd()),
+        run_at=datetime.now(UTC),
+        systems=done.systems,
+        report=report,
+    )
+    folder = _results_folder(dataset, results)
+    path = write_result(folder, result)
+    try:
+        write_leaderboard(folder)
+    except DomainError as exc:
+        raise _stop(exc) from None
+    _print_retrieval(config, result)
+    typer.echo(f"written to {path}")
+
+
+def _print_retrieval(config: RetrievalConfig, result: RetrievalResult) -> None:
+    report = result.report
+    typer.echo(
+        f"{config.name} on {result.dataset}/{result.split}: {report.evaluated} of "
+        f"{report.hypotheses} hypotheses with a relevant passage"
+    )
+    for name, value in report.metrics.items():
+        typer.echo(f"{name}: {value.value:.3f} [{value.low:.3f}-{value.high:.3f}]")
+    for name, value in report.latency_ms.items():
+        typer.echo(f"latency {name}: {value.value:.0f} ms [{value.low:.0f}-{value.high:.0f}]")
+
+
+@eval_app.command("leaderboard")
+def leaderboard(
+    *,
+    results: Annotated[
+        Path, typer.Option("--results", file_okay=False, help="Folder of the results.")
+    ],
+) -> None:
+    """Regenerate LEADERBOARD.md from every result of the folder."""
+    try:
+        path = write_leaderboard(results)
+    except DomainError as exc:
+        raise _stop(exc) from None
+    typer.echo(f"written to {path}")
