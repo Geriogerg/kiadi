@@ -171,6 +171,18 @@ def test_evidence_absent_empty_or_only_in_the_context_is_not_located(quote: str)
         ("La dette sera de \u2212\u00a02\u00a0% du PIB.", "2 % du PIB"),
         ("Le solde est porté à \u2013\u00a085,1\u00a0milliards d\u2019euros.", "85,1 milliards"),
         ("Le solde est porté à -\u00a00,8\u00a0% cette année.", "porté à -"),
+        # S10-T92 (fifth round): rarer signs, a word joiner, a fraction, a leading separator.
+        ("La marge d'erreur est de \u00b1 2 % selon les cas.", "2 % selon les cas"),
+        ("La marge d'erreur est de \u00b12 % selon les cas.", "2 % selon les cas"),
+        ("La marge d'erreur est de +/- 2 % selon les cas.", "- 2 % selon les cas"),
+        ("Le solde sera de \uff0d2 % cette année.", "2 % cette année"),
+        ("Le solde sera de \ufe632 % cette année.", "2 % cette année"),
+        ("Le solde sera de \uff0b2 % cette année.", "2 % cette année"),
+        ("Le solde sera de \u2212\u20602 % cette année.", "2 % cette année"),
+        ("Le solde sera de -\u2060 2 % cette année.", "2 % cette année"),
+        ("Le solde sera de \u2212\u00bd point.", "\u00bd point"),
+        ("Le solde sera de -,5 % cette année.", "5 % cette année"),
+        ("Le taux passe à .5 % cette année.", "5 % cette année"),
     ],
 )
 def test_a_quote_cut_out_of_a_longer_word_is_not_located(passage: str, quote: str) -> None:
@@ -211,6 +223,12 @@ def test_a_quote_found_first_inside_a_longer_word_is_located_on_its_own_words() 
         ("Le plan\u2013s'il passe\u2013changera tout.", "Le plan"),
         ("Le plan\u2013s'il passe\u2013changera tout.", "s'il passe"),
         ("De 2017\u20132022, le chômage a baissé.", "De 2017\u20132022"),
+        # S10-T92 (fifth round): the whole of a rarer sign is located.
+        ("La marge d'erreur est de \u00b1 2 % selon les cas.", "\u00b1 2 % selon les cas"),
+        ("La marge d'erreur est de +/- 2 % selon les cas.", "+/- 2 % selon les cas"),
+        ("Le taux passe à .5 % cette année.", ".5 % cette année"),
+        ("Nous ouvrirons\u2026\n\u202610\u00a0000 places en BTS.", "10 000 places en BTS"),
+        ("Nous ouvrirons...10 000 places en BTS.", "10 000 places en BTS"),
     ],
 )
 def test_whole_numbers_and_whole_hyphenated_words_are_located(passage: str, quote: str) -> None:

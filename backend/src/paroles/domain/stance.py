@@ -161,13 +161,15 @@ class ClassifierRefusedError(ConfigurationError):
 
 
 # Typographic variants an LLM may not copy as they are: apostrophes, quotes, the ellipsis, the
-# hyphens, minus signs and the en dash (not the em dash), and the invisible soft hyphen. The word
-# boundaries are still checked on the en dash itself (:func:`_boundary_view`).
+# hyphens, minus signs and the en dash (not the em dash), the plus signs, and the invisible soft
+# hyphen and joiners. The word boundaries are still checked on the en dash itself
+# (:func:`_boundary_view`).
 _FOLDS = {
     **dict.fromkeys("\u2019\u2018\u201b\u02bc`", "'"),
     **dict.fromkeys("\u00ab\u00bb\u201c\u201d\u201e\u201f", '"'),
-    **dict.fromkeys("\u2010\u2011\u2012\u2013\u2212", "-"),
-    "\u00ad": "",
+    **dict.fromkeys("\u2010\u2011\u2012\u2013\u2212\ufe63\uff0d\u2796\u207b\u02d7", "-"),
+    **dict.fromkeys("\uff0b\ufe62\u2795\u207a", "+"),
+    **dict.fromkeys("\u00ad\u200b\u2060\ufeff\u180e", ""),
     "\u2026": "...",
 }
 
@@ -204,14 +206,15 @@ def _clean_quote(quote: str) -> str:
 
 
 # Inside a token: a hyphen between two letters or digits ("non-cumul", "soixante-quatre"), the
-# sign of a number, glued to it or not ("-2 %", "- 0,8 %", spaces folded to one), its decimal
-# separator ("3,5"), its thousands separators ("1 500", "1'500"; not the space of "2017 600 000"
-# or "2023 3 millions") and an en dash between two numbers ("2017\u20132022"). An en dash between
-# two words is punctuation, as the em dash. The Assemblée writes a minus "\u2013\u00a00,1\u00a0%"
-# and opens an incise "dette \u2013\u00a051\u00a0milliards": both read as a sign, so a quote
-# starting right after such an incise is refused (41 of 81,733 clauses of the 17th legislature
-# seed, 2 of them true minus signs) rather than a minus ever being dropped.
-_HYPHEN, _EN_DASH, _SIGNS = "-", "\u2013", "+-\u2013"
+# sign of a number, glued to it or not ("-2 %", "- 0,8 %", "\u00b1 2 %", "+/- 2 %", spaces folded
+# to one), its decimal separator ("3,5", ".5"), its thousands separators ("1 500", "1'500"; not
+# the space of "2017 600 000" or "2023 3 millions") and an en dash between two numbers
+# ("2017\u20132022"). An en dash between two words is punctuation, as the em dash. The Assemblée
+# writes a minus "\u2013\u00a00,1\u00a0%" and opens an incise "dette \u2013\u00a051\u00a0milliards":
+# both read as a sign, so a quote starting right after such an incise is refused (41 of 81,733
+# clauses of the 17th legislature seed, 2 of them true minus signs) rather than a minus ever
+# being dropped.
+_HYPHEN, _EN_DASH, _SIGNS, _SIGN_PAIR = "-", "\u2013", "+-\u2013\u00b1", "/"
 _DECIMAL_SEPARATORS, _THOUSANDS_SEPARATORS = ",.", " '"
 _THOUSANDS_GROUP = 3
 
@@ -225,11 +228,14 @@ def _boundary_view(passage: str, folded: str, origin: list[int]) -> str:
 
 
 def _signs_a_number(text: str, index: int) -> bool:
-    """Whether ``text[index]`` is the sign of the number after it, glued to it or one space away."""
+    """Whether ``text[index]`` is the sign of the number after it, glued to it or one space away;
+    the number may start with its decimal separator (",5") or be a fraction ("\u00bd")."""
     if text[index] not in _SIGNS or (index > 0 and text[index - 1].isalnum()):
         return False
-    after = text[index + 1 : index + 3]
-    return after[:1].isdigit() or (after[:1] == " " and after[1:].isdigit())
+    after = text[index + 1 : index + 4]
+    if after[:1] == " ":
+        after = after[1:]
+    return after[:1].isnumeric() or (after[:1] in _DECIMAL_SEPARATORS and after[1:2].isdigit())
 
 
 def _digits_around(text: str, index: int) -> tuple[int, int]:
@@ -243,22 +249,30 @@ def _digits_around(text: str, index: int) -> tuple[int, int]:
     return index - left, right - index - 1
 
 
+def _separates_thousands(text: str, index: int) -> bool:
+    left, right = _digits_around(text, index)
+    return 0 < left <= _THOUSANDS_GROUP == right
+
+
 def _in_token(text: str, index: int) -> bool:
     char = text[index]
-    if char.isalnum() or _signs_a_number(text, index):
-        return True
-    if char == " " and index > 0 and _signs_a_number(text, index - 1):
+    if (
+        char.isalnum()
+        or _signs_a_number(text, index)
+        or (char == " " and index > 0 and _signs_a_number(text, index - 1))
+    ):
         return True
     before = text[index - 1] if index > 0 else ""
     after = text[index + 1] if index + 1 < len(text) else ""
+    if char == _SIGN_PAIR:  # "+/-"
+        return before in _SIGNS and after in _SIGNS
     if char == _HYPHEN:
         return before.isalnum() and after.isalnum()
-    if not (before.isdigit() and after.isdigit()):
-        return False
-    if char in _DECIMAL_SEPARATORS or char == _EN_DASH:
-        return True
-    left, right = _digits_around(text, index)
-    return char in _THOUSANDS_SEPARATORS and left <= _THOUSANDS_GROUP == right
+    if char in _DECIMAL_SEPARATORS:  # "3,5", and a leading one (".5", "-,5"), not an ellipsis
+        return after.isdigit() and (before.isdigit() or not (before.isalnum() or before == "."))
+    if char == _EN_DASH:
+        return before.isdigit() and after.isdigit()
+    return char in _THOUSANDS_SEPARATORS and _separates_thousands(text, index)
 
 
 # Scripts written without spaces between words: no boundary can be checked between their letters.
