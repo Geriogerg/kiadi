@@ -17,15 +17,19 @@ from pydantic import SecretStr
 from paroles.adapters.ml.stance_prompt import StancePrompt
 from paroles.domain.hypothesis import hypothesis_hash
 from paroles.domain.stance import (
+    InvalidStanceOutputError,
     LlmUsage,
     StanceInput,
     StanceOutcome,
+    StanceResult,
     parse_stance_output,
 )
 
 logger = structlog.get_logger(__name__)
 
 ENGINE = "mistral"
+# A refused answer is sent back once with the reason; a second refusal is an error.
+ANSWERS = 2
 SEED = 20261207
 MAX_TOKENS = 400
 
@@ -84,17 +88,30 @@ class MistralStanceClassifier:
             {"role": "system", "content": self._prompt.system},
             {"role": "user", "content": self._prompt.user_message(hypothesis, passage)},
         ]
-        body = await self._complete(messages)
-        tokens_in, tokens_out = _usage(body)
-        result = parse_stance_output(_content(body), passage.text)
+        tokens_in = tokens_out = answers = 0
+        result: StanceResult | None = None
+        error: str | None = None
+        while result is None and answers < ANSWERS:
+            body = await self._complete(messages)
+            used_in, used_out = _usage(body)
+            tokens_in, tokens_out, answers = tokens_in + used_in, tokens_out + used_out, answers + 1
+            content = _content(body)
+            try:
+                result, error = parse_stance_output(content, passage.text), None
+            except InvalidStanceOutputError as refused:
+                error = refused.reason.value
+                messages += [
+                    {"role": "assistant", "content": content},
+                    {"role": "user", "content": self._prompt.correction_message(error)},
+                ]
         usage = LlmUsage(
             input_tokens=tokens_in,
             output_tokens=tokens_out,
             cost_eur=self._cost(tokens_in, tokens_out),
-            attempts=1,
+            attempts=answers,
             latency_s=self._clock() - started,
         )
-        outcome = StanceOutcome(result=result, error=None, usage=usage)
+        outcome = StanceOutcome(result=result, error=error, usage=usage)
         self._log(hypothesis, outcome)
         return outcome
 

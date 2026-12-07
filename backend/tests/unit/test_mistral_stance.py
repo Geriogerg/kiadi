@@ -234,3 +234,46 @@ async def test_an_answer_in_chunks_is_read_from_its_text_chunks(
     assert outcome.result is not None
     assert outcome.result.label is StanceLabel.SUPPORTS
     assert api.body()["reasoning_effort"] == "low"
+
+
+# S10-T17
+async def test_an_invalid_answer_is_retried_once_with_its_reason(
+    build: Callable[..., MistralStanceClassifier],
+) -> None:
+    in_context_only = stance(evidence="Enfin !")
+    api = FakeMistral(
+        answer(in_context_only, prompt_tokens=900, completion_tokens=40),
+        answer(stance(), prompt_tokens=1000, completion_tokens=30),
+    )
+
+    outcome = await build(api).classify(HYPOTHESIS, PASSAGE)
+
+    assert outcome.result is not None
+    assert outcome.result.label is StanceLabel.SUPPORTS
+    retry = api.body(1)["messages"]
+    assert [m["role"] for m in retry] == ["system", "user", "assistant", "user"]
+    assert retry[2]["content"] == in_context_only
+    assert retry[3]["content"] == (
+        "Réponse refusée : la preuve doit être recopiée mot pour mot du passage. Réponds à nouveau."
+    )
+    assert outcome.usage.attempts == 2
+    assert (outcome.usage.input_tokens, outcome.usage.output_tokens) == (1900, 70)
+    assert outcome.usage.cost_eur == pytest.approx((1900 * 0.2 + 70 * 0.6) / 1e6)
+
+
+async def test_a_second_invalid_answer_gives_an_error_code_and_no_model_text(
+    build: Callable[..., MistralStanceClassifier], capsys: pytest.CaptureFixture[str]
+) -> None:
+    configure_logging("INFO")
+    api = FakeMistral(answer("Pas du JSON du tout."), answer(stance(evidence="Enfin !")))
+
+    outcome = await build(api).classify(HYPOTHESIS, PASSAGE)
+
+    assert outcome.result is None
+    assert outcome.error == "evidence_not_in_passage"
+    assert outcome.usage.attempts == 2
+    assert len(api.requests) == 2
+    line = capsys.readouterr().out
+    assert json.loads(line)["error"] == "evidence_not_in_passage"
+    for private in ("Pas du JSON", "Enfin", HYPOTHESIS, KEY):
+        assert private not in line
