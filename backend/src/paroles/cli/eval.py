@@ -561,6 +561,27 @@ async def _run_stance(
         await classifier.aclose()
 
 
+def _print_classes(report: StanceMetrics) -> None:
+    """Each class (support, precision, recall, F1; "-" when undefined), then the confusion."""
+
+    def figure(value: float | None) -> str:
+        return "-" if value is None else f"{value:.3f}"
+
+    width = max(len(column) for row in report.confusion.values() for column in row)
+    typer.echo("per class (support, precision, recall, F1):")
+    for label, scores in report.per_class.items():
+        figures = (scores.precision, scores.recall, scores.f1)
+        typer.echo(
+            f"{label:>{width}} {scores.support:>{width}} "
+            + " ".join(f"{figure(value):>{width}}" for value in figures)
+        )
+    typer.echo("confusion (rows: gold, columns: shown):")
+    columns = next(iter(report.confusion.values()), {})
+    typer.echo(" " * width + " " + " ".join(f"{column:>{width}}" for column in columns))
+    for label, row in report.confusion.items():
+        typer.echo(f"{label:>{width}} " + " ".join(f"{n:>{width}}" for n in row.values()))
+
+
 def _print_stance(config: StanceConfig, source: str, report: StanceMetrics, run: StanceRun) -> None:
     typer.echo(
         f"{config.name} ({run.systems['engine_version']}, {run.systems['prompt_version']}) on "
@@ -570,6 +591,7 @@ def _print_stance(config: StanceConfig, source: str, report: StanceMetrics, run:
         typer.echo(f"{name}: {value.value:.3f} [{value.low:.3f}-{value.high:.3f}]")
     for name, value in report.latency_ms.items():
         typer.echo(f"latency {name}: {value.value:.0f} ms [{value.low:.0f}-{value.high:.0f}]")
+    _print_classes(report)
     typer.echo(
         f"cost per search ({config.passages_per_search} passages): "
         f"{report.cost_per_search_eur:.4f} €"

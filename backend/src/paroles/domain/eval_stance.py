@@ -213,6 +213,9 @@ class CaseResult(_Record):
     attempts: int
 
 
+ERROR_COLUMN = "error"
+
+
 class ClassResult(_Record):
     support: int
     precision: float | None
@@ -236,6 +239,8 @@ class StanceMetrics(_Record):
     errors: int
     metrics: dict[str, Measure]
     per_class: dict[StanceLabel, ClassResult]
+    # Rows: the gold label; columns: the label shown, or "error" for a case without one.
+    confusion: dict[StanceLabel, dict[str, int]]
     flags: dict[Flag, FlagResult]
     cost_eur: float
     cost_per_search_eur: float
@@ -245,6 +250,14 @@ class StanceMetrics(_Record):
 
 def _pairs(results: Sequence[CaseResult]) -> list[Pair]:
     return [(result.gold, result.shown) for result in results]
+
+
+def _confusion(results: Sequence[CaseResult]) -> dict[StanceLabel, dict[str, int]]:
+    columns = [*(str(label) for label in StanceLabel), ERROR_COLUMN]
+    matrix = {label: dict.fromkeys(columns, 0) for label in StanceLabel}
+    for result in results:
+        matrix[result.gold][ERROR_COLUMN if result.shown is None else str(result.shown)] += 1
+    return matrix
 
 
 def _ece(results: Sequence[CaseResult]) -> float | None:
@@ -358,6 +371,7 @@ def measure_stance(
         per_class={
             label: ClassResult(**asdict(class_score(pairs, label))) for label in StanceLabel
         },
+        confusion=_confusion(results),
         flags=_flags(results),
         cost_eur=cost,
         cost_per_search_eur=cost / len(results) * config.passages_per_search if results else 0.0,

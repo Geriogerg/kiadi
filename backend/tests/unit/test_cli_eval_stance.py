@@ -99,6 +99,22 @@ def test_a_split_run_writes_a_result_and_the_leaderboard(tmp_path: Path) -> None
     assert "cost of the run: 0.0000 €" in done.output
 
 
+# S10-T70 (evaluation review): a --cases run writes nothing, so the terminal shows it all.
+def test_a_run_prints_the_figures_of_each_class_and_the_confusion_matrix(tmp_path: Path) -> None:
+    dataset = tmp_path / "datasets" / "v1"
+    write_dev_split(dataset)
+    config = write_config(tmp_path / "configs", "majority", MAJORITY)
+
+    done = invoke("--config", str(config), "--dataset", str(dataset))
+
+    rows = [line.split() for line in done.output.splitlines()]
+    # Always nuanced, 4 cases of each gold label: nuanced is right 4 times out of 16.
+    assert ["nuanced", "4", "0.250", "1.000", "0.400"] in rows
+    assert ["supports", "4", "-", "0.000", "0.000"] in rows
+    assert ["supports", "contradicts", "nuanced", "off_topic", "error"] in rows
+    assert ["off_topic", "0", "0", "4", "0", "0"] in rows
+
+
 # S10-T62
 def test_the_test_split_needs_its_lock(tmp_path: Path) -> None:
     dataset = tmp_path / "v1"

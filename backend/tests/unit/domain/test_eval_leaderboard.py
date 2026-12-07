@@ -62,6 +62,7 @@ def stance(
             errors=1,
             metrics={"macro_f1": measure(macro), "critical_flip_rate": measure(flip)},
             per_class={},
+            confusion={},
             flags={},
             cost_eur=cost * 2,
             cost_per_search_eur=cost,

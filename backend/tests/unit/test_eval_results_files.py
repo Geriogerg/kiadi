@@ -224,6 +224,7 @@ def a_stance_result(name: str = "mistral-small") -> StanceEvalResult:
             errors=0,
             metrics={"macro_f1": measure},
             per_class={},
+            confusion={},
             flags={},
             cost_eur=0.0,
             cost_per_search_eur=0.0,

@@ -222,6 +222,21 @@ def test_a_report_measures_the_labels_errors_flags_cost_and_latency() -> None:
     ]
 
 
+# S10-T69 (evaluation review): the confusion matrix the roadmap asks for.
+def test_a_report_crosses_gold_and_shown_labels_with_errors_in_their_own_column() -> None:
+    config = StanceConfig(name="m", classifier="majority", majority_label="nuanced", resamples=10)
+
+    report = measure_stance(config, CASES, OUTCOMES)
+
+    zero = dict.fromkeys(["supports", "contradicts", "nuanced", "off_topic", "error"], 0)
+    assert report.confusion == {
+        StanceLabel.SUPPORTS: zero | {"supports": 1},
+        StanceLabel.CONTRADICTS: zero | {"supports": 1},
+        StanceLabel.NUANCED: zero | {"error": 1},
+        StanceLabel.OFF_TOPIC: zero | {"off_topic": 1},
+    }
+
+
 def test_a_confidence_floor_measures_the_labels_as_they_would_be_shown() -> None:
     config = StanceConfig(
         name="m", classifier="majority", majority_label="nuanced", min_confidence=0.6
