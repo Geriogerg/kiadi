@@ -6,6 +6,10 @@ passage and its context. An evaluation run is neither capped by the monthly budg
 in the ledger, and stores no label: what it costs is reported with its result. A
 ``ConfigurationError`` (refused key, unknown model) stops the run and cancels the calls in
 flight, so that a broken setting is not paid for case after case.
+
+As in the retrieval harness, the first case is classified once before the timed run: loading a
+model or opening the first connection stays out of the latency of the cases. That warm-up call
+is paid for (in ``cost_eur``) but measures nothing.
 """
 
 import asyncio
@@ -39,6 +43,11 @@ class EvaluateStance:
         """
         classifier = self._classifier
         outcomes: dict[str, StanceOutcome] = {}
+        warm_up = 0.0
+        if cases:
+            first = cases[0]
+            warmed = await classifier.classify(normalize_hypothesis(first.hypothesis), first.input)
+            warm_up = warmed.usage.cost_eur
         slots = asyncio.Semaphore(self._concurrency)
         stopped = False
 
@@ -68,5 +77,5 @@ class EvaluateStance:
                 "engine_version": classifier.engine_version,
                 "prompt_version": classifier.prompt_version,
             },
-            cost_eur=sum(outcome.usage.cost_eur for outcome in outcomes.values()),
+            cost_eur=warm_up + sum(outcome.usage.cost_eur for outcome in outcomes.values()),
         )

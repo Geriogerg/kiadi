@@ -10,7 +10,7 @@ from paroles.application.evaluate_stance import EvaluateStance
 from paroles.domain.enums import StanceLabel
 from paroles.domain.errors import ConfigurationError
 from paroles.domain.eval_stance import StanceCase
-from paroles.domain.stance import StanceInput, StanceOutcome
+from paroles.domain.stance import LlmUsage, Span, StanceInput, StanceOutcome, StanceResult
 
 
 def case(
@@ -58,11 +58,57 @@ async def test_a_run_classifies_every_case_and_reports_its_systems_and_cost(
         "engine_version": "scripted@1",
         "prompt_version": "script@1",
     }
-    assert run.cost_eur == pytest.approx(3 * 0.001)
+    assert run.cost_eur == pytest.approx(4 * 0.001)  # the warm-up call is paid for
+
+
+def answer(passage: StanceInput, seconds: float) -> StanceOutcome:
+    result = StanceResult(
+        label=StanceLabel.NUANCED, flags=(), confidence=0.5, evidence=Span(0, len(passage.text))
+    )
+    return StanceOutcome(
+        result=result, error=None, usage=LlmUsage(cost_eur=0.001, attempts=1, latency_s=seconds)
+    )
+
+
+class Warming:
+    """A first call that loads a model (3 s), then calls of 0.1 s."""
+
+    engine, engine_version, prompt_version = "test", "warming@1", "none@1"
+
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
+    async def classify(self, hypothesis: str, passage: StanceInput) -> StanceOutcome:
+        self.calls.append(passage.text)
+        return answer(passage, 3.0 if len(self.calls) == 1 else 0.1)
+
+    async def aclose(self) -> None:
+        return None
+
+
+# S10-T71 (evaluation review): as the retrieval harness does, a warm-up call before the timed
+# run keeps the loading of a model (or the first connection) out of the latency of a case.
+async def test_a_warm_up_call_keeps_the_first_load_out_of_the_latency_and_is_paid_for() -> None:
+    classifier = Warming()
+
+    run = await EvaluateStance(classifier, concurrency=2).run(CASES)
+
+    assert classifier.calls[0] == CASES[0].passage
+    assert sorted(classifier.calls[1:]) == sorted(c.passage for c in CASES)
+    assert [run.outcomes[c.case_id].usage.latency_s for c in CASES] == [0.1, 0.1, 0.1]
+    assert run.cost_eur == pytest.approx(4 * 0.001)  # what the run paid, warm-up included
+
+
+async def test_a_run_without_cases_makes_no_call() -> None:
+    classifier = Warming()
+
+    run = await EvaluateStance(classifier, concurrency=2).run([])
+
+    assert (classifier.calls, run.outcomes, run.cost_eur) == ([], {}, 0.0)
 
 
 class Refusing:
-    """Refuses the first case at once; the others wait until cancelled."""
+    """Answers the first case, refuses the second at once; the others wait until cancelled."""
 
     engine, engine_version, prompt_version = "test", "refusing@1", "none@1"
 
@@ -71,6 +117,8 @@ class Refusing:
 
     async def classify(self, hypothesis: str, passage: StanceInput) -> StanceOutcome:
         if passage.text == CASES[0].passage:
+            return answer(passage, 0.1)
+        if passage.text == CASES[1].passage:
             await asyncio.sleep(0)
             raise ConfigurationError("Mistral refused the request (HTTP 401, unauthorized)")
         try:
@@ -91,4 +139,15 @@ async def test_a_configuration_error_stops_the_run_and_cancels_the_calls_in_flig
     with pytest.raises(ConfigurationError, match="HTTP 401"):
         await asyncio.wait_for(EvaluateStance(classifier, concurrency=3).run(CASES), timeout=5)
 
-    assert classifier.cancelled == 2
+    assert classifier.cancelled == 1
+
+
+async def test_a_configuration_error_at_the_warm_up_stops_before_any_other_call() -> None:
+    classifier = Refusing()
+
+    with pytest.raises(ConfigurationError, match="HTTP 401"):
+        await asyncio.wait_for(
+            EvaluateStance(classifier, concurrency=3).run([CASES[1], CASES[2]]), timeout=5
+        )
+
+    assert classifier.cancelled == 0
