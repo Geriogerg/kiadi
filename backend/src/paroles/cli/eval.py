@@ -23,6 +23,7 @@ from paroles.adapters.eval_files import (
     ORIGINS,
     QRELS,
     append_jsonl,
+    read_hypotheses,
     read_jsonl,
     write_jsonl,
     write_split,
@@ -39,7 +40,7 @@ from paroles.domain.eval_agreement import (
 )
 from paroles.domain.eval_gold import settle_gold
 from paroles.domain.eval_passes import first_pass, merge_annotations, second_pass
-from paroles.domain.eval_set import Hypothesis, JudgedItem, PoolOrigin, Qrel
+from paroles.domain.eval_set import JudgedItem, PoolOrigin, Qrel
 from paroles.domain.eval_split import split_by_hypothesis
 from paroles.settings import get_settings
 
@@ -71,7 +72,7 @@ def split(
     refuses a folder that already holds a test split.
     """
     try:
-        hypotheses = read_jsonl(dataset / HYPOTHESES, Hypothesis)
+        hypotheses = read_hypotheses(dataset / HYPOTHESES)
         items = read_jsonl(dataset / ITEMS, JudgedItem)
         result = split_by_hypothesis(items, hypotheses, test_ratio=test_ratio, seed=seed)
         write_split(dataset, result, seed=seed, test_ratio=test_ratio)
@@ -126,7 +127,7 @@ def _print_agreement(report: AgreementReport) -> None:
 def agreement(*, dataset: DatasetOption) -> None:
     """Agreement between annotators: alpha on the stance, kappa on the relevance."""
     try:
-        hypotheses = read_jsonl(dataset / HYPOTHESES, Hypothesis)
+        hypotheses = read_hypotheses(dataset / HYPOTHESES)
         items = read_jsonl(dataset / ITEMS, JudgedItem)
     except DomainError as exc:
         raise _stop(exc) from None
@@ -160,7 +161,7 @@ def export_label_studio(
     in conflict, with the labels so far.
     """
     try:
-        hypotheses = read_jsonl(dataset / HYPOTHESES, Hypothesis)
+        hypotheses = read_hypotheses(dataset / HYPOTHESES)
         items = read_jsonl(dataset / ITEMS, JudgedItem)
         match annotation_pass:
             case AnnotationPass.FIRST:
@@ -264,7 +265,7 @@ def build_pool(
     """
     settings = get_settings()
     try:
-        hypotheses = read_jsonl(dataset / HYPOTHESES, Hypothesis)
+        hypotheses = read_hypotheses(dataset / HYPOTHESES)
         existing = read_jsonl(dataset / ITEMS, JudgedItem)
         known_origins = read_jsonl(dataset / ORIGINS, PoolOrigin)
     except DomainError as exc:

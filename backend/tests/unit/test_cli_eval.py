@@ -267,3 +267,22 @@ def test_gold_settles_labels_writes_qrels_and_lists_conflicts(tmp_path: Path) ->
         {"hypothesis_id": "v1-000", "passage_id": str(items[0].passage_id), "relevance": 2},
         {"hypothesis_id": "v1-001", "passage_id": str(items[2].passage_id), "relevance": 0},
     ]
+
+
+def test_commands_refuse_duplicate_hypothesis_ids(tmp_path: Path) -> None:
+    dataset = tmp_path / "v1"
+    write_dataset(dataset)
+    with (dataset / "hypotheses.jsonl").open("a", encoding="utf-8") as lines:
+        lines.write(
+            '{"id":"v1-003","person_qid":"Q7","text":"une autre hypothèse","sensitive":false,'
+            '"expected_in_corpus":true,"phrasing":"affirmative"}\n'
+        )
+
+    for command in (
+        ["eval", "export-ls", "--dataset", str(dataset), "--out", str(tmp_path / "t.json")],
+        ["eval", "agreement", "--dataset", str(dataset)],
+        ["eval", "split", "--dataset", str(dataset)],
+    ):
+        result = CliRunner().invoke(app, command)
+        assert result.exit_code == 1, command
+        assert "v1-003" in result.output

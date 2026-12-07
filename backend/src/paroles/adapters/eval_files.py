@@ -14,7 +14,7 @@ from pathlib import Path
 from pydantic import BaseModel
 
 from paroles.domain.errors import ConflictError
-from paroles.domain.eval_set import dump_jsonl, parse_jsonl
+from paroles.domain.eval_set import Hypothesis, check_unique_ids, dump_jsonl, parse_jsonl
 from paroles.domain.eval_split import Split
 
 HYPOTHESES = "hypotheses.jsonl"
@@ -36,6 +36,17 @@ def read_jsonl[M: BaseModel](path: Path, model: type[M]) -> list[M]:
         return []
     with path.open(encoding="utf-8") as lines:
         return parse_jsonl(lines, model, source=path.name)
+
+
+def read_hypotheses(path: Path) -> list[Hypothesis]:
+    """The hypotheses of a set, each ID once.
+
+    Raises:
+        EvalSetError: If a line is malformed or an ID is given twice.
+    """
+    hypotheses = read_jsonl(path, Hypothesis)
+    check_unique_ids(hypotheses)
+    return hypotheses
 
 
 def write_jsonl(path: Path, records: Iterable[BaseModel]) -> None:

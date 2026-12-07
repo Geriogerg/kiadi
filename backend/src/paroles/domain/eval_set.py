@@ -14,6 +14,7 @@ Annotators are named by a pseudonym only (``ann1``, ``ann2``…): the repository
 """
 
 import json
+from collections import Counter
 from collections.abc import Iterable, Iterator
 from enum import IntEnum, StrEnum
 from typing import Annotated, Self
@@ -166,6 +167,18 @@ class Qrel(_Record):
     hypothesis_id: HypothesisId
     passage_id: UUID
     relevance: Relevance
+
+
+def check_unique_ids(hypotheses: Iterable[Hypothesis]) -> None:
+    """Refuse two hypotheses with one ID: items would be judged against the wrong text.
+
+    Raises:
+        EvalSetError: Naming every ID given more than once.
+    """
+    counts = Counter(hypothesis.id for hypothesis in hypotheses)
+    twice = sorted(hypothesis_id for hypothesis_id, count in counts.items() if count > 1)
+    if twice:
+        raise EvalSetError(f"hypothesis IDs given more than once: {', '.join(twice)}")
 
 
 def dump_jsonl(records: Iterable[BaseModel]) -> Iterator[str]:

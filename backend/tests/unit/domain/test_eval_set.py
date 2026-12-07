@@ -14,6 +14,7 @@ from paroles.domain.eval_set import (
     Hypothesis,
     JudgedItem,
     Stance,
+    check_unique_ids,
     dump_jsonl,
     parse_jsonl,
 )
@@ -131,3 +132,13 @@ def test_jsonl_round_trip_and_line_numbered_errors() -> None:
     assert "items.jsonl:2:" in message
     assert "items.jsonl:3:" in message
     assert "items.jsonl:1:" not in message
+
+
+def test_hypothesis_ids_must_be_unique() -> None:
+    first = Hypothesis.model_validate(hypothesis())
+    copy = Hypothesis.model_validate(hypothesis(text="un copier-coller mal relu"))
+    other = Hypothesis.model_validate(hypothesis(id="v1-002"))
+
+    check_unique_ids([first, other])
+    with pytest.raises(EvalSetError, match="v1-001"):
+        check_unique_ids([first, other, copy])

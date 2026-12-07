@@ -149,3 +149,13 @@ def test_split_refuses_a_gold_label_its_annotations_no_longer_give() -> None:
 
     with pytest.raises(ValueError, match="paroles eval gold"):
         split_by_hypothesis([first, *items[1:]], hypotheses, test_ratio=0.6, seed=42)
+
+
+def test_split_refuses_to_leave_a_side_without_items() -> None:
+    hypotheses, items = synthetic_set()
+
+    with pytest.raises(ValueError, match="no item"):
+        split_by_hypothesis([], hypotheses, test_ratio=0.6, seed=42)
+    only = [item for item in items if item.hypothesis_id == "v1-001"]
+    with pytest.raises(ValueError, match="no item"):
+        split_by_hypothesis(only, hypotheses, test_ratio=0.6, seed=42)

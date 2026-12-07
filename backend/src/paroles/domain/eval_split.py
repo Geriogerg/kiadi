@@ -39,7 +39,7 @@ def split_by_hypothesis(
     Raises:
         ValueError: If the ratio is not strictly between 0 and 1, an item has no gold label
             or one its labels no longer give, or an item's hypothesis is not among
-            ``hypotheses``.
+            ``hypotheses``; or if dev or test would hold no item.
     """
     if not 0 < test_ratio < 1:
         raise ValueError(f"test_ratio must be between 0 and 1, got {test_ratio}")
@@ -90,9 +90,17 @@ def split_by_hypothesis(
         filled[side].update(counts)
         chosen[hypothesis.id] = side
 
+    dev = tuple(item for item in items if chosen[item.hypothesis_id] == _DEV)
+    test = tuple(item for item in items if chosen[item.hypothesis_id] == _TEST)
+    for name, kept in (("dev", dev), ("test", test)):
+        if not kept:
+            raise ValueError(
+                f"the split leaves no item in {name}: annotate more hypotheses, or change the "
+                "ratio (a test split is written once)"
+            )
     return Split(
-        dev=tuple(item for item in items if chosen[item.hypothesis_id] == _DEV),
-        test=tuple(item for item in items if chosen[item.hypothesis_id] == _TEST),
+        dev=dev,
+        test=test,
         dev_hypotheses=tuple(sorted(h for h, side in chosen.items() if side == _DEV)),
         test_hypotheses=tuple(sorted(h for h, side in chosen.items() if side == _TEST)),
     )
