@@ -1,12 +1,14 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """The versioned stance prompt (roadmap S10, ADR-0017): its version, and what it tells the model."""
 
+import json
 import re
 from pathlib import Path
 
 import pytest
 
 from paroles.adapters.ml.stance_prompt import ANSWER_SCHEMA, StancePrompt
+from paroles.adapters.sources.registry_files import load_persons
 from paroles.domain.enums import StanceFlag, StanceLabel
 from paroles.domain.stance import parse_stance_output
 
@@ -135,3 +137,39 @@ def test_the_examples_cover_reported_speech_irony_condition_and_negation() -> No
         StanceFlag.CONDITIONAL,
         StanceFlag.NEGATION_SCOPE,
     } <= flags
+
+
+TESTS = Path(__file__).parents[1]
+SMOKE = TESTS / "fixtures/stance/smoke.jsonl"
+CASSETTES = TESTS / "cassettes/stance"
+
+
+def committed_texts() -> dict[str, str]:
+    """Every committed file that a prompt, a smoke case or a recorded exchange lives in."""
+    files = [*PROMPT.parent.glob("stance_v*.md"), SMOKE, *sorted(CASSETTES.glob("*.jsonl"))]
+    return {path.name: path.read_text(encoding="utf-8") for path in files}
+
+
+# S10-T24
+def test_no_registry_person_is_named_in_the_prompt_the_smoke_set_or_the_cassettes() -> None:
+    persons = load_persons(Path(__file__).parents[3] / "data/registry/persons.yaml")
+    names = {p.display_name for p in persons} | {
+        alias for p in persons for alias in p.overrides.match_aliases
+    }
+    surnames = {p.display_name.split()[-1] for p in persons}
+
+    for file_name, text in committed_texts().items():
+        folded = text.casefold()
+        for name in names:
+            assert name.casefold() not in folded, f"{name} in {file_name}"
+        for surname in surnames:
+            assert not re.search(rf"\b{re.escape(surname)}\b", text), f"{surname} in {file_name}"
+
+
+def test_the_prompt_examples_share_no_passage_or_hypothesis_with_the_smoke_set() -> None:
+    cases = [json.loads(line) for line in SMOKE.read_text(encoding="utf-8").splitlines()]
+    shown = examples()
+
+    assert len(cases) == 30
+    assert {c["passage"] for c in cases}.isdisjoint(e["passage"] for e in shown)
+    assert {c["hypothesis"] for c in cases}.isdisjoint(e["hypothesis"] for e in shown)
