@@ -286,3 +286,54 @@ def test_commands_refuse_duplicate_hypothesis_ids(tmp_path: Path) -> None:
         result = CliRunner().invoke(app, command)
         assert result.exit_code == 1, command
         assert "v1-003" in result.output
+
+
+def test_import_ls_refuses_an_ambiguous_annotator_mapping(tmp_path: Path) -> None:
+    dataset = tmp_path / "v1"
+    items = write_dataset(dataset, with_gold=False)
+    export = tmp_path / "export.json"
+    export.write_text(json.dumps([ls_task(items[0].item_id, 1, "0", None)]), encoding="utf-8")
+    command = ["eval", "import-ls", str(export), "--dataset", str(dataset)]
+
+    same_pseudonym = CliRunner().invoke(
+        app, [*command, "--annotator", "1=ann1", "--annotator", "2=ann1"]
+    )
+    same_user = CliRunner().invoke(
+        app, [*command, "--annotator", "1=ann1", "--annotator", "1=ann2"]
+    )
+
+    assert same_pseudonym.exit_code == 2
+    assert "ann1" in same_pseudonym.output
+    assert same_user.exit_code == 2
+    assert "user 1" in same_user.output
+
+
+def test_export_ls_creates_the_folder_of_its_output(tmp_path: Path) -> None:
+    dataset = tmp_path / "v1"
+    write_dataset(dataset, with_gold=False)
+    out = tmp_path / "data" / "annotation" / "v1-pass1.json"
+
+    result = CliRunner().invoke(
+        app, ["eval", "export-ls", "--dataset", str(dataset), "--out", str(out)]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert len(json.loads(out.read_text(encoding="utf-8"))) == 40
+
+
+def test_commands_refuse_a_missing_dataset_folder(tmp_path: Path) -> None:
+    missing = str(tmp_path / "nowhere")
+    export = tmp_path / "export.json"
+    export.write_text("[]", encoding="utf-8")
+
+    for command in (
+        ["eval", "split", "--dataset", missing],
+        ["eval", "gold", "--dataset", missing],
+        ["eval", "agreement", "--dataset", missing],
+        ["eval", "export-ls", "--dataset", missing, "--out", str(tmp_path / "t.json")],
+        ["eval", "import-ls", str(export), "--dataset", missing],
+        ["eval", "build-pool", "--dataset", missing],
+    ):
+        result = CliRunner().invoke(app, command)
+        assert result.exit_code == 2, command
+        assert "does not exist" in result.output, command

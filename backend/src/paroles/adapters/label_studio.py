@@ -84,15 +84,14 @@ def _earlier(item: JudgedItem) -> str:
     return "Étiquettes précédentes : " + " ; ".join(labels)
 
 
-def from_export(
-    export: Sequence[Mapping[str, Any]], *, annotators: Mapping[int, str]
-) -> LabelStudioImport:
-    """The labels of a JSON export, with their item IDs.
+def from_export(export: object, *, annotators: Mapping[int, str]) -> LabelStudioImport:
+    """The labels of a JSON export (the parsed file), with their item IDs.
 
     Raises:
-        LabelStudioError: If a pseudonym is malformed, or naming every task whose annotations
-            cannot be read: unknown user, missing relevance, unknown choice, stance on an
-            off-subject passage, item ID absent or malformed.
+        LabelStudioError: If a pseudonym is malformed, if the export is not a list of tasks,
+            or naming every task whose annotations cannot be read: unknown user, missing
+            relevance, unknown choice, stance on an off-subject passage, item ID absent or
+            malformed, unexpected shape.
     """
     for pseudonym in annotators.values():
         try:
@@ -101,37 +100,50 @@ def from_export(
             raise LabelStudioError(
                 f"{pseudonym!r} is not a pseudonym: use ann1, ann2… or {ADJUDICATOR}"
             ) from None
+    if not isinstance(export, list):
+        raise LabelStudioError("the file is not a JSON list of tasks: use Export > JSON")
     labels: list[tuple[str, Annotation]] = []
     errors: list[str] = []
     cancelled = 0
-    for task in export:
+    for index, task in enumerate(export, start=1):
+        if not isinstance(task, dict):
+            errors.append(f"task {index} of the file: not an object")
+            continue
         where = f"task {task.get('id')}"
+        data = task.get("data")
         try:
-            item_id = _ITEM_ID.validate_python(task.get("data", {}).get("item_id"))
+            item_id = _ITEM_ID.validate_python(
+                data.get("item_id") if isinstance(data, dict) else None
+            )
         except ValidationError:
             errors.append(f"{where}: no valid item_id in its data")
             continue
-        for annotation in task.get("annotations", []):
-            if annotation.get("was_cancelled"):
+        annotations = task.get("annotations", [])
+        if not isinstance(annotations, list):
+            errors.append(f"{where}: its annotations are not a list")
+            continue
+        for annotation in annotations:
+            if isinstance(annotation, dict) and annotation.get("was_cancelled"):
                 cancelled += 1
                 continue
             try:
                 labels.append((item_id, _label(annotation, annotators)))
-            except (ValueError, KeyError, TypeError) as exc:
+            except (ValueError, KeyError, TypeError, IndexError, AttributeError) as exc:
                 errors.append(f"{where}: {_reason(exc)}")
     if errors:
         raise LabelStudioError("\n".join(errors))
     return LabelStudioImport(labels=labels, cancelled=cancelled)
 
 
-def _label(annotation: Mapping[str, Any], annotators: Mapping[int, str]) -> Annotation:
+def _label(annotation: Any, annotators: Mapping[int, str]) -> Annotation:
+    """One annotation of the export as a label; any unexpected shape raises."""
     user = annotation.get("completed_by")
     if not isinstance(user, int) or user not in annotators:
         raise ValueError(f"user {user} has no pseudonym: map it with --annotator {user}=annN")
     answers = {result["from_name"]: result["value"] for result in annotation.get("result", [])}
-    if "relevance" not in answers:
+    if not answers.get("relevance", {}).get("choices"):
         raise ValueError("no relevance")
-    stance = answers.get("stance", {}).get("choices", [None])[0]
+    stance = (answers.get("stance", {}).get("choices") or [None])[0]
     note = "\n".join(answers.get("note", {}).get("text", [])) or None
     return Annotation.model_validate(
         {

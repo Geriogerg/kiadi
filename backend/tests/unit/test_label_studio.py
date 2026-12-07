@@ -245,3 +245,22 @@ def test_labeling_config_lists_exactly_the_schema_labels() -> None:
     assert shown == {f"${field}" for field in TASK_FIELDS if field != "item_id"}
     for header in root.iter("Header"):
         assert 1 <= int(header.get("size", "4")) <= 5  # Label Studio clamps to 1..5
+
+
+def test_an_export_of_unexpected_shape_is_reported_not_a_crash() -> None:
+    with pytest.raises(LabelStudioError, match="a JSON list of tasks"):
+        from_export({"sha256": "0"}, annotators={2: "ann1"})
+    empty_choice = annotation(2, result("relevance"))  # no choice selected
+    odd = [
+        1,
+        {"id": 130, "data": None, "annotations": []},
+        task(131, "i-0123456789ab", empty_choice),
+        task(132, "i-0123456789ab", {"completed_by": 2, "result": "x"}),
+    ]
+    with pytest.raises(LabelStudioError) as error:
+        from_export(odd, annotators={2: "ann1"})
+    message = str(error.value)
+    assert "task 1 of the file: not an object" in message
+    assert "task 130: no valid item_id" in message
+    assert "task 131: " in message
+    assert "task 132: " in message

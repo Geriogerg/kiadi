@@ -48,7 +48,12 @@ eval_app = typer.Typer(no_args_is_help=True, help="The evaluation set (S08).")
 
 DatasetOption = Annotated[
     Path,
-    typer.Option("--dataset", file_okay=False, help="Folder of the set, e.g. evals/datasets/v1."),
+    typer.Option(
+        "--dataset",
+        exists=True,
+        file_okay=False,
+        help="Folder of the set, e.g. evals/datasets/v1.",
+    ),
 ]
 
 
@@ -173,9 +178,10 @@ def export_label_studio(
         tasks = to_tasks(
             chosen, hypotheses, show_earlier=annotation_pass is AnnotationPass.ADJUDICATION
         )
-    except (DomainError, ValueError) as exc:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps(tasks, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    except (DomainError, ValueError, OSError) as exc:
         raise _stop(exc) from None
-    out.write_text(json.dumps(tasks, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     typer.echo(f"{len(tasks)} tasks of the {annotation_pass} pass written to {out}")
 
 
@@ -183,8 +189,13 @@ def _annotator_mapping(pairs: list[str]) -> dict[int, str]:
     mapping: dict[int, str] = {}
     for pair in pairs:
         user, _, pseudonym = pair.partition("=")
-        if not user.strip().isdigit() or not pseudonym:
+        if not user.strip().isdigit() or not pseudonym.strip():
             raise typer.BadParameter(f"{pair!r}: expected USER_ID=PSEUDONYM, e.g. 2=ann1")
+        if int(user) in mapping:
+            raise typer.BadParameter(f"user {int(user)} is mapped twice")
+        if pseudonym.strip() in mapping.values():
+            # Two users under one pseudonym: the label of one would replace the other's.
+            raise typer.BadParameter(f"{pseudonym.strip()} is given to two users")
         mapping[int(user)] = pseudonym.strip()
     return mapping
 
