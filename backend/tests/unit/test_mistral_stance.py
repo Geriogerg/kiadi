@@ -16,7 +16,10 @@ from pydantic import SecretStr
 
 from paroles.adapters.ml.mistral_stance import MistralStanceClassifier
 from paroles.adapters.ml.stance_prompt import StancePrompt
-from paroles.domain.stance import StanceInput
+from paroles.domain.enums import StanceLabel
+from paroles.domain.hypothesis import hypothesis_hash
+from paroles.domain.stance import LlmUsage, Span, StanceInput
+from paroles.logging import configure_logging
 
 KEY = "not-a-real-mistral-key"
 HYPOTHESIS = "L'orateur veut repousser l'âge de départ à la retraite"
@@ -28,7 +31,7 @@ PASSAGE = StanceInput(
 PROMPT = """<!-- section: system -->
 Tu classes la relation entre un passage et l'hypothèse formulée par un utilisateur.
 <!-- section: examples -->
-Exemple : hypothèse « l'orateur veut planter des arbres », passage « Plantons des arbres. »
+Exemple : hypothèse "l'orateur veut planter des arbres", passage "Plantons des arbres."
 <!-- section: user -->
 Hypothèse : {hypothesis}
 Contexte avant : {context_before}
@@ -174,3 +177,60 @@ async def test_the_request_holds_hypothesis_passage_and_context_in_separate_sect
     assert "La parole est à l'orateur" not in user
     assert "Contexte après : M. Martin : C'est inacceptable !" in user
     assert zero_shot[1]["content"] == user
+
+
+class Clock:
+    def __init__(self, *times: float) -> None:
+        self.times = list(times)
+
+    def __call__(self) -> float:
+        return self.times.pop(0)
+
+
+# S10-T16
+async def test_a_valid_answer_gives_a_result_its_usage_and_its_cost(
+    build: Callable[..., MistralStanceClassifier], capsys: pytest.CaptureFixture[str]
+) -> None:
+    configure_logging("INFO")
+    api = FakeMistral(answer(stance(), prompt_tokens=900, completion_tokens=40))
+
+    outcome = await build(api, clock=Clock(10.0, 10.25)).classify(HYPOTHESIS, PASSAGE)
+
+    assert outcome.error is None
+    assert outcome.result is not None
+    assert outcome.result.label is StanceLabel.SUPPORTS
+    assert outcome.result.evidence == Span(14, 51)
+    assert outcome.usage == LlmUsage(
+        input_tokens=900,
+        output_tokens=40,
+        cost_eur=pytest.approx(900 * 0.2 / 1e6 + 40 * 0.6 / 1e6),
+        attempts=1,
+        latency_s=pytest.approx(0.25),
+    )
+    line = capsys.readouterr().out.strip()
+    event = json.loads(line)
+    assert event["event"] == "stance_classified"
+    assert event["engine_version"] == "mistral-small-2603"
+    assert event["label"] == "supports"
+    assert event["usage_in"] == 900
+    assert event["usage_out"] == 40
+    assert event["cost_eur"] == pytest.approx(0.000204)
+    assert event["hypothesis_hash"] == hypothesis_hash(HYPOTHESIS)
+    for private in (KEY, HYPOTHESIS, PASSAGE.text, "repousser progressivement"):
+        assert private not in line
+
+
+async def test_an_answer_in_chunks_is_read_from_its_text_chunks(
+    build: Callable[..., MistralStanceClassifier],
+) -> None:
+    chunks = [
+        {"type": "thinking", "thinking": [{"type": "text", "text": "Le passage propose\u2026"}]},
+        {"type": "text", "text": stance()},
+    ]
+    api = FakeMistral(answer(chunks))
+
+    outcome = await build(api, reasoning_effort="low").classify(HYPOTHESIS, PASSAGE)
+
+    assert outcome.result is not None
+    assert outcome.result.label is StanceLabel.SUPPORTS
+    assert api.body()["reasoning_effort"] == "low"

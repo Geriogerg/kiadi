@@ -11,15 +11,19 @@ from collections.abc import Callable
 from typing import Any
 
 import httpx
+import structlog
 from pydantic import SecretStr
 
 from paroles.adapters.ml.stance_prompt import StancePrompt
+from paroles.domain.hypothesis import hypothesis_hash
 from paroles.domain.stance import (
     LlmUsage,
     StanceInput,
     StanceOutcome,
     parse_stance_output,
 )
+
+logger = structlog.get_logger(__name__)
 
 ENGINE = "mistral"
 SEED = 20261207
@@ -75,14 +79,49 @@ class MistralStanceClassifier:
         return self._prompt.version
 
     async def classify(self, hypothesis: str, passage: StanceInput) -> StanceOutcome:
+        started = self._clock()
         messages = [
             {"role": "system", "content": self._prompt.system},
             {"role": "user", "content": self._prompt.user_message(hypothesis, passage)},
         ]
         body = await self._complete(messages)
-        content = body["choices"][0]["message"]["content"]
-        result = parse_stance_output(content, passage.text)
-        return StanceOutcome(result=result, error=None, usage=LlmUsage(attempts=1))
+        tokens_in, tokens_out = _usage(body)
+        result = parse_stance_output(_content(body), passage.text)
+        usage = LlmUsage(
+            input_tokens=tokens_in,
+            output_tokens=tokens_out,
+            cost_eur=self._cost(tokens_in, tokens_out),
+            attempts=1,
+            latency_s=self._clock() - started,
+        )
+        outcome = StanceOutcome(result=result, error=None, usage=usage)
+        self._log(hypothesis, outcome)
+        return outcome
+
+    def _cost(self, tokens_in: int, tokens_out: int) -> float:
+        price_in, price_out = self._prices
+        return (tokens_in * price_in + tokens_out * price_out) / 1_000_000
+
+    def _log(self, hypothesis: str, outcome: StanceOutcome) -> None:
+        """One event per classification; never the key, the hypothesis or any text.
+
+        Token counts are named ``usage_*``: the log filter masks any field named like a token.
+        """
+        usage = outcome.usage
+        logger.info(
+            "stance_classified",
+            engine=ENGINE,
+            engine_version=self._model,
+            prompt_version=self._prompt.version,
+            hypothesis_hash=hypothesis_hash(hypothesis),
+            label=None if outcome.result is None else outcome.result.label.value,
+            error=outcome.error,
+            usage_in=usage.input_tokens,
+            usage_out=usage.output_tokens,
+            cost_eur=usage.cost_eur,
+            attempts=usage.attempts,
+            latency_ms=round(usage.latency_s * 1000),
+        )
 
     async def _complete(self, messages: list[dict[str, str]]) -> dict[str, Any]:
         response = await self._client.post(
@@ -107,3 +146,20 @@ class MistralStanceClassifier:
         )
         payload: dict[str, Any] = response.json()
         return payload
+
+
+def _content(body: dict[str, Any]) -> str:
+    """The answer's text: a string, or the text chunks of a reasoning model's answer."""
+    content = body["choices"][0]["message"]["content"]
+    if isinstance(content, list):
+        return "".join(
+            chunk.get("text", "")
+            for chunk in content
+            if isinstance(chunk, dict) and chunk.get("type") == "text"
+        )
+    return str(content)
+
+
+def _usage(body: dict[str, Any]) -> tuple[int, int]:
+    usage = body.get("usage") or {}
+    return int(usage.get("prompt_tokens", 0)), int(usage.get("completion_tokens", 0))
