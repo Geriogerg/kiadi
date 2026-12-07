@@ -173,3 +173,12 @@ def test_the_prompt_examples_share_no_passage_or_hypothesis_with_the_smoke_set()
     assert len(cases) == 30
     assert {c["passage"] for c in cases}.isdisjoint(e["passage"] for e in shown)
     assert {c["hypothesis"] for c in cases}.isdisjoint(e["hypothesis"] for e in shown)
+
+
+# S10-T68 (evaluation review): GUIDE.md §5 flags `needs_context` when the context shown cannot
+# decide; the classifier is shown the context of every smoke case, and a case that it cannot
+# decide has no stable gold. The cases where the context decides are context cases, unflagged.
+def test_no_smoke_case_is_flagged_as_needing_more_context_than_it_shows() -> None:
+    cases = [json.loads(line) for line in SMOKE.read_text(encoding="utf-8").splitlines()]
+
+    assert [c["case_id"] for c in cases if "needs_context" in c["gold_flags"]] == []
