@@ -1,0 +1,229 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""The summary of a search, and its check (roadmap S11, ADR-0010).
+
+A model writes the summary from the passages of the search only. Nothing it writes is shown
+unless the code checks it: every sentence cites passages of the search, and every quotation (any
+text between quote marks) lies, word for word, in a passage the same sentence cites. A quotation
+is then shown in the passage's own characters (apostrophes, quote marks, case): what stands
+between quote marks is always the speaker's text.
+
+What the check cannot see: a sentence without quote marks may still misread its passages. Its
+references let the reader check it; ADR-0010 accepts that risk. The single curly quotes are not
+quote marks here ("’" is the French apostrophe): a quotation typed between them escapes the check
+of its words, never the check of its references.
+"""
+
+import json
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass
+from enum import StrEnum
+
+from paroles.domain.errors import DomainError
+from paroles.domain.ids import PassageId
+from paroles.domain.stance import locate_evidence
+
+
+@dataclass(frozen=True, slots=True)
+class SummarySentence:
+    """One sentence and the passages it rests on, in the order the writer cited them."""
+
+    text: str
+    passage_ids: tuple[PassageId, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class Summary:
+    """What the person said on the subject, sentence by sentence."""
+
+    sentences: tuple[SummarySentence, ...]
+
+
+class SummaryRefusal(StrEnum):
+    """Why a summary was refused. A closed list: the model's own words are never repeated."""
+
+    NOT_JSON = "not_json"
+    MALFORMED = "malformed"
+    EMPTY = "empty"
+    NO_REFERENCE = "no_reference"
+    UNKNOWN_REFERENCE = "unknown_reference"
+    UNBALANCED_QUOTES = "unbalanced_quotes"
+    QUOTE_NOT_IN_PASSAGE = "quote_not_in_passage"
+
+
+class InvalidSummaryError(DomainError):
+    """A summary breaks the contract; the message is the reason code only."""
+
+    def __init__(self, reason: SummaryRefusal) -> None:
+        super().__init__(f"invalid summary: {reason}")
+        self.reason = reason
+
+
+# Each opening mark and the marks that close it: French, English, German („…“) and Polish („…”)
+# and single guillemets. A straight double quote closes the one before it. The single curly
+# quotes are not quote marks here: "’" is the French apostrophe.
+_OPENERS = {"«": "»", "“": "”", "„": "“”", "\u2039": "\u203a", '"': '"'}
+_CLOSERS = frozenset("»”\u203a")
+
+
+@dataclass(frozen=True, slots=True)
+class _Quotation:
+    """An outer quotation: its text between ``start`` and ``end``, and its inner marks."""
+
+    start: int
+    end: int
+    opening: tuple[int, ...]
+    closing: tuple[int, ...]
+
+
+def _quotations(text: str) -> list[_Quotation]:
+    """The outer quotations of ``text``, in order.
+
+    Raises:
+        InvalidSummaryError: If a mark is never closed, or closes what it did not open.
+    """
+    found: list[_Quotation] = []
+    expected: list[str] = []
+    start, opening, closing = 0, list[int](), list[int]()
+    for index, char in enumerate(text):
+        if expected and char in expected[-1]:
+            expected.pop()
+            if expected:
+                closing.append(index)
+            else:
+                found.append(_Quotation(start, index, tuple(opening), tuple(closing)))
+        elif char in _OPENERS:
+            if expected:
+                opening.append(index)
+            else:
+                start, opening, closing = index + 1, [], []
+            expected.append(_OPENERS[char])
+        elif char in _CLOSERS:
+            raise InvalidSummaryError(SummaryRefusal.UNBALANCED_QUOTES)
+    if expected:
+        raise InvalidSummaryError(SummaryRefusal.UNBALANCED_QUOTES)
+    return found
+
+
+_SPACES = re.compile(r"\s+")
+
+
+def _variants(text: str, quotation: _Quotation) -> list[str]:
+    """The quotation as written, then with its inner marks spaced on their inner side (French)
+    and unspaced (English): a passage's « » may come back as “ ”, or the other way round."""
+    written = text[quotation.start : quotation.end]
+    if not quotation.opening:
+        return [written]
+    spaced: list[str] = []
+    for index in range(quotation.start, quotation.end):
+        if index in quotation.closing:
+            spaced.append(" ")
+        spaced.append(text[index])
+        if index in quotation.opening:
+            spaced.append(" ")
+    squeezed = written
+    for index in reversed(quotation.opening):
+        offset = index - quotation.start + 1
+        squeezed = squeezed[:offset] + squeezed[offset:].lstrip()
+    for index in reversed(quotation.closing):
+        offset = index - quotation.start
+        squeezed = squeezed[:offset].rstrip() + squeezed[offset:]
+    return [written, "".join(spaced), _SPACES.sub(" ", squeezed)]
+
+
+def check_summary(summary: Summary, passages: Mapping[PassageId, str]) -> Summary:
+    """The summary, its quotations in the passages' own characters.
+
+    Args:
+        passages: The text of each passage the summary may cite: those it was written from.
+
+    Raises:
+        InvalidSummaryError: With the reason, if a sentence is empty, cites no passage or an
+            unknown one, or quotes what none of its passages says.
+    """
+    if not summary.sentences:
+        raise InvalidSummaryError(SummaryRefusal.EMPTY)
+    return Summary(tuple(_checked(sentence, passages) for sentence in summary.sentences))
+
+
+def _checked(sentence: SummarySentence, passages: Mapping[PassageId, str]) -> SummarySentence:
+    text = sentence.text
+    if not text.strip():
+        raise InvalidSummaryError(SummaryRefusal.EMPTY)
+    if not sentence.passage_ids:
+        raise InvalidSummaryError(SummaryRefusal.NO_REFERENCE)
+    if any(passage_id not in passages for passage_id in sentence.passage_ids):
+        raise InvalidSummaryError(SummaryRefusal.UNKNOWN_REFERENCE)
+    cited = [passages[passage_id] for passage_id in sentence.passage_ids]
+    for quotation in reversed(_quotations(text)):
+        original = _original(_variants(text, quotation), cited)
+        written = text[quotation.start : quotation.end]
+        start = quotation.start + len(written) - len(written.lstrip())
+        end = quotation.end - (len(written) - len(written.rstrip()))
+        text = text[:start] + original + text[end:]
+    return SummarySentence(text=text, passage_ids=sentence.passage_ids)
+
+
+_MARKS = frozenset({*_OPENERS, *_CLOSERS})
+
+
+def _original(variants: list[str], cited: list[str]) -> str:
+    """The passage's own characters for the first variant found in a cited passage.
+
+    The evidence locator leaves out the quote marks at the edges of a quote: when the quotation
+    starts or ends with an inner mark, the passage's own mark is taken back with it.
+    """
+    written = variants[0].strip()
+    for passage in cited:
+        for variant in variants:
+            span = locate_evidence(passage, variant)
+            if span is None:
+                continue
+            start, end = span.start, span.end
+            if written[-1] in _MARKS:
+                after = len(passage) - len(passage[end:].lstrip())
+                end = after + 1 if after < len(passage) and passage[after] in _MARKS else end
+            if written[0] in _MARKS:
+                before = len(passage[:start].rstrip())
+                start = before - 1 if before > 0 and passage[before - 1] in _MARKS else start
+            return passage[start:end]
+    raise InvalidSummaryError(SummaryRefusal.QUOTE_NOT_IN_PASSAGE)
+
+
+def parse_summary_output(
+    raw: str, refs: Mapping[str, PassageId], passages: Mapping[PassageId, str]
+) -> Summary:
+    """The summary a model gave as JSON, checked against ``passages``.
+
+    Expected: ``{"sentences": [{"text": str, "passages": [ref, ...]}, ...]}``, where each ref is a
+    key of ``refs`` (the short names the model was given, "P1", "P2"...). A passage cited twice
+    by a sentence counts once.
+
+    Raises:
+        InvalidSummaryError: With the reason, if the output breaks the contract.
+    """
+    try:
+        payload = json.loads(raw)
+    except (ValueError, RecursionError):  # RecursionError: nested beyond the parser's depth
+        raise InvalidSummaryError(SummaryRefusal.NOT_JSON) from None
+    if not isinstance(payload, dict):
+        raise InvalidSummaryError(SummaryRefusal.NOT_JSON)
+    items = payload.get("sentences")
+    if not isinstance(items, list):
+        raise InvalidSummaryError(SummaryRefusal.MALFORMED)
+    return check_summary(Summary(tuple(_sentence(item, refs) for item in items)), passages)
+
+
+def _sentence(item: object, refs: Mapping[str, PassageId]) -> SummarySentence:
+    if not isinstance(item, dict):
+        raise InvalidSummaryError(SummaryRefusal.MALFORMED)
+    text, cited = item.get("text"), item.get("passages")
+    if not isinstance(text, str) or not isinstance(cited, list):
+        raise InvalidSummaryError(SummaryRefusal.MALFORMED)
+    if not all(isinstance(ref, str) for ref in cited):
+        raise InvalidSummaryError(SummaryRefusal.MALFORMED)
+    if any(ref not in refs for ref in cited):
+        raise InvalidSummaryError(SummaryRefusal.UNKNOWN_REFERENCE)
+    return SummarySentence(
+        text=text.strip(), passage_ids=tuple(dict.fromkeys(refs[ref] for ref in cited))
+    )
