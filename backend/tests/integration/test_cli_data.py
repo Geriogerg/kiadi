@@ -156,15 +156,21 @@ publishers:
 """
 
 
-def _add_person(engine: Engine, qid: str, actor_ref: str | None, status: str = "active") -> None:
+def _add_person(
+    engine: Engine,
+    qid: str,
+    actor_ref: str | None,
+    status: str = "active",
+    name: str = "Personne Exemple",
+) -> None:
     with engine.begin() as connection:
         connection.execute(
             text(
                 "INSERT INTO person "
                 "(display_name, kind, layer, wikidata_qid, an_actor_ref, status) "
-                "VALUES ('Personne Exemple', 'politician', 'curated', :qid, :ref, :status)"
+                "VALUES (:name, 'politician', 'curated', :qid, :ref, :status)"
             ),
-            {"qid": qid, "ref": actor_ref, "status": status},
+            {"qid": qid, "ref": actor_ref, "status": status, "name": name},
         )
 
 
@@ -172,14 +178,17 @@ def _add_person(engine: Engine, qid: str, actor_ref: str | None, status: str = "
 async def test_actor_refs_map_active_persons_only(
     engine: Engine, session_factory: async_sessionmaker[AsyncSession]
 ) -> None:
-    _add_person(engine, "Q100000001", "PA000001")
+    _add_person(engine, "Q100000001", "PA000001", name="Alice Exemple")
     _add_person(engine, "Q100000002", "PA000002", status="proposed")
     _add_person(engine, "Q100000003", None)
 
     async with SqlUnitOfWork(session_factory) as uow:
-        refs = await uow.persons.actor_refs()
+        speakers = await uow.persons.by_actor_ref()
 
-    assert refs == {"PA000001": "Q100000001"}
+    assert list(speakers) == ["PA000001"]
+    # The adapter checks the record's name against the person's attribution names (R09).
+    assert speakers["PA000001"].wikidata_qid == "Q100000001"
+    assert speakers["PA000001"].attribution_names() == ("Alice Exemple",)
 
 
 # 15
@@ -198,8 +207,8 @@ def test_adapt_an_then_import_twice(
     monkeypatch.setenv("PAROLES_REGISTRY_DIR", str(registry))
     runner = CliRunner()
     assert runner.invoke(cli, ["admin", "seed"]).exit_code == 0
-    _add_person(engine, "Q100000001", "PA000001")
-    _add_person(engine, "Q100000002", "PA000002")
+    _add_person(engine, "Q100000001", "PA000001", name="Alice Exemple")
+    _add_person(engine, "Q100000002", "PA000002", name="Bruno Exemple")
     archive = tmp_path / "syseron.xml.zip"
     with zipfile.ZipFile(archive, "w") as written:
         for fixture in sorted(AN_FIXTURES.glob("*.xml")):
@@ -223,11 +232,38 @@ def test_adapt_an_then_import_twice(
     second = runner.invoke(cli, ["import", str(out), "--as", "bot:an"])
 
     assert adapted.exit_code == 0, adapted.output
-    assert "2 sittings, 4 statements written to" in adapted.output
-    assert "Q100000001: 2" in adapted.output
+    assert "3 sittings, 8 statements written to" in adapted.output
+    assert "Q100000001: 4" in adapted.output
     assert "Speakers not in the registry: 1 (1 statements skipped)" in adapted.output
-    assert len(out.read_text(encoding="utf-8").splitlines()) == 4
+    assert "Speaker names not those of the registry: 0 (0 statements skipped)" in adapted.output
+    assert len(out.read_text(encoding="utf-8").splitlines()) == 8
     assert first.exit_code == 0, first.output
-    assert "4 entries: 4 created" in first.output
-    assert "4 entries: 0 created, 4 unchanged" in second.output
-    assert _count(engine, "statement") == 4
+    assert "8 entries: 8 created" in first.output
+    assert "8 entries: 0 created, 8 unchanged" in second.output
+    assert _count(engine, "statement") == 8
+
+
+# R09 (review m-07)
+def test_adapt_an_reports_the_names_that_do_not_match(
+    engine: Engine,
+    migrated_url: str,
+    app_url: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("PAROLES_DATABASE_URL", migrated_url)
+    monkeypatch.setenv("PAROLES_APP_DATABASE_URL", app_url)
+    # A wrong ID in the directory: the sitting names PA000003 "M. Denis Horsregistre".
+    _add_person(engine, "Q100000003", "PA000003", name="Chloé Exemple")
+    archive = tmp_path / "syseron.xml.zip"
+    with zipfile.ZipFile(archive, "w") as written:
+        fixture = AN_FIXTURES / "CRSANR5L17S9999O1N001.xml"
+        written.write(fixture, arcname=f"xml/compteRendu/{fixture.name}")
+    out = tmp_path / "an.jsonl"
+
+    adapted = CliRunner().invoke(cli, ["adapt", "an", "--zip", str(archive), "--out", str(out)])
+
+    assert adapted.exit_code == 0, adapted.output
+    assert "1 sittings, 0 statements written to" in adapted.output
+    assert "Speaker names not those of the registry: 1 (1 statements skipped)" in adapted.output
+    assert "  PA000003 named 'M. Denis Horsregistre (EX)': 1" in adapted.output

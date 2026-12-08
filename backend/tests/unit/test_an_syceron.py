@@ -8,14 +8,38 @@ from pathlib import Path
 
 import pytest
 
-from paroles.adapters.sources.an_syceron import SyceronAdapter
+from paroles.adapters.sources.an_syceron import Speaker, SyceronAdapter
+from paroles.domain.entities import Person
 from paroles.domain.entry_format import EntryV1, Licence, PartialDate
-from paroles.domain.enums import AttributionMethod, DatePrecision, SourceKind
+from paroles.domain.enums import (
+    AttributionMethod,
+    DataLayer,
+    DatePrecision,
+    PersonKind,
+    SourceKind,
+)
 from paroles.domain.errors import SourceReadError
+from paroles.domain.ids import PersonId, uuid7
 
 NS = "http://schemas.assemblee-nationale.fr/referentiel"
 UID = "CRSANR5L17S9999O1N001"
-ACTORS = {"PA000001": "Q100000001", "PA000002": "Q100000002"}
+
+
+def registered(actor: str, qid: str, name: str) -> Person:
+    return Person(
+        id=PersonId(uuid7()),
+        display_name=name,
+        kind=PersonKind.POLITICIAN,
+        layer=DataLayer.CURATED,
+        wikidata_qid=qid,
+        an_actor_ref=actor,
+    )
+
+
+SPEAKERS = {
+    "PA000001": registered("PA000001", "Q100000001", "Alice Exemple"),
+    "PA000002": registered("PA000002", "Q100000002", "Bruno Exemple"),
+}
 # How the record names each speaker; a paragraph names its actor unless a test says otherwise.
 NAMES = {"PA000001": "Mme Alice Exemple (EX)", "PA000002": "M. Bruno Exemple (EX)"}
 NAMED = "<the actor's name>"
@@ -62,7 +86,7 @@ def sitting(*paragraphs: str, number: str = "1") -> bytes:
 
 
 def adapter() -> SyceronAdapter:
-    return SyceronAdapter(ACTORS, retrieved_at=RETRIEVED)
+    return SyceronAdapter(SPEAKERS, retrieved_at=RETRIEVED)
 
 
 def texts(xml: bytes) -> list[tuple[str, str]]:
@@ -652,6 +676,26 @@ def test_the_chair_and_interruptions_are_still_left_out() -> None:
     assert texts(xml) == []
 
 
+# R09 (review m-07): the official ID alone decided who spoke; a wrong ID in Wikidata would have
+# given another deputy's words to a person of the registry.
+def test_a_speaker_whose_name_does_not_match_is_counted() -> None:
+    reader = adapter()
+
+    entries = reader.sitting(
+        sitting(
+            para(1, "Alice parle, nommée comme il faut."),
+            para(2, "Ces mots ne sont pas les siens.", speaker="M. Bruno Exemple", point=2),
+            para(3, "Alice, avec sa fonction.", speaker="Mme Alice Exemple, rapporteure", point=3),
+        )
+    )
+
+    assert [entry.text for entry in entries] == [
+        "Alice parle, nommée comme il faut.",
+        "Alice, avec sa fonction.",
+    ]
+    assert reader.report.name_mismatches == {("PA000001", "M. Bruno Exemple"): 1}
+
+
 def test_an_oral_question_gives_an_entry() -> None:
     entries = third_sitting()
 
@@ -671,11 +715,20 @@ REAL_ARCHIVE = (
 )
 
 
-class _EverySpeaker(dict[str, str]):
+class _Anyone:
+    """Any speaker, under one placeholder QID, whatever the record calls them."""
+
+    wikidata_qid = "Q1"
+
+    def is_named(self, label: str) -> bool:
+        return True
+
+
+class _EverySpeaker(dict[str, Speaker]):
     """Maps any speaker to one placeholder, in memory only: the test checks the conversion."""
 
-    def get(self, key: str, default: str | None = None) -> str:  # type: ignore[override]  # any key maps
-        return "Q1"
+    def get(self, key: str, default: Speaker | None = None) -> Speaker:  # type: ignore[override]  # any key maps
+        return _Anyone()
 
 
 # 16

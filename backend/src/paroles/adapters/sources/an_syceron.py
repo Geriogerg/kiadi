@@ -8,7 +8,9 @@ A paragraph is a speaker's when it carries an ``id_acteur`` and names its speake
 nobody is the record's own note (a suspension, a vote). Other speakers' interruptions and
 paragraphs holding only a stage direction are skipped and do not end a statement; any other
 paragraph does. Interruptions, the chair and procedure never become statements. Speakers are
-matched by their official ID (``id_acteur`` = ``an_actor_ref``) only, never by name.
+found by their official ID (``id_acteur`` = ``an_actor_ref``), never by name; the name the record
+gives them is then checked against their attribution names (R09): a speech whose speaker is named
+otherwise gives no entry, and is counted.
 
 The XML is parsed with defusedxml: external entities and entity expansion are refused.
 """
@@ -20,6 +22,7 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
+from typing import Protocol
 from xml.etree.ElementTree import Element, ParseError
 
 from defusedxml import DefusedXmlException
@@ -109,6 +112,8 @@ class AdapterReport:
     sittings: int = 0
     entries_by_person: Counter[str] = field(default_factory=Counter)
     skipped_speakers: Counter[str] = field(default_factory=Counter)
+    # (id_acteur, the record's label): speeches left out, the name not one of the person's.
+    name_mismatches: Counter[tuple[str, str]] = field(default_factory=Counter)
     removed_characters: int = 0
     short_statements: int = 0  # fewer than 10 words: kept, counted to decide later
 
@@ -120,6 +125,16 @@ class _Speech:
     record_id: str
     start: float | None
     parts: list[str] = field(default_factory=list)
+    labels: set[str] = field(default_factory=set)
+
+
+class Speaker(Protocol):
+    """A person of the registry, as the adapter reads it (``paroles.domain.entities.Person``)."""
+
+    @property
+    def wikidata_qid(self) -> str | None: ...
+
+    def is_named(self, label: str) -> bool: ...
 
 
 def _tag(element: Element) -> str:
@@ -311,10 +326,10 @@ def _clean_lines(raw: str) -> str:
 
 
 class SyceronAdapter:
-    """Turns Syceron sittings into entries for the persons of ``actor_to_qid``."""
+    """Turns Syceron sittings into entries for the persons of ``speakers`` (by ``id_acteur``)."""
 
-    def __init__(self, actor_to_qid: Mapping[str, str], *, retrieved_at: datetime) -> None:
-        self._actor_to_qid = actor_to_qid
+    def __init__(self, speakers: Mapping[str, Speaker], *, retrieved_at: datetime) -> None:
+        self._speakers = speakers
         self._retrieved_at = retrieved_at
         self.report = AdapterReport()
 
@@ -366,6 +381,7 @@ class SyceronAdapter:
                 and (actor, point) == (current.actor, current.point)
             ):
                 current.parts.append(self._words(text_element))
+                current.labels.add(self._label(paragraph))
                 continue
             if current is not None:
                 entries.extend(self._entry(current, end=stime, **context))
@@ -377,6 +393,7 @@ class SyceronAdapter:
                     record_id=paragraph.get("id_syceron", ""),
                     start=None if stime is None else float(stime),
                     parts=[self._words(text_element)],
+                    labels={self._label(paragraph)},
                 )
         if current is not None:
             entries.extend(self._entry(current, end=None, **context))
@@ -422,9 +439,17 @@ class SyceronAdapter:
     def _entry(
         self, speech: _Speech, *, end: str | None, uid: str, day: str, legislature: str, title: str
     ) -> list[EntryV1]:
-        qid = self._actor_to_qid.get(speech.actor)
-        if qid is None:
+        speaker = self._speakers.get(speech.actor)
+        qid = None if speaker is None else speaker.wikidata_qid
+        if speaker is None or qid is None:
             self.report.skipped_speakers[speech.actor] += 1
+            return []
+        # The record names the speaker: a name that is not one of the person's means the ID is
+        # wrong somewhere (review m-07). Better no entry than words given to another person.
+        mismatches = sorted(label for label in speech.labels if not speaker.is_named(label))
+        if mismatches:
+            for label in mismatches:
+                self.report.name_mismatches[(speech.actor, label)] += 1
             return []
         text = "\n".join(part for part in speech.parts if part)
         if not text:

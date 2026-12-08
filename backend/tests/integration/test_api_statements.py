@@ -48,7 +48,7 @@ ACTORS = {"PA000001": "Q100000001", "PA000002": "Q100000002", "PA000003": "Q1000
 NAMES = {
     "Q100000001": "Alice Exemple",
     "Q100000002": "Bruno Exemple",
-    "Q100000003": "Chloé Exemple",
+    "Q100000003": "Denis Horsregistre",  # as the sitting names him: registered here
 }
 PUBLISHERS = {
     "assemblee-nationale.fr": RegistryPublisher(
@@ -86,7 +86,9 @@ async def sitting(uow: SqlUnitOfWork, session_factory: async_sessionmaker[AsyncS
                 ChangeContext(author_id=registry.id, reason="registry sync"),
             )
         await uow.commit()
-    entries = SyceronAdapter(ACTORS, retrieved_at=NOW).sitting(SITTING.read_bytes())
+    async with uow:
+        speakers = await uow.persons.by_actor_ref()
+    entries = SyceronAdapter(speakers, retrieved_at=NOW).sitting(SITTING.read_bytes())
     importer = ImportStatements(
         lambda: SqlUnitOfWork(session_factory),
         publishers=PUBLISHERS,
@@ -170,12 +172,12 @@ async def test_hidden_statement_or_inactive_person_is_404(
 ) -> None:
     await _change(uow, sitting["9000006"], visibility=Visibility.HIDDEN_MODERATED)
     async with uow:
-        chloe = await uow.persons.get_by_wikidata_qid("Q100000003")
+        denis = await uow.persons.get_by_wikidata_qid("Q100000003")
         bot = await uow.users.get_by_handle("bot:registry")
-        assert chloe is not None
+        assert denis is not None
         assert bot is not None
         await uow.persons.update(
-            replace(chloe, status=PersonStatus.REJECTED),
+            replace(denis, status=PersonStatus.REJECTED),
             ChangeContext(author_id=bot.id, reason="test"),
         )
         await uow.commit()

@@ -17,6 +17,7 @@ import typer
 from paroles.adapters.db.session import create_engine, create_session_factory
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.adapters.sources.an_syceron import SyceronAdapter
+from paroles.domain.entities import Person
 from paroles.domain.errors import DomainError
 from paroles.settings import Settings, get_settings
 
@@ -28,11 +29,11 @@ def main() -> None:
     """Convert a source into entries to import."""
 
 
-async def _actor_refs(settings: Settings) -> Mapping[str, str]:
+async def _speakers(settings: Settings) -> Mapping[str, Person]:
     engine = create_engine(settings)
     try:
         async with SqlUnitOfWork(create_session_factory(engine)) as uow:
-            return await uow.persons.actor_refs()
+            return await uow.persons.by_actor_ref()
     finally:
         await engine.dispose()
 
@@ -65,8 +66,8 @@ def assemblee_nationale(
     """Assemblée nationale plenary records (Syceron) to paroles.statement/1 entries."""
     settings = get_settings()
     try:
-        actor_refs = asyncio.run(_actor_refs(settings))
-        adapter = SyceronAdapter(actor_refs, retrieved_at=_retrieved_at(archive, retrieved_at))
+        speakers = asyncio.run(_speakers(settings))
+        adapter = SyceronAdapter(speakers, retrieved_at=_retrieved_at(archive, retrieved_at))
         out.parent.mkdir(parents=True, exist_ok=True)
         count = 0
         with out.open("w", encoding="utf-8", newline="\n") as stream:
@@ -85,6 +86,13 @@ def assemblee_nationale(
         f"Speakers not in the registry: {len(report.skipped_speakers)} "
         f"({skipped} statements skipped)"
     )
+    mismatched = sum(report.name_mismatches.values())
+    typer.echo(
+        f"Speaker names not those of the registry: {len(report.name_mismatches)} "
+        f"({mismatched} statements skipped)"
+    )
+    for (actor, label), statements in sorted(report.name_mismatches.items()):
+        typer.echo(f"  {actor} named {label!r}: {statements}")
     typer.echo(
         f"Statements under 10 words: {report.short_statements}; "
         f"invisible characters removed: {report.removed_characters}"

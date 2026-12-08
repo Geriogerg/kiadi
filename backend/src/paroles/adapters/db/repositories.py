@@ -233,15 +233,15 @@ class SqlPersonRepository(_VersionedRepository[Person, PersonRow]):
         )
         return [self._to_domain(row) for row in rows]
 
-    async def actor_refs(self) -> Mapping[str, str]:
-        rows = await self._session.execute(
-            select(PersonRow.an_actor_ref, PersonRow.wikidata_qid).where(
+    async def by_actor_ref(self) -> Mapping[str, Person]:
+        rows = await self._session.scalars(
+            select(PersonRow).where(
                 PersonRow.status == PersonStatus.ACTIVE,
                 PersonRow.an_actor_ref.is_not(None),
                 PersonRow.wikidata_qid.is_not(None),
             )
         )
-        return {ref: qid for ref, qid in rows if ref and qid}
+        return {row.an_actor_ref: self._to_domain(row) for row in rows if row.an_actor_ref}
 
     async def add(self, person: Person, context: ChangeContext) -> Person:
         return await self._add(person, person.id, context)

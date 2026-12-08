@@ -66,9 +66,9 @@ class PersonRepository(Protocol):
         those with a word of an alias, then the others; by name within each group."""
         ...
 
-    async def actor_refs(self) -> Mapping[str, str]:
-        """``an_actor_ref`` to Wikidata QID, for active persons: the only names an adapter of
-        Assemblée nationale records may attribute a speech to."""
+    async def by_actor_ref(self) -> Mapping[str, Person]:
+        """Active persons with a Wikidata QID, by ``an_actor_ref``: the only persons an adapter
+        of Assemblée nationale records may attribute a speech to."""
         ...
 
     async def add(self, person: Person, context: ChangeContext) -> Person: ...
