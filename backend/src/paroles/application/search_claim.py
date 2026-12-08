@@ -4,11 +4,16 @@
 The stream of a recorded search classifies its passages in batches, best first, and sends each
 batch as it ends; then the conclusion, computed by code from the labels shown; then the summary;
 then what was examined.
+
+With ``locks``, one stream at a time pays for a search (roadmap R07): a second stream of the same
+search (a reload, another tab) waits for each batch and for the summary, then reads what the
+first stored. A batch already stored takes no lock.
 """
 
 import math
 from collections import Counter
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
+from contextlib import AbstractAsyncContextManager, nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Literal, Protocol
@@ -31,6 +36,7 @@ from paroles.domain.ids import ClaimQueryId, PassageId, PersonId
 from paroles.domain.search import SearchFilters, SearchHit
 from paroles.domain.stance import JudgmentKey, StanceInput, StanceResult, shown_label
 from paroles.domain.summary import Summary, SummaryPassage
+from paroles.ports.claims import StreamLocks
 from paroles.ports.repositories import UnitOfWork
 
 # Why a passage shows no label: over the monthly budget, a classifier error, no classifier
@@ -157,6 +163,7 @@ class SearchClaim:
         rate_limit: int,
         rate_window_s: int,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        locks: StreamLocks | None = None,
     ) -> None:
         self._uow_factory = uow_factory
         self._search = search
@@ -170,6 +177,7 @@ class SearchClaim:
         self._rate_limit = rate_limit
         self._rate_window_s = rate_window_s
         self._clock = clock
+        self._locks = locks
 
     @property
     def method(self) -> MethodVersion:
@@ -298,7 +306,7 @@ class SearchClaim:
             batch = ranked[start : start + self._batch_size]
             try:
                 outcomes = await self._classified(
-                    query.hypothesis_norm, [card for _, card in batch]
+                    query.id, query.hypothesis_norm, [card for _, card in batch]
                 )
             except ConfigurationError:
                 yield ClaimFailed("classifier_refused")
@@ -338,17 +346,24 @@ class SearchClaim:
     ) -> SummaryReady:
         if self._summarize is None:
             return SummaryReady(None, "unavailable", cached=False)
-        written = await self._summarize.run(
-            query_id,
-            hypothesis,
-            [SummaryPassage(card.passage.id, card.passage.text, label) for card, label in labelled],
-        )
+        async with self._held(query_id):
+            written = await self._summarize.run(
+                query_id,
+                hypothesis,
+                [
+                    SummaryPassage(card.passage.id, card.passage.text, label)
+                    for card, label in labelled
+                ],
+            )
         if isinstance(written, Summarized):
             return SummaryReady(written.summary, None, written.cached)
         return SummaryReady(None, written.reason, cached=False)
 
+    def _held(self, query_id: ClaimQueryId) -> AbstractAsyncContextManager[None]:
+        return nullcontext() if self._locks is None else self._locks.hold(query_id)
+
     async def _classified(
-        self, hypothesis: str, cards: Sequence[PassageCard]
+        self, query_id: ClaimQueryId, hypothesis: str, cards: Sequence[PassageCard]
     ) -> dict[PassageId, Classified | Unclassified]:
         if self._classify is None:
             return {card.passage.id: Unclassified("unavailable") for card in cards}
@@ -360,9 +375,12 @@ class SearchClaim:
         missing = [card.passage for card in cards if card.passage.id not in stored]
         if missing:
             inputs = await self._contexts.inputs(missing)
-            outcomes |= await self._classify.run(
-                hypothesis, [(passage.id, inputs[passage.id]) for passage in missing]
-            )
+            # Another stream of this search waits here; the run reads the store again under the
+            # lock, so it pays only for what the other did not store meanwhile.
+            async with self._held(query_id):
+                outcomes |= await self._classify.run(
+                    hypothesis, [(passage.id, inputs[passage.id]) for passage in missing]
+                )
         return outcomes
 
 

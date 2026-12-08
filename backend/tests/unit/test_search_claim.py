@@ -5,7 +5,10 @@ In-memory repositories, the real stance and summary use cases with the scripted 
 synthetic text, a fictional speaker.
 """
 
-from collections.abc import Awaitable, Callable, Sequence
+import asyncio
+from collections import defaultdict
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import TracebackType
@@ -30,6 +33,7 @@ from paroles.domain.claims import ClaimQuery, PassageCard
 from paroles.domain.entities import Passage, Person
 from paroles.domain.enums import (
     DataLayer,
+    LlmPurpose,
     PersonKind,
     PersonStatus,
     SourceKind,
@@ -279,6 +283,7 @@ def claim(
     contexts: Contexts | None = None,
     search: Search | None = None,
     rate_limit: int = 30,
+    locks: Any | None = None,
 ) -> SearchClaim:
     uow_factory: Any = store
     classify = (
@@ -304,6 +309,7 @@ def claim(
         rate_limit=rate_limit,
         rate_window_s=3600,
         clock=lambda: NOW,
+        locks=locks,
     )
 
 
@@ -790,3 +796,70 @@ async def test_a_summary_citing_a_passage_no_longer_shown_is_not_shown(
     assert result.stats.missing == 1
     assert next(e for e in again if isinstance(e, ClaimDone)).stats.missing == 1
     assert next(e for e in first if isinstance(e, ClaimDone)).stats.missing == 0
+
+
+class Slow:
+    """The scripted classifier, giving way to the other tasks before it answers: a call takes
+    time, as a real one does, so two streams overlap."""
+
+    def __init__(self, inner: Any) -> None:
+        self.inner = inner
+        self.engine = inner.engine
+        self.engine_version = inner.engine_version
+        self.prompt_version = inner.prompt_version
+
+    async def classify(self, hypothesis: str, passage: StanceInput) -> Any:
+        for _ in range(5):
+            await asyncio.sleep(0)
+        return await self.inner.classify(hypothesis, passage)
+
+
+class Locks:
+    """The stream locks of one process: one holder per search at a time."""
+
+    def __init__(self) -> None:
+        self.locks: defaultdict[ClaimQueryId, asyncio.Lock] = defaultdict(asyncio.Lock)
+
+    @asynccontextmanager
+    async def hold(self, query_id: ClaimQueryId) -> AsyncIterator[None]:
+        async with self.locks[query_id]:
+            yield
+
+
+async def two_streams(store: Store, classifier: Any, writer: Any) -> tuple[list[Any], list[Any]]:
+    """Two streams of one search, opened at once (a reload, a second tab)."""
+    search = claim(store, classifier=Slow(classifier), writer=writer, locks=Locks())
+    query_id = searched(store, search)
+    first, second = await asyncio.gather(events(search, query_id), events(search, query_id))
+    return first, second
+
+
+# R07 (review M-09): both streams read the store before either had written to it, and both paid
+# for every passage.
+async def test_two_streams_of_one_search_classify_once(
+    classifier: Any, scripted_summary: Any
+) -> None:
+    store = Store()
+
+    await two_streams(store, classifier, scripted_summary())
+
+    assert len(classifier.calls) == len(TEXTS)
+    stance = [row for row in store.llm_usage.rows if row.purpose is LlmPurpose.STANCE]
+    assert len(stance) == len(TEXTS)
+
+
+async def test_the_second_stream_replays_what_the_first_stored(
+    classifier: Any, scripted_summary: Any
+) -> None:
+    store, writer = Store(), scripted_summary()
+
+    first, second = await two_streams(store, classifier, writer)
+
+    shown = [[e for e in stream if isinstance(e, PassageClassified)] for stream in (first, second)]
+    # Each passage was paid for once: one stream classified it, the other read what it stored.
+    assert [one.cached != other.cached for one, other in zip(*shown, strict=True)] == [True] * 7
+    assert [e.label for e in shown[0]] == [e.label for e in shown[1]]
+    summaries = [e for stream in (first, second) for e in stream if isinstance(e, SummaryReady)]
+    assert len(writer.calls) == 1
+    assert sorted(summary.cached for summary in summaries) == [False, True]
+    assert summaries[0].summary == summaries[1].summary
