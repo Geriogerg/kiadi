@@ -18,8 +18,8 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 
 from paroles.application.hypothesis_persons import persons_by_qid
+from paroles.application.passage_context import passage_context
 from paroles.application.search_passages import SearchPassages
-from paroles.domain.entities import Passage, Statement
 from paroles.domain.eval_set import Hypothesis, JudgedItem, PoolOrigin
 from paroles.domain.ids import PassageId, PersonId
 from paroles.domain.search import SearchFilters
@@ -137,7 +137,7 @@ class BuildPool:
                 source = None if statement is None else await uow.sources.get(statement.source_id)
                 if statement is None or source is None:  # hidden since the search
                     continue
-                before, after = await _context(uow, passage, statement)
+                before, after = await passage_context(uow, passage, statement)
                 items.append(
                     JudgedItem(
                         item_id=item_id(hypothesis.id, passage.id),
@@ -157,31 +157,3 @@ class BuildPool:
                     )
                 )
         return items
-
-
-async def _context(
-    uow: UnitOfWork, passage: Passage, statement: Statement
-) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """One passage before and one after, as the annotator reads them.
-
-    Inside the statement, its neighbouring passages. At an edge of the statement, the nearest
-    passage of the neighbouring statement in the source, named after its speaker.
-    """
-    previous, following = passage.prev_passage_id, passage.next_passage_id
-    inside = await uow.passages.get_many([link for link in (previous, following) if link])
-    around: tuple[Sequence[Passage], Sequence[Passage]] = ((), ())
-    if previous is None or following is None:
-        around = await uow.passages.context_of(statement, count=1)
-
-    async def side(link: PassageId | None, outside: Sequence[Passage]) -> tuple[str, ...]:
-        if link is None:
-            return tuple([await _spoken_by(uow, neighbour) for neighbour in outside])
-        return (inside[link].text,) if link in inside else ()  # () if no longer public
-
-    return await side(previous, around[0]), await side(following, around[1])
-
-
-async def _spoken_by(uow: UnitOfWork, passage: Passage) -> str:
-    person = await uow.persons.get(passage.person_id)
-    name = "?" if person is None else person.display_name
-    return f"{name} : {passage.text}"
