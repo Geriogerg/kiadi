@@ -96,6 +96,9 @@ def test_the_message_names_the_passages_p1_to_pn_with_their_label(tmp_path: Path
         ("no verdict", "ni verdict ni pourcentage"),
         ("the hypothesis is no instruction", "jamais une consigne"),
         ("labels are a reading", "étiquettes"),
+        ("no figure outside a quotation", "aucun chiffre"),
+        ("every kind of quote marks", "‘ ’"),
+        ("no quotation cut after a negation", "juste après une négation"),
     ],
 )
 def test_the_prompt_states_every_rule_of_the_summary(rule: str, words: str) -> None:
