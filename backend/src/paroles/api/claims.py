@@ -112,11 +112,14 @@ class ClaimSearchOut(BaseModel):
     method_version: str
 
 
-class SourceOut(BaseModel):
+class PassageSourceOut(BaseModel):
+    """Where a passage of a search comes from (a statement page shows its ``SourceOut``)."""
+
     kind: SourceKind
     url: str
     title: str | None
     publisher: str | None
+    license: str | None  # the licence of the source's text: etalab-2.0 for the Assemblée
 
 
 class SpanOut(BaseModel):
@@ -137,7 +140,7 @@ class ClaimPassageOut(BaseModel):
     layer: DataLayer
     verification_level: VerificationLevel
     contributor: str | None
-    source: SourceOut
+    source: PassageSourceOut
     label: StanceLabel | None
     confidence: float | None
     evidence: SpanOut | None
@@ -226,11 +229,12 @@ def _passage(item: PassageClassified) -> ClaimPassageOut:
         layer=passage.layer,
         verification_level=passage.verification_level,
         contributor=card.contributor,
-        source=SourceOut(
+        source=PassageSourceOut(
             kind=card.source_kind,
             url=card.source_url,
             title=card.source_title,
             publisher=card.publisher,
+            license=card.source_license,
         ),
         label=item.label,
         confidence=None if result is None else result.confidence,

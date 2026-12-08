@@ -496,6 +496,7 @@ class SqlPassageRepository:
                 source_kind=source.kind,
                 source_url=source.canonical_url,
                 source_title=source.title,
+                source_license=source.license,
                 spoken=mappers.statement_to_domain(statement).spoken_display(),
                 publisher=publisher,
                 contributor=handle,

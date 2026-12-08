@@ -190,6 +190,7 @@ async def load_sitting(uow: SqlUnitOfWork) -> dict[str, Person]:
             layer=DataLayer.CURATED,
             origin=OriginKind.BULK_IMPORT,
             external_id="seance-1",
+            license="etalab-2.0",
         )
         contribution = Contribution(
             id=uuid7(),

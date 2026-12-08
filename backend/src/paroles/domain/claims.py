@@ -138,13 +138,15 @@ class PassageCard:
     """A passage as a search result shows it: its words and where they come from.
 
     ``spoken`` is the statement's date with only its known parts (2026, 2026-11, 2026-11-26);
-    ``contributor`` is the handle of who contributed the statement (a bot for bulk imports).
+    ``contributor`` is the handle of who contributed the statement (a bot for bulk imports);
+    ``source_license`` is the licence of the source's text (``etalab-2.0`` for the Assemblée).
     """
 
     passage: Passage
     source_kind: SourceKind
     source_url: str
     source_title: str | None
+    source_license: str | None
     spoken: str | None
     publisher: str | None
     contributor: str | None

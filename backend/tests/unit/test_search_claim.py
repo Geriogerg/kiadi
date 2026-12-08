@@ -91,6 +91,7 @@ def card(text: str, kind: SourceKind = SourceKind.PARLIAMENT_RECORD) -> PassageC
         source_kind=kind,
         source_url="https://exemple.example/seance/1",
         source_title=None,
+        source_license="etalab-2.0",
         spoken="2026-11",
         publisher="Assemblée fictive",
         contributor="bot:exemple",

@@ -357,3 +357,15 @@ async def test_invisible_characters_are_refused(
     assert response.headers["content-type"] == "application/problem+json"
     assert "repousser" not in response.text  # the hypothesis is never echoed back
     assert await count(session_factory, "SELECT count(*) FROM claim_query") == 0
+
+
+# R05: a passage of a search shows the licence of its source, in the stream and the share link.
+async def test_a_passage_shows_the_license_of_its_source(api: Client, sitting: Any) -> None:
+    async with api() as client:
+        query_id = await searched(client, sitting)
+        stream = await streamed(client, query_id)
+        shared = (await client.get(f"/v1/claims/{query_id}")).json()
+
+    streamed_cards = [data for kind, data in stream if kind == "passage_classified"]
+    assert {card["source"]["license"] for card in streamed_cards} == {"etalab-2.0"}
+    assert {card["source"]["license"] for card in shared["passages"]} == {"etalab-2.0"}

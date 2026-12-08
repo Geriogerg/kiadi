@@ -208,3 +208,13 @@ def test_the_problem_and_the_headers_are_declared(document: dict[str, Any]) -> N
     assert set(search["202"]["headers"]) == {"Location", "X-Method-Version"}
     for operation_id in ("stream_claim", "get_claim"):
         assert set(found[operation_id]["responses"]["200"]["headers"]) == {"X-Method-Version"}
+
+
+def test_every_component_has_a_short_name(document: dict[str, Any]) -> None:
+    schemas = document["components"]["schemas"]
+
+    # FastAPI renames two models of one name after their modules: the client would get both.
+    assert [name for name in schemas if "__" in name] == []
+    # A passage of a search shows the licence of its source, as a statement page does.
+    assert "license" in schemas["PassageSourceOut"]["properties"]
+    assert "license" in schemas["SourceOut"]["properties"]
