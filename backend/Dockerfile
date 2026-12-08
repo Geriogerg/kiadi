@@ -24,4 +24,4 @@ ENV PATH="/app/.venv/bin:$PATH" \
 WORKDIR /app
 USER paroles
 EXPOSE 8000
-CMD ["uvicorn", "paroles.api.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "paroles.asgi:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]
