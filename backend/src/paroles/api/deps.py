@@ -2,17 +2,31 @@
 """FastAPI dependencies: the only place where the API wires concrete adapters."""
 
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from functools import partial
+from http import HTTPStatus
 from typing import Protocol
 
-from fastapi import Request
+from fastapi import HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from paroles.adapters.db.health import database_is_up
 from paroles.adapters.db.session import create_session_factory
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
+from paroles.application.classify_stance import ClassifyStance
+from paroles.application.passage_context import PassageContexts
+from paroles.application.search_claim import SearchClaim
+from paroles.application.search_passages import SearchPassages
 from paroles.application.statement_page import GetStatementPage, StatementPage
+from paroles.application.write_summary import WriteSummary
+from paroles.domain.claims import client_fingerprint
 from paroles.domain.ids import StatementId
+from paroles.ports.repositories import UnitOfWork
+from paroles.ports.reranker import Reranker
+from paroles.ports.search import Embedder
+from paroles.ports.stance import StanceClassifier
+from paroles.ports.summary import SummaryWriter
+from paroles.settings import Settings
 
 DatabaseCheck = Callable[[], Awaitable[bool]]
 
@@ -36,3 +50,81 @@ def get_statement_page(request: Request) -> StatementPageQuery:
     """The read model of a statement's page, on the application role's engine."""
     session_factory = create_session_factory(get_engine(request))
     return GetStatementPage(lambda: SqlUnitOfWork(session_factory))
+
+
+@dataclass(frozen=True, slots=True)
+class ClaimModels:
+    """The models a claim search runs, loaded by the composition root (``paroles.asgi``).
+
+    Without a classifier, passages are streamed unclassified; without a writer, no summary.
+    """
+
+    embedder: Embedder
+    reranker: Reranker | None = None
+    classifier: StanceClassifier | None = None
+    writer: SummaryWriter | None = None
+
+
+def build_search_claim(engine: AsyncEngine, settings: Settings, models: ClaimModels) -> SearchClaim:
+    """The claim search of the settings, on the application role's engine."""
+    session_factory = create_session_factory(engine)
+
+    def uow_factory() -> UnitOfWork:
+        return SqlUnitOfWork(session_factory)
+
+    budget = settings.llm_monthly_budget_eur
+    classify = None
+    if models.classifier is not None:
+        classify = ClassifyStance(
+            uow_factory,
+            models.classifier,
+            monthly_budget_eur=budget,
+            concurrency=settings.stance_concurrency,
+        )
+    summarize = None
+    if models.writer is not None:
+        summarize = WriteSummary(uow_factory, models.writer, monthly_budget_eur=budget)
+    return SearchClaim(
+        uow_factory,
+        SearchPassages(uow_factory, models.embedder, reranker=models.reranker),
+        classify,
+        summarize,
+        PassageContexts(uow_factory),
+        passages=settings.claim_passages,
+        batch_size=settings.claim_batch_size,
+        min_confidence=settings.stance_min_confidence,
+        conclusion_minimum=settings.conclusion_min_passages,
+        rate_limit=settings.claim_rate_limit,
+        rate_window_s=settings.claim_rate_window_s,
+    )
+
+
+def get_search_claim(request: Request) -> SearchClaim:
+    """The claim search of the app.
+
+    Raises:
+        HTTPException: 503 if the app was started without its models.
+    """
+    claims: SearchClaim | None = request.app.state.search_claim
+    if claims is None:
+        raise HTTPException(
+            HTTPStatus.SERVICE_UNAVAILABLE, detail="Claim search is not available on this server."
+        )
+    return claims
+
+
+def get_settings_of(request: Request) -> Settings:
+    """The settings the app was built with."""
+    settings: Settings = request.app.state.settings
+    return settings
+
+
+def get_client_fingerprint(request: Request) -> str:
+    """The keyed hash of the client's address: the address itself is never kept.
+
+    Behind the reverse proxy, the server takes the address from the proxy's headers
+    (``--proxy-headers``, docs/ops/dev.md).
+    """
+    address = request.client.host if request.client is not None else "unknown"
+    salt: str = request.app.state.fingerprint_salt
+    return client_fingerprint(address, salt=salt)

@@ -1,0 +1,330 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""The claim search API end to end (roadmap S11): search, stream (SSE), share link, limits.
+
+The fictional sitting of ``tests/fixtures/search``, its hashing embedder, and the scripted
+stance and summary fakes; as the application role.
+"""
+
+import json
+import time
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
+from typing import Any
+from uuid import uuid4
+
+import httpx
+import pytest
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from paroles.api.app import create_app
+from paroles.api.deps import ClaimModels
+from paroles.domain.claims import client_fingerprint
+from paroles.domain.enums import StanceLabel
+from paroles.settings import Settings
+
+pytestmark = pytest.mark.integration
+
+HYPOTHESIS = "Il faut repousser l'âge de départ à la retraite"
+SALT = "not-a-real-salt"
+LABELS = [StanceLabel.SUPPORTS, StanceLabel.SUPPORTS, StanceLabel.CONTRADICTS, StanceLabel.NUANCED]
+
+Client = Callable[..., Any]
+
+
+async def script(session_factory: async_sessionmaker[AsyncSession]) -> dict[str, Any]:
+    """A label for every passage of the sitting, its whole text as the evidence."""
+    async with session_factory() as session:
+        texts = list(await session.scalars(text("SELECT text FROM passage ORDER BY id")))
+    return {passage: (LABELS[n % len(LABELS)], passage, 0.9) for n, passage in enumerate(texts)}
+
+
+@pytest.fixture
+async def classifier(
+    scripted_stance: Any, session_factory: async_sessionmaker[AsyncSession], sitting: Any
+) -> Any:
+    return scripted_stance(await script(session_factory))
+
+
+@pytest.fixture
+def api(
+    migrated_url: str, app_url: str, sitting: Any, classifier: Any, scripted_summary: Any
+) -> Client:
+    """``api(**settings)`` opens a client of an app with the sitting's search services."""
+
+    @asynccontextmanager
+    async def open_api(
+        *,
+        models: ClaimModels | str | None = "default",
+        address: str = "127.0.0.1",
+        **overrides: Any,
+    ) -> AsyncIterator[httpx.AsyncClient]:
+        settings = Settings(
+            _env_file=None,
+            env="test",
+            database_url=migrated_url,
+            app_database_url=app_url,
+            fingerprint_salt=SALT,
+            **overrides,
+        )
+        if models == "default":
+            models = ClaimModels(
+                embedder=sitting.embedder, classifier=classifier, writer=scripted_summary()
+            )
+        app = create_app(settings, claims=models if isinstance(models, ClaimModels) else None)
+        transport = httpx.ASGITransport(app=app, client=(address, 4321))
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            yield client
+        await app.state.engine.dispose()
+
+    return open_api
+
+
+def search_body(sitting: Any, hypothesis: str = HYPOTHESIS, person: str = "A") -> dict[str, Any]:
+    return {"person_id": str(sitting.persons[person].id), "hypothesis": hypothesis}
+
+
+def events(stream: str) -> list[tuple[str, Any]]:
+    """The (event, data) of each server-sent event; comments (keep-alive pings) left out."""
+    found = []
+    for block in stream.strip().split("\n\n"):
+        lines = [line for line in block.splitlines() if not line.startswith(":")]
+        if not lines:
+            continue
+        fields = dict(line.split(": ", 1) for line in lines)
+        found.append((fields["event"], json.loads(fields["data"])))
+    return found
+
+
+async def searched(client: httpx.AsyncClient, sitting: Any) -> str:
+    response = await client.post("/v1/claims/search", json=search_body(sitting))
+    assert response.status_code == 202, response.text
+    query_id: str = response.json()["query_id"]
+    return query_id
+
+
+async def streamed(client: httpx.AsyncClient, query_id: str) -> list[tuple[str, Any]]:
+    response = await client.get(f"/v1/claims/{query_id}/stream")
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"].startswith("text/event-stream")
+    assert response.headers["x-robots-tag"] == "noindex"
+    return events(response.text)
+
+
+async def count(session_factory: async_sessionmaker[AsyncSession], sql: str) -> int:
+    async with session_factory() as session:
+        return int(await session.scalar(text(sql)) or 0)
+
+
+# S11-T46
+async def test_post_search_returns_202_with_the_query_id_and_headers(
+    api: Client, sitting: Any, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    async with api(address="203.0.113.7") as client:
+        response = await client.post("/v1/claims/search", json=search_body(sitting))
+
+    assert response.status_code == 202
+    body = response.json()
+    query_id = body["query_id"]
+    assert response.headers["location"] == f"/v1/claims/{query_id}"
+    assert body["stream_url"] == f"/v1/claims/{query_id}/stream"
+    assert response.headers["x-robots-tag"] == "noindex"
+    assert response.headers["x-method-version"] == body["method_version"]
+    assert len(body["method_version"]) == 12
+    async with session_factory() as session:
+        row = (await session.execute(text("SELECT * FROM claim_query"))).one()
+    assert str(row.id) == query_id
+    assert len(row.passage_ids) == 20  # the search's best passages, recorded for the share link
+    # Only a keyed hash of the address is kept, never the address.
+    assert row.client_fingerprint_hash == client_fingerprint("203.0.113.7", salt=SALT)
+    assert "203.0.113.7" not in json.dumps([str(value) for value in row])
+
+
+# S11-T47
+async def test_the_stream_sends_passages_then_conclusion_summary_and_done(
+    api: Client,
+    sitting: Any,
+    classifier: Any,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    async with api() as client:
+        query_id = await searched(client, sitting)
+        stream = await streamed(client, query_id)
+
+    kinds = [kind for kind, _ in stream]
+    assert kinds == [
+        *(["passage_classified"] * 5 + ["progress"]) * 4,
+        "conclusion",
+        "summary",
+        "done",
+    ]
+    passages = [data for kind, data in stream if kind == "passage_classified"]
+    assert [item["rank"] for item in passages] == list(range(1, 21))
+    first = passages[0]
+    assert first["source"]["url"] == "https://exemple.example/seance/1"
+    assert first["label"] in {label.value for label in StanceLabel}
+    assert first["evidence"] == {"start": 0, "end": len(first["text"])}
+    assert (first["cached"], first["unclassified"]) == (False, None)
+    assert stream[4 + 1] == ("progress", {"classified": 5, "total": 20})
+    conclusion = dict(stream)["conclusion"]
+    assert conclusion["formula"] == "conclusion@1"
+    assert sum(conclusion["counts"].values()) == 20
+    summary = dict(stream)["summary"]
+    assert summary["sentences"]
+    assert summary["cached"] is False
+    assert dict(stream)["done"]["stats"]["examined"] == 20
+    assert len(classifier.calls) == 20
+    assert await count(session_factory, "SELECT count(*) FROM stance_judgment") == 20
+    assert await count(session_factory, "SELECT count(*) FROM claim_summary") == 1
+    assert await count(session_factory, "SELECT count(*) FROM llm_usage") == 21
+
+
+# S11-T48
+async def test_a_second_identical_search_comes_from_the_cache_in_under_500_ms(
+    api: Client, sitting: Any, classifier: Any
+) -> None:
+    async with api() as client:
+        first = await streamed(client, await searched(client, sitting))
+        calls = len(classifier.calls)
+        started = time.perf_counter()
+        second = await streamed(client, await searched(client, sitting))
+        elapsed = time.perf_counter() - started
+
+    assert elapsed < 0.5
+    assert len(classifier.calls) == calls  # no new classification
+    again = [data for kind, data in second if kind == "passage_classified"]
+    assert all(item["cached"] for item in again)
+    assert [item["label"] for item in again] == [
+        data["label"] for kind, data in first if kind == "passage_classified"
+    ]
+    assert dict(second)["summary"]["cached"] is True
+    assert dict(second)["conclusion"] == dict(first)["conclusion"]
+
+
+# S11-T49
+async def test_over_budget_the_stream_still_answers_200_with_unclassified_passages(
+    api: Client, sitting: Any, classifier: Any
+) -> None:
+    async with api(llm_monthly_budget_eur=0) as client:
+        stream = await streamed(client, await searched(client, sitting))
+
+    passages = [data for kind, data in stream if kind == "passage_classified"]
+    assert len(passages) == 20
+    assert {(item["label"], item["unclassified"]) for item in passages} == {(None, "budget")}
+    assert dict(stream)["conclusion"] is None
+    assert dict(stream)["summary"]["sentences"] == []
+    assert dict(stream)["done"]["stats"]["unclassified"] == {"budget": 20}
+    assert classifier.calls == []
+
+
+# S11-T50
+async def test_get_claim_returns_the_stored_result_for_a_share_link(
+    api: Client, sitting: Any
+) -> None:
+    async with api() as client:
+        query_id = await searched(client, sitting)
+        stream = await streamed(client, query_id)
+        response = await client.get(f"/v1/claims/{query_id}")
+        unknown = await client.get(f"/v1/claims/{uuid4()}")
+
+    assert response.status_code == 200
+    assert response.headers["x-robots-tag"] == "noindex"
+    body = response.json()
+    assert body["query_id"] == query_id
+    assert body["hypothesis"] == HYPOTHESIS
+    streamed_passages = [data for kind, data in stream if kind == "passage_classified"]
+    assert [(p["passage_id"], p["label"]) for p in body["passages"]] == [
+        (p["passage_id"], p["label"]) for p in streamed_passages
+    ]
+    assert body["conclusion"] == dict(stream)["conclusion"]
+    assert body["summary"]["sentences"] == dict(stream)["summary"]["sentences"]
+    assert body["stats"] == dict(stream)["done"]["stats"]
+    assert body["method_version"] == dict(stream)["done"]["method_version"]
+    assert unknown.status_code == 404
+    assert unknown.headers["content-type"] == "application/problem+json"
+
+
+# S11-T51
+async def test_search_is_rate_limited_per_ip(api: Client, sitting: Any) -> None:
+    async with api(claim_rate_limit=2) as client:
+        statuses = [
+            (await client.post("/v1/claims/search", json=search_body(sitting))).status_code
+            for _ in range(2)
+        ]
+        refused = await client.post("/v1/claims/search", json=search_body(sitting))
+    async with api(claim_rate_limit=2, address="198.51.100.4") as other:
+        passed = await other.post("/v1/claims/search", json=search_body(sitting))
+
+    assert statuses == [202, 202]
+    assert refused.status_code == 429
+    assert refused.headers["content-type"] == "application/problem+json"
+    assert 3500 <= int(refused.headers["retry-after"]) <= 3600
+    assert passed.status_code == 202
+
+
+# S11-T52
+async def test_unknown_or_inactive_person_and_invalid_hypothesis_are_refused(
+    api: Client, sitting: Any, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    async with session_factory() as session:
+        await session.execute(
+            text("UPDATE person SET status = 'proposed', wikidata_qid = NULL WHERE id = :id"),
+            {"id": sitting.persons["B"].id},
+        )
+        await session.commit()
+    long_one = "Il faut " + "vraiment " * 40 + "repousser la retraite"
+    async with api() as client:
+        unknown = await client.post(
+            "/v1/claims/search", json={**search_body(sitting), "person_id": str(uuid4())}
+        )
+        proposed = await client.post("/v1/claims/search", json=search_body(sitting, person="B"))
+        invalid = [
+            await client.post("/v1/claims/search", json=search_body(sitting, hypothesis))
+            for hypothesis in ("ok", "   o \n  ", long_one)
+        ]
+
+    assert (unknown.status_code, proposed.status_code) == (404, 404)
+    assert [response.status_code for response in invalid] == [422, 422, 422]
+    for response in invalid:
+        assert response.headers["content-type"] == "application/problem+json"
+        assert "vraiment" not in response.text  # the hypothesis is never echoed back
+    assert await count(session_factory, "SELECT count(*) FROM claim_query") == 0
+
+
+# S11-T53
+async def test_search_is_unavailable_when_the_search_services_are_not_configured(
+    api: Client, sitting: Any, hashing_embedder: Any
+) -> None:
+    async with api(models=None) as client:
+        posted = await client.post("/v1/claims/search", json=search_body(sitting))
+        stream = await client.get(f"/v1/claims/{uuid4()}/stream")
+    # The index holds the vectors of another model than the one loaded.
+    foreign = ClaimModels(embedder=hashing_embedder(model_id="test/other@1"))
+    async with api(models=foreign) as client:
+        mismatched = await client.post("/v1/claims/search", json=search_body(sitting))
+
+    assert (posted.status_code, stream.status_code, mismatched.status_code) == (503, 503, 503)
+    assert posted.headers["content-type"] == "application/problem+json"
+
+
+# S11-T54
+async def test_the_stream_of_an_unknown_query_is_404(
+    api: Client, sitting: Any, classifier: Any, scripted_summary: Any
+) -> None:
+    async with api() as client:
+        missing = await client.get(f"/v1/claims/{uuid4()}/stream")
+        query_id = await searched(client, sitting)
+    # The summary prompt changed since the search: its stream would mix two methods.
+    changed = ClaimModels(
+        embedder=sitting.embedder,
+        classifier=classifier,
+        writer=scripted_summary(prompt_version="summary@2"),
+    )
+    async with api(models=changed) as client:
+        conflict = await client.get(f"/v1/claims/{query_id}/stream")
+        shared = await client.get(f"/v1/claims/{query_id}")
+
+    assert missing.status_code == 404
+    assert missing.headers["content-type"] == "application/problem+json"
+    assert conflict.status_code == 409
+    assert shared.status_code == 200  # the share link still shows the stored result

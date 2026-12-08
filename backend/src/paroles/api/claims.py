@@ -1,0 +1,420 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Test a hypothesis against a person's words (roadmap S11, ADR-0010, ADR-0018).
+
+``POST /v1/claims/search`` records a search and its passages; ``GET /v1/claims/{id}/stream``
+classifies them and sends each batch as server-sent events, then the conclusion (computed by
+code), the summary and what was examined; ``GET /v1/claims/{id}`` reads the stored result back
+for a share link. No response is to be indexed, and the hypothesis is never echoed in an error.
+"""
+
+import time
+from collections.abc import AsyncIterable
+from datetime import date, datetime
+from http import HTTPStatus
+from typing import Annotated, Any, Self
+from uuid import UUID
+
+import structlog
+from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi.sse import EventSourceResponse, ServerSentEvent
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from paroles.api.deps import get_client_fingerprint, get_search_claim, get_settings_of
+from paroles.application.search_claim import (
+    ClaimDone,
+    ClaimEvent,
+    ClaimFailed,
+    ClaimStats,
+    ConclusionReached,
+    PassageClassified,
+    Progress,
+    SearchClaim,
+    SummaryReady,
+)
+from paroles.domain.claims import ClaimQuery, filters_as_dict
+from paroles.domain.conclusion import CONCLUSION_VERSION, Conclusion
+from paroles.domain.enums import DataLayer, SourceKind, StanceFlag, StanceLabel, VerificationLevel
+from paroles.domain.errors import (
+    ConfigurationError,
+    MethodChangedError,
+    NotFoundError,
+    RateLimitedError,
+)
+from paroles.domain.hypothesis import normalize_hypothesis
+from paroles.domain.ids import ClaimQueryId, PersonId, TopicId
+from paroles.domain.search import SearchFilters
+from paroles.domain.summary import Summary
+from paroles.settings import Settings
+
+logger = structlog.get_logger(__name__)
+
+# The longest hypothesis accepted before normalization: bounds the work of reading it.
+_RAW_MAX_CHARS = 2000
+HYPOTHESIS_MIN_CHARS = 3
+
+
+def _noindex(response: Response) -> None:
+    """Search results are never indexed: shared links are opaque, pages are ``noindex``."""
+    response.headers["X-Robots-Tag"] = "noindex"
+
+
+router = APIRouter(prefix="/v1/claims", tags=["claims"], dependencies=[Depends(_noindex)])
+
+
+class FiltersIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    include_unverifiable: bool = False
+    spoken_from: date | None = None
+    spoken_to: date | None = None
+    source_kinds: list[SourceKind] = []
+    topic_ids: list[UUID] = []
+
+    @model_validator(mode="after")
+    def _dates_in_order(self) -> Self:
+        if self.spoken_from and self.spoken_to and self.spoken_to < self.spoken_from:
+            raise ValueError("spoken_to must not be before spoken_from")
+        return self
+
+    def to_domain(self) -> SearchFilters:
+        return SearchFilters(
+            include_unverifiable=self.include_unverifiable,
+            spoken_from=self.spoken_from,
+            spoken_to=self.spoken_to,
+            source_kinds=frozenset(self.source_kinds),
+            topic_ids=frozenset(TopicId(topic) for topic in self.topic_ids),
+        )
+
+
+class ClaimSearchIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    person_id: UUID
+    hypothesis: str = Field(max_length=_RAW_MAX_CHARS)
+    filters: FiltersIn = FiltersIn()
+
+
+class ClaimSearchOut(BaseModel):
+    query_id: UUID
+    stream_url: str
+    result_url: str
+    method_version: str
+
+
+class SourceOut(BaseModel):
+    kind: SourceKind
+    url: str
+    title: str | None
+    publisher: str | None
+
+
+class SpanOut(BaseModel):
+    start: int
+    end: int
+
+
+class ClaimPassageOut(BaseModel):
+    """A passage at its rank, with its label; ``unclassified`` says why it has none
+    (``budget``, ``error``, ``unavailable``, or ``pending`` in a stored result)."""
+
+    rank: int
+    passage_id: UUID
+    statement_id: UUID
+    text: str
+    language: str
+    spoken: str | None  # only the known parts: 2026, 2026-11 or 2026-11-26
+    layer: DataLayer
+    verification_level: VerificationLevel
+    contributor: str | None
+    source: SourceOut
+    label: StanceLabel | None
+    confidence: float | None
+    evidence: SpanOut | None
+    flags: list[StanceFlag]
+    cached: bool
+    unclassified: str | None
+    error: str | None
+
+
+class ProgressOut(BaseModel):
+    classified: int
+    total: int
+
+
+class CountsOut(BaseModel):
+    supports: int
+    contradicts: int
+    nuanced: int
+    off_topic: int
+
+
+class ConclusionOut(BaseModel):
+    """Computed by code from the labels shown, never written by a model (ADR-0010)."""
+
+    majority: StanceLabel | None  # None: as many passages for as against
+    share_percent: int
+    counts: CountsOut
+    formula: str
+
+
+class SentenceOut(BaseModel):
+    text: str
+    passage_ids: list[UUID]
+
+
+class SummaryOut(BaseModel):
+    """Every sentence cites its passages; ``reason`` says why there is no summary."""
+
+    sentences: list[SentenceOut]
+    reason: str | None
+    cached: bool
+
+
+class StatsOut(BaseModel):
+    examined: int
+    off_topic: int
+    unclassified: dict[str, int]
+    source_kinds: dict[SourceKind, int]
+
+
+class DoneOut(BaseModel):
+    stats: StatsOut
+    method: dict[str, Any]
+    method_version: str
+
+
+class ErrorOut(BaseModel):
+    code: str
+
+
+class ClaimOut(BaseModel):
+    query_id: UUID
+    person_id: UUID
+    hypothesis: str
+    filters: dict[str, Any]
+    created_at: datetime | None
+    passages: list[ClaimPassageOut]
+    conclusion: ConclusionOut | None
+    summary: SummaryOut | None
+    stats: StatsOut
+    method: dict[str, Any]
+    method_version: str
+
+
+def _passage(item: PassageClassified) -> ClaimPassageOut:
+    card, result = item.card, item.result
+    passage = card.passage
+    return ClaimPassageOut(
+        rank=item.rank,
+        passage_id=passage.id,
+        statement_id=passage.statement_id,
+        text=passage.text,
+        language=passage.language,
+        spoken=card.spoken,
+        layer=passage.layer,
+        verification_level=passage.verification_level,
+        contributor=card.contributor,
+        source=SourceOut(
+            kind=card.source_kind,
+            url=card.source_url,
+            title=card.source_title,
+            publisher=card.publisher,
+        ),
+        label=item.label,
+        confidence=None if result is None else result.confidence,
+        evidence=(
+            None
+            if result is None or result.evidence is None
+            else SpanOut(start=result.evidence.start, end=result.evidence.end)
+        ),
+        flags=[] if result is None else list(result.flags),
+        cached=item.cached,
+        unclassified=item.unclassified,
+        error=item.error,
+    )
+
+
+def _conclusion(conclusion: Conclusion | None) -> ConclusionOut | None:
+    if conclusion is None:
+        return None
+    counts = conclusion.counts
+    return ConclusionOut(
+        majority=conclusion.majority,
+        share_percent=conclusion.share_percent,
+        counts=CountsOut(
+            supports=counts.supports,
+            contradicts=counts.contradicts,
+            nuanced=counts.nuanced,
+            off_topic=counts.off_topic,
+        ),
+        formula=CONCLUSION_VERSION,
+    )
+
+
+def _summary(summary: Summary | None, reason: str | None, *, cached: bool) -> SummaryOut:
+    sentences = [] if summary is None else summary.sentences
+    return SummaryOut(
+        sentences=[
+            SentenceOut(text=sentence.text, passage_ids=list(sentence.passage_ids))
+            for sentence in sentences
+        ],
+        reason=reason,
+        cached=cached,
+    )
+
+
+def _stats(stats: ClaimStats) -> StatsOut:
+    return StatsOut(
+        examined=stats.examined,
+        off_topic=stats.off_topic,
+        unclassified=stats.unclassified,
+        source_kinds=stats.source_kinds,
+    )
+
+
+def _event(event: ClaimEvent) -> ServerSentEvent:
+    name, data = _named(event)
+    if data is None:  # no conclusion: an explicit null, as every event carries its data
+        return ServerSentEvent(event=name, raw_data="null")
+    return ServerSentEvent(event=name, data=data)
+
+
+def _named(event: ClaimEvent) -> tuple[str, BaseModel | None]:
+    match event:
+        case PassageClassified():
+            return "passage_classified", _passage(event)
+        case Progress(classified, total):
+            return "progress", ProgressOut(classified=classified, total=total)
+        case ConclusionReached(conclusion):
+            return "conclusion", _conclusion(conclusion)
+        case SummaryReady(summary, reason, cached):
+            return "summary", _summary(summary, reason, cached=cached)
+        case ClaimDone(stats, method):
+            return "done", DoneOut(
+                stats=_stats(stats), method=method.as_dict(), method_version=method.digest
+            )
+        case ClaimFailed(code):
+            return "error", ErrorOut(code=code)
+
+
+@router.post("/search", status_code=HTTPStatus.ACCEPTED)
+async def search_claim(
+    body: ClaimSearchIn,
+    response: Response,
+    claims: Annotated[SearchClaim, Depends(get_search_claim)],
+    settings: Annotated[Settings, Depends(get_settings_of)],
+    fingerprint: Annotated[str, Depends(get_client_fingerprint)],
+) -> ClaimSearchOut:
+    """Record a search: its best passages for the hypothesis. Then open its stream."""
+    length = len(normalize_hypothesis(body.hypothesis))
+    if not HYPOTHESIS_MIN_CHARS <= length <= settings.hypothesis_max_chars:
+        raise HTTPException(
+            HTTPStatus.UNPROCESSABLE_ENTITY,
+            detail=(
+                f"The hypothesis must hold {HYPOTHESIS_MIN_CHARS} to "
+                f"{settings.hypothesis_max_chars} characters."
+            ),
+        )
+    try:
+        query = await claims.submit(
+            PersonId(body.person_id),
+            body.hypothesis,
+            body.filters.to_domain(),
+            fingerprint=fingerprint,
+        )
+    except NotFoundError:
+        raise HTTPException(HTTPStatus.NOT_FOUND, detail="No such person.") from None
+    except RateLimitedError as limited:
+        raise HTTPException(
+            HTTPStatus.TOO_MANY_REQUESTS,
+            detail="Too many searches: try again later.",
+            headers={"Retry-After": str(limited.retry_after_s)},
+        ) from None
+    except ConfigurationError:
+        logger.exception("claim_search_unavailable")
+        raise HTTPException(
+            HTTPStatus.SERVICE_UNAVAILABLE, detail="The search index is not ready."
+        ) from None
+    result_url = f"{router.prefix}/{query.id}"
+    response.headers["Location"] = result_url
+    response.headers["X-Method-Version"] = query.method.digest
+    return ClaimSearchOut(
+        query_id=query.id,
+        stream_url=f"{result_url}/stream",
+        result_url=result_url,
+        method_version=query.method.digest,
+    )
+
+
+async def _streamable(
+    query_id: UUID, claims: Annotated[SearchClaim, Depends(get_search_claim)]
+) -> ClaimQuery:
+    """The search to stream, checked before the stream starts: once started, it is a 200."""
+    try:
+        return await claims.streamable(ClaimQueryId(query_id))
+    except NotFoundError:
+        raise HTTPException(HTTPStatus.NOT_FOUND, detail="No such search.") from None
+    except MethodChangedError:
+        raise HTTPException(
+            HTTPStatus.CONFLICT,
+            detail="The search method changed since this search: search again.",
+        ) from None
+
+
+@router.get("/{query_id}/stream", response_class=EventSourceResponse)
+async def stream_claim(
+    query: Annotated[ClaimQuery, Depends(_streamable)],
+    claims: Annotated[SearchClaim, Depends(get_search_claim)],
+) -> AsyncIterable[ServerSentEvent]:
+    """The passages classified batch by batch, then the conclusion, the summary and ``done``
+    (or ``error``)."""
+    started = time.perf_counter()
+    first_result_ms: int | None = None
+    passages = 0
+    ending = "cancelled"
+    try:
+        async for event in claims.stream(query.id):
+            if isinstance(event, PassageClassified):
+                passages += 1
+                if first_result_ms is None:
+                    first_result_ms = round((time.perf_counter() - started) * 1000)
+            elif isinstance(event, ClaimDone | ClaimFailed):
+                ending = "done" if isinstance(event, ClaimDone) else event.code
+            yield _event(event)
+    finally:
+        # The latency of the search (roadmap S11): never the hypothesis nor any text.
+        logger.info(
+            "claim_streamed",
+            hypothesis_hash=query.hypothesis_hash,
+            method_version=query.method.digest,
+            passages=passages,
+            ending=ending,
+            first_result_ms=first_result_ms,
+            total_ms=round((time.perf_counter() - started) * 1000),
+        )
+
+
+@router.get("/{query_id}")
+async def get_claim(
+    query_id: UUID, claims: Annotated[SearchClaim, Depends(get_search_claim)]
+) -> ClaimOut:
+    """The stored result of a search, under the method it was made with: what a share link
+    shows. Nothing is classified; a passage not judged yet is ``pending``."""
+    try:
+        result = await claims.result(ClaimQueryId(query_id))
+    except NotFoundError:
+        raise HTTPException(HTTPStatus.NOT_FOUND, detail="No such search.") from None
+    query = result.query
+    return ClaimOut(
+        query_id=query.id,
+        person_id=query.person_id,
+        hypothesis=query.hypothesis_norm,
+        filters=filters_as_dict(query.filters),
+        created_at=query.created_at,
+        passages=[_passage(item) for item in result.items],
+        conclusion=_conclusion(result.conclusion),
+        summary=None if result.summary is None else _summary(result.summary, None, cached=True),
+        stats=_stats(result.stats),
+        method=query.method.as_dict(),
+        method_version=query.method.digest,
+    )

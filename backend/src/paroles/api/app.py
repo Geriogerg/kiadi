@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """FastAPI application factory."""
 
+import secrets
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from importlib.metadata import version
@@ -10,6 +11,8 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from paroles.adapters.db.session import create_engine
 from paroles.api import health, statements
+from paroles.api.claims import router as claims_router
+from paroles.api.deps import ClaimModels, build_search_claim
 from paroles.api.errors import register_error_handlers
 from paroles.api.middleware import REQUEST_ID_HEADER, log_requests
 from paroles.logging import configure_logging
@@ -19,17 +22,33 @@ from paroles.settings import Settings, get_settings
 @asynccontextmanager
 async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     yield
+    models: ClaimModels | None = app.state.claim_models
+    if models is not None:
+        for client in (models.classifier, models.writer):
+            if client is not None:
+                await client.aclose()
     await app.state.engine.dispose()
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
-    """Build the API. ``settings`` defaults to the process-wide settings."""
+def create_app(settings: Settings | None = None, *, claims: ClaimModels | None = None) -> FastAPI:
+    """Build the API. ``settings`` defaults to the process-wide settings.
+
+    ``claims`` are the models of the claim search, loaded by the composition root
+    (``paroles.asgi``); without them, the claim search answers 503.
+    """
     settings = settings or get_settings()
     configure_logging(settings.log_level)
 
     app = FastAPI(title="paroles API", version=version("paroles"), lifespan=_lifespan)
+    app.state.settings = settings
     # The engine connects lazily: creating it here opens no connection.
     app.state.engine = create_engine(settings)
+    app.state.claim_models = claims
+    app.state.search_claim = (
+        None if claims is None else build_search_claim(app.state.engine, settings, claims)
+    )
+    salt = settings.fingerprint_salt
+    app.state.fingerprint_salt = secrets.token_hex(32) if salt is None else salt.get_secret_value()
 
     app.middleware("http")(log_requests)
     app.add_middleware(
@@ -42,4 +61,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     register_error_handlers(app)
     app.include_router(health.router)
     app.include_router(statements.router)
+    app.include_router(claims_router)
     return app

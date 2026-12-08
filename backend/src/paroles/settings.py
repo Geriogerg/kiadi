@@ -94,6 +94,25 @@ class Settings(BaseSettings):
     stance_price_output_eur_per_mtok: float = Field(default=0.66, gt=0)
     # Monthly ceiling of LLM spending; over it, passages stay unclassified. 0: none is classified.
     llm_monthly_budget_eur: float = Field(default=10.0, ge=0)
+    # Classifications in flight at once: keep it under the rate limit of the Mistral account.
+    stance_concurrency: int = Field(default=5, ge=1)
+    # A strong label under this confidence is shown as nuanced; unset: every label as given.
+    stance_min_confidence: float | None = Field(default=None, ge=0, le=1)
+
+    # Claim search (S11, ADR-0018): the passages a search examines, best first, and how many
+    # are classified before the stream sends them.
+    claim_passages: int = Field(default=20, ge=1, le=100)
+    claim_batch_size: int = Field(default=5, ge=1)
+    # Strong passages ("pour" and "contre") a conclusion needs.
+    conclusion_min_passages: int = Field(default=3, ge=1)
+    # Searches a client address may start in the window; over it, 429.
+    claim_rate_limit: int = Field(default=30, ge=1)
+    claim_rate_window_s: int = Field(default=3600, ge=1)
+    # Key of the hash of client addresses (the only trace of an address that is kept). Unset: a
+    # random key per process, so a restart starts every client's count again.
+    fingerprint_salt: SecretStr | None = None
+    # The longest hypothesis, in characters once normalized.
+    hypothesis_max_chars: int = Field(default=300, ge=3, le=2000)
     # The NLI baseline (evaluation only, ADR-0017): mDeBERTa-v3 XNLI, pinned like the embedders.
     nli_revision: str = Field(default="b5113eb38ab63efdd7f280f8c144ea8b13f978ce", pattern=_COMMIT)
 
