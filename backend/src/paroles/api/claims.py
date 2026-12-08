@@ -175,6 +175,7 @@ class StatsOut(BaseModel):
     off_topic: int
     unclassified: dict[str, int]
     source_kinds: dict[SourceKind, int]
+    missing: int  # passages of the search hidden or cut again since: no longer shown
 
 
 class DoneOut(BaseModel):
@@ -269,6 +270,7 @@ def _stats(stats: ClaimStats) -> StatsOut:
         off_topic=stats.off_topic,
         unclassified=stats.unclassified,
         source_kinds=stats.source_kinds,
+        missing=stats.missing,
     )
 
 

@@ -33,6 +33,8 @@ from paroles.domain.stance import JudgmentKey, StanceInput, StanceResult, shown_
 from paroles.domain.summary import Summary, SummaryPassage
 from paroles.ports.repositories import UnitOfWork
 
+_BEARING = frozenset({StanceLabel.SUPPORTS, StanceLabel.CONTRADICTS, StanceLabel.NUANCED})
+
 
 class PassageSearch(Protocol):
     """The hybrid search of one person's passages (``SearchPassages``), with the exact models
@@ -90,12 +92,14 @@ class SummaryReady:
 @dataclass(frozen=True, slots=True)
 class ClaimStats:
     """What the search examined: the passages shown, those off topic, those left unclassified
-    by reason (``budget``, ``error``, ``unavailable``), and how many per kind of source."""
+    by reason (``budget``, ``error``, ``unavailable``, ``pending``), how many per kind of
+    source, and how many of its passages are ``missing``: hidden or cut again since."""
 
     examined: int
     off_topic: int
     unclassified: dict[str, int]
     source_kinds: dict[SourceKind, int]
+    missing: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -233,7 +237,7 @@ class SearchClaim:
             query = await uow.claim_queries.get(query_id)
             if query is None:
                 raise NotFoundError(f"no search {query_id}")
-            cards = await uow.passages.cards(query.passage_ids)
+            cards = await _cards(uow, query)
             judged = await _judgments(uow, query, list(cards))
             stored = await uow.claim_summaries.get(query_id)
         items: list[PassageClassified] = []
@@ -249,12 +253,15 @@ class SearchClaim:
                     PassageClassified(rank=rank, card=card, label=label, result=found, cached=True)
                 )
         labels = [item.label for item in items if item.label is not None]
+        bearing = {item.card.passage.id for item in items if item.label in _BEARING}
+        summary = None if stored is None else stored.summary
         return ClaimResult(
             query=query,
             items=tuple(items),
             conclusion=conclude(labels, minimum=query.method.conclusion_minimum),
-            summary=None if stored is None else stored.summary,
-            stats=_stats(items),
+            # Never a summary resting on a passage no longer shown.
+            summary=summary if summary is not None and summary.cites_only(bearing) else None,
+            stats=_stats(query, items),
         )
 
     async def streamable(self, query_id: ClaimQueryId) -> ClaimQuery:
@@ -278,7 +285,7 @@ class SearchClaim:
         method is not classified again."""
         query = await self.streamable(query_id)
         async with self._uow_factory() as uow:
-            cards = await uow.passages.cards(query.passage_ids)
+            cards = await _cards(uow, query)
         ranked = _ranked(query, cards)
         shown: list[PassageClassified] = []
         for start in range(0, len(ranked), self._batch_size):
@@ -300,7 +307,7 @@ class SearchClaim:
             conclude([label for _, label in labelled], minimum=self._conclusion_minimum)
         )
         yield await self._summary(query.id, query.hypothesis_norm, labelled)
-        yield ClaimDone(_stats(shown), self.method)
+        yield ClaimDone(_stats(query, shown), self.method)
 
     def _item(
         self, rank: int, card: PassageCard, outcome: Classified | Unclassified
@@ -365,7 +372,7 @@ def _ranked(
     ]
 
 
-def _stats(items: Sequence[PassageClassified]) -> ClaimStats:
+def _stats(query: ClaimQuery, items: Sequence[PassageClassified]) -> ClaimStats:
     return ClaimStats(
         examined=len(items),
         off_topic=sum(item.label is StanceLabel.OFF_TOPIC for item in items),
@@ -373,6 +380,7 @@ def _stats(items: Sequence[PassageClassified]) -> ClaimStats:
             Counter(item.unclassified for item in items if item.unclassified is not None)
         ),
         source_kinds=dict(Counter(item.card.source_kind for item in items)),
+        missing=len(query.passage_ids) - len(items),
     )
 
 
@@ -390,3 +398,10 @@ async def _judgments(
         prompt_version=stance.prompt_version,
     )
     return await uow.stance_judgments.get_many(passage_ids, key)
+
+
+async def _cards(uow: UnitOfWork, query: ClaimQuery) -> Mapping[PassageId, PassageCard]:
+    """The passages of the search that it may still show, by its own visibility rules."""
+    return await uow.passages.cards(
+        query.passage_ids, include_unverifiable=query.filters.include_unverifiable
+    )

@@ -16,7 +16,7 @@ of its words, never the check of its references.
 import hashlib
 import json
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -41,6 +41,13 @@ class Summary:
     """What the person said on the subject, sentence by sentence."""
 
     sentences: tuple[SummarySentence, ...]
+
+    def cites_only(self, passage_ids: Collection[PassageId]) -> bool:
+        """Whether every passage it cites is among ``passage_ids``: a summary is shown only
+        with every passage it rests on (ADR-0010)."""
+        return all(
+            cited in passage_ids for sentence in self.sentences for cited in sentence.passage_ids
+        )
 
 
 @dataclass(frozen=True, slots=True)

@@ -149,9 +149,12 @@ class PassageRepository(Protocol):
         """The public passages among these IDs (unverifiable ones included); none hidden."""
         ...
 
-    async def cards(self, passage_ids: Sequence[PassageId]) -> Mapping[PassageId, PassageCard]:
-        """The public passages among these IDs (unverifiable ones included), with their source,
-        publisher, contributor and date: what a search result shows."""
+    async def cards(
+        self, passage_ids: Sequence[PassageId], *, include_unverifiable: bool = False
+    ) -> Mapping[PassageId, PassageCard]:
+        """The passages among these IDs that a search shows, with their source, publisher,
+        contributor and date: searchable ones of active persons, or public ones too when the
+        search opted in to unverifiable content (ADR-0009)."""
         ...
 
     async def replace_for_statement(

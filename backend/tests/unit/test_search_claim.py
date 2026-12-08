@@ -141,8 +141,12 @@ class Persons:
 class Passages:
     def __init__(self) -> None:
         self.rows: dict[PassageId, PassageCard] = {}
+        self.unverifiable_asked: list[bool] = []
 
-    async def cards(self, ids: Sequence[PassageId]) -> dict[PassageId, PassageCard]:
+    async def cards(
+        self, ids: Sequence[PassageId], *, include_unverifiable: bool = False
+    ) -> dict[PassageId, PassageCard]:
+        self.unverifiable_asked.append(include_unverifiable)
         return {i: self.rows[i] for i in ids if i in self.rows}
 
 
@@ -535,6 +539,7 @@ async def test_done_reports_transparency_stats(scripted_stance: Any, scripted_su
         off_topic=1,
         unclassified={"error": 1},
         source_kinds={SourceKind.PARLIAMENT_RECORD: 5, SourceKind.VIDEO: 1},
+        missing=1,
     )
     errored = [event for event in stream if isinstance(event, PassageClassified)][2]
     assert (errored.unclassified, errored.error) == ("error", "unreachable")
@@ -739,3 +744,48 @@ async def test_passages_never_classified_are_pending_in_the_result(classifier: A
     assert classifier.calls == []
     with pytest.raises(NotFoundError):
         await search.result(ClaimQueryId(uuid4()))
+
+
+# S11-T45b (schema review): the passages shown follow the search's own visibility rules.
+async def test_the_passages_shown_follow_the_search_s_opt_in_to_unverifiable_content() -> None:
+    store = Store()
+    search = claim(store, classifier=None, writer=None)
+    default, opted_in = searched(store, search), searched(store, search)
+    query = store.claim_queries.rows[opted_in]
+    store.claim_queries.rows[opted_in] = replace(
+        query, filters=SearchFilters(include_unverifiable=True)
+    )
+
+    for query_id in (default, opted_in):
+        await events(search, query_id)
+        await search.result(query_id)
+
+    assert store.passages.unverifiable_asked == [False, False, True, True]
+
+
+# S11-T50b (schema review): a share link still showed the summary of a search after a passage
+# it cites was hidden or cut again, quoting words no longer shown (ADR-0010).
+async def test_a_summary_citing_a_passage_no_longer_shown_is_not_shown(
+    classifier: Any, scripted_summary: Any
+) -> None:
+    store = Store()
+    writer = scripted_summary()
+    search = claim(store, classifier=classifier, writer=writer)
+    query_id = searched(store, search)
+    first = await events(search, query_id)
+    gone = store.claim_queries.rows[query_id].passage_ids[0]  # cited by the summary
+    del store.passages.rows[gone]
+
+    result = await search.result(query_id)
+    again = await events(search, query_id)
+
+    assert next(e for e in first if isinstance(e, SummaryReady)).summary is not None
+    assert result.summary is None
+    assert next(e for e in again if isinstance(e, SummaryReady)) == SummaryReady(
+        None, "outdated", cached=False
+    )
+    assert len(writer.calls) == 1  # nothing written again: the search keeps its summary row
+    # The search says how many of its passages it can no longer show.
+    assert result.stats.missing == 1
+    assert next(e for e in again if isinstance(e, ClaimDone)).stats.missing == 1
+    assert next(e for e in first if isinstance(e, ClaimDone)).stats.missing == 0

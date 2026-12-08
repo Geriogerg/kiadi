@@ -245,3 +245,40 @@ async def test_passage_cards_join_source_publisher_and_contributor(
     assert card.contributor == "bot:exemple"
     assert card.spoken == "2026-11"  # only the known parts of the date
     assert (cards[plain.id].contributor, cards[plain.id].spoken) == (None, None)
+
+
+# S11-T45b (schema review): a share link of a default search showed a passage found
+# unverifiable since, which no default search shows (ADR-0009).
+async def test_passage_cards_follow_the_visibility_rules_of_the_search(
+    uow_factory: Any, sitting: Any, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    async with session_factory() as session:
+        rows = (
+            await session.execute(
+                text(
+                    "SELECT DISTINCT ON (p.statement_id) p.id, p.statement_id, p.person_id "
+                    "FROM passage p ORDER BY p.statement_id, p.ordinal"
+                )
+            )
+        ).all()
+        of_a = [row for row in rows if row.person_id == sitting.persons["A"].id]
+        of_b = next(row for row in rows if row.person_id == sitting.persons["B"].id)
+        doubted, kept = of_a[0], of_a[1]
+        await session.execute(
+            text("UPDATE statement SET verification_level = 'unverifiable' WHERE id = :id"),
+            {"id": doubted.statement_id},
+        )
+        # A person no longer active: nothing of theirs is shown.
+        await session.execute(
+            text("UPDATE person SET status = 'proposed', wikidata_qid = NULL WHERE id = :id"),
+            {"id": sitting.persons["B"].id},
+        )
+        await session.commit()
+    asked = [PassageId(row.id) for row in (doubted, kept, of_b)]
+
+    async with uow_factory() as uow:
+        default = await uow.passages.cards(asked)
+        opted_in = await uow.passages.cards(asked, include_unverifiable=True)
+
+    assert set(default) == {kept.id}
+    assert set(opted_in) == {doubted.id, kept.id}

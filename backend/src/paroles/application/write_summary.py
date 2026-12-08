@@ -14,7 +14,7 @@ in one transaction with the summary it wrote, which a cancelled stream does not 
 """
 
 import asyncio
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal
@@ -50,9 +50,10 @@ class Summarized:
 @dataclass(frozen=True, slots=True)
 class NotSummarized:
     """No summary: no passage bears on the hypothesis, the monthly ``budget`` is spent, the
-    summary failed the check (``invalid``), or the writer failed (``error``)."""
+    summary failed the check (``invalid``), the writer failed (``error``), or the search's
+    summary cites a passage no longer shown (``outdated``: hidden or cut again since)."""
 
-    reason: Literal["no_passages", "budget", "invalid", "error"]
+    reason: Literal["no_passages", "budget", "invalid", "error", "outdated"]
 
 
 class WriteSummary:
@@ -84,18 +85,26 @@ class WriteSummary:
             return NotSummarized("no_passages")
         text = normalize_hypothesis(hypothesis)
         key = summary_key(text, bearing, self.system)
-        found = await self._stored(query_id, key)
-        if isinstance(found, Summarized):
+        found = await self._stored(query_id, key, {item.passage_id for item in bearing})
+        if isinstance(found, Summarized | NotSummarized):
             return found
         if over_budget(found, self._budget):
             return NotSummarized("budget")
         return await self._written(query_id, text, bearing, key)
 
-    async def _stored(self, query_id: ClaimQueryId, key: str) -> Summarized | float:
-        """The search's own summary, or a copy of an identical one; else the month's spending."""
+    async def _stored(
+        self, query_id: ClaimQueryId, key: str, shown: Collection[PassageId]
+    ) -> Summarized | NotSummarized | float:
+        """The search's own summary, or a copy of an identical one; else the month's spending.
+
+        A search keeps its first summary: one that cites a passage no longer ``shown`` is not
+        written again, it is ``outdated``.
+        """
         async with self._uow_factory() as uow:
             own = await uow.claim_summaries.get(query_id)
             if own is not None:
+                if not own.summary.cites_only(shown):
+                    return NotSummarized("outdated")
                 return Summarized(own.summary, cached=True)
             earlier = await uow.claim_summaries.find(key)
             if earlier is not None:

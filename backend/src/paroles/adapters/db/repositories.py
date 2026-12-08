@@ -407,16 +407,30 @@ class SqlPassageRepository:
         )
         return {PassageId(row.id): mappers.passage_to_domain(row) for row in rows}
 
-    async def cards(self, passage_ids: Sequence[PassageId]) -> Mapping[PassageId, PassageCard]:
+    async def cards(
+        self, passage_ids: Sequence[PassageId], *, include_unverifiable: bool = False
+    ) -> Mapping[PassageId, PassageCard]:
         if not passage_ids:
             return {}
+        # The rules of the search itself (adapters/db/search.py): a passage hidden, found
+        # unverifiable or of a person no longer active since the search is not shown.
+        shown = (
+            PassageRow.visibility == Visibility.PUBLIC
+            if include_unverifiable
+            else PassageRow.is_searchable
+        )
         rows = await self._session.execute(
             select(PassageRow, StatementRow, SourceRow, PublisherRow.name, AppUserRow.handle)
             .join(StatementRow, StatementRow.id == PassageRow.statement_id)
             .join(SourceRow, SourceRow.id == StatementRow.source_id)
+            .join(PersonRow, PersonRow.id == PassageRow.person_id)
             .outerjoin(PublisherRow, PublisherRow.id == SourceRow.publisher_id)
             .outerjoin(AppUserRow, AppUserRow.id == StatementRow.contributor_id)
-            .where(PassageRow.id.in_(list(passage_ids)), PassageRow.visibility == Visibility.PUBLIC)
+            .where(
+                PassageRow.id.in_(list(passage_ids)),
+                shown,
+                PersonRow.status == PersonStatus.ACTIVE,
+            )
         )
         return {
             PassageId(passage.id): PassageCard(
