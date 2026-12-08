@@ -378,3 +378,46 @@ async def test_calls_in_flight_never_exceed_the_limit_across_streams() -> None:
     await asyncio.gather(*(classify_stance.run(text, [FOR, AGAINST, OFF]) for text in hypotheses))
 
     assert counted.most == 2
+
+
+class Blocking:
+    """A classifier whose call goes out, then waits for ``release``: a stream closed meanwhile
+    cancels the run while the call is in flight, already paid for."""
+
+    engine, engine_version, prompt_version = "test", "blocking@1", "none@1"
+
+    def __init__(self) -> None:
+        self.started = asyncio.Event()
+        self.release = asyncio.Event()
+
+    async def classify(self, hypothesis: str, passage: StanceInput) -> StanceOutcome:
+        self.started.set()
+        await self.release.wait()
+        result = StanceResult(
+            label=StanceLabel.SUPPORTS, flags=(), confidence=0.9, evidence=Span(0, 4)
+        )
+        return StanceOutcome(result=result, error=None, usage=PAID)
+
+    async def aclose(self) -> None:
+        return None
+
+
+# R07 (review M-09): a call cancelled by a disconnection never reached record(): paid, not counted.
+async def test_a_cancelled_call_is_recorded() -> None:
+    store, blocking = Store(), Blocking()
+    uow_factory: Any = store
+    classify_stance = ClassifyStance(
+        uow_factory, blocking, monthly_budget_eur=10.0, clock=lambda: NOW, concurrency=1
+    )
+    running = asyncio.create_task(classify_stance.run(HYPOTHESIS, [FOR, AGAINST]))
+    await blocking.started.wait()
+
+    running.cancel()
+    for _ in range(5):
+        await asyncio.sleep(0)  # the cancellation reaches the call in flight
+    blocking.release.set()  # its answer comes back
+    with pytest.raises(asyncio.CancelledError):
+        await running
+
+    assert [row.usage for row in store.llm_usage.rows] == [PAID]  # AGAINST was never sent
+    assert list(store.stance_judgments.rows) == [(FOR[0], key(Blocking()))]
