@@ -40,7 +40,7 @@ from paroles.domain.errors import (
     NotFoundError,
     RateLimitedError,
 )
-from paroles.domain.hypothesis import normalize_hypothesis
+from paroles.domain.hypothesis import has_hidden_characters, normalize_hypothesis
 from paroles.domain.ids import ClaimQueryId, PersonId, TopicId
 from paroles.domain.search import SearchFilters
 from paroles.domain.summary import Summary
@@ -308,6 +308,11 @@ async def search_claim(
     fingerprint: Annotated[str, Depends(get_client_fingerprint)],
 ) -> ClaimSearchOut:
     """Record a search: its best passages for the hypothesis. Then open its stream."""
+    if has_hidden_characters(body.hypothesis):
+        raise HTTPException(
+            HTTPStatus.UNPROCESSABLE_ENTITY,
+            detail="The hypothesis holds invisible or unassigned characters.",
+        )
     length = len(normalize_hypothesis(body.hypothesis))
     if not HYPOTHESIS_MIN_CHARS <= length <= settings.hypothesis_max_chars:
         raise HTTPException(

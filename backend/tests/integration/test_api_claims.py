@@ -337,3 +337,23 @@ async def test_the_stream_of_an_unknown_query_is_404(
     assert missing.headers["content-type"] == "application/problem+json"
     assert conflict.status_code == 409
     assert shared.status_code == 200  # the share link still shows the stored result
+
+
+# R03: an invisible character is refused before anything is searched or stored, and the text is
+# never echoed. The body is sent as ASCII JSON: a lone surrogate travels as its escape.
+@pytest.mark.parametrize("char", ["\u200b", "\U000e0041", "\u202e", "\ue000", "\ud800"])
+async def test_invisible_characters_are_refused(
+    api: Client, sitting: Any, session_factory: async_sessionmaker[AsyncSession], char: str
+) -> None:
+    hypothesis = f"Il faut repousser{char} l'âge de départ à la retraite"
+    async with api() as client:
+        response = await client.post(
+            "/v1/claims/search",
+            content=json.dumps(search_body(sitting, hypothesis)).encode("ascii"),
+            headers={"content-type": "application/json"},
+        )
+
+    assert response.status_code == 422
+    assert response.headers["content-type"] == "application/problem+json"
+    assert "repousser" not in response.text  # the hypothesis is never echoed back
+    assert await count(session_factory, "SELECT count(*) FROM claim_query") == 0

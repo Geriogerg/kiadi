@@ -5,7 +5,11 @@ import pytest
 from hypothesis import example, given
 from hypothesis import strategies as st
 
-from paroles.domain.hypothesis import hypothesis_hash, normalize_hypothesis
+from paroles.domain.hypothesis import (
+    has_hidden_characters,
+    hypothesis_hash,
+    normalize_hypothesis,
+)
 
 
 # S10-T1
@@ -89,3 +93,32 @@ def test_hash_is_equal_for_two_spellings_and_differs_for_another_text_or_case() 
     assert typed != hypothesis_hash('l\'orateur veut "réduire" la dette')
     assert len(typed) == 64
     assert int(typed, 16) >= 0
+
+
+# R03: a hypothesis is shown to the classifier and echoed by the share link; nothing in it may
+# be invisible.
+@pytest.mark.parametrize(
+    "char",
+    [
+        "\u200b",  # zero-width space (Cf)
+        "\U000e0041",  # tag letter A (Cf)
+        "\u202e",  # right-to-left override (Cf)
+        "\ue000",  # private use (Co)
+        "\u0378",  # unassigned (Cn)
+        "\ud800",  # lone surrogate (Cs)
+        "\u001b",  # escape (Cc)
+    ],
+)
+def test_hidden_characters_are_found(char: str) -> None:
+    assert has_hidden_characters(f"L'orateur veut{char} réduire la dette")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "L’orateur veut « réduire » la dette\u00a0: c'est écrit à 5 %",
+        "L'orateur veut\u0009réduire\u000ala dette",
+    ],
+)
+def test_visible_text_has_no_hidden_characters(text: str) -> None:
+    assert not has_hidden_characters(text)

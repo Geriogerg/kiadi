@@ -40,6 +40,17 @@ def normalize_hypothesis(text: str) -> str:
     return _SPACES.sub(" ", folded).strip()
 
 
+# Format characters (zero-width spaces, bidirectional overrides, tag characters), private use,
+# unassigned code points, lone surrogates, and controls other than whitespace: invisible to the
+# reader, yet read by the classifier and echoed by a share link (roadmap R03).
+_HIDDEN = frozenset({"Cf", "Co", "Cn", "Cs", "Cc"})
+
+
+def has_hidden_characters(text: str) -> bool:
+    """Whether ``text`` holds a character nobody sees: such a hypothesis is refused."""
+    return any(unicodedata.category(char) in _HIDDEN and not char.isspace() for char in text)
+
+
 def hypothesis_hash(text: str) -> str:
     """SHA-256 of the normalized hypothesis, in hexadecimal: the cache key of its labels."""
     return hashlib.sha256(normalize_hypothesis(text).encode("utf-8")).hexdigest()
