@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal
 
+from paroles.domain.claims import LlmSystem
 from paroles.domain.enums import LlmOutcome, LlmPurpose
 from paroles.domain.errors import ConfigurationError
 from paroles.domain.hypothesis import hypothesis_hash, normalize_hypothesis
@@ -52,9 +53,10 @@ class Classified:
 
 @dataclass(frozen=True, slots=True)
 class Unclassified:
-    """No label: over the monthly ``budget``, or an ``error`` (its reason code, never text)."""
+    """No label: over the monthly ``budget``, an ``error`` (its reason code, never text), or no
+    classifier configured (``unavailable``, set by the claim search)."""
 
-    reason: Literal["budget", "error"]
+    reason: Literal["budget", "error", "unavailable"]
     error: str | None = None
 
 
@@ -81,6 +83,12 @@ class ClassifyStance:
         self._budget = monthly_budget_eur
         self._clock = clock
         self._concurrency = concurrency
+
+    @property
+    def system(self) -> LlmSystem:
+        """The exact classifier: its judgments are stored and found again under it."""
+        classifier = self._classifier
+        return LlmSystem(classifier.engine, classifier.engine_version, classifier.prompt_version)
 
     def _key(self, hypothesis: str) -> JudgmentKey:
         classifier = self._classifier

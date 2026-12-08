@@ -195,3 +195,53 @@ async def test_summaries_are_found_by_their_key(
     assert by_query == first
     assert unknown is None
     assert await count(session_factory, "claim_summary") == 1
+
+
+# S11-T45
+async def test_passage_cards_join_source_publisher_and_contributor(
+    uow_factory: Any, sitting: Any, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    async with session_factory() as session:
+        dated, hidden, plain = (
+            await session.execute(
+                text(
+                    "SELECT DISTINCT ON (p.statement_id) p.id, p.statement_id FROM passage p "
+                    "ORDER BY p.statement_id, p.ordinal LIMIT 3"
+                )
+            )
+        ).all()
+        # The sitting gets a publisher; one statement a contributor and a date known to the
+        # month; another is hidden by moderation.
+        publisher = await session.scalar(
+            text(
+                "INSERT INTO publisher (name, domain, kind, trust_tier) VALUES "
+                "('Assemblée fictive', 'exemple.example', 'parliament', 'official') RETURNING id"
+            )
+        )
+        await session.execute(text("UPDATE source SET publisher_id = :id"), {"id": publisher})
+        user = await session.scalar(text("SELECT id FROM app_user LIMIT 1"))
+        await session.execute(
+            text(
+                "UPDATE statement SET contributor_id = :user, spoken_at = '2026-11-01', "
+                "spoken_at_precision = 'month' WHERE id = :id"
+            ),
+            {"user": user, "id": dated.statement_id},
+        )
+        await session.execute(
+            text("UPDATE statement SET visibility = 'hidden_moderated' WHERE id = :id"),
+            {"id": hidden.statement_id},
+        )
+        await session.commit()
+
+    async with uow_factory() as uow:
+        cards = await uow.passages.cards([PassageId(row.id) for row in (dated, hidden, plain)])
+
+    assert set(cards) == {dated.id, plain.id}  # a hidden passage has no card
+    card = cards[dated.id]
+    assert card.passage.id == dated.id
+    assert card.source_kind is SourceKind.PARLIAMENT_RECORD
+    assert card.source_url == "https://exemple.example/seance/1"
+    assert card.publisher == "Assemblée fictive"
+    assert card.contributor == "bot:exemple"
+    assert card.spoken == "2026-11"  # only the known parts of the date
+    assert (cards[plain.id].contributor, cards[plain.id].spoken) == (None, None)

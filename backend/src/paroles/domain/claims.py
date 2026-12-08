@@ -11,6 +11,7 @@ from typing import Any
 from uuid import UUID
 
 from paroles.domain.conclusion import CONCLUSION_VERSION
+from paroles.domain.entities import Passage
 from paroles.domain.enums import SourceKind
 from paroles.domain.ids import ClaimQueryId, PassageId, PersonId, TopicId
 from paroles.domain.search import RETRIEVAL_VERSION, SearchFilters
@@ -130,3 +131,20 @@ class ClaimQuery:
     method: MethodVersion
     client_fingerprint_hash: str | None
     created_at: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PassageCard:
+    """A passage as a search result shows it: its words and where they come from.
+
+    ``spoken`` is the statement's date with only its known parts (2026, 2026-11, 2026-11-26);
+    ``contributor`` is the handle of who contributed the statement (a bot for bulk imports).
+    """
+
+    passage: Passage
+    source_kind: SourceKind
+    source_url: str
+    source_title: str | None
+    spoken: str | None
+    publisher: str | None
+    contributor: str | None

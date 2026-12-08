@@ -11,6 +11,7 @@ from types import TracebackType
 from typing import Protocol, Self
 from uuid import UUID
 
+from paroles.domain.claims import PassageCard
 from paroles.domain.entities import (
     AppUser,
     Contribution,
@@ -146,6 +147,11 @@ class PassageRepository(Protocol):
 
     async def get_many(self, passage_ids: Sequence[PassageId]) -> Mapping[PassageId, Passage]:
         """The public passages among these IDs (unverifiable ones included); none hidden."""
+        ...
+
+    async def cards(self, passage_ids: Sequence[PassageId]) -> Mapping[PassageId, PassageCard]:
+        """The public passages among these IDs (unverifiable ones included), with their source,
+        publisher, contributor and date: what a search result shows."""
         ...
 
     async def replace_for_statement(

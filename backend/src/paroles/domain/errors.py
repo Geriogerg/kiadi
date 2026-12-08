@@ -39,6 +39,20 @@ class ConflictError(DomainError):
     """The write contradicts what is already stored (duplicate key, broken reference)."""
 
 
+class MethodChangedError(ConflictError):
+    """A search made with another method (models, prompts, settings) than the current one:
+    classifying it again would mix two methods in one result. Its stored result stays."""
+
+
+class RateLimitedError(DomainError):
+    """The client made too many searches in the window; it may search again in
+    ``retry_after_s`` seconds."""
+
+    def __init__(self, retry_after_s: int) -> None:
+        super().__init__(f"too many searches: retry in {retry_after_s} s")
+        self.retry_after_s = retry_after_s
+
+
 @dataclass(frozen=True, slots=True)
 class RegistryIssue:
     """One problem in a registry file: where it is and what is wrong."""

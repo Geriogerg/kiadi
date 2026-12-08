@@ -30,6 +30,7 @@ from paroles.adapters.db.models import (
     VerificationCheckRow,
 )
 from paroles.adapters.db.revisions import next_revision_number, record_revision, snapshot
+from paroles.domain.claims import PassageCard
 from paroles.domain.entities import (
     AppUser,
     Contribution,
@@ -405,6 +406,30 @@ class SqlPassageRepository:
             )
         )
         return {PassageId(row.id): mappers.passage_to_domain(row) for row in rows}
+
+    async def cards(self, passage_ids: Sequence[PassageId]) -> Mapping[PassageId, PassageCard]:
+        if not passage_ids:
+            return {}
+        rows = await self._session.execute(
+            select(PassageRow, StatementRow, SourceRow, PublisherRow.name, AppUserRow.handle)
+            .join(StatementRow, StatementRow.id == PassageRow.statement_id)
+            .join(SourceRow, SourceRow.id == StatementRow.source_id)
+            .outerjoin(PublisherRow, PublisherRow.id == SourceRow.publisher_id)
+            .outerjoin(AppUserRow, AppUserRow.id == StatementRow.contributor_id)
+            .where(PassageRow.id.in_(list(passage_ids)), PassageRow.visibility == Visibility.PUBLIC)
+        )
+        return {
+            PassageId(passage.id): PassageCard(
+                passage=mappers.passage_to_domain(passage),
+                source_kind=source.kind,
+                source_url=source.canonical_url,
+                source_title=source.title,
+                spoken=mappers.statement_to_domain(statement).spoken_display(),
+                publisher=publisher,
+                contributor=handle,
+            )
+            for passage, statement, source, publisher, handle in rows
+        }
 
     async def replace_for_statement(
         self, statement_id: StatementId, passages: Sequence[Passage]
