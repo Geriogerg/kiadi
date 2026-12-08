@@ -78,7 +78,6 @@ Preuves :
   - aucune dépendance nouvelle ;
   - le lien de partage ne montre jamais un passage qu'une recherche par défaut cacherait, ni une synthèse qui en citerait un.
 - **Négatives / dettes** :
-  - deux flux ouverts en même temps sur la même recherche peuvent payer deux fois les mêmes passages (le jugement n'est stocké qu'une fois) ;
   - des requêtes simultanées d'un même client passent toutes le premier compte : la limite tient sur les recherches enregistrées, pas sur le calcul de leurs passages ;
   - `claim_query.passage_ids` n'a pas de clé étrangère : un passage redécoupé disparaît du lien de partage, et seul le compteur `missing` le signale ;
   - le contrôle de la synthèse porte sur les renvois et les citations, pas sur la fidélité d'une reformulation (accepté par ADR-0010) ;
@@ -86,7 +85,17 @@ Preuves :
   - ⚠️ la limite de requêtes simultanées du compte Mistral est inconnue (5 appels à la fois par défaut, `PAROLES_STANCE_CONCURRENCY`).
 - **Suivi** :
   - **À la clé Mistral (S17)** : mesurer la latence sur le VPS avec `claim_streamed`, vérifier les limites du compte, et lire quelques synthèses réelles (exemples à ajouter au prompt, depuis dev).
-  - **S12** : un verrou par recherche si les doubles paiements apparaissent dans `llm_usage`, et la page de résultat (« Pour » / « Contre », conclusion, synthèse, mention des passages manquants).
+  - **S12** : la page de résultat (« Pour » / « Contre », conclusion, synthèse, mention des passages manquants).
   - **S16** : les droits de la purge (`purge_fingerprints` met l'empreinte à NULL, la purge mensuelle supprime `claim_query`) à accorder de façon étroite.
   - **Après S08b** : réviser cette décision si la mesure fixe un plancher de confiance ou un autre minimum de conclusion (c'est une nouvelle version de méthode : les flux des anciennes recherches répondront 409).
   - **Avec l'audio** : `X-Method-Version` et la formule publiés dans `GET /v1/methodology`.
+
+## Note R07 (2026-12-08) : la dette « deux flux » est levée
+
+Constats M-09 et M-10 de la revue `docs/reviews/2026-12-backend.md`.
+
+- **Un seul flux paie pour une recherche** : chaque lot à classer et la synthèse passent sous un verrou consultatif de la recherche (`PgStreamLocks`, `pg_try_advisory_xact_lock`, transaction à part). Un second flux attend puis relit le stockage : deux flux simultanés sur une recherche de 20 passages font 20 appels (`test_two_streams_of_one_search_classify_once`, `test_the_second_stream_replays_what_the_first_stored`). Le verrou porte sur la recherche, pas sur l'hypothèse : deux recherches de personnes différentes n'ont aucun passage en commun et ne s'attendent pas.
+- **Plafond réel** : `PAROLES_STANCE_CONCURRENCY` est le nombre d'appels en cours dans tout le processus ; la synthèse prend ses places dans le même sémaphore (`test_calls_in_flight_never_exceed_the_limit_across_streams`).
+- **Appel annulé** : un appel parti quand le flux se ferme est attendu et noté dans `llm_usage` (`test_a_cancelled_call_is_recorded`).
+- **Ouvertures comptées** : ouvrir le flux d'une recherche qui a encore des passages à classer est noté (`claim_stream_opening`, migration 0016) ; la première ouverture fait partie de la recherche, chaque autre compte comme une recherche de plus pour le client qui l'ouvre (`test_stream_openings_count_towards_the_client_limit`, 429).
+- **Coût** : chaque flux qui attend ou tient le verrou garde une connexion du pool (5 + 10 par défaut dans SQLAlchemy) ; à mesurer avec la charge réelle (S17). Les empreintes de `claim_stream_opening` suivent celles de `claim_query` (30 jours) : la purge de R15 doit les couvrir.

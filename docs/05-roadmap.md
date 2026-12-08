@@ -1295,7 +1295,7 @@ Goal: bridging-based validation of contributions.
 - [ ] S12 · [ ] S13 · [ ] R16 (avant S14) · [ ] S14
 - Revue du backend, avant S08b : [ ] R09 · [ ] R11 · [ ] R12 · [ ] R13
 - Revue du backend, sous condition : [ ] R08 (si les mesures de R06 montrent une cible de latence manquée) · [ ] R10 (si l'adaptateur change après l'annotation)
-- [ ] S15 · [ ] R07 · [ ] R14 · [ ] R15 · [ ] S16 · [ ] S17 · [ ] S08b (annotation, puis mesures de S09, S10, S14) · [ ] S18 → **Démo MVP**
+- [ ] S15 · [x] R07 · [ ] R14 · [ ] R15 · [ ] S16 · [ ] S17 · [ ] S08b (annotation, puis mesures de S09, S10, S14) · [ ] S18 → **Démo MVP**
 - [ ] S19 … S25 → **V2**
 - [ ] S26 … S29 → **V3**
 - [ ] S30 → **international**
