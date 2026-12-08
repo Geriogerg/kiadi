@@ -504,3 +504,34 @@ def test_the_budget_month_refuses_a_time_without_zone() -> None:
 def test_a_usage_refuses_a_negative_or_non_finite_amount(usage: dict[str, float]) -> None:
     with pytest.raises(InvariantViolationError):
         LlmUsage(**usage)  # type: ignore[arg-type]  # ints and floats mixed in one table
+
+
+# R06 (review M-18): a model ends its excerpt with a period, a comma or a mark that the passage
+# does not have there. The span holds the passage's own words, without the mark.
+@pytest.mark.parametrize(
+    "quote", ["nous ne le ferons pas.", "nous ne le ferons pas !", "« nous ne le ferons pas. »"]
+)
+def test_a_final_period_does_not_hide_the_evidence(quote: str) -> None:
+    passage = "Sur ce point, nous ne le ferons pas, et nous l'avons toujours dit."
+    start = passage.index("nous ne le ferons pas")
+
+    assert locate_evidence(passage, quote) == Span(start, start + len("nous ne le ferons pas"))
+
+
+# R06 (review M-18): French puts a space before ; : ! ?, a model often does not, and the other
+# way round. The span runs to the passage's own mark.
+@pytest.mark.parametrize(
+    ("passage", "quote"),
+    [
+        ("Je vous le dis : jamais ! Pas ainsi.", "je vous le dis: jamais!"),
+        ("Je vous le dis\u00a0: jamais\u202f! Pas ainsi.", "Je vous le dis: jamais!"),
+        ("Je vous le dis: jamais! Pas ainsi.", "je vous le dis : jamais !"),
+        ("Pourquoi pas ? Et ensuite ; rien.", "pourquoi pas? et ensuite; rien"),
+    ],
+)
+def test_a_missing_space_before_high_punctuation_is_tolerated(passage: str, quote: str) -> None:
+    span = locate_evidence(passage, quote)
+
+    assert span is not None
+    assert span.start == 0
+    assert passage[span.end - 1] in "!n"  # the passage's own last character of the quote

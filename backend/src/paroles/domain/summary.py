@@ -28,7 +28,7 @@ from paroles.domain.enums import StanceLabel
 from paroles.domain.errors import ConfigurationError, DomainError, InvariantViolationError
 from paroles.domain.hypothesis import normalize_hypothesis
 from paroles.domain.ids import PassageId
-from paroles.domain.stance import LlmUsage, locate_evidence
+from paroles.domain.stance import LlmUsage, locate_quote
 
 
 @dataclass(frozen=True, slots=True)
@@ -366,7 +366,7 @@ def _after_negation(passage: str, start: int) -> bool:
 def _original(variants: list[str], cited: list[str]) -> str:
     """The passage's own characters for the first variant found in a cited passage.
 
-    The evidence locator leaves out the quote marks at the edges of a quote: when the quotation
+    The quote locator leaves out the quote marks at the edges of a quote: when the quotation
     starts or ends with an inner mark, the passage's own mark is taken back with it. An occurrence
     right after a negation is passed over: it is refused if no other cited passage holds the
     quotation.
@@ -375,7 +375,7 @@ def _original(variants: list[str], cited: list[str]) -> str:
     negated = False
     for passage in cited:
         for variant in variants:
-            span = locate_evidence(passage, variant)
+            span = locate_quote(passage, variant)
             if span is None:
                 continue
             if _after_negation(passage, span.start):

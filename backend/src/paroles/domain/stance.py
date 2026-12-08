@@ -184,11 +184,19 @@ _FOLDS = {
 }
 
 
+# Marks that French spaces before, and that close a clause: a quote may end with one that the
+# passage does not have there ("nous ne le ferons pas." in "nous ne le ferons pas, et…").
+_HIGH_PUNCTUATION = frozenset(";:!?")
+_CLOSING_MARKS = ".,;:!?"
+
+
 def _fold(text: str) -> tuple[str, list[int]]:
     """``text`` folded for matching, and the index in ``text`` of each folded character.
 
     Case is ignored, a run of spaces of any kind (no-break and narrow no-break spaces, line
-    breaks) counts as one space, and the variants of :data:`_FOLDS` count as their plain form.
+    breaks) counts as one space, the space before ``; : ! ?`` counts as none (French puts one
+    there, a model often does not: review M-18), and the variants of :data:`_FOLDS` count as
+    their plain form.
     """
     folded: list[str] = []
     origin: list[int] = []
@@ -197,6 +205,10 @@ def _fold(text: str) -> tuple[str, list[int]]:
             if folded and folded[-1] == " ":
                 continue
             replacement = " "
+        elif char in _HIGH_PUNCTUATION and folded and folded[-1] == " ":
+            folded.pop()
+            origin.pop()
+            replacement = char
         else:
             lower = char.lower()
             replacement = _FOLDS.get(char, lower if len(lower) == 1 else char)
@@ -329,16 +341,29 @@ def _cuts_a_word(text: str, at: int) -> bool:
     return _in_token(text, at - 1) and _in_token(text, at)
 
 
-def locate_evidence(passage: str, quote: str) -> Span | None:
-    """Where ``quote`` lies in ``passage`` (its first occurrence), or None if it does not.
+def locate_quote(passage: str, quote: str) -> Span | None:
+    """Where ``quote`` lies verbatim in ``passage`` (its first occurrence), or None if it does not.
 
     The match tolerates the typographic variants of :func:`_fold`, but the span is given in the
     passage's own characters: what is shown is always the original text, never the quote. It
     holds whole words only: a quote cut out of a longer word ("acceptable" in "inacceptable",
     "cumul" in "non-cumul") or a number ("500" in "1 500", "2 %" in "- 2 %") is not the speaker's
-    words, and a quote without a letter or a digit quotes nothing.
+    words, and a quote without a letter or a digit quotes nothing. Every mark of the quote must
+    be in the passage: the summary check relies on it (ADR-0019).
     """
+    return _located(passage, _clean_quote(quote))
+
+
+def locate_evidence(passage: str, quote: str) -> Span | None:
+    """Where the evidence a classifier gave lies in ``passage``, as :func:`locate_quote`, except
+    that final marks (``. , ; : ! ?``) that the passage does not have there are left out: the
+    span marks the passage's own words, and a model often ends an excerpt with a period of its
+    own (review M-18)."""
     wanted = _clean_quote(quote)
+    return _located(passage, wanted) or _located(passage, wanted.rstrip(_CLOSING_MARKS + " "))
+
+
+def _located(passage: str, wanted: str) -> Span | None:
     if not any(char.isalnum() for char in wanted):
         return None
     folded, origin = _fold(passage)
