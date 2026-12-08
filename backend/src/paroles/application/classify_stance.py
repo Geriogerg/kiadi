@@ -17,7 +17,7 @@ each), as may other searches running at the same time.
 """
 
 import asyncio
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal
@@ -83,6 +83,22 @@ class ClassifyStance:
         self._clock = clock
         self._concurrency = concurrency
 
+    def _key(self, hypothesis: str) -> JudgmentKey:
+        classifier = self._classifier
+        return JudgmentKey(
+            hypothesis_hash=hypothesis_hash(hypothesis),
+            engine=classifier.engine,
+            engine_version=classifier.engine_version,
+            prompt_version=classifier.prompt_version,
+        )
+
+    async def stored(
+        self, hypothesis: str, passage_ids: Sequence[PassageId]
+    ) -> Mapping[PassageId, StanceResult]:
+        """The judgments already stored for these passages under this classifier; no call."""
+        async with self._uow_factory() as uow:
+            return await uow.stance_judgments.get_many(passage_ids, self._key(hypothesis))
+
     async def run(
         self, hypothesis: str, passages: Sequence[tuple[PassageId, StanceInput]]
     ) -> dict[PassageId, Classified | Unclassified]:
@@ -93,12 +109,7 @@ class ClassifyStance:
         """
         classifier = self._classifier
         text = normalize_hypothesis(hypothesis)
-        key = JudgmentKey(
-            hypothesis_hash=hypothesis_hash(text),
-            engine=classifier.engine,
-            engine_version=classifier.engine_version,
-            prompt_version=classifier.prompt_version,
-        )
+        key = self._key(text)
         ids = [passage_id for passage_id, _ in passages]
         async with self._uow_factory() as uow:
             stored = await uow.stance_judgments.get_many(ids, key)

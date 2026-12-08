@@ -326,3 +326,16 @@ async def test_a_refusal_lets_the_calls_already_paid_for_finish_recording() -> N
 
     assert sorted(row.outcome for row in store.llm_usage.rows) == [LlmOutcome.FAILED, LlmOutcome.OK]
     assert list(store.stance_judgments.rows) == [(AGAINST[0], key(RefusedThenAnswered()))]
+
+
+# S11-T16
+async def test_stored_returns_the_cached_judgments_without_calling(classifier: Any) -> None:
+    store = Store()
+    cached = StanceResult(label=StanceLabel.SUPPORTS, flags=(), confidence=0.7, evidence=Span(0, 5))
+    store.stance_judgments.rows[(FOR[0], key(classifier))] = cached
+
+    stored = await classify(store, classifier).stored(OTHER_SPELLING, [FOR[0], AGAINST[0]])
+
+    assert stored == {FOR[0]: cached}
+    assert classifier.calls == []
+    assert store.llm_usage.rows == []
