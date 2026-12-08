@@ -433,3 +433,29 @@ def test_a_quotation_that_keeps_its_negation_is_accepted() -> None:
     )
 
     assert check_summary(summary, passages) == summary
+
+
+def c01_parse(text: str) -> Summary:
+    raw = json.dumps({"sentences": [{"text": text, "passages": ["P1"]}]}, ensure_ascii=False)
+    return parse_summary_output(raw, {"P1": C01}, C01_PASSAGES)
+
+
+@pytest.mark.parametrize(
+    ("text", "reason"),
+    [
+        ("Au total, la personne soutient à 100 % l'hypothèse.", "number_outside_quote"),
+        ("Elle dit ‘je voterai ce texte avec enthousiasme’.", "quote_not_in_passage"),
+        ("Elle dit 'je voterai ce texte avec enthousiasme'.", "quote_not_in_passage"),
+    ],
+)
+def test_the_sentences_of_finding_c01_are_refused(text: str, reason: str) -> None:
+    with pytest.raises(InvalidSummaryError) as refused:
+        c01_parse(text)
+
+    assert refused.value.reason == reason
+
+
+def test_the_faithful_sentence_of_finding_c01_is_accepted() -> None:
+    summary = c01_parse("Elle affirme : « Nous ne voterons pas ce texte. »")
+
+    assert summary.sentences[0].text == "Elle affirme : « Nous ne voterons pas ce texte »."
