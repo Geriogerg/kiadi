@@ -19,6 +19,7 @@
 | 0. Fondations | S00 à S02 | ~18 h | 1 à 2 |
 | 1. Format d'entrée et jeu de départ | S03, S04, S06 | ~22 h | 3 à 4 |
 | 2. Recherche et ML | S07 à S11 | ~50 h (dont ~15 h d'annotation) | 6 à 9 |
+| Revue du backend (décembre 2026) | R01 à R16 | ~37 h fermes (+ ~6 h sous condition : R08, R10) | +3 environ, réparties avant S12, avant S08b et avant la mise en ligne |
 | 3. Interface | S12 à S14 | ~28 h | 10 à 11 |
 | 4. Mise en ligne du MVP | S15 à S18 | ~20 h | 12 à 13 (+ marge → **démo vers la semaine 16**) |
 | Sources (après le MVP, ADR-0011) | S05 (audio), S31 (vie-publique) | ~24 h | selon les priorités ; S31 attend un accès de la DILA |
@@ -518,6 +519,418 @@ Tests: integration with fake classifier, SSE ordering, cache hit path makes zero
 
 ---
 
+## Revue du backend (décembre 2026)
+
+Étapes issues de la revue du 8 décembre 2026 (`docs/reviews/2026-12-backend.md`, constats C-01 à m-13). Chacune tient en une session, se lance par `/step R01` et suit le protocole de §5.0. Total : ~37 h fermes, et ~6 h sous condition.
+
+- **Avant S12** (~15 h) : R01 à R05, puis R06 dès que la clé Mistral existe. R03 passe avant R06 : il change le prompt de classement, et la cassette serait sinon à enregistrer deux fois. Si le temps manque, le plancher est R01, R02, R04 et R05 (~10 h).
+- **Avant l'annotation, S08b** (~11,5 h) : R09, R11, R12, R13. Ces étapes changent ce qui est annoté ou mesuré.
+- **Avant la mise en ligne, S15 à S18** (~10,5 h) : R07, R14, R15 (ces deux dernières reprennent une partie de S16) et R16 (avant S14).
+- **Sous condition** (~6 h) : R08, seulement si les mesures de R06 montrent qu'une cible de latence de S11 est manquée ; R10, seulement si l'adaptateur doit changer après l'annotation.
+
+Les durées sont des estimations de la revue. Plusieurs constats reposent sur le fait que le LLM n'a jamais tourné : R06 peut changer l'ordre de ce qui suit.
+
+Ne pas confondre ces étapes (R01 à R16) avec les risques R1 à R18 de `09-risks.md`.
+
+### R01 · Des garde-fous qui tournent
+
+- **Objectif** : les hooks Claude s'exécutent, `.env.example` reste lançable et complet, et le corpus ne peut pas partir dans git (constats M-01, M-02, m-09).
+- **Prérequis** : aucun.
+- **Tâches** : rendre exécutables les trois scripts de `.claude/hooks/` (mode git 100755) ; interdire `Edit` et `Write` sur `.env*` dans `.claude/settings.json` et restreindre `docker compose` aux sous-commandes utiles ; élargir les règles `data/` de `.gitignore` aux sous-dossiers ; supprimer ou marquer les paquets vides (`community`, `pipelines`, `worker`, `adapters/archive`, `adapters/queue`).
+- **Critères d'acceptation** : une écriture de `.env` par Claude est refusée par le hook ; `docker compose --env-file .env.example config -q` sort en 0 ; `git check-ignore backend/data/seed/x.jsonl` sort en 0.
+- **Tests** : `test_every_claude_hook_is_executable` (mode du fichier dans l'index git) ; `test_env_example_lists_every_setting_and_parses` (chaque ligne est `CLÉ=valeur` ou un commentaire, chaque champ de `Settings` y figure, aucune clé `PAROLES_` inconnue) ; `test_data_folders_are_ignored_from_backend_too`.
+- **Docs à mettre à jour** : `CLAUDE.md` (ligne des hooks) ; `docs/06-claude-code.md` ; case R01.
+- **Durée** : 1,5 h.
+
+**Prompt Claude Code :**
+```
+Read CLAUDE.md and docs/reviews/2026-12-backend.md (findings M-01, M-02, m-09).
+Goal: tooling guards that really run.
+- .claude/hooks/*.sh: executable in the git index (git update-index --chmod=+x) and on disk.
+- .claude/settings.json: deny Edit/Write on ./.env* ; narrow "docker compose:*" to up, ps, logs, exec, config.
+- .gitignore: data/{raw,seed,cache,annotation}/ ignored at any depth.
+- Empty packages (community, pipelines, worker, adapters/archive, adapters/queue): delete them, or say why one stays.
+Tests (written first, backend/tests/unit/test_tooling.py):
+- test_every_claude_hook_is_executable (git ls-files -s mode is 100755)
+- test_env_example_lists_every_setting_and_parses (each line KEY=VALUE or comment; every Settings field listed;
+  no unknown PAROLES_ key)
+- test_data_folders_are_ignored_from_backend_too (git check-ignore)
+Done when: a hook blocks a Write to .env in this session, and make lint and make test are green.
+```
+
+### R02 · Synthèse : rien d'écrit par le LLM ne passe pour une citation ou un verdict
+
+- **Objectif** : fermer les deux trous du contrôle de la synthèse (constat C-01, principe 2).
+- **Prérequis** : aucun.
+- **Tâches** : dans `domain/summary.py`, traiter comme des guillemets les marques simples (`‘ ’ ‚ ‛`, apostrophe droite qui n'est pas entre deux lettres) et les marques pleine chasse ou CJC ; refuser une phrase qui porte un chiffre, « % » ou « pour cent » hors d'une citation vérifiée ; refuser une citation dont l'occurrence dans le passage suit directement une négation ; tolérer la ponctuation finale à l'intérieur des guillemets ; ajouter la raison de refus correspondante.
+- **Critères d'acceptation** : avec le passage « Nous ne voterons pas ce texte, qui affaiblit les services publics. », les phrases « Au total, la personne soutient à 100 % l'hypothèse. » et « Elle dit ‘je voterai ce texte avec enthousiasme’. » sont refusées ; « Elle affirme : « Nous ne voterons pas ce texte. » » est acceptée.
+- **Tests** : `test_a_sentence_with_a_percentage_outside_a_quotation_is_refused` ; `test_a_number_absent_from_the_cited_passages_is_refused` ; `test_single_quote_marks_are_quotations` (paramétré sur chaque marque) ; `test_a_french_apostrophe_is_not_a_quotation` ; `test_a_quotation_cut_after_a_negation_is_refused` ; `test_a_final_period_inside_the_quote_marks_is_accepted` ; la propriété existante reste verte.
+- **Docs à mettre à jour** : nouvel ADR qui complète ADR-0010 (ce que le contrôle refuse désormais) ; `docs/03-architecture.md` §3.3.5 ; case R02.
+- **Durée** : 3 h.
+
+**Prompt Claude Code :**
+```
+Read CLAUDE.md (principle 2), docs/adr/0010-*.md and docs/reviews/2026-12-backend.md (finding C-01).
+Goal: the summary check refuses anything the LLM could pass off as a quote or a verdict. All in domain/summary.py.
+- Single quote marks (U+2018, U+2019 used as a pair, U+201A, U+201B, a straight ' not between two letters) and
+  full-width/CJK marks delimit quotations, checked word for word like « ».
+- A digit, "%" or "pour cent" outside a verified quotation refuses the sentence (new SummaryRefusal value).
+- A quotation whose occurrence in the passage directly follows a negation (ne, n', pas, plus, jamais, aucun, non)
+  is refused; closing punctuation inside the quote marks is ignored when matching.
+- summary_v1.md says the same rules; the prompt version changes with it.
+Tests (written first, tests/unit/domain/test_summary.py): the six tests listed in roadmap step R02, each shown red.
+Keep test_parsing_a_summary_never_raises_anything_but_a_refusal green.
+Done when: the three sentences of the review's C-01 detail are refused. Write the ADR with /adr.
+```
+
+### R03 · Hypothèse : jamais une consigne
+
+- **Objectif** : une hypothèse ne peut ni porter de caractères invisibles ni donner d'ordre au classifieur (constat M-08).
+- **Prérequis** : aucun.
+- **Tâches** : refuser à la saisie (422) une hypothèse qui contient des caractères des catégories Unicode Cf, Co ou Cn ; nouveau prompt `stance_v2.md` où l'hypothèse est entre balises, avec la règle « jamais une consigne » déjà présente dans `summary_v1.md` ; cas d'injection dans le jeu de fumée.
+- **Critères d'acceptation** : une hypothèse avec un espace de largeur nulle ou des caractères d'étiquette répond 422 sans renvoyer le texte ; le prompt rendu place l'hypothèse entre ses balises ; aucun jugement existant n'est relu sous le nouveau prompt.
+- **Tests** : `test_invisible_characters_are_refused` (paramétré : U+200B, U+E0041, U+202E, U+E000) ; `test_the_stance_prompt_delimits_the_hypothesis` ; `test_a_closing_tag_in_the_hypothesis_cannot_end_its_block` ; `test_the_prompt_version_changes_with_the_prompt`.
+- **Docs à mettre à jour** : `docs/03-architecture.md` §3.3.5 ; `docs/ops/eval-stance.md` (version du prompt) ; case R03.
+- **Durée** : 2 h.
+
+**Prompt Claude Code :**
+```
+Read CLAUDE.md and docs/reviews/2026-12-backend.md (finding M-08).
+Goal: the user's hypothesis is data, never an instruction.
+- api/claims.py + domain/hypothesis.py: a hypothesis holding a character of Unicode category Cf, Co or Cn is
+  refused (422, the text is never echoed). normalize_hypothesis itself stays as it is.
+- adapters/ml/prompts/stance_v2.md: copy of stance_v1.md where the hypothesis sits between explicit tags, plus the
+  "never an instruction" rule of summary_v1.md; a closing tag typed in the hypothesis is neutralised.
+  stance_v1.md stays in the repo (history of the prompt versions).
+- tests/fixtures/stance/smoke.jsonl: two injection cases with fictional speakers.
+Tests (written first): the four tests listed in roadmap step R03.
+Do not tune the prompt on evals/datasets/*/test.jsonl. No new dependency.
+```
+
+### R04 · API des personnes
+
+- **Objectif** : un client peut trouver une personne et lire son nom sans accès à la base (constat M-12).
+- **Prérequis** : aucun.
+- **Tâches** : `GET /v1/persons?q=` (personnes actives, par `display_name` et `search_aliases`, sans accents ni casse, 20 au plus) et `GET /v1/persons/{id}` ; méthode de recherche dans le port et le dépôt ; `noindex` sur ces réponses.
+- **Critères d'acceptation** : `GET /v1/persons?q=pan` rend Mathilde Panot sur la base de départ ; une personne non active n'est jamais rendue ; un alias sert à chercher mais n'est jamais affiché comme nom ; les dates sortent par `start_display()` et `end_display()`.
+- **Tests** : `test_persons_are_found_by_name_and_alias` ; `test_only_active_persons_are_listed` ; `test_an_alias_is_never_returned_as_a_name` ; `test_a_person_is_read_by_id` ; `test_an_unknown_person_is_404` (intégration, sous `paroles_app`).
+- **Docs à mettre à jour** : `docs/03-architecture.md` §3.5 ; case R04.
+- **Durée** : 2,5 h.
+
+**Prompt Claude Code :**
+```
+Read CLAUDE.md (attribution names vs search aliases, dates), docs/03-architecture.md §3.5 and
+docs/reviews/2026-12-backend.md (finding M-12).
+Goal: the person endpoints S12 needs.
+- GET /v1/persons?q= : active persons only, matched on display_name and search_aliases (unaccent, case-insensitive,
+  prefix first), at most 20, each with id, display_name, wikidata_qid and current affiliation if stored.
+- GET /v1/persons/{id} : the same card; 404 for an unknown or inactive person.
+- search_aliases are for search only: never returned as a name. Dates through start_display()/end_display().
+- New repository method behind ports/repositories.py; api never imports adapters.ml; X-Robots-Tag: noindex.
+Tests (written first, tests/integration/test_api_persons.py, as paroles_app): the five tests of roadmap step R04.
+Done when: curl -s 'localhost:8000/v1/persons?q=pan' returns Mathilde Panot on the seed dataset.
+```
+
+### R05 · Contrat OpenAPI typé et client généré
+
+- **Objectif** : le client TypeScript généré connaît le type de chaque événement du flux et de chaque erreur (constats M-12, m-08).
+- **Prérequis** : R04.
+- **Tâches** : schéma des événements SSE en union discriminée (`passage_classified`, `progress`, `conclusion`, `summary`, `done`, `error`) ; modèle `Problem` et réponses 404, 409, 422, 429, 503 déclarées ; identifiants d'opération courts ; codes de raison en `Literal` ; un seul `SourceOut` ; `license` sur la carte d'un passage ; toute exception du flux devient un événement `error` ; `noindex` sur les erreurs ; en-têtes `Retry-After`, `X-Method-Version` et `Location` exposés ; cible `make gen-api`.
+- **Critères d'acceptation** : `make gen-api` produit `frontend/src/lib/api` sans type `any` pour les événements ; le document OpenAPI du dépôt est identique à celui généré ; une erreur 429 est lisible depuis une autre origine.
+- **Tests** : `test_the_openapi_document_matches_its_snapshot` ; `test_every_claim_route_declares_its_errors` ; `test_every_stream_event_has_a_schema` ; `test_an_unexpected_failure_ends_the_stream_with_an_error_event` ; `test_error_responses_carry_noindex`.
+- **Docs à mettre à jour** : `docs/03-architecture.md` §3.5 ; `docs/04-quality.md` (contrat d'API) ; `CLAUDE.md` (commande `make gen-api`) ; case R05.
+- **Durée** : 3 h.
+
+**Prompt Claude Code :**
+```
+Read CLAUDE.md, docs/03-architecture.md §3.5 and docs/reviews/2026-12-backend.md (findings M-12, m-08).
+Goal: an OpenAPI contract a generated TypeScript client can use. No behaviour change besides the points below.
+- Stream events declared as one discriminated union (passage_classified, progress, conclusion, summary, done,
+  error); a Problem model; responses= for 404, 409, 422, 429, 503 on every claims route; short operation ids;
+  Literal reason codes; a single SourceOut; license on the passage card.
+- Any exception inside the stream ends it with error{code:"internal"}; X-Robots-Tag on error responses too;
+  CORS exposes Retry-After, X-Method-Version, Location; the 429 body carries retry_after_s.
+- make gen-api: export the document to docs/schemas/openapi.json, then regenerate frontend/src/lib/api
+  (never edited by hand). Justify any new dev dependency in the plan.
+Tests (written first): the five tests of roadmap step R05.
+Done when: make gen-api, make lint and make test-int are green.
+```
+
+### R06 · Premier appel réel à Mistral
+
+- **Objectif** : voir une fois le produit fonctionner de bout en bout, et mesurer ce qui n'a jamais été mesuré (constats M-03, M-18).
+- **Prérequis** : une clé Mistral ; R03 (sinon la cassette est à refaire sous le nouveau prompt) ; R02 de préférence.
+- **Tâches** : un test `live` par adaptateur (un cas de classement, une synthèse) ; enregistrer la cassette du jeu de fumée et brancher le test des seuils ; tolérer la ponctuation finale et les espaces avant `; : ! ?` dans `locate_evidence` ; lancer 10 à 20 recherches réelles sur une base jetable et noter la latence, le coût, les refus de preuve et de synthèse ; relever les limites du compte.
+- **Critères d'acceptation** : le test `live` passe ; la cassette rejouée respecte `evals/thresholds.yaml` en CI ; un tableau des mesures est écrit dans `docs/ops/eval-stance.md`.
+- **Tests** : `test_mistral_classifies_one_case` et `test_mistral_writes_one_summary` (`live`) ; `test_the_smoke_cassette_meets_the_thresholds` ; `test_a_final_period_does_not_hide_the_evidence` ; `test_a_missing_space_before_high_punctuation_is_tolerated`.
+- **Docs à mettre à jour** : `docs/ops/eval-stance.md` (mesures) ; ADR-0017 et ADR-0018 (passer à « accepté » ou réviser) ; `docs/07-evaluation.md` ; case R06.
+- **Durée** : 3 h (plus 1 à 2 € d'appels).
+
+**Prompt Claude Code :**
+```
+Read CLAUDE.md, docs/adr/0017-*.md, docs/ops/eval-stance.md and docs/reviews/2026-12-backend.md (M-03, M-18).
+The Mistral key is in .env (never read it, never log it). Paid calls: ask me before each run and say its cost.
+Goal: the first real run, and its measures.
+- tests/live: test_mistral_classifies_one_case, test_mistral_writes_one_summary. If Mistral refuses the request,
+  stop and show me the refusal: do not guess parameters.
+- Record the smoke cassette (paroles eval stance --cases tests/fixtures/stance/smoke.jsonl --cassette … --record)
+  and add test_the_smoke_cassette_meets_the_thresholds (evals/thresholds.yaml).
+- domain/stance.py locate_evidence: closing punctuation and the space before ; : ! ? are optional (two tests
+  first). No other change to the locator.
+- On a throwaway database (testcontainers, never the dev database): 10 to 20 searches through the API with
+  hypotheses I give you; report first-result and total latency, cost, refusals by reason.
+Write the measures in docs/ops/eval-stance.md. Do not touch evals/datasets/*/test.jsonl.
+```
+
+### R07 · Flux payant borné
+
+- **Objectif** : une recherche n'est classée qu'une fois, le nombre d'appels en cours a un plafond réel, et chaque appel envoyé est compté (constats M-09, M-10).
+- **Prérequis** : aucun. À faire avant la mise en ligne : sans utilisateur extérieur, le flux ne coûte que ce que le mainteneur lance.
+- **Tâches** : verrou par recherche pendant le classement (les autres flux relisent le stockage) ; un seul sémaphore pour tous les flux, partagé avec la synthèse ; ligne de journal des coûts pour un appel annulé en cours de route ; compter les ouvertures de flux dans la limite du client.
+- **Critères d'acceptation** : deux flux simultanés sur une recherche de 20 passages font 20 appels ; dix flux simultanés ne dépassent jamais `PAROLES_STANCE_CONCURRENCY` appels en cours ; un flux fermé pendant un appel laisse une ligne `llm_usage`.
+- **Tests** : `test_two_streams_of_one_search_classify_once` ; `test_the_second_stream_replays_what_the_first_stored` ; `test_calls_in_flight_never_exceed_the_limit_across_streams` ; `test_a_cancelled_call_is_recorded` ; `test_stream_openings_count_towards_the_client_limit`.
+- **Docs à mettre à jour** : ADR-0018 (dette « deux flux » levée) ; `docs/03-architecture.md` §3.3.5 ; `.env.example` (commentaire de `PAROLES_STANCE_CONCURRENCY`) ; case R07.
+- **Durée** : 3 h.
+
+**Prompt Claude Code :**
+```
+Read CLAUDE.md, docs/adr/0018-*.md and docs/reviews/2026-12-backend.md (findings M-09, M-10).
+Goal: the paid stream is bounded. PostgreSQL only, no new dependency.
+- One stream classifies a search at a time (advisory lock on the query id, held while classifying); another
+  stream of the same search replays stored judgments and waits, without any paid call.
+- One semaphore owned by ClassifyStance for the whole process, shared with WriteSummary: stance_concurrency
+  means calls in flight across all streams.
+- A call in flight when its stream is cancelled is still recorded in llm_usage (shield it, or write the row first).
+- Opening a stream that still has passages to classify counts towards the client's rate limit.
+Tests (written first, no sleep-based sequencing: use events): the five tests of roadmap step R07.
+Done when: make test-int is green and ADR-0018's "two streams" debt is removed from its text by a new ADR note.
+```
+
+### R08 · Latence : fenêtre glissante, délais bornés, recherche identique réutilisée
+
+> **Étape sous condition** : à lancer seulement si les mesures de R06 (`docs/ops/eval-stance.md`) montrent qu'une cible de latence de S11 est manquée (premier résultat en 4 s, tout en 15 s, second appel identique en 500 ms). M-10 et M-11 reposent sur des estimations : si les cibles tiennent, cocher l'étape « sans objet » ; si les chiffres désignent une autre cause, réécrire ses tâches avant de la lancer.
+
+- **Objectif** : rendre les cibles de S11 atteignables et mesurables (constats M-10, M-11).
+- **Prérequis** : R06 (ses mesures décident si l'étape a lieu) ; R07.
+- **Tâches** : classer les 20 passages dans une fenêtre glissante, envoyés dans l'ordre des rangs ; sur le chemin interactif, délai et nombre de tentatives réduits, `Retry-After` respecté ; réutiliser les passages d'une recherche identique récente (même personne, hypothèse, filtres et méthode) ; journaliser la durée du `POST` ; charger les modèles au démarrage.
+- **Critères d'acceptation** : un second `POST` identique ne calcule aucun vecteur ; les événements sortent dans l'ordre des rangs ; un appel bloqué ne retient pas les passages suivants plus que le délai interactif ; `claim_streamed` et un événement `claim_submitted` donnent ensemble la latence complète.
+- **Tests** : `test_an_identical_recent_search_reuses_its_passages` ; `test_a_reused_search_still_checks_visibility` ; `test_passages_are_classified_in_a_sliding_window_and_sent_in_rank_order` ; `test_retry_after_is_honoured` ; `test_the_interactive_path_gives_up_after_its_own_timeout` ; remplacer l'assertion d'horloge de `test_a_second_identical_search_comes_from_the_cache_in_under_500_ms` par « aucun appel au modèle ».
+- **Docs à mettre à jour** : ADR-0018 ; `docs/03-architecture.md` §3.3.5 ; `.env.example` (nouveaux réglages) ; case R08.
+- **Durée** : 3 h.
+
+**Prompt Claude Code :**
+```
+Read CLAUDE.md, docs/adr/0018-*.md and docs/reviews/2026-12-backend.md (findings M-10, M-11).
+Conditional step: first read R06's measures in docs/ops/eval-stance.md. If S11's targets are met, stop and tell me;
+if the figures point to another cause than the ones below, propose new tasks before writing any test.
+Goal: make S11's latency targets reachable and measurable.
+- SearchClaim.submit reuses the passage_ids of a search of the same person, hypothesis hash, filters and method
+  digest made in the last 24 h (setting), re-checked for visibility; no embedding, no SQL search.
+- Classification runs in a sliding window over all passages; events are still sent in rank order.
+- Interactive path: its own timeout and attempts (settings), Retry-After honoured; eval runs keep theirs.
+- Log claim_submitted (duration of the POST) next to claim_streamed; warm the models up at startup (asgi).
+Tests (written first): the six tests of roadmap step R08; no wall-clock assertion anywhere.
+The method version changes only if results can change: say in the plan whether it does.
+```
+
+### R09 · Adaptateur Assemblée nationale : toute la parole des députés
+
+- **Objectif** : ne plus écarter les défenses d'amendement, les questions orales et les rappels au règlement (constat M-04, environ 3 millions de mots).
+- **Prérequis** : aucun. À faire avant S08b : l'annotation fige les identifiants des passages.
+- **Tâches** : traiter comme parole tout paragraphe qui a un `id_acteur`, n'est pas la présidence et n'est pas une interruption ; version 6 de l'adaptateur ; fixture synthétique avec une défense d'amendement ; reconstruire le jeu de départ et la base de développement (procédure écrite) ; recouper l'orateur avec `Person.attribution_names()` et compter les écarts (constat m-07).
+- **Critères d'acceptation** : sur l'archive réelle, aucune didascalie ne reste et le nombre de mots gardés augmente d'environ 3 millions ; aucune intervention de la présidence n'entre ; les écarts de nom sont comptés dans le rapport de l'adaptateur.
+- **Tests** : `test_an_amendment_defence_gives_an_entry` ; `test_an_oral_question_gives_an_entry` ; `test_the_chair_and_interruptions_are_still_left_out` ; `test_a_speaker_whose_name_does_not_match_is_counted` ; `test_the_real_archive_keeps_every_non_chair_speech_code` (`slow`).
+- **Docs à mettre à jour** : `docs/11-format-entree.md` (adaptateur `an-syceron`) ; `docs/ops/dev.md` (reconstruction) ; `backend/tests/fixtures/an/README` ; case R09.
+- **Durée** : 3 h.
+
+**Prompt Claude Code :**
+```
+Read CLAUDE.md (attribution rules, fixtures), docs/11-format-entree.md (an-syceron) and
+docs/reviews/2026-12-backend.md (findings M-04, m-07).
+Goal: the AN adapter keeps every speech of a registered deputy.
+- adapters/sources/an_syceron.py: a paragraph is speech when it has an id_acteur, is not the chair and its
+  code_grammaire does not start with INTERRUPTION (today only PAROLE_GENERIQUE is kept). ADAPTER_VERSION = "6".
+- Cross-check the record's speaker name against Person.attribution_names() (case and accents ignored); a mismatch
+  is counted and reported, and gives no entry.
+- tests/fixtures/an: one synthetic sitting with an amendment defence and an oral question, fictional speakers
+  and invented text only; update the folder's README.
+Tests (written first): the five tests of roadmap step R09.
+Then, with my go-ahead only: rebuild data/seed/an-17.jsonl and the dev database (write the procedure in
+docs/ops/dev.md). Never commit anything under data/.
+```
+
+### R10 · Réimport : retirer ce que la nouvelle version n'émet plus
+
+> **Étape sous condition** : à lancer seulement si l'adaptateur doit changer après l'annotation de S08b (ou après toute mise en ligne). Tant que la base est reconstruite après R09 et que l'adaptateur ne bouge plus, M-06 ne peut pas se produire : cocher alors l'étape « sans objet ». Tout changement de `ADAPTER_VERSION` après S08b rend cette étape obligatoire avant le réimport.
+
+- **Objectif** : un réimport ne laisse pas en ligne une prise de parole que le nouveau fichier ne contient plus (constats M-06, m-06).
+- **Prérequis** : R09.
+- **Tâches** : à l'import d'un fichier, pour chaque source et chaque adaptateur, masquer les prises de parole absentes du fichier, par le dépôt, avec une révision et sa raison ; option `--keep-missing` pour un import partiel ; ne plus enregistrer de contrôle `duplicate` qui n'a pas été fait.
+- **Critères d'acceptation** : réimporter un fichier privé d'une entrée masque cette prise de parole et ses passages sortent de la recherche ; `--dry-run` annonce le nombre de retraits ; aucun contrôle `duplicate` n'est écrit sans avoir tourné.
+- **Tests** : `test_a_statement_absent_from_the_new_file_is_hidden_with_a_revision` ; `test_a_hidden_statement_leaves_the_search` ; `test_keep_missing_hides_nothing` ; `test_the_dry_run_counts_what_would_be_hidden` ; `test_no_duplicate_check_is_recorded`.
+- **Docs à mettre à jour** : `docs/11-format-entree.md` (réimport) ; `docs/03-architecture.md` §3.3.1 ; case R10.
+- **Durée** : 3 h.
+
+**Prompt Claude Code :**
+```
+Read CLAUDE.md (two layers, revisions, contribution pipeline), docs/11-format-entree.md and
+docs/reviews/2026-12-backend.md (findings M-06, m-06).
+Conditional step: needed only when the adapter changes after S08b's annotation. If it has not, stop and tell me.
+Goal: importing a new version of a file retires what it no longer holds.
+- application/import_statements.py: after a full, valid import, for each (source, adapter) of the file, the
+  statements of that source imported by the same adapter and absent from the file are hidden through the
+  repository (a revision with its reason: "absent from <adapter> <version>"); nothing is deleted.
+- CLI: --keep-missing for a partial file; --dry-run reports how many would be hidden.
+- Remove the DUPLICATE check recorded as passed without being run (or record it as not run: say which in the plan).
+Tests (written first, integration, as paroles_app): the five tests of roadmap step R10.
+Every write goes through its repository; an entry never sets visibility itself.
+```
+
+### R11 · Contexte du classement : celui de la source
+
+- **Objectif** : le classifieur et l'annotateur ne lisent autour d'un passage que ce qui l'entoure vraiment dans la source (constat M-05).
+- **Prérequis** : R09.
+- **Tâches** : un passage voisin n'est un contexte que si rien ne le sépare du passage dans la source ; sinon, pas de contexte ; écarter de la recherche par affirmation les interventions de moins de 10 mots (« Défavorable. », « Même avis. ») ; nouvelle version de la méthode.
+- **Critères d'acceptation** : un passage dont le voisin enregistré est à plusieurs tours de distance est classé sans contexte ; une recherche ne rend plus « Défavorable. » ; les éléments du pool d'annotation portent le même contexte que le classifieur.
+- **Tests** : `test_a_distant_neighbour_is_not_a_context` ; `test_an_adjacent_neighbour_is_the_context` ; `test_very_short_statements_are_left_out_of_claim_search` ; `test_pool_items_and_classifier_read_the_same_context`.
+- **Docs à mettre à jour** : nouvel ADR (seuil des interventions courtes, règle d'adjacence) ; `docs/03-architecture.md` §3.3.3 et §3.3.5 ; `evals/annotation/GUIDE.md` ; case R11.
+- **Durée** : 3 h.
+
+**Prompt Claude Code :**
+```
+Read CLAUDE.md, docs/03-architecture.md §3.3.3 and §3.3.5, and docs/reviews/2026-12-backend.md (finding M-05).
+Goal: the context of a passage is what surrounds it in the source, or nothing.
+- adapters/db/repositories.py context_of + application/passage_context.py: a neighbour passage is a context only
+  when no other paragraph of the source lies between it and the passage (the adapter's source_record_id order
+  tells; propose in the plan how adjacency is stored, with a migration if needed). Otherwise: no context.
+- Statements under 10 words are left out of the claim search (not of the statement pages); the threshold is a
+  setting recorded in MethodVersion.
+- The annotation pool (application/build_pool.py) reads context through the same code.
+Tests (written first): the four tests of roadmap step R11.
+Write the ADR with /adr. Do not fill context_turn in this step: say in the ADR what it would take.
+```
+
+### R12 · Plein texte : de vraies hypothèses
+
+- **Objectif** : la moitié lexicale de la recherche hybride contribue sur des hypothèses telles que les utilisateurs les écrivent (constat M-07).
+- **Prérequis** : aucun.
+- **Tâches** : retirer de la requête plein texte les noms de la personne (`attribution_names()` et `search_aliases`) et les verbes de position ; appliquer la règle « moitié des mots » aux mots restants ; mesurer avant et après sur les 78 hypothèses de v1, en lecture seule ; nouvelle version de la recherche.
+- **Critères d'acceptation** : moins de 20 hypothèses sur 78 restent sans résultat plein texte sur la base de développement (60 aujourd'hui) ; une hypothèse réduite au nom de la personne ne rend rien par le plein texte.
+- **Tests** : `test_the_person_name_is_not_a_search_word` ; `test_stance_verbs_are_not_search_words` ; `test_a_v1_shaped_hypothesis_finds_its_passage_by_full_text` (intégration) ; `test_a_query_left_without_words_finds_nothing_by_full_text`.
+- **Docs à mettre à jour** : nouvel ADR qui amende ADR-0013 (décision 3) ; `docs/03-architecture.md` §3.3.5 ; `docs/ops/eval-retrieval.md` ; case R12.
+- **Durée** : 3 h.
+
+**Prompt Claude Code :**
+```
+Read CLAUDE.md, docs/adr/0013-*.md and docs/reviews/2026-12-backend.md (finding M-07).
+Goal: the full-text half of hybrid search works on hypotheses shaped like evals/datasets/v1/hypotheses.jsonl.
+- The full-text query drops the person's names (attribution_names and search_aliases: search only) and a short,
+  versioned list of stance verbs (veut, soutient, favorable, pense, souhaite, contre, prêt…); the "half of the
+  words" rule applies to what is left. The vector query is unchanged.
+- RETRIEVAL_VERSION changes; say so in the plan.
+- First and last: count, read-only, how many of the 78 v1 hypotheses get no full-text hit on the dev database
+  (never on the test split for tuning: v1 has no split yet; record the figure in the ADR).
+Tests (written first): the four tests of roadmap step R12; fixture queries carry fictional names.
+Write the ADR with /adr (it amends decision 3 of ADR-0013).
+```
+
+### R13 · Évaluation : profondeur du pool et identifiants stables
+
+- **Objectif** : la première mesure de S08b porte sur ce qu'elle annonce et survit à un redécoupage (constat M-16).
+- **Prérequis** : R09.
+- **Tâches** : pool au rang 20 de chaque système et `judged@20` ; garder l'identifiant d'un passage inchangé quand son intervention est redécoupée ; exclure des exemples du prompt tout passage d'une intervention présente dans le split de test.
+- **Critères d'acceptation** : le pool et la métrique principale ont la même profondeur ; corriger un mot dans une intervention de cinq passages garde quatre identifiants ; un exemple de prompt tiré d'une intervention du test est refusé.
+- **Tests** : `test_the_pool_goes_as_deep_as_the_headline_metric` ; `test_judged_at_20_is_reported` ; `test_unchanged_passages_keep_their_ids_when_a_statement_is_cut_again` ; `test_a_prompt_example_from_a_test_statement_is_refused`.
+- **Docs à mettre à jour** : `docs/07-evaluation.md` ; `docs/ops/annotation.md` (volume à annoter) ; ADR-0016 (révision) ; case R13.
+- **Durée** : 2,5 h.
+
+**Prompt Claude Code :**
+```
+Read CLAUDE.md, docs/07-evaluation.md, docs/adr/0014-*.md, docs/adr/0016-*.md and
+docs/reviews/2026-12-backend.md (finding M-16).
+Goal: S08b's first measure is valid and survives a re-cut.
+- application/build_pool.py: pool depth 20 (setting of the command); domain/eval_retrieval.py reports judged@20.
+- adapters/db/repositories.py replace_for_statement: a passage whose (text, char_start, char_end) is unchanged
+  keeps its id; only the others are replaced; the prev/next chain is rebuilt.
+- Prompt examples: refuse an example whose statement appears in the locked test split.
+Tests (written first): the four tests of roadmap step R13.
+Never modify evals/datasets/*/test.jsonl. Say in the plan how much the annotation volume grows.
+```
+
+### R14 · Journaux et identité du client
+
+- **Objectif** : aucune adresse ni hypothèse dans les journaux, et une limite de débit qui tient (constats M-13, M-14).
+- **Prérequis** : aucun. Remplace les points correspondants de S16.
+- **Tâches** : couper le journal d'accès d'uvicorn dans `make api`, l'image et Compose ; `hide_parameters=True` sur le moteur ; journal d'erreurs d'uvicorn passé par structlog ; empreinte des adresses IPv6 par /64 ; refuser `PAROLES_ENV=prod` sans `PAROLES_FINGERPRINT_SALT` ; documenter `--forwarded-allow-ips` derrière le proxy.
+- **Critères d'acceptation** : une insertion qui échoue ne journalise ni l'hypothèse ni l'empreinte ; deux adresses du même /64 partagent leur compteur ; l'application refuse de démarrer en production sans clé d'empreinte.
+- **Tests** : `test_a_failing_insert_does_not_log_the_hypothesis` ; `test_ipv6_clients_are_counted_by_their_64` ; `test_ipv4_clients_are_counted_by_their_address` ; `test_prod_refuses_to_start_without_a_fingerprint_salt` ; `test_the_server_commands_disable_the_access_log`.
+- **Docs à mettre à jour** : `docs/ops/dev.md` ; `docs/legal/retention.md` (ligne des journaux, par le mainteneur) ; `.env.example` ; S16 (tâches reprises) ; case R14.
+- **Durée** : 2,5 h.
+
+**Prompt Claude Code :**
+```
+Read CLAUDE.md (secrets, logging), docs/legal/retention.md and docs/reviews/2026-12-backend.md (M-13, M-14).
+Goal: no personal data in logs, and a client identity that holds.
+- uvicorn access log off in make api, backend/Dockerfile and docker-compose.yml; uvicorn's error logger goes
+  through structlog and its redaction processor.
+- adapters/db/session.py: hide_parameters=True (a SQL error never prints bound values).
+- domain/claims.py: an IPv6 address is fingerprinted by its /64, an IPv4 address whole.
+- settings.py: env=prod without fingerprint_salt, CORS origins or app database URL refuses to start.
+- docs/ops/dev.md: --forwarded-allow-ips behind the reverse proxy (deps.py docstring corrected too).
+Tests (written first): the five tests of roadmap step R14. Never log the hypothesis, an address or a fingerprint.
+```
+
+### R15 · Purge de rétention et droits étroits
+
+- **Objectif** : les durées de `docs/legal/retention.md` sont appliquées par du code testé, sous un droit minimal (constats M-15, m-02).
+- **Prérequis** : aucun. Remplace le point « purge » renvoyé à S16 par S11.
+- **Tâches** : commande `paroles ops purge` (empreintes de plus de 30 jours mises à NULL, recherches de plus de 12 mois supprimées avec leur synthèse) ; migration `0016` : retirer `UPDATE` et `DELETE` larges sur `claim_query`, purge par une fonction `SECURITY DEFINER` du propriétaire ; `UPDATE` de `passage` par colonnes ; refuser au démarrage une URL applicative qui n'est pas `paroles_app`.
+- **Critères d'acceptation** : la purge tourne sous `paroles_app` sans droit `DELETE` direct ; `UPDATE passage SET text = …` est refusé au rôle applicatif ; l'application refuse de démarrer avec l'URL du propriétaire.
+- **Tests** : `test_fingerprints_older_than_30_days_are_erased` ; `test_searches_older_than_12_months_are_deleted_with_their_summary` ; `test_a_recent_search_is_kept` ; `test_the_app_role_cannot_rewrite_a_passage_text` ; `test_the_application_refuses_an_owner_url` ; migration réversible.
+- **Docs à mettre à jour** : `docs/legal/retention.md` (état des mécanismes, par le mainteneur) ; `docs/08-legal-checklist.md` ; ADR-0018 (suivi) ; `docs/03-architecture.md` §3.4 ; S16 ; case R15.
+- **Durée** : 3 h.
+
+**Prompt Claude Code :**
+```
+Read CLAUDE.md (two database roles), docs/legal/retention.md, docs/adr/0018-*.md and
+docs/reviews/2026-12-backend.md (findings M-15, m-02). Use the schema-reviewer subagent on the migration.
+Goal: retention enforced by tested code under a narrow right.
+- Migration 0016 (new file, reversible): REVOKE UPDATE, DELETE on claim_query from paroles_app; an owner-owned
+  SECURITY DEFINER function purges (fingerprints older than 30 days set to NULL, searches older than 12 months
+  deleted, their summaries by cascade); UPDATE on passage granted per column (embedding, embedding_model,
+  segmenter_version, spoken_at, start_ms, end_ms).
+- paroles ops purge [--dry-run]: calls the function as paroles_app and prints the counts.
+- create_engine(privileged=False) refuses a URL whose user is not paroles_app.
+Tests (written first, integration): the five tests of roadmap step R15, plus head -> base -> head.
+Never edit an applied migration.
+```
+
+### R16 · Schéma : clés étrangères et test de dérive
+
+- **Objectif** : le redécoupage d'une intervention ne peut pas échouer sur une clé étrangère, et le test de dérive voit les index partiels (constats m-01, m-03).
+- **Prérequis** : aucun. À faire avant S14.
+- **Tâches** : migration `0017` : `ON DELETE CASCADE` sur `passage_topic.passage_id` et sur `stance_feedback.stance_judgment_id` ; passer la suppression des passages par la traduction d'erreurs du dépôt ; comparer `pg_get_indexdef` et `pg_get_constraintdef` entre les migrations et les modèles.
+- **Critères d'acceptation** : redécouper une intervention dont un passage est étiqueté par un thème réussit ; modifier la clause `WHERE` d'un index partiel dans un modèle fait échouer le test de dérive.
+- **Tests** : `test_a_tagged_passage_can_be_cut_again` ; `test_feedback_follows_its_judgment` ; `test_partial_indexes_match_the_models` ; `test_check_constraints_match_the_models` ; migration réversible.
+- **Docs à mettre à jour** : `docs/03-architecture.md` §3.4 (cascades) ; case R16.
+- **Durée** : 2 h.
+
+**Prompt Claude Code :**
+```
+Read CLAUDE.md, docs/03-architecture.md §3.4 and docs/reviews/2026-12-backend.md (findings m-01, m-03).
+Use the schema-reviewer subagent on the migration.
+Goal: a schema ready for S14.
+- Migration 0017 (new file, reversible): ON DELETE CASCADE on passage_topic.passage_id and on
+  stance_feedback.stance_judgment_id (derived data, like stance_judgment since 0013); models updated to match.
+- replace_for_statement: the delete goes through the repository's constraint translation (a domain error, never
+  a raw IntegrityError).
+- tests/integration/test_migrations.py: compare pg_get_indexdef and pg_get_constraintdef between a migrated
+  database and one built from the models (the trick the generated-column test already uses).
+Tests (written first): the four tests of roadmap step R16, plus head -> base -> head.
+```
+
+---
+
 ## Phase 3 : interface
 
 ### S12 · Frontend : base et page de recherche
@@ -878,8 +1291,11 @@ Goal: bridging-based validation of contributions.
 
 - [x] S00 · [x] S01 · [x] S02 · [x] S03 · [x] S04 · [x] S06
 - [x] S07 · [x] S08a (outillage) · [x] S09 (code ; mesures à S08b) · [x] S10 (code ; cassette à la clé Mistral, mesures à S08b) · [x] S11 (code ; latence à mesurer à S17 avec la clé)
-- [ ] S12 · [ ] S13 · [ ] S14
-- [ ] S15 · [ ] S16 · [ ] S17 · [ ] S08b (annotation, puis mesures de S09, S10, S14) · [ ] S18 → **Démo MVP**
+- Revue du backend, avant S12 : [ ] R01 · [ ] R02 · [ ] R03 · [ ] R04 · [ ] R05 · [ ] R06 (dès la clé Mistral)
+- [ ] S12 · [ ] S13 · [ ] R16 (avant S14) · [ ] S14
+- Revue du backend, avant S08b : [ ] R09 · [ ] R11 · [ ] R12 · [ ] R13
+- Revue du backend, sous condition : [ ] R08 (si les mesures de R06 montrent une cible de latence manquée) · [ ] R10 (si l'adaptateur change après l'annotation)
+- [ ] S15 · [ ] R07 · [ ] R14 · [ ] R15 · [ ] S16 · [ ] S17 · [ ] S08b (annotation, puis mesures de S09, S10, S14) · [ ] S18 → **Démo MVP**
 - [ ] S19 … S25 → **V2**
 - [ ] S26 … S29 → **V3**
 - [ ] S30 → **international**
