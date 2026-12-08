@@ -16,7 +16,7 @@ import pytest
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.api.app import create_app
 from paroles.domain.entities import AppUser, Person, PersonAffiliation
-from paroles.domain.enums import DataLayer, DatePrecision, PersonKind, UserKind
+from paroles.domain.enums import DataLayer, DatePrecision, PersonKind, PersonStatus, UserKind
 from paroles.domain.ids import PersonId, uuid7
 from paroles.ports.repositories import ChangeContext
 from paroles.settings import Settings
@@ -72,6 +72,9 @@ ELODIE = person(
 # Found through a nickname of an external directory only: never shown as a name.
 MARC = person("Marc Durand", "Q900002", search_aliases=("Le Fictionnaire",))
 ANNE = person("Anne Superfictive", "Q900003")
+# Waiting for review (no Wikidata QID yet), and refused: never listed, never read.
+PROPOSED = person("Élise Fictive", None, status=PersonStatus.PROPOSED)
+REJECTED = person("Émile Fictive", "Q900004", status=PersonStatus.REJECTED)
 
 
 @pytest.fixture
@@ -154,3 +157,12 @@ async def test_an_alias_is_never_returned_as_a_name(api: Api, directory: None) -
 
     assert [item["display_name"] for item in response.json()["persons"]] == ["Marc Durand"]
     assert "Fictionnaire" not in response.text
+
+
+async def test_only_active_persons_are_listed(
+    api: Api, directory: None, add_persons: AddPersons
+) -> None:
+    await add_persons(PROPOSED, REJECTED)
+
+    assert await names(api, "fict") == ["Élodie Fictive", "Marc Durand", "Anne Superfictive"]
+    assert await names(api, "lise fict") == []

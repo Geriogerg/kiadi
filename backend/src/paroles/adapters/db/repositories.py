@@ -224,7 +224,10 @@ class SqlPersonRepository(_VersionedRepository[Person, PersonRow]):
         )
         rows = await self._session.scalars(
             select(PersonRow)
-            .where(or_(_holds(name, needle), _holds(aliases, needle)))
+            .where(
+                PersonRow.status == PersonStatus.ACTIVE,
+                or_(_holds(name, needle), _holds(aliases, needle)),
+            )
             .order_by(rank, name, PersonRow.id)
             .limit(limit)
         )
