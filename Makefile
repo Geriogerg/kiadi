@@ -8,7 +8,7 @@ CI_TESTS := not ml and not live
 API_PORT ?= 8000
 WEB_PORT ?= 3000
 
-.PHONY: help db db-down migrate seed api web worker up-full down logs psql test test-int lint fmt typecheck annotate annotate-down
+.PHONY: help db db-down migrate seed api web worker up-full down logs psql test test-int lint fmt typecheck gen-api annotate annotate-down
 
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  %-10s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -69,3 +69,7 @@ fmt: ## Format and autofix
 typecheck: ## mypy --strict and tsc
 	cd backend && uv run mypy src
 	cd frontend && pnpm typecheck
+
+gen-api: ## Export the OpenAPI document to docs/schemas/, then regenerate the client in frontend/src/lib/api
+	cd backend && uv run python -m paroles.api.contract ../docs/schemas/openapi.json
+	cd frontend && pnpm gen:api

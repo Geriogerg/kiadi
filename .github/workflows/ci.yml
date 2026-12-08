@@ -48,6 +48,10 @@ jobs:
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
+      # The client must be the one generated from the committed contract (make gen-api); the
+      # backend tests keep that contract equal to the code.
+      - name: Generated API client is up to date
+        run: pnpm gen:api && git diff --exit-code -- src/lib/api
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm format:check
