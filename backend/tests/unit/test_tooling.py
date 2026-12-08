@@ -93,3 +93,26 @@ def test_env_example_lists_every_setting_and_parses() -> None:
 def test_data_folders_are_ignored_from_backend_too(path: str) -> None:
     # Commands run from backend/ may write ../data/… or data/…: the corpus never reaches git.
     assert git("check-ignore", "-q", "--no-index", path).returncode == 0, path
+
+
+def claude_permissions() -> dict[str, list[str]]:
+    settings = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    permissions: dict[str, list[str]] = settings["permissions"]
+    return permissions
+
+
+def test_claude_settings_deny_editing_secrets_files() -> None:
+    deny = claude_permissions()["deny"]
+    secrets = [rule[len("Read(") : -1] for rule in deny if rule.startswith("Read(./")]
+    assert secrets, "no secrets file is denied"
+    missing = [path for path in secrets if f"Edit({path})" not in deny]
+    assert missing == [], "secrets files Claude may still edit"
+    # The placeholders file is edited on purpose: no rule may catch it.
+    assert not any(rule.startswith("Edit(./.env*") for rule in deny)
+
+
+def test_claude_settings_narrow_docker_compose() -> None:
+    compose = {rule for rule in claude_permissions()["allow"] if "docker compose" in rule}
+    assert compose == {
+        f"Bash(docker compose {sub}:*)" for sub in ("up", "ps", "logs", "exec", "config")
+    }
