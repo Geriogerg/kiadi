@@ -9,6 +9,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+import yaml
 
 from paroles.settings import Settings
 
@@ -116,3 +117,19 @@ def test_claude_settings_narrow_docker_compose() -> None:
     assert compose == {
         f"Bash(docker compose {sub}:*)" for sub in ("up", "ps", "logs", "exec", "config")
     }
+
+
+def test_frontend_hooks_run_pnpm_from_the_frontend_folder() -> None:
+    # From the repository root, corepack runs its own default pnpm, which refuses the version
+    # pinned in frontend/package.json: a hook must start in frontend/, as make lint does.
+    config = yaml.safe_load((ROOT / ".pre-commit-config.yaml").read_text("utf-8"))
+    entries = [
+        hook["entry"]
+        for repo in config["repos"]
+        for hook in repo["hooks"]
+        if "pnpm" in hook.get("entry", "")
+    ]
+
+    assert len(entries) == 2
+    for entry in entries:
+        assert entry.startswith("sh -c 'cd frontend && pnpm "), entry

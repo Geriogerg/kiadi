@@ -1,5 +1,6 @@
 # Install once: cd backend && uv run pre-commit install
-# Local hooks call uv / pnpm directly (no `bash -c`).
+# Local hooks call uv directly. pnpm starts in frontend/, as make lint does: from the root,
+# corepack would run its own default pnpm, which refuses the version pinned in package.json.
 repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.17.6
@@ -54,13 +55,13 @@ repos:
         files: ^backend/src/.*\.py$
       - id: frontend-lint
         name: eslint
-        entry: pnpm --dir frontend lint
+        entry: sh -c 'cd frontend && pnpm lint'
         language: system
         pass_filenames: false
         files: ^frontend/.*\.(ts|tsx|mjs|mts)$
       - id: frontend-typecheck
         name: tsc
-        entry: pnpm --dir frontend typecheck
+        entry: sh -c 'cd frontend && pnpm typecheck'
         language: system
         pass_filenames: false
         files: ^frontend/.*\.(ts|tsx|mts)$
