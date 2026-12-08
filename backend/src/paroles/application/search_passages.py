@@ -59,6 +59,18 @@ class SearchPassages:
         self._reranker = reranker
         self._rerank_depth = rerank_depth
 
+    @property
+    def embedder_id(self) -> str:
+        """The embedder's exact weights, and the instruction it adds to queries if any."""
+        return _named(self._embedder.model_id, self._embedder.query_prompt_version)
+
+    @property
+    def reranker_id(self) -> str | None:
+        """The reranker's exact weights and instruction; None without a reranker."""
+        if self._reranker is None:
+            return None
+        return _named(self._reranker.model_id, self._reranker.prompt_version)
+
     async def run(
         self, person_id: PersonId, query: str, filters: SearchFilters, *, limit: int
     ) -> Sequence[SearchHit]:
@@ -102,3 +114,7 @@ class SearchPassages:
         scored = [replace(hit, rerank_score=score) for hit, score in zip(head, scores, strict=True)]
         # sorted() is stable: equal scores keep their fused order.
         return sorted(scored, key=lambda hit: -(hit.rerank_score or 0.0)) + tail
+
+
+def _named(model_id: str, prompt_version: str | None) -> str:
+    return model_id if prompt_version is None else f"{model_id}+{prompt_version}"
