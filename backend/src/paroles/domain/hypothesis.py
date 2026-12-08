@@ -19,12 +19,13 @@ import unicodedata
 _APOSTROPHES = str.maketrans(dict.fromkeys("\u2019\u2018\u201b`\u02bc\u00b4\u1ffd\u0384", "'"))
 _SPACED_ACUTE = re.compile(r"\s\u0301")
 # An opening mark eats the spaces after it, a closing one the spaces before it ("« non »"), when its
-# outer side is free: a space, the start or end, an elision or a bracket before an opening mark
-# ("l'« État »"), closing punctuation after a closing one ("« non »."; not an ellipsis). A mark
-# glued to text on its outer side and spaced on its inner side is typed the other way round
-# ("“non !“ à"): it keeps its spaces.
-_OPENING = re.compile(r"(?<![^\s'(\[])[«“„‟]\s+")
-_CLOSING = re.compile(r"\s+[»”](?=[\s,;:!?)\]]|\.(?!\.)|$)")
+# outer side is free. Before an opening mark: anything but a word or closing punctuation ("l'«",
+# ":«", "—«", "/«"). After a closing mark: closing punctuation ("»,", "»."; not an ellipsis that
+# opens a word), or any punctuation up to a space or the end ("»… à", "»» à", "»/« oui", "»- à").
+# A mark glued to text on its outer side and spaced on its inner side is typed the other way round
+# ("“non !“ à", "”(sic) non”"): it keeps its spaces.
+_OPENING = re.compile(r"(?<![\w!?.,;%)\]»”])[«“„‟]\s+")
+_CLOSING = re.compile(r"\s+[»”](?=[,;:!?)\]]|\.(?!\.)|[^\w\s]*(?:\s|$))")
 _QUOTES = str.maketrans(dict.fromkeys("«»“”„‟", '"'))
 _SPACES = re.compile(r"\s+")
 
@@ -33,7 +34,7 @@ def normalize_hypothesis(text: str) -> str:
     """The hypothesis as the classifier reads it and the cache keys it."""
     folded = unicodedata.normalize("NFKC", text.translate(_APOSTROPHES))
     folded = _SPACED_ACUTE.sub("'", folded).translate(_APOSTROPHES)
-    folded = _CLOSING.sub('"', _OPENING.sub('"', folded)).translate(_QUOTES)
+    folded = _OPENING.sub('"', _CLOSING.sub('"', folded)).translate(_QUOTES)
     return _SPACES.sub(" ", folded).strip()
 
 

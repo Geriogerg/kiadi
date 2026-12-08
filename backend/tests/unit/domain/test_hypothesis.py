@@ -49,6 +49,15 @@ from paroles.domain.hypothesis import hypothesis_hash, normalize_hypothesis
         ("l'\u00ab\u00a0État\u00a0\u00bb paiera", 'l\'"État" paiera'),
         ("a dit \u00ab\u00a0non\u00a0\u00bb. Puis", 'a dit "non". Puis'),
         ("(\u00ab\u00a0non\u00a0\u00bb)", '("non")'),
+        # S10-T97 (seventh round): a closing mark before an ellipsis or another mark; an opening
+        # mark after a colon or a dash.
+        ("X a répondu \u00ab\u00a0non\u00a0\u00bb\u2026 à la loi", 'X a répondu "non"... à la loi'),
+        ("X a répondu \u00ab\u00a0non\u00a0\u00bb...", 'X a répondu "non"...'),
+        ("X dit \u00ab Il a dit \u00ab non \u00bb\u00bb ici", 'X dit "Il a dit "non"" ici'),
+        ("X a voté \u00ab oui \u00bb/\u00ab non \u00bb ici", 'X a voté "oui"/"non" ici'),
+        ("a dit \u00ab non \u00bb- à la réforme", 'a dit "non"- à la réforme'),
+        ("X a dit\u00a0:\u00ab non \u00bb", 'X a dit :"non"'),
+        ("X a dit \u2014\u00ab non \u00bb", 'X a dit \u2014"non"'),
     ],
 )
 def test_normalize_folds_width_spaces_and_quotes_and_keeps_case(
