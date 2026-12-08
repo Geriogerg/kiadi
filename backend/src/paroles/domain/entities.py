@@ -7,6 +7,7 @@ columns (full-text vector, embedding) are left to the database adapter.
 
 import hashlib
 import re
+import unicodedata
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
@@ -71,6 +72,18 @@ _KINDS_WITH_TARGET = frozenset(
 )
 # Attributions made by a person or read from the source's metadata involve no model.
 _METHODS_WITHOUT_ENGINE = frozenset({AttributionMethod.MANUAL, AttributionMethod.METADATA})
+
+
+# What a record writes around a speaker's name: a civility before it, a group or a function after.
+_SPEAKER_EXTRAS = re.compile(
+    r"^\s*(?:M\.|MM\.|Mmes?|Madame|Monsieur)\s+|\s*(?:\(.*|,.*)$", re.IGNORECASE
+)
+
+
+def _folded_name(name: str) -> str:
+    decomposed = unicodedata.normalize("NFKD", name.replace("\u2019", "'"))
+    letters = "".join(char for char in decomposed if not unicodedata.combining(char))
+    return " ".join(letters.casefold().split())
 
 
 def _require(condition: object, message: str) -> None:
@@ -243,6 +256,17 @@ class Person:
         attribution may use official identifiers only (``an_actor_ref``, ``senat_ref``).
         """
         return (self.display_name, *self.match_aliases)
+
+    def is_named(self, label: str) -> bool:
+        """Whether a record's speaker label names this person by one of its attribution names.
+
+        The civility before the name (``M.``, ``Mme``…) and a group or a function after it (in
+        parentheses, or after a comma) are left out; case, accents, spacing and the kind of
+        apostrophe are ignored. A label holding only a title (``Mme la rapporteure``) names
+        nobody.
+        """
+        wanted = _folded_name(_SPEAKER_EXTRAS.sub("", label))
+        return bool(wanted) and wanted in {_folded_name(name) for name in self.attribution_names()}
 
     @staticmethod
     def ordered(affiliations: Iterable[PersonAffiliation]) -> tuple[PersonAffiliation, ...]:

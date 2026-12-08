@@ -579,6 +579,46 @@ def test_person_without_curated_alias_is_matched_on_its_display_name_only() -> N
     assert value.attribution_names() == ("Personne Exemple",)
 
 
+# R09 (review m-07): the record names the speaker; the official ID alone decided who spoke.
+def speaker() -> Person:
+    return person(
+        display_name="Élise Exemple",
+        match_aliases=("Élise d'Exemple",),
+        search_aliases=("Lili Exemple",),
+    )
+
+
+@pytest.mark.parametrize(
+    "label",
+    [
+        "Mme Élise Exemple",
+        "M. Élise Exemple",
+        "Élise Exemple",
+        "Mme Élise Exemple (EX)",  # her group
+        "Mme Élise Exemple, rapporteure",  # her function
+        "Mme Élise Exemple,",
+        "MME ELISE   EXEMPLE",  # case, accents and spacing
+        "Mme Élise d’Exemple",  # a curated alias, the record's apostrophe
+    ],
+)
+def test_a_speaker_label_names_a_person_by_an_attribution_name(label: str) -> None:
+    assert speaker().is_named(label)
+
+
+@pytest.mark.parametrize(
+    "label",
+    [
+        "Mme Lili Exemple",  # a search alias: never
+        "Mme Élise Autre",
+        "Mme la rapporteure",
+        "Mme la présidente",
+        "",
+    ],
+)
+def test_a_speaker_label_without_an_attribution_name_names_nobody(label: str) -> None:
+    assert not speaker().is_named(label)
+
+
 @pytest.mark.parametrize("field", ["search_aliases", "match_aliases"])
 def test_person_refuses_an_empty_alias(field: str) -> None:
     with pytest.raises(InvariantViolationError, match="alias"):
