@@ -4,7 +4,9 @@
 No database: the claim search is a fake where a test needs one.
 """
 
+import json
 from collections.abc import AsyncIterator
+from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
@@ -14,6 +16,7 @@ from fastapi import FastAPI
 
 from paroles.api.app import create_app
 from paroles.api.deps import get_search_claim
+from paroles.application.search_claim import Progress
 from paroles.domain.errors import RateLimitedError
 from paroles.settings import Settings
 
@@ -84,3 +87,48 @@ async def test_a_429_is_readable_from_another_origin(
     assert {"retry-after", "x-method-version", "location", "x-request-id"} <= exposed
     assert response.headers["retry-after"] == "120"
     assert response.json()["retry_after_s"] == 120
+
+
+def events(stream: str) -> list[tuple[str, Any]]:
+    """The (event, data) of each server-sent event; comments (keep-alive pings) left out."""
+    found = []
+    for block in stream.strip().split("\n\n"):
+        lines = [line for line in block.splitlines() if not line.startswith(":")]
+        if lines:
+            fields = dict(line.split(": ", 1) for line in lines)
+            found.append((fields["event"], json.loads(fields["data"])))
+    return found
+
+
+QUERY = SimpleNamespace(
+    id=uuid4(), hypothesis_hash="0" * 64, method=SimpleNamespace(digest="method@test")
+)
+
+
+class FailingStream:
+    """A search whose stream breaks on something nobody planned for, after a first batch."""
+
+    async def streamable(self, _query_id: Any) -> Any:
+        return QUERY
+
+    async def stream(self, _query_id: Any) -> AsyncIterator[Any]:
+        yield Progress(5, 20)
+        raise RuntimeError("secret detail of the failure")
+
+
+async def test_an_unexpected_failure_ends_the_stream_with_an_error_event(
+    app: FastAPI, client: httpx.AsyncClient, capsys: pytest.CaptureFixture[str]
+) -> None:
+    app.dependency_overrides[get_search_claim] = FailingStream
+
+    response = await client.get(f"/v1/claims/{QUERY.id}/stream")
+
+    assert response.status_code == 200
+    assert events(response.text) == [
+        ("progress", {"classified": 5, "total": 20}),
+        ("error", {"code": "internal"}),
+    ]
+    assert "secret" not in response.text
+    logged = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    streamed = [line for line in logged if line["event"] == "claim_streamed"]
+    assert [line["ending"] for line in streamed] == ["internal"]

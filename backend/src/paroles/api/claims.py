@@ -387,6 +387,12 @@ async def stream_claim(
             elif isinstance(event, ClaimDone | ClaimFailed):
                 ending = "done" if isinstance(event, ClaimDone) else event.code
             yield _event(event)
+    except Exception:
+        # Anything unplanned ends the stream on an event the client can read, never with its
+        # text; a cancelled or closed stream is not an Exception and passes through.
+        logger.exception("claim_stream_failed", hypothesis_hash=query.hypothesis_hash)
+        ending = "internal"
+        yield ServerSentEvent(event="error", data=ErrorOut(code="internal"))
     finally:
         # The latency of the search (roadmap S11): never the hypothesis nor any text.
         logger.info(
