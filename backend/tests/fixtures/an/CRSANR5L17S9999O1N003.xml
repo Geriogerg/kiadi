@@ -1,0 +1,46 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<compteRendu xmlns="http://schemas.assemblee-nationale.fr/referentiel">
+  <uid>CRSANR5L17S9999O1N003</uid>
+  <metadonnees>
+    <dateSeance>20261127090000000</dateSeance>
+    <dateSeanceJour>vendredi 27 novembre 2026</dateSeanceJour>
+    <numSeanceJour>1</numSeanceJour>
+    <numSeance>3</numSeance>
+    <legislature>17</legislature>
+    <session>Session ordinaire 2026-2027</session>
+  </metadonnees>
+  <contenu>
+    <point nivpoint="1" valeur_ptsodj="1" ordinal_prise="1" code_grammaire="TITRE_TEXTE_DISCUSSION" id_syceron="9000201" valeur="">
+      <paragraphe valeur_ptsodj="1" ordinal_prise="1" id_acteur="PA000009" code_grammaire="DISC_ARTICLES_3_1" id_syceron="9000202" valeur="" roledebat="president">
+        <orateurs><orateur><nom>Mme la présidente</nom><id>9</id><qualite/></orateur></orateurs>
+        <texte stime="100.00">La parole est à Mme Alice Exemple, pour soutenir l’amendement no 1.</texte>
+      </paragraphe>
+      <paragraphe valeur_ptsodj="1" ordinal_prise="1" id_acteur="PA000001" code_grammaire="DISC_ARTICLES_3_4_1" id_syceron="9000203" valeur="">
+        <orateurs><orateur><nom>Mme Alice Exemple (EX)</nom><id>1</id><qualite/></orateur></orateurs>
+        <texte stime="105.00">Cet amendement inventé pour le test, Alice Exemple le défend avec des mots inventés. <italique>(Applaudissements sur les bancs du groupe Ex.)</italique></texte>
+      </paragraphe>
+      <paragraphe valeur_ptsodj="1" ordinal_prise="1" id_acteur="PA000009" code_grammaire="DISC_ARTICLES_3_9" id_syceron="9000204" valeur="" roledebat="president">
+        <orateurs><orateur><nom>Mme la présidente</nom><id>9</id><qualite/></orateur></orateurs>
+        <texte stime="160.00">Quel est l’avis de la commission ?</texte>
+      </paragraphe>
+      <paragraphe valeur_ptsodj="1" ordinal_prise="1" id_acteur="PA000002" code_grammaire="DISC_ARTICLES_3_9_1" id_syceron="9000205" valeur="">
+        <orateurs><orateur><nom>M. Bruno Exemple, rapporteur</nom><id>2</id><qualite/></orateur></orateurs>
+        <texte stime="165.00">Défavorable : Bruno Exemple répond avec des mots inventés eux aussi.</texte>
+      </paragraphe>
+      <paragraphe valeur_ptsodj="1" ordinal_prise="1" id_acteur="PA000009" code_grammaire="SUSP_SEAN_PRES_1_1" id_syceron="9000206" valeur="">
+        <orateurs/>
+        <texte stime="180.00"><italique>(La séance, suspendue à neuf heures dix, est reprise à neuf heures vingt.)</italique></texte>
+      </paragraphe>
+    </point>
+    <point nivpoint="1" valeur_ptsodj="2" ordinal_prise="1" code_grammaire="TITRE_TEXTE_DISCUSSION" id_syceron="9000207" valeur="">
+      <paragraphe valeur_ptsodj="2" ordinal_prise="1" id_acteur="PA000001" code_grammaire="QOSD_2_1" id_syceron="9000208" valeur="">
+        <orateurs><orateur><nom>Mme Alice Exemple</nom><id>1</id><qualite/></orateur></orateurs>
+        <texte stime="900.00">Ma question, inventée pour le test, porte sur la piscine de la ville fictive.</texte>
+      </paragraphe>
+      <paragraphe valeur_ptsodj="2" ordinal_prise="1" id_acteur="PA000002" code_grammaire="RAP_REGLEMENT_2_2" id_syceron="9000209" valeur="">
+        <orateurs><orateur><nom>M. Bruno Exemple (EX)</nom><id>2</id><qualite/></orateur></orateurs>
+        <texte stime="960.00">Un rappel au règlement inventé : Bruno Exemple cite un article fictif.</texte>
+      </paragraphe>
+    </point>
+  </contenu>
+</compteRendu>

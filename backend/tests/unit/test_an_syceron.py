@@ -16,6 +16,9 @@ from paroles.domain.errors import SourceReadError
 NS = "http://schemas.assemblee-nationale.fr/referentiel"
 UID = "CRSANR5L17S9999O1N001"
 ACTORS = {"PA000001": "Q100000001", "PA000002": "Q100000002"}
+# How the record names each speaker; a paragraph names its actor unless a test says otherwise.
+NAMES = {"PA000001": "Mme Alice Exemple (EX)", "PA000002": "M. Bruno Exemple (EX)"}
+NAMED = "<the actor's name>"
 RETRIEVED = datetime(2026, 12, 2, 10, 0, tzinfo=UTC)
 
 
@@ -28,7 +31,7 @@ def para(
     role: str = "",
     point: int = 1,
     stime: float | None = None,
-    speaker: str | None = None,
+    speaker: str | None = NAMED,
 ) -> str:
     attrs = (
         f'valeur_ptsodj="{point}" ordinal_prise="1" id_syceron="{syceron}" code_grammaire="{code}"'
@@ -38,6 +41,8 @@ def para(
     if role:
         attrs += f' roledebat="{role}"'
     timed = "" if stime is None else f' stime="{stime}"'
+    if speaker == NAMED:
+        speaker = None if actor is None else NAMES.get(actor, f"M. Orateur {actor}")
     speakers = (
         "<orateurs/>"
         if speaker is None
@@ -91,7 +96,8 @@ def test_the_chair_and_procedure_are_never_statements() -> None:
     xml = sitting(
         para(1, "La séance est ouverte.", role="president", code="OUV_SEAN_2_1"),
         para(2, "La parole est à Mme Alice Exemple.", role="president"),
-        para(3, "Je mets aux voix l'amendement no 1.", code="SCRUT_PUB_ADT_1_1"),
+        # The record's own note: an actor's ID, but no speaker named.
+        para(3, "Je mets aux voix l'amendement no 1.", code="SCRUT_PUB_ADT_1_1", speaker=None),
     )
 
     assert texts(xml) == []
@@ -487,7 +493,7 @@ def test_an_entry_carries_its_sitting() -> None:
     assert entry.attribution.method is AttributionMethod.METADATA
     assert entry.attribution.evidence == "id_acteur=PA000001"
     assert entry.provenance.adapter == "an-syceron"
-    assert entry.provenance.adapter_version == "5"  # 5: formulas need italics, L’orateur…
+    assert entry.provenance.adapter_version == "6"  # 6: every speech of a deputy (R09)
     assert entry.provenance.source_record_id == "4239899"
     assert entry.provenance.retrieved_at == RETRIEVED
 
@@ -545,6 +551,7 @@ def test_unsafe_or_broken_xml_is_refused(xml: bytes) -> None:
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "an"
 FIRST, SECOND = "CRSANR5L17S9999O1N001", "CRSANR5L17S9999O1N002"
+THIRD = "CRSANR5L17S9999O1N003"  # amendments, an oral question, a point of order (R09)
 
 
 # 11
@@ -589,6 +596,74 @@ def test_every_sitting_of_a_zip_is_read_in_order(tmp_path: Path) -> None:
     )
     assert reader.report.sittings == 2
     assert reader.report.entries_by_person == {"Q100000001": 2, "Q100000002": 2}
+
+
+def third_sitting() -> list[tuple[str, str]]:
+    return [
+        (entry.person.wikidata_qid, entry.text)
+        for entry in adapter().sitting((FIXTURES / f"{THIRD}.xml").read_bytes())
+    ]
+
+
+# R09 (review M-04): only PAROLE_GENERIQUE was kept, about 3 M words of deputies were left out.
+def test_an_amendment_defence_gives_an_entry() -> None:
+    entries = third_sitting()
+
+    assert (
+        "Q100000001",
+        "Cet amendement inventé pour le test, Alice Exemple le défend avec des mots inventés.",
+    ) in entries
+    # The rapporteur's answer too: the words of a deputy, whatever the code of the paragraph.
+    assert (
+        "Q100000002",
+        "Défavorable : Bruno Exemple répond avec des mots inventés eux aussi.",
+    ) in entries
+
+
+def test_the_chair_and_interruptions_are_still_left_out() -> None:
+    xml = sitting(
+        para(
+            1,
+            "Sur l'amendement no 2, la parole est à M. Bruno Exemple.",
+            role="president",
+            code="DISC_ARTICLES_3_1",
+            actor="PA000009",
+            speaker="Mme la présidente",
+        ),
+        # A registered deputy in the chair, named by the title only.
+        para(
+            2,
+            "Quel est l'avis du gouvernement ?",
+            code="DISC_ARTICLES_3_9",
+            speaker="Mme la présidente",
+        ),
+        para(3, "Très bien !", actor="PA000002", code="INTERRUPTION_1_10"),
+        para(
+            4, "La séance est suspendue.", actor="PA000002", code="SUSP_SEAN_PRES_1_1", speaker=None
+        ),
+        para(
+            5,
+            "Sur la question no 12, la parole est à Mme Alice Exemple.",
+            code="QOSD_2_1",
+            speaker="M. le président",
+        ),
+    )
+
+    assert texts(xml) == []
+
+
+def test_an_oral_question_gives_an_entry() -> None:
+    entries = third_sitting()
+
+    assert (
+        "Q100000001",
+        "Ma question, inventée pour le test, porte sur la piscine de la ville fictive.",
+    ) in entries
+    assert (
+        "Q100000002",
+        "Un rappel au règlement inventé : Bruno Exemple cite un article fictif.",
+    ) in entries
+    assert len(entries) == 4  # nothing of the chair, nor the suspension
 
 
 REAL_ARCHIVE = (

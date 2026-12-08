@@ -2,11 +2,13 @@
 """Adapter of the Assemblée nationale plenary records (Syceron XML) to ``paroles.statement/1``.
 
 Roadmap S04, ADR-0011. The adapter only produces entries; ``paroles import`` writes them. A
-statement is the consecutive ``PAROLE_GENERIQUE`` paragraphs of one speaker (never the chair) on
-one agenda point. Other speakers' interruptions and paragraphs holding only a stage direction are
-skipped and do not end it; any other paragraph does. Interruptions, the chair and procedure never
-become statements. Speakers are matched by their official ID (``id_acteur`` = ``an_actor_ref``)
-only, never by name.
+statement is the consecutive paragraphs of one speaker (never the chair) on one agenda point,
+whatever their code: a speech, the defence of an amendment, a question, a point of order (R09).
+A paragraph is a speaker's when it carries an ``id_acteur`` and names its speaker; one that names
+nobody is the record's own note (a suspension, a vote). Other speakers' interruptions and
+paragraphs holding only a stage direction are skipped and do not end a statement; any other
+paragraph does. Interruptions, the chair and procedure never become statements. Speakers are
+matched by their official ID (``id_acteur`` = ``an_actor_ref``) only, never by name.
 
 The XML is parsed with defusedxml: external entities and entity expansion are refused.
 """
@@ -27,13 +29,13 @@ from paroles.domain.entry_format import FORMAT_V1, EntryV1
 from paroles.domain.errors import SourceReadError
 
 ADAPTER = "an-syceron"
-ADAPTER_VERSION = "5"  # 2 (S06): stage directions spread around the italics are removed;
+ADAPTER_VERSION = "6"  # 2 (S06): stage directions spread around the italics are removed;
 # 3 (S06): the spaces on both sides of a removed stage direction become one; 4 (S06 review):
 # reactions without their ")", the record's formulas, stage directions later in an italic run;
 # 5 (second review): the formulas only where italics are, "L’orateur…", "Madame…", reactions
-# without their "("
+# without their "("; 6 (R09): every speech of a named deputy, whatever its code (amendments,
+# questions, points of order), not only PAROLE_GENERIQUE
 _NS = "{http://schemas.assemblee-nationale.fr/referentiel}"
-_SPEECH = "PAROLE_GENERIQUE"
 _INTERRUPTION = "INTERRUPTION"
 _CHAIR = "president"
 # The chair is often marked only by its title in the record, without roledebat (about 55 000
@@ -352,10 +354,11 @@ class SyceronAdapter:
                 continue
             actor = paragraph.get("id_acteur", "")
             point = paragraph.get("valeur_ptsodj", "")
+            # Whatever its code (a speech, an amendment's defence, a question, a point of
+            # order): interruptions were skipped above, the chair is never a speaker, and a
+            # paragraph that names no speaker is the record's own note (a suspension, a vote).
             is_speech = (
-                paragraph.get("code_grammaire") == _SPEECH
-                and not self._is_chair(paragraph)
-                and bool(actor)
+                bool(actor) and bool(self._label(paragraph)) and not self._is_chair(paragraph)
             )
             if (
                 current is not None
@@ -382,11 +385,15 @@ class SyceronAdapter:
     # --- Paragraphs ----------------------------------------------------------------------------
 
     @staticmethod
-    def _is_chair(paragraph: Element) -> bool:
+    def _label(paragraph: Element) -> str:
+        """How the record names the speaker: ``Mme Alice Exemple (EX)``, ``M. le président``."""
+        return (paragraph.findtext(f"{_NS}orateurs/{_NS}orateur/{_NS}nom") or "").strip()
+
+    @classmethod
+    def _is_chair(cls, paragraph: Element) -> bool:
         if paragraph.get("roledebat") == _CHAIR:
             return True
-        title = paragraph.findtext(f"{_NS}orateurs/{_NS}orateur/{_NS}nom") or ""
-        return bool(_CHAIR_TITLE.match(title.strip()))
+        return bool(_CHAIR_TITLE.match(cls._label(paragraph)))
 
     @staticmethod
     def _skipped(paragraph: Element, text_element: Element | None) -> bool:
