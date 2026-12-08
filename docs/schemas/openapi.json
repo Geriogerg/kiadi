@@ -1,0 +1,2001 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "paroles API",
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/healthz": {
+      "get": {
+        "tags": [
+          "ops"
+        ],
+        "summary": "Healthz",
+        "description": "Report whether the API can reach its database.",
+        "operationId": "healthz",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/persons": {
+      "get": {
+        "tags": [
+          "persons"
+        ],
+        "summary": "Search Persons",
+        "description": "Active persons whose name or a search alias holds ``q`` (accents and case ignored).",
+        "operationId": "search_persons",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 1000,
+              "title": "Q"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonListOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/persons/{person_id}": {
+      "get": {
+        "tags": [
+          "persons"
+        ],
+        "summary": "Get Person",
+        "description": "The card of an active person, with every dated affiliation.",
+        "operationId": "get_person",
+        "parameters": [
+          {
+            "name": "person_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Person Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonDetailOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/statements/{statement_id}": {
+      "get": {
+        "tags": [
+          "statements"
+        ],
+        "summary": "Get Statement",
+        "description": "A public statement: its verbatim text, passages, source, archives and context.",
+        "operationId": "get_statement",
+        "parameters": [
+          {
+            "name": "statement_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Statement Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatementOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/claims/search": {
+      "post": {
+        "tags": [
+          "claims"
+        ],
+        "summary": "Search Claim",
+        "description": "Record a search: its best passages for the hypothesis. Then open its stream.",
+        "operationId": "search_claim",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClaimSearchIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "headers": {
+              "Location": {
+                "description": "Where the result of the search lives.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Method-Version": {
+                "description": "The version of the search method: models, prompts and settings.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaimSearchOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before searching again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/claims/{query_id}/stream": {
+      "get": {
+        "tags": [
+          "claims"
+        ],
+        "summary": "Stream Claim",
+        "description": "The passages classified batch by batch, then the conclusion, the summary and ``done``\n(or ``error``).",
+        "operationId": "stream_claim",
+        "parameters": [
+          {
+            "name": "query_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Query Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "text/event-stream": {
+                "itemSchema": {
+                  "$ref": "#/components/schemas/ClaimStreamEvent"
+                }
+              }
+            },
+            "headers": {
+              "X-Method-Version": {
+                "description": "The version of the search method: models, prompts and settings.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/claims/{query_id}": {
+      "get": {
+        "tags": [
+          "claims"
+        ],
+        "summary": "Get Claim",
+        "description": "The stored result of a search, under the method it was made with: what a share link\nshows. Nothing is classified; a passage not judged yet is ``pending``.",
+        "operationId": "get_claim",
+        "parameters": [
+          {
+            "name": "query_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Query Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaimOut"
+                }
+              }
+            },
+            "headers": {
+              "X-Method-Version": {
+                "description": "The version of the search method: models, prompts and settings.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AffiliationOut": {
+        "properties": {
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "wikidata_qid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wikidata Qid"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          }
+        },
+        "type": "object",
+        "required": [
+          "label",
+          "wikidata_qid",
+          "role",
+          "start",
+          "end"
+        ],
+        "title": "AffiliationOut"
+      },
+      "ArchiveOut": {
+        "properties": {
+          "provider": {
+            "$ref": "#/components/schemas/ArchiveProvider"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "captured_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Captured At"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ArchiveStatus"
+          }
+        },
+        "type": "object",
+        "required": [
+          "provider",
+          "url",
+          "captured_at",
+          "status"
+        ],
+        "title": "ArchiveOut"
+      },
+      "ArchiveProvider": {
+        "type": "string",
+        "enum": [
+          "wayback",
+          "internal_snapshot"
+        ],
+        "title": "ArchiveProvider"
+      },
+      "ArchiveStatus": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "ok",
+          "failed"
+        ],
+        "title": "ArchiveStatus"
+      },
+      "ClaimOut": {
+        "properties": {
+          "query_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Query Id"
+          },
+          "person_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Person Id"
+          },
+          "hypothesis": {
+            "type": "string",
+            "title": "Hypothesis"
+          },
+          "filters": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Filters"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "passages": {
+            "items": {
+              "$ref": "#/components/schemas/ClaimPassageOut"
+            },
+            "type": "array",
+            "title": "Passages"
+          },
+          "conclusion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConclusionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SummaryOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "stats": {
+            "$ref": "#/components/schemas/StatsOut"
+          },
+          "method": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Method"
+          },
+          "method_version": {
+            "type": "string",
+            "title": "Method Version"
+          }
+        },
+        "type": "object",
+        "required": [
+          "query_id",
+          "person_id",
+          "hypothesis",
+          "filters",
+          "created_at",
+          "passages",
+          "conclusion",
+          "summary",
+          "stats",
+          "method",
+          "method_version"
+        ],
+        "title": "ClaimOut"
+      },
+      "ClaimPassageOut": {
+        "properties": {
+          "rank": {
+            "type": "integer",
+            "title": "Rank"
+          },
+          "passage_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Passage Id"
+          },
+          "statement_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Statement Id"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "language": {
+            "type": "string",
+            "title": "Language"
+          },
+          "spoken": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spoken"
+          },
+          "layer": {
+            "$ref": "#/components/schemas/DataLayer"
+          },
+          "verification_level": {
+            "$ref": "#/components/schemas/VerificationLevel"
+          },
+          "contributor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contributor"
+          },
+          "source": {
+            "$ref": "#/components/schemas/PassageSourceOut"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StanceLabel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "evidence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SpanOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "flags": {
+            "items": {
+              "$ref": "#/components/schemas/StanceFlag"
+            },
+            "type": "array",
+            "title": "Flags"
+          },
+          "cached": {
+            "type": "boolean",
+            "title": "Cached"
+          },
+          "unclassified": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "budget",
+                  "error",
+                  "unavailable",
+                  "pending"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unclassified"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          }
+        },
+        "type": "object",
+        "required": [
+          "rank",
+          "passage_id",
+          "statement_id",
+          "text",
+          "language",
+          "spoken",
+          "layer",
+          "verification_level",
+          "contributor",
+          "source",
+          "label",
+          "confidence",
+          "evidence",
+          "flags",
+          "cached",
+          "unclassified",
+          "error"
+        ],
+        "title": "ClaimPassageOut",
+        "description": "A passage at its rank, with its label; ``unclassified`` says why it has none\n(``budget``, ``error``, ``unavailable``, or ``pending`` in a stored result)."
+      },
+      "ClaimSearchIn": {
+        "properties": {
+          "person_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Person Id"
+          },
+          "hypothesis": {
+            "type": "string",
+            "maxLength": 2000,
+            "title": "Hypothesis"
+          },
+          "filters": {
+            "$ref": "#/components/schemas/FiltersIn",
+            "default": {
+              "include_unverifiable": false,
+              "source_kinds": [],
+              "topic_ids": []
+            }
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "person_id",
+          "hypothesis"
+        ],
+        "title": "ClaimSearchIn"
+      },
+      "ClaimSearchOut": {
+        "properties": {
+          "query_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Query Id"
+          },
+          "stream_url": {
+            "type": "string",
+            "title": "Stream Url"
+          },
+          "result_url": {
+            "type": "string",
+            "title": "Result Url"
+          },
+          "method_version": {
+            "type": "string",
+            "title": "Method Version"
+          }
+        },
+        "type": "object",
+        "required": [
+          "query_id",
+          "stream_url",
+          "result_url",
+          "method_version"
+        ],
+        "title": "ClaimSearchOut"
+      },
+      "ConclusionOut": {
+        "properties": {
+          "majority": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StanceLabel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "share_percent": {
+            "type": "integer",
+            "title": "Share Percent"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/CountsOut"
+          },
+          "formula": {
+            "type": "string",
+            "title": "Formula"
+          }
+        },
+        "type": "object",
+        "required": [
+          "majority",
+          "share_percent",
+          "counts",
+          "formula"
+        ],
+        "title": "ConclusionOut",
+        "description": "Computed by code from the labels shown, never written by a model (ADR-0010)."
+      },
+      "ContextOut": {
+        "properties": {
+          "before": {
+            "items": {
+              "$ref": "#/components/schemas/ContextPassageOut"
+            },
+            "type": "array",
+            "title": "Before"
+          },
+          "after": {
+            "items": {
+              "$ref": "#/components/schemas/ContextPassageOut"
+            },
+            "type": "array",
+            "title": "After"
+          }
+        },
+        "type": "object",
+        "required": [
+          "before",
+          "after"
+        ],
+        "title": "ContextOut"
+      },
+      "ContextPassageOut": {
+        "properties": {
+          "statement_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Statement Id"
+          },
+          "passage_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Passage Id"
+          },
+          "person": {
+            "$ref": "#/components/schemas/PersonOut"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "start_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Ms"
+          }
+        },
+        "type": "object",
+        "required": [
+          "statement_id",
+          "passage_id",
+          "person",
+          "text",
+          "start_ms"
+        ],
+        "title": "ContextPassageOut"
+      },
+      "CountsOut": {
+        "properties": {
+          "supports": {
+            "type": "integer",
+            "title": "Supports"
+          },
+          "contradicts": {
+            "type": "integer",
+            "title": "Contradicts"
+          },
+          "nuanced": {
+            "type": "integer",
+            "title": "Nuanced"
+          },
+          "off_topic": {
+            "type": "integer",
+            "title": "Off Topic"
+          }
+        },
+        "type": "object",
+        "required": [
+          "supports",
+          "contradicts",
+          "nuanced",
+          "off_topic"
+        ],
+        "title": "CountsOut"
+      },
+      "DataLayer": {
+        "type": "string",
+        "enum": [
+          "curated",
+          "community"
+        ],
+        "title": "DataLayer",
+        "description": "Who brought the data in: the platform's bulk imports, or user contributions (ADR-0009)."
+      },
+      "FiltersIn": {
+        "properties": {
+          "include_unverifiable": {
+            "type": "boolean",
+            "title": "Include Unverifiable",
+            "default": false
+          },
+          "spoken_from": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spoken From"
+          },
+          "spoken_to": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spoken To"
+          },
+          "source_kinds": {
+            "items": {
+              "$ref": "#/components/schemas/SourceKind"
+            },
+            "type": "array",
+            "title": "Source Kinds",
+            "default": []
+          },
+          "topic_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Topic Ids",
+            "default": []
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "FiltersIn"
+      },
+      "Health": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "degraded"
+            ],
+            "title": "Status"
+          },
+          "db": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "error"
+            ],
+            "title": "Db"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "db"
+        ],
+        "title": "Health",
+        "description": "Service status and the result of a real database round trip."
+      },
+      "PassageOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "ordinal": {
+            "type": "integer",
+            "title": "Ordinal"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "char_start": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Char Start"
+          },
+          "char_end": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Char End"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "ordinal",
+          "text",
+          "char_start",
+          "char_end"
+        ],
+        "title": "PassageOut"
+      },
+      "PassageSourceOut": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/SourceKind"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "publisher": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publisher"
+          },
+          "license": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "License"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "url",
+          "title",
+          "publisher",
+          "license"
+        ],
+        "title": "PassageSourceOut",
+        "description": "Where a passage of a search comes from (a statement page shows its ``SourceOut``)."
+      },
+      "PersonCardOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "display_name": {
+            "type": "string",
+            "title": "Display Name"
+          },
+          "wikidata_qid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wikidata Qid"
+          },
+          "party": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AffiliationOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "display_name",
+          "wikidata_qid",
+          "party"
+        ],
+        "title": "PersonCardOut"
+      },
+      "PersonDetailOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "display_name": {
+            "type": "string",
+            "title": "Display Name"
+          },
+          "wikidata_qid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wikidata Qid"
+          },
+          "party": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AffiliationOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "affiliations": {
+            "items": {
+              "$ref": "#/components/schemas/AffiliationOut"
+            },
+            "type": "array",
+            "title": "Affiliations"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "display_name",
+          "wikidata_qid",
+          "party",
+          "affiliations"
+        ],
+        "title": "PersonDetailOut"
+      },
+      "PersonListOut": {
+        "properties": {
+          "persons": {
+            "items": {
+              "$ref": "#/components/schemas/PersonCardOut"
+            },
+            "type": "array",
+            "title": "Persons"
+          }
+        },
+        "type": "object",
+        "required": [
+          "persons"
+        ],
+        "title": "PersonListOut"
+      },
+      "PersonOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "display_name": {
+            "type": "string",
+            "title": "Display Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "display_name"
+        ],
+        "title": "PersonOut"
+      },
+      "SentenceOut": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "passage_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Passage Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text",
+          "passage_ids"
+        ],
+        "title": "SentenceOut"
+      },
+      "SourceKind": {
+        "type": "string",
+        "enum": [
+          "speech_text",
+          "parliament_record",
+          "audio",
+          "video",
+          "press_article",
+          "social_post"
+        ],
+        "title": "SourceKind"
+      },
+      "SourceOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/SourceKind"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "published_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published Date"
+          },
+          "publisher": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publisher"
+          },
+          "license": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "License"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "url",
+          "title",
+          "published_date",
+          "publisher",
+          "license"
+        ],
+        "title": "SourceOut"
+      },
+      "SpanOut": {
+        "properties": {
+          "start": {
+            "type": "integer",
+            "title": "Start"
+          },
+          "end": {
+            "type": "integer",
+            "title": "End"
+          }
+        },
+        "type": "object",
+        "required": [
+          "start",
+          "end"
+        ],
+        "title": "SpanOut"
+      },
+      "StanceFlag": {
+        "type": "string",
+        "enum": [
+          "reported_speech",
+          "irony_suspected",
+          "conditional",
+          "question",
+          "negation_scope"
+        ],
+        "title": "StanceFlag"
+      },
+      "StanceLabel": {
+        "type": "string",
+        "enum": [
+          "supports",
+          "contradicts",
+          "nuanced",
+          "off_topic"
+        ],
+        "title": "StanceLabel",
+        "description": "Relation between one passage and the user's hypothesis; never a claim about the person."
+      },
+      "StatementOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "language": {
+            "type": "string",
+            "title": "Language"
+          },
+          "spoken_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spoken Date"
+          },
+          "start_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Ms"
+          },
+          "end_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Ms"
+          },
+          "source_record_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Record Id"
+          },
+          "verification_level": {
+            "$ref": "#/components/schemas/VerificationLevel"
+          },
+          "layer": {
+            "$ref": "#/components/schemas/DataLayer"
+          },
+          "contributor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contributor"
+          },
+          "person": {
+            "$ref": "#/components/schemas/PersonOut"
+          },
+          "source": {
+            "$ref": "#/components/schemas/SourceOut"
+          },
+          "archives": {
+            "items": {
+              "$ref": "#/components/schemas/ArchiveOut"
+            },
+            "type": "array",
+            "title": "Archives"
+          },
+          "passages": {
+            "items": {
+              "$ref": "#/components/schemas/PassageOut"
+            },
+            "type": "array",
+            "title": "Passages"
+          },
+          "context": {
+            "$ref": "#/components/schemas/ContextOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "text",
+          "language",
+          "spoken_date",
+          "start_ms",
+          "end_ms",
+          "source_record_id",
+          "verification_level",
+          "layer",
+          "contributor",
+          "person",
+          "source",
+          "archives",
+          "passages",
+          "context"
+        ],
+        "title": "StatementOut"
+      },
+      "StatsOut": {
+        "properties": {
+          "examined": {
+            "type": "integer",
+            "title": "Examined"
+          },
+          "off_topic": {
+            "type": "integer",
+            "title": "Off Topic"
+          },
+          "unclassified": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "enum": [
+                "budget",
+                "error",
+                "unavailable",
+                "pending"
+              ]
+            },
+            "type": "object",
+            "title": "Unclassified"
+          },
+          "source_kinds": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/SourceKind"
+            },
+            "type": "object",
+            "title": "Source Kinds"
+          },
+          "missing": {
+            "type": "integer",
+            "title": "Missing"
+          }
+        },
+        "type": "object",
+        "required": [
+          "examined",
+          "off_topic",
+          "unclassified",
+          "source_kinds",
+          "missing"
+        ],
+        "title": "StatsOut"
+      },
+      "SummaryOut": {
+        "properties": {
+          "sentences": {
+            "items": {
+              "$ref": "#/components/schemas/SentenceOut"
+            },
+            "type": "array",
+            "title": "Sentences"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "no_passages",
+                  "budget",
+                  "invalid",
+                  "error",
+                  "outdated",
+                  "unavailable"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "cached": {
+            "type": "boolean",
+            "title": "Cached"
+          }
+        },
+        "type": "object",
+        "required": [
+          "sentences",
+          "reason",
+          "cached"
+        ],
+        "title": "SummaryOut",
+        "description": "Every sentence cites its passages; ``reason`` says why there is no summary."
+      },
+      "VerificationLevel": {
+        "type": "string",
+        "enum": [
+          "official",
+          "auto_verified",
+          "quote_found_unrated_source",
+          "unverifiable",
+          "human_verified",
+          "pending",
+          "rejected"
+        ],
+        "title": "VerificationLevel",
+        "description": "How a statement was checked against its source. Shown as a label, never as a verdict."
+      },
+      "ValidationIssue": {
+        "additionalProperties": false,
+        "description": "What failed in a request: where, and why. Never the value sent.",
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Loc",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Msg",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationIssue",
+        "type": "object"
+      },
+      "Problem": {
+        "additionalProperties": false,
+        "description": "An error, as problem details (RFC 9457).",
+        "properties": {
+          "type": {
+            "title": "Type",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "integer"
+          },
+          "instance": {
+            "title": "Instance",
+            "type": "string"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Detail"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Request Id"
+          },
+          "errors": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ValidationIssue"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Errors"
+          },
+          "retry_after_s": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Retry After S"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "instance"
+        ],
+        "title": "Problem",
+        "type": "object"
+      },
+      "ConclusionEvent": {
+        "properties": {
+          "event": {
+            "const": "conclusion",
+            "title": "Event",
+            "type": "string"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConclusionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "event",
+          "data"
+        ],
+        "title": "ConclusionEvent",
+        "type": "object"
+      },
+      "DoneEvent": {
+        "properties": {
+          "event": {
+            "const": "done",
+            "title": "Event",
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/DoneOut"
+          }
+        },
+        "required": [
+          "event",
+          "data"
+        ],
+        "title": "DoneEvent",
+        "type": "object"
+      },
+      "DoneOut": {
+        "properties": {
+          "stats": {
+            "$ref": "#/components/schemas/StatsOut"
+          },
+          "method": {
+            "additionalProperties": true,
+            "title": "Method",
+            "type": "object"
+          },
+          "method_version": {
+            "title": "Method Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stats",
+          "method",
+          "method_version"
+        ],
+        "title": "DoneOut",
+        "type": "object"
+      },
+      "ErrorEvent": {
+        "properties": {
+          "event": {
+            "const": "error",
+            "title": "Event",
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/ErrorOut"
+          }
+        },
+        "required": [
+          "event",
+          "data"
+        ],
+        "title": "ErrorEvent",
+        "type": "object"
+      },
+      "ErrorOut": {
+        "description": "Why the stream stopped: the provider refused every request (``classifier_refused``), or\nsomething unplanned happened (``internal``). What was classified before is kept.",
+        "properties": {
+          "code": {
+            "enum": [
+              "classifier_refused",
+              "internal"
+            ],
+            "title": "Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "ErrorOut",
+        "type": "object"
+      },
+      "PassageClassifiedEvent": {
+        "properties": {
+          "event": {
+            "const": "passage_classified",
+            "title": "Event",
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/ClaimPassageOut"
+          }
+        },
+        "required": [
+          "event",
+          "data"
+        ],
+        "title": "PassageClassifiedEvent",
+        "type": "object"
+      },
+      "ProgressEvent": {
+        "properties": {
+          "event": {
+            "const": "progress",
+            "title": "Event",
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/ProgressOut"
+          }
+        },
+        "required": [
+          "event",
+          "data"
+        ],
+        "title": "ProgressEvent",
+        "type": "object"
+      },
+      "ProgressOut": {
+        "properties": {
+          "classified": {
+            "title": "Classified",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "classified",
+          "total"
+        ],
+        "title": "ProgressOut",
+        "type": "object"
+      },
+      "SummaryEvent": {
+        "properties": {
+          "event": {
+            "const": "summary",
+            "title": "Event",
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/SummaryOut"
+          }
+        },
+        "required": [
+          "event",
+          "data"
+        ],
+        "title": "SummaryEvent",
+        "type": "object"
+      },
+      "ClaimStreamEvent": {
+        "description": "An event of the claim stream, its ``data`` read as JSON: the passages batch by batch,\neach batch followed by ``progress``; then ``conclusion``, ``summary`` and ``done``; or\n``error``, which ends the stream.",
+        "discriminator": {
+          "mapping": {
+            "conclusion": "#/components/schemas/ConclusionEvent",
+            "done": "#/components/schemas/DoneEvent",
+            "error": "#/components/schemas/ErrorEvent",
+            "passage_classified": "#/components/schemas/PassageClassifiedEvent",
+            "progress": "#/components/schemas/ProgressEvent",
+            "summary": "#/components/schemas/SummaryEvent"
+          },
+          "propertyName": "event"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/PassageClassifiedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/ProgressEvent"
+          },
+          {
+            "$ref": "#/components/schemas/ConclusionEvent"
+          },
+          {
+            "$ref": "#/components/schemas/SummaryEvent"
+          },
+          {
+            "$ref": "#/components/schemas/DoneEvent"
+          },
+          {
+            "$ref": "#/components/schemas/ErrorEvent"
+          }
+        ],
+        "title": "ClaimStreamEvent"
+      }
+    }
+  }
+}

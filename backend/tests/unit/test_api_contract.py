@@ -6,6 +6,7 @@ No database: the claim search is a fake where a test needs one.
 
 import json
 from collections.abc import AsyncIterator
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
@@ -15,6 +16,7 @@ import pytest
 from fastapi import FastAPI
 
 from paroles.api.app import create_app
+from paroles.api.contract import openapi_document
 from paroles.api.deps import get_search_claim
 from paroles.api.errors import Problem
 from paroles.application.search_claim import Progress
@@ -277,3 +279,16 @@ def test_every_reason_code_is_a_closed_list(document: dict[str, Any]) -> None:
         "classifier_refused",
         "internal",
     }
+
+
+CONTRACT = Path(__file__).parents[3] / "docs" / "schemas" / "openapi.json"
+
+
+def test_the_openapi_document_matches_its_snapshot() -> None:
+    # The client is generated from this file (make gen-api): a change of the API that is not
+    # exported there would leave the frontend reading an older contract.
+    assert CONTRACT.exists(), "run make gen-api"
+    assert json.loads(CONTRACT.read_text("utf-8")) == openapi_document(), (
+        "the API changed: run make gen-api, then commit docs/schemas/openapi.json "
+        "and frontend/src/lib/api"
+    )
