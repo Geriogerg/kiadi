@@ -16,6 +16,7 @@ from fastapi import FastAPI
 
 from paroles.api.app import create_app
 from paroles.api.deps import get_search_claim
+from paroles.api.errors import Problem
 from paroles.application.search_claim import Progress
 from paroles.domain.errors import RateLimitedError
 from paroles.settings import Settings
@@ -75,6 +76,7 @@ async def test_error_responses_carry_noindex(client: httpx.AsyncClient) -> None:
         assert response.status_code == status
         assert response.headers["content-type"] == "application/problem+json"
         assert response.headers.get("x-robots-tag") == "noindex", status
+        Problem.model_validate(response.json())  # the body the contract declares, no more
 
 
 class RateLimitedSearch:
@@ -101,7 +103,7 @@ async def test_a_429_is_readable_from_another_origin(
     }
     assert {"retry-after", "x-method-version", "location", "x-request-id"} <= exposed
     assert response.headers["retry-after"] == "120"
-    assert response.json()["retry_after_s"] == 120
+    assert Problem.model_validate(response.json()).retry_after_s == 120
 
 
 def events(stream: str) -> list[tuple[str, Any]]:
@@ -160,3 +162,49 @@ def test_every_operation_has_a_short_id(document: dict[str, Any]) -> None:
         "stream_claim",
         "get_claim",
     }
+
+
+# Every error a route can answer, as problem details: 409 only where a method can change.
+ERRORS = {
+    "search_claim": {"404", "422", "429", "503"},
+    "stream_claim": {"404", "409", "422", "503"},
+    "get_claim": {"404", "422", "503"},
+    "search_persons": {"422"},
+    "get_person": {"404", "422"},
+    "get_statement": {"404", "422"},
+}
+
+
+@pytest.mark.parametrize("operation_id", sorted(ERRORS))
+def test_every_claim_route_declares_its_errors(document: dict[str, Any], operation_id: str) -> None:
+    responses = operations(document)[operation_id]["responses"]
+
+    errors = {status for status in responses if status[0] in "45"}
+
+    assert errors == ERRORS[operation_id]
+    for status in errors:
+        assert responses[status]["content"] == {
+            "application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}
+        }
+
+
+def test_the_problem_and_the_headers_are_declared(document: dict[str, Any]) -> None:
+    schemas = document["components"]["schemas"]
+    found = operations(document)
+
+    assert set(schemas["Problem"]["properties"]) == {
+        "type",
+        "title",
+        "status",
+        "instance",
+        "detail",
+        "request_id",
+        "errors",
+        "retry_after_s",
+    }
+    assert "HTTPValidationError" not in schemas  # FastAPI's, a body the API never sends
+    search = found["search_claim"]["responses"]
+    assert set(search["429"]["headers"]) == {"Retry-After"}
+    assert set(search["202"]["headers"]) == {"Location", "X-Method-Version"}
+    for operation_id in ("stream_claim", "get_claim"):
+        assert set(found[operation_id]["responses"]["200"]["headers"]) == {"X-Method-Version"}

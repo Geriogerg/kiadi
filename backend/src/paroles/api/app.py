@@ -16,6 +16,7 @@ from paroles.api.claims import router as claims_router
 from paroles.api.deps import ClaimModels, build_search_claim
 from paroles.api.errors import register_error_handlers
 from paroles.api.middleware import REQUEST_ID_HEADER, log_requests
+from paroles.api.openapi import ContractApp
 from paroles.logging import configure_logging
 from paroles.settings import Settings, get_settings
 
@@ -45,7 +46,7 @@ def create_app(settings: Settings | None = None, *, claims: ClaimModels | None =
     settings = settings or get_settings()
     configure_logging(settings.log_level)
 
-    app = FastAPI(
+    app = ContractApp(
         title="paroles API",
         version=version("paroles"),
         lifespan=_lifespan,

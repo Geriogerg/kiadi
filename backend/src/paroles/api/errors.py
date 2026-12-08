@@ -1,5 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Error responses as ``application/problem+json`` (RFC 9457)."""
+"""Error responses as ``application/problem+json`` (RFC 9457).
+
+Every error body is a ``Problem``, built from the model the OpenAPI document declares
+(roadmap R05): the generated client reads exactly what the API sends.
+"""
 
 from http import HTTPStatus
 from typing import Any
@@ -7,9 +11,36 @@ from typing import Any
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 PROBLEM_JSON = "application/problem+json"
+PROBLEM_REF = "#/components/schemas/Problem"
+
+
+class ValidationIssue(BaseModel):
+    """What failed in a request: where, and why. Never the value sent."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    loc: list[str | int]
+    msg: str
+    type: str
+
+
+class Problem(BaseModel):
+    """An error, as problem details (RFC 9457)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    type: str  # always about:blank: the status and the title say it all
+    title: str
+    status: int
+    instance: str
+    detail: str | None = None
+    request_id: str | None = None
+    errors: list[ValidationIssue] | None = None  # 422: what failed in the request
+    retry_after_s: int | None = None  # 429: when to try again, as the Retry-After header
 
 
 class RetryLaterError(StarletteHTTPException):
@@ -25,29 +56,52 @@ class RetryLaterError(StarletteHTTPException):
         self.retry_after_s = retry_after_s
 
 
+_HEADERS: dict[int, dict[str, Any]] = {
+    HTTPStatus.TOO_MANY_REQUESTS: {
+        "Retry-After": {
+            "description": "Seconds to wait before searching again.",
+            "schema": {"type": "integer"},
+        }
+    }
+}
+
+
+def problem_responses(*statuses: HTTPStatus) -> dict[int | str, dict[str, Any]]:
+    """The ``responses=`` of a route that answers these errors, as ``Problem`` documents."""
+    declared: dict[int | str, dict[str, Any]] = {}
+    for status in statuses:
+        declared[status] = {
+            "description": status.phrase,
+            "content": {PROBLEM_JSON: {"schema": {"$ref": PROBLEM_REF}}},
+        }
+        if status in _HEADERS:
+            declared[status]["headers"] = _HEADERS[status]
+    return declared
+
+
 def problem_response(
     request: Request,
     status: int,
     detail: str | None = None,
     headers: dict[str, str] | None = None,
-    **extensions: Any,
+    *,
+    errors: list[ValidationIssue] | None = None,
+    retry_after_s: int | None = None,
 ) -> JSONResponse:
-    """Build a problem details response; ``extensions`` become extra members."""
-    body: dict[str, Any] = {
-        "type": "about:blank",
-        "title": HTTPStatus(status).phrase,
-        "status": status,
-        "instance": request.url.path,
-    }
-    if detail is not None:
-        body["detail"] = detail
-    request_id = getattr(request.state, "request_id", None)
-    if request_id is not None:
-        body["request_id"] = request_id
-    body.update(extensions)
+    """Build a problem details response."""
+    problem = Problem(
+        type="about:blank",
+        title=HTTPStatus(status).phrase,
+        status=status,
+        instance=request.url.path,
+        detail=detail,
+        request_id=getattr(request.state, "request_id", None),
+        errors=errors,
+        retry_after_s=retry_after_s,
+    )
     # An error is never worth indexing, wherever it comes from (roadmap R05).
     return JSONResponse(
-        body,
+        problem.model_dump(mode="json", exclude_none=True),
         status_code=status,
         media_type=PROBLEM_JSON,
         headers={**(headers or {}), "X-Robots-Tag": "noindex"},
@@ -59,8 +113,10 @@ async def _http_exception_handler(request: Request, exc: Exception) -> JSONRespo
         raise TypeError(exc)
     detail = exc.detail if isinstance(exc.detail, str) else None
     headers = dict(exc.headers) if exc.headers else None
-    extensions = {"retry_after_s": exc.retry_after_s} if isinstance(exc, RetryLaterError) else {}
-    return problem_response(request, exc.status_code, detail=detail, headers=headers, **extensions)
+    retry_after_s = exc.retry_after_s if isinstance(exc, RetryLaterError) else None
+    return problem_response(
+        request, exc.status_code, detail=detail, headers=headers, retry_after_s=retry_after_s
+    )
 
 
 async def _validation_exception_handler(request: Request, exc: Exception) -> JSONResponse:
@@ -68,7 +124,7 @@ async def _validation_exception_handler(request: Request, exc: Exception) -> JSO
         raise TypeError(exc)
     # Only location, message and type: never echo the submitted input back.
     errors = [
-        {"loc": list(error["loc"]), "msg": error["msg"], "type": error["type"]}
+        ValidationIssue(loc=list(error["loc"]), msg=error["msg"], type=error["type"])
         for error in exc.errors()
     ]
     return problem_response(

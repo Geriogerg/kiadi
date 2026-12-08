@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from paroles.api.deps import StatementPageQuery, get_statement_page
+from paroles.api.errors import problem_responses
 from paroles.application.statement_page import ContextPassage, StatementPage
 from paroles.domain.entities import Person, SourceArchive
 from paroles.domain.enums import (
@@ -151,7 +152,7 @@ def _page(page: StatementPage) -> StatementOut:
 
 @router.get(
     "/statements/{statement_id}",
-    responses={HTTPStatus.NOT_FOUND: {"description": "No public statement with this ID."}},
+    responses=problem_responses(HTTPStatus.NOT_FOUND, HTTPStatus.UNPROCESSABLE_ENTITY),
 )
 async def get_statement(
     statement_id: UUID, query: Annotated[StatementPageQuery, Depends(get_statement_page)]

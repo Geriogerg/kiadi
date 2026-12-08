@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 
 from paroles.api.deps import get_find_persons, no_index
+from paroles.api.errors import problem_responses
 from paroles.application.find_persons import FindPersons
 from paroles.domain.entities import Person, PersonAffiliation
 from paroles.domain.hypothesis import has_hidden_characters
@@ -79,7 +80,7 @@ def _card(person: Person) -> PersonCardOut:
     )
 
 
-@router.get("")
+@router.get("", responses=problem_responses(HTTPStatus.UNPROCESSABLE_ENTITY))
 async def search_persons(
     q: Annotated[str, Query(max_length=1000)],
     persons: Annotated[FindPersons, Depends(get_find_persons)],
@@ -99,7 +100,10 @@ async def search_persons(
     return PersonListOut(persons=[_card(person) for person in await persons.search(query)])
 
 
-@router.get("/{person_id}")
+@router.get(
+    "/{person_id}",
+    responses=problem_responses(HTTPStatus.NOT_FOUND, HTTPStatus.UNPROCESSABLE_ENTITY),
+)
 async def get_person(
     person_id: UUID, persons: Annotated[FindPersons, Depends(get_find_persons)]
 ) -> PersonDetailOut:

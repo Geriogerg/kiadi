@@ -20,7 +20,7 @@ from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from paroles.api.deps import get_client_fingerprint, get_search_claim, get_settings_of, no_index
-from paroles.api.errors import RetryLaterError
+from paroles.api.errors import RetryLaterError, problem_responses
 from paroles.application.search_claim import (
     ClaimDone,
     ClaimEvent,
@@ -53,6 +53,20 @@ logger = structlog.get_logger(__name__)
 _RAW_MAX_CHARS = 2000
 HYPOTHESIS_MIN_CHARS = 3
 
+
+# The headers a search answers with, as the generated client reads them.
+_METHOD_VERSION = {
+    "X-Method-Version": {
+        "description": "The version of the search method: models, prompts and settings.",
+        "schema": {"type": "string"},
+    }
+}
+_LOCATION = {
+    "Location": {
+        "description": "Where the result of the search lives.",
+        "schema": {"type": "string"},
+    }
+}
 
 # Search results are never indexed: shared links are opaque, pages are ``noindex``.
 router = APIRouter(prefix="/v1/claims", tags=["claims"], dependencies=[Depends(no_index)])
@@ -296,7 +310,19 @@ def _named(event: ClaimEvent) -> tuple[str, BaseModel | None]:
             return "error", ErrorOut(code=code)
 
 
-@router.post("/search", status_code=HTTPStatus.ACCEPTED)
+@router.post(
+    "/search",
+    status_code=HTTPStatus.ACCEPTED,
+    responses={
+        HTTPStatus.ACCEPTED: {"headers": {**_LOCATION, **_METHOD_VERSION}},
+        **problem_responses(
+            HTTPStatus.NOT_FOUND,
+            HTTPStatus.UNPROCESSABLE_ENTITY,
+            HTTPStatus.TOO_MANY_REQUESTS,
+            HTTPStatus.SERVICE_UNAVAILABLE,
+        ),
+    },
+)
 async def search_claim(
     body: ClaimSearchIn,
     response: Response,
@@ -367,7 +393,19 @@ async def _streamable(
     return query
 
 
-@router.get("/{query_id}/stream", response_class=EventSourceResponse)
+@router.get(
+    "/{query_id}/stream",
+    response_class=EventSourceResponse,
+    responses={
+        HTTPStatus.OK: {"headers": _METHOD_VERSION},
+        **problem_responses(
+            HTTPStatus.NOT_FOUND,
+            HTTPStatus.CONFLICT,
+            HTTPStatus.UNPROCESSABLE_ENTITY,
+            HTTPStatus.SERVICE_UNAVAILABLE,
+        ),
+    },
+)
 async def stream_claim(
     query: Annotated[ClaimQuery, Depends(_streamable)],
     claims: Annotated[SearchClaim, Depends(get_search_claim)],
@@ -406,7 +444,15 @@ async def stream_claim(
         )
 
 
-@router.get("/{query_id}")
+@router.get(
+    "/{query_id}",
+    responses={
+        HTTPStatus.OK: {"headers": _METHOD_VERSION},
+        **problem_responses(
+            HTTPStatus.NOT_FOUND, HTTPStatus.UNPROCESSABLE_ENTITY, HTTPStatus.SERVICE_UNAVAILABLE
+        ),
+    },
+)
 async def get_claim(
     query_id: UUID,
     response: Response,
