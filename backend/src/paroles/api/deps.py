@@ -11,6 +11,7 @@ from fastapi import HTTPException, Request, Response
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from paroles.adapters.db.health import database_is_up
+from paroles.adapters.db.locks import PgStreamLocks
 from paroles.adapters.db.session import create_session_factory
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.application.classify_stance import ClassifyStance
@@ -113,6 +114,7 @@ def build_search_claim(engine: AsyncEngine, settings: Settings, models: ClaimMod
         conclusion_minimum=settings.conclusion_min_passages,
         rate_limit=settings.claim_rate_limit,
         rate_window_s=settings.claim_rate_window_s,
+        locks=PgStreamLocks(engine),
     )
 
 

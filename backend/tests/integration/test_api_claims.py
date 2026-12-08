@@ -5,6 +5,7 @@ The fictional sitting of ``tests/fixtures/search``, its hashing embedder, and th
 stance and summary fakes; as the application role.
 """
 
+import asyncio
 import json
 import time
 from collections.abc import AsyncIterator, Callable
@@ -369,3 +370,52 @@ async def test_a_passage_shows_the_license_of_its_source(api: Client, sitting: A
     streamed_cards = [data for kind, data in stream if kind == "passage_classified"]
     assert {card["source"]["license"] for card in streamed_cards} == {"etalab-2.0"}
     assert {card["source"]["license"] for card in shared["passages"]} == {"etalab-2.0"}
+
+
+async def two_streams(
+    client: httpx.AsyncClient, sitting: Any, classifier: Any
+) -> tuple[list[tuple[str, Any]], list[tuple[str, Any]]]:
+    """Two streams of one search, opened at once (a reload, a second tab)."""
+    classifier.yields = 5  # a call takes time: the streams overlap
+    query_id = await searched(client, sitting)
+    first, second = await asyncio.gather(streamed(client, query_id), streamed(client, query_id))
+    return first, second
+
+
+def classified(stream: list[tuple[str, Any]]) -> list[Any]:
+    return [data for kind, data in stream if kind == "passage_classified"]
+
+
+# R07 (review M-09): each stream paid for every passage of the search.
+async def test_two_streams_of_one_search_classify_once(
+    api: Client,
+    sitting: Any,
+    classifier: Any,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    async with api() as client:
+        first, _ = await two_streams(client, sitting, classifier)
+
+    passages = len(classified(first))
+    assert passages > 1
+    assert len(classifier.calls) == passages
+    paid = "SELECT count(*) FROM llm_usage WHERE purpose = 'stance'"
+    assert await count(session_factory, paid) == passages
+
+
+async def test_the_second_stream_replays_what_the_first_stored(
+    api: Client, sitting: Any, classifier: Any
+) -> None:
+    async with api() as client:
+        first, second = await two_streams(client, sitting, classifier)
+
+    one, other = classified(first), classified(second)
+    # Each passage was paid for once: one stream classified it, the other read what it stored.
+    assert [a["cached"] != b["cached"] for a, b in zip(one, other, strict=True)] == [True] * len(
+        one
+    )
+    assert [item["label"] for item in one] == [item["label"] for item in other]
+    assert sorted([dict(first)["summary"]["cached"], dict(second)["summary"]["cached"]]) == [
+        False,
+        True,
+    ]

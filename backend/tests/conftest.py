@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
+import asyncio
 import hashlib
 import math
 import re
@@ -106,7 +107,9 @@ class ScriptedStanceClassifier:
     """A deterministic stand-in for a stance classifier: answers from a script, by passage text.
 
     A passage not in the script is off topic. Records every call, and charges ``usage`` for
-    each one, so tests can see what was asked and what it cost.
+    each one, so tests can see what was asked and what it cost. With ``yields``, a call gives
+    way to the other tasks that many times before it answers, as a real call takes time: two
+    streams then overlap.
     """
 
     def __init__(
@@ -118,6 +121,7 @@ class ScriptedStanceClassifier:
         engine_version: str = "scripted@1",
         prompt_version: str = "script@1",
         usage: LlmUsage = SCRIPTED_USAGE,
+        yields: int = 0,
     ) -> None:
         self.script = dict(script)
         self.flags = dict(flags or {})
@@ -125,6 +129,7 @@ class ScriptedStanceClassifier:
         self.engine_version = engine_version
         self.prompt_version = prompt_version
         self.usage = usage
+        self.yields = yields
         self.calls: list[tuple[str, StanceInput]] = []
 
     async def aclose(self) -> None:
@@ -132,6 +137,8 @@ class ScriptedStanceClassifier:
 
     async def classify(self, hypothesis: str, passage: StanceInput) -> StanceOutcome:
         self.calls.append((hypothesis, passage))
+        for _ in range(self.yields):
+            await asyncio.sleep(0)
         entry = self.script.get(passage.text, (StanceLabel.OFF_TOPIC, None, 0.5))
         if isinstance(entry, Exception):
             raise entry

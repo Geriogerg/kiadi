@@ -798,22 +798,6 @@ async def test_a_summary_citing_a_passage_no_longer_shown_is_not_shown(
     assert next(e for e in first if isinstance(e, ClaimDone)).stats.missing == 0
 
 
-class Slow:
-    """The scripted classifier, giving way to the other tasks before it answers: a call takes
-    time, as a real one does, so two streams overlap."""
-
-    def __init__(self, inner: Any) -> None:
-        self.inner = inner
-        self.engine = inner.engine
-        self.engine_version = inner.engine_version
-        self.prompt_version = inner.prompt_version
-
-    async def classify(self, hypothesis: str, passage: StanceInput) -> Any:
-        for _ in range(5):
-            await asyncio.sleep(0)
-        return await self.inner.classify(hypothesis, passage)
-
-
 class Locks:
     """The stream locks of one process: one holder per search at a time."""
 
@@ -828,7 +812,8 @@ class Locks:
 
 async def two_streams(store: Store, classifier: Any, writer: Any) -> tuple[list[Any], list[Any]]:
     """Two streams of one search, opened at once (a reload, a second tab)."""
-    search = claim(store, classifier=Slow(classifier), writer=writer, locks=Locks())
+    classifier.yields = 5
+    search = claim(store, classifier=classifier, writer=writer, locks=Locks())
     query_id = searched(store, search)
     first, second = await asyncio.gather(events(search, query_id), events(search, query_id))
     return first, second
