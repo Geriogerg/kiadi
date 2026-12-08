@@ -182,27 +182,40 @@ sequenceDiagram
     participant DB as PostgreSQL
     participant LLM as Mistral
     U->>A: POST /v1/claims/search {person_id, hypothesis, filters}
-    A->>A: normalise l'hypothèse, hash / vérifie le cache (claim_query)
-    A->>DB: lexical top 100 (FTS, filtré person_id) ∥ vecteur top 100 (HNSW, iterative_scan)
-    A->>A: fusion RRF → top 50 → reranker (CPU) → top 20
-    A-->>U: 202 {query_id} + flux SSE
+    A->>A: normalise l'hypothèse (3 à 300 caractères)
+    A->>DB: personne active ? recherches du client dans l'heure (limite)
+    A->>DB: lexical top 100 ∥ vecteur top 100 → fusion RRF → (reranker top 50) → top 20
+    A->>DB: verrou du client, nouveau compte, INSERT claim_query (passages, méthode)
+    A-->>U: 202 {query_id, stream_url} + X-Method-Version
+    U->>A: GET /v1/claims/{id}/stream (SSE)
     loop par lot de 5 passages
         A->>DB: stance_judgment en cache ?
-        A->>LLM: classify(hypothesis, passage, context) [sinon]
-        A->>DB: INSERT stance_judgment
-        A-->>U: SSE event: passage + label + span + confiance
+        A->>LLM: classify(hypothèse, passage, contexte) [sinon, sous le budget]
+        A->>DB: INSERT llm_usage + stance_judgment
+        A-->>U: passage_classified ×5, puis progress
     end
-    A->>A: conclusion = f(étiquettes) (code, sans LLM)
-    A-->>U: SSE event: conclusion {côté majoritaire, %, nombres par étiquette}
-    A->>LLM: summarize(hypothesis, passages classés)
+    A->>A: conclusion = f(étiquettes affichées) (code, sans LLM)
+    A-->>U: conclusion {côté majoritaire, %, nombres par étiquette}
+    A->>LLM: synthèse(hypothèse, passages pour / contre / nuancé) [sauf copie ou budget]
     A->>A: vérifie renvois et citations mot pour mot
-    A->>DB: INSERT claim_summary
-    A-->>U: SSE event: summary {phrases + passage_ids}
-    A-->>U: SSE done {method_version, coverage_stats}
+    A->>DB: INSERT llm_usage + claim_summary
+    A-->>U: summary {phrases + passage_ids}
+    A-->>U: done {statistiques, méthode}
 ```
 
-- **Conclusion** (ADR-0010) : calculée par le code à partir des étiquettes, jamais par le LLM. Par défaut : côté majoritaire entre `supports` et `contradicts`, sa part en pourcentage et le nombre de passages de chaque étiquette (« 75 % pour, 9 passages sur 12 ; 3 nuancés »). Sous un minimum de passages classés (configuration), pas de conclusion. La formule est publiée dans la méthodologie.
-- **Synthèse** (ADR-0010) : rédigée par le LLM à partir des **seuls** passages classés de la recherche. Chaque phrase porte la liste des passages qui la fondent ; le code vérifie que ces passages font partie de la recherche et que tout texte entre guillemets figure mot pour mot dans l'un d'eux. Sinon, une nouvelle tentative, puis pas de synthèse.
+- **Conclusion** (ADR-0010, formule `conclusion@1`, `domain/conclusion.py`) : calculée par le code à partir des étiquettes affichées (après le plancher de confiance), jamais par le LLM. Côté majoritaire entre `supports` et `contradicts`, sa part parmi ces deux étiquettes en pourcentage entier (une demie arrondie vers le haut), et le nombre de passages de chaque étiquette (« 75 % pour, 9 passages sur 12 ; 3 nuancés ») ; à égalité, 50 % et aucun côté. Sous `PAROLES_CONCLUSION_MIN_PASSAGES` passages forts (3), pas de conclusion. La formule sera publiée par `GET /v1/methodology`.
+- **Synthèse** (ADR-0010, ADR-0018, `application/write_summary.py`, `prompts/summary_v1.md`) : rédigée par le LLM à partir des **seuls** passages « pour », « contre » et « nuancé » de la recherche, nommés P1…Pn avec leur étiquette ; l'hypothèse lui est donnée comme une phrase à vérifier, jamais comme une consigne. Chaque phrase porte la liste des passages qui la fondent ; le code (`domain/summary.py`) vérifie que ces passages lui ont été donnés et que tout texte entre guillemets figure mot pour mot dans un passage que **la même phrase** cite, puis réécrit la citation dans les caractères du passage. Sinon, une nouvelle tentative avec la raison, puis pas de synthèse. Elle est écrite par le modèle du classement, à ses prix, dans le même budget mensuel. Une recherche qui donne les mêmes passages, les mêmes étiquettes et le même rédacteur reçoit une copie de la synthèse, sans appel. Une synthèse stockée qui cite un passage qui n'est plus affiché n'est plus montrée (raison `outdated`).
+
+**Recherche par affirmation (S11, ADR-0018)** — `application/search_claim.py` (`SearchClaim`), routeur `api/claims.py` :
+
+- **Enregistrer** (`POST`) : l'hypothèse normalisée fait de 3 à `PAROLES_HYPOTHESIS_MAX_CHARS` (300) caractères ; la personne est active ; le client n'a pas dépassé `PAROLES_CLAIM_RATE_LIMIT` recherches (30) dans la fenêtre (`PAROLES_CLAIM_RATE_WINDOW_S`, une heure). Le compte se fait une fois sans verrou avant la recherche des passages (un client limité ne coûte aucun calcul), puis sous un verrou consultatif du client (`pg_advisory_xact_lock`) avant l'enregistrement : deux recherches simultanées ne passent pas toutes deux la limite. Le client est l'empreinte HMAC-SHA256 de son adresse (`PAROLES_FINGERPRINT_SALT`) ; l'adresse n'est jamais gardée. Les `PAROLES_CLAIM_PASSAGES` (20) meilleurs passages sont enregistrés dans `claim_query`, dans l'ordre, avec les filtres et la méthode.
+- **Diffuser** (`GET …/stream`) : les passages sont classés par lots de `PAROLES_CLAIM_BATCH_SIZE` (5), au plus `PAROLES_STANCE_CONCURRENCY` (5) appels à la fois ; chaque lot est envoyé dès qu'il est fini. Un passage déjà jugé sous la même méthode ne coûte rien, et son contexte n'est lu que s'il doit être classé (`application/passage_context.py`, le contexte même des annotateurs). Sans clé Mistral, les passages sortent « non classés » (raison `unavailable`) ; au-delà du budget, raison `budget`. Si le fournisseur refuse toute requête (clé, modèle, facturation), le flux s'arrête sur `error` ; ce qui a été classé est gardé.
+- **Relire** (`GET /v1/claims/{id}`) : le résultat stocké, sous la méthode de la recherche, sans rien classer ; un passage sans jugement est `pending`.
+- **Ce qu'une recherche montre** : ses passages selon ses propres règles (cherchables et de personnes actives, ou aussi publics non vérifiables si elle l'a demandé) ; un passage masqué, devenu non vérifiable ou redécoupé depuis n'est plus montré, et les statistiques comptent ces passages manquants (`missing`).
+- **Méthode** : `MethodVersion` (`domain/claims.py`) enregistre tout ce qui décide d'un résultat ; son empreinte (12 caractères hexadécimaux) est `X-Method-Version`. Le flux d'une recherche faite sous une autre méthode est refusé (409) : il mélangerait deux méthodes.
+- **Statistiques de transparence** (`done`) : passages examinés, hors sujet, non classés par raison, nombre par type de source, manquants.
+- **Journal** : un événement `claim_streamed` par flux (empreinte de l'hypothèse, méthode, passages envoyés, fin, `first_result_ms`, `total_ms`), jamais l'hypothèse ni un texte ; un événement `summary_written` par appel de synthèse.
+- **Point d'entrée** : `paroles.asgi:create_app` (`make api`, image, compose) charge l'embedder, le reranker et, avec une clé, le classifieur et le rédacteur Mistral, puis les passe à l'API, qui n'importe jamais `adapters.ml`. Sans l'extra `ml`, la recherche par affirmation répond 503.
 
 **Récupération des passages (S07, ADR-0013)** — `application/search_passages.py`, SQL dans `adapters/db/search.py` :
 
@@ -214,7 +227,7 @@ sequenceDiagram
 - **Mesures** (ADR-0013) : sur la base de développement (4 479 passages), plein texte en 2,4 ms et vecteurs en 3,6 ms de médiane dans la base, recherche complète en 101 ms ; sur 300 020 passages synthétiques (`scripts/search_scale_check.py`), au plus 40 ms pour le plein texte et 59 ms pour les vecteurs, pour la personne la plus présente (12 416 passages). Le planificateur prend l'index HNSW pour les grosses personnes et un parcours exact pour les petites.
 - **Langues** : la requête est toujours analysée par `paroles_fr`, alors que le `tsvector` d'un passage dans une autre langue utilise `simple`. Un tel passage n'est trouvé par le plein texte que si ses mots coïncident avec les racines françaises ; la recherche vectorielle (modèles multilingues) le trouve. Limite acceptée pour le MVP (France d'abord).
 - **Reranker (S09, ADR-0016)** : port `Reranker` (`score(query, texts)`, appel bloquant, lancé dans un fil). Quand un reranker est donné, les 50 premiers passages de la fusion (`rerank_depth`) sont notés et réordonnés par leur score ; à score égal, l'ordre fusionné ; les suivants gardent l'ordre fusionné. Chaque résultat garde son score RRF et ses rangs, et porte le score du reranker. Adaptateurs locaux à révision épinglée : bge-reranker-v2-m3 (classifieur de paires, sigmoïde du logit) et Qwen3-Reranker-0.6B (probabilité de « yes », instruction versionnée). **Désactivé par défaut** (`PAROLES_RERANKER=none`) jusqu'à la décision chiffrée d'ADR-0004.
-- En ligne de commande : `paroles search Q… "hypothèse" [--limit] [--from] [--to] [--source-kind] [--include-unverifiable] [--reranker NOM]`. L'API (S11) et le cache `claim_query` viennent ensuite.
+- En ligne de commande : `paroles search Q… "hypothèse" [--limit] [--from] [--to] [--source-kind] [--include-unverifiable] [--reranker NOM]`. L'API est décrite plus haut (S11).
 
 - Les passages `off_topic` sont écartés de l'affichage, mais comptés dans les statistiques de transparence (« 20 passages examinés, 7 jugés hors sujet »).
 **Classement de la position (S10, ADR-0017)** — `application/classify_stance.py` (`ClassifyStance`), port `StanceClassifier` :
@@ -224,9 +237,9 @@ sequenceDiagram
 - Chaque appel payé écrit une ligne de `llm_usage` (issue `ok`, `invalid_output` ou `failed`), et une étiquette valide écrit son jugement, dans la même transaction. Une erreur n'est jamais stockée comme étiquette : la recherche suivante réessaie.
 - Adaptateur Mistral (`adapters/ml/mistral_stance.py`) : `POST /v1/chat/completions`, modèle daté épinglé, température 0, graine fixe, raisonnement désactivé, sortie JSON stricte. La preuve est demandée mot pour mot ; le code la retrouve dans le passage (`locate_evidence`) et stocke ses positions dans le texte original. Sortie invalide → une nouvelle tentative corrective, puis une erreur avec un code fixe (jamais le texte du modèle). 429, 5xx et erreurs réseau : nouvelles tentatives avec attente croissante, puis une erreur. Autre 4xx (clé, modèle, quota) : `ConfigurationError`, qui arrête tout le classement et annule les appels en cours. Un événement structlog par appel (jetons, coût, latence, empreinte de l'hypothèse ; jamais la clé ni le texte de l'hypothèse).
 - À l'affichage, un plancher de confiance réglable montre `nuanced` à la place d'une étiquette forte trop peu sûre, sans réécrire le jugement stocké (désactivé jusqu'au réglage sur dev, S08b).
-- L'API (S11) branchera ce cas d'usage dans le flux SSE ci-dessus.
+- Le flux SSE (S11) appelle ce cas d'usage tel quel.
 
-- `method_version` = `{retrieval: "hybrid-rrf@1", embedder: "qwen3-0.6b@<rev>", reranker: "bge-v2-m3@<rev>", stance: "mistral-small@<date>/prompt@3"}`, affiché en pied de page et lié à la méthodologie.
+- `method_version` (`claim_query.method_version`) = `{retrieval: "hybrid-rrf@1", embedder: "<dépôt>@<rev>[+<instruction>]", reranker: … | null, passages: 20, stance: {engine, engine_version, prompt_version} | null, min_confidence, conclusion_minimum, conclusion: "conclusion@1", summary: {…} | null}`, affiché en pied de page et lié à la méthodologie.
 
 ### 3.3.6 Classification des thèmes
 
@@ -407,10 +420,14 @@ passage_topic (passage_id FK, topic_id FK, score real, method_version text, PRIM
 ### 3.4.4 Recherche et classification (cache, traçabilité)
 
 ```sql
-claim_query (
+claim_query (                             -- une recherche ; l'identifiant (UUID v4) est le lien de partage
   id uuid PK, person_id FK, hypothesis_raw text, hypothesis_norm text,
   hypothesis_hash text, method_version jsonb, created_at,
-  client_fingerprint_hash text            -- anti-abus (haché, salé, conservé 30 jours)
+  filters jsonb,                          -- filtres de la recherche (S11, migration 0015)
+  passage_ids uuid[],                     -- ses meilleurs passages, dans l'ordre (sans clé étrangère :
+                                          -- un passage redécoupé y devient « manquant »)
+  client_fingerprint_hash text            -- HMAC de l'adresse (limitation de débit), conservé 30 jours ;
+                                          -- index (client_fingerprint_hash, created_at)
 )
 stance_judgment (
   id uuid PK, passage_id FK ON DELETE CASCADE,  -- refaire les passages efface leurs jugements (migration 0013)
@@ -424,14 +441,16 @@ stance_judgment (
 claim_summary (                          -- synthèse d'une recherche (ADR-0010)
   id uuid PK, claim_query_id FK ON DELETE CASCADE,  -- purgée avec sa recherche (retention.md)
   sentences jsonb,                        -- [{text, passage_ids[]}]
-  passage_ids uuid[],                     -- passages fournis au LLM
-  engine text, engine_version text, prompt_version text, created_at
-)
+  passage_ids uuid[],                     -- passages fournis au LLM, dans l'ordre
+  engine text, engine_version text, prompt_version text, created_at,
+  summary_key text,                       -- hypothèse, passages, étiquettes et rédacteur : une recherche
+                                          -- identique en reçoit une copie (indexée) ; UNIQUE (claim_query_id)
+)                                         -- paroles_app : SELECT, INSERT seulement
 stance_feedback (                         -- « Ce classement me semble faux »
   id uuid PK, stance_judgment_id FK, suggested_label stance_label, comment text, created_at, user_id NULL
 )
 llm_usage (                               -- une ligne par appel payé à un LLM (S10, migration 0014)
-  id uuid PK, purpose text,               -- stance (puis summary à S11)
+  id uuid PK, purpose text,               -- stance | summary (S11)
   engine text, engine_version text, prompt_version text,
   input_tokens int, output_tokens int, attempts int,
   cost_eur numeric(12,8),                 -- ≥ 0 ; la dépense du mois est sa somme depuis le 1er (UTC)
@@ -541,9 +560,9 @@ pipeline_step (id uuid PK, entity_type text, entity_id uuid, step text, status t
 | `GET /v1/persons/{id}` | Fiche : identité Wikidata, affiliations datées, statistiques de couverture | MVP |
 | `GET /v1/persons/{id}/topics` | Thèmes et nombre de passages par thème | MVP |
 | `GET /v1/persons/{id}/timeline?topic=&from=&to=&cursor=` | Frise des prises de parole | MVP |
-| `POST /v1/claims/search` | `{person_id, hypothesis, filters{from,to,source_kinds,topics}}` → `202 {query_id}` | MVP |
-| `GET /v1/claims/{query_id}/stream` | SSE : `passage_classified`, `progress`, `conclusion`, `summary`, `done` | MVP |
-| `GET /v1/claims/{query_id}` | Résultat complet mis en cache (pour un partage par lien opaque) | MVP |
+| `POST /v1/claims/search` | `{person_id, hypothesis, filters{include_unverifiable, spoken_from, spoken_to, source_kinds, topic_ids}}` → `202 {query_id, stream_url, result_url, method_version}` et `Location` ; 404 (personne inconnue ou inactive), 422 (hypothèse de moins de 3 ou de plus de 300 caractères, jamais renvoyée), 429 + `Retry-After`, 503 (modèles absents, index vide) | MVP (fait, S11) |
+| `GET /v1/claims/{query_id}/stream` | SSE : `passage_classified` (lots de 5), `progress`, `conclusion` (ou `null`), `summary`, `done` (statistiques, méthode) ou `error` ; 404 ou 409 (méthode changée) avant le flux | MVP (fait, S11) |
+| `GET /v1/claims/{query_id}` | Résultat stocké, sous la méthode de la recherche, sans rien classer (pour un partage par lien opaque) | MVP (fait, S11) |
 | `GET /v1/statements/{id}` | Prise de parole, ses passages, personne, source et éditeur, archives publiques (copie Wayback seulement), contributeur, niveau de vérification, contexte (2 passages avant et après, §3.3.3). Une prise de parole masquée, ou d'une personne inactive, renvoie 404 ; une non vérifiable s'affiche avec son étiquette (ADR-0009) | MVP (fait, S06) |
 | `GET /v1/statements/{id}/revisions` | Historique des versions | MVP |
 | `GET /v1/sources/{id}` | Métadonnées de la source, archives, prises de parole liées | MVP |
@@ -557,7 +576,7 @@ pipeline_step (id uuid PK, entity_type text, entity_id uuid, step text, status t
 | `POST /v1/contributions/{id}/votes` | Vote utile / pas utile, avec motifs | V3 |
 | `/admin/*` | Modération, annotation ; transcriptions et validation des attributions (avec l'audio, après le MVP) | MVP (admin) |
 
-Conventions : pagination par curseur, erreurs au format `application/problem+json` (RFC 9457), limitation de débit par IP sur `POST /v1/claims/search`, en-tête `X-Method-Version` sur toutes les réponses de recherche.
+Conventions : pagination par curseur, erreurs au format `application/problem+json` (RFC 9457), limitation de débit par IP sur `POST /v1/claims/search`, en-têtes `X-Method-Version` et `X-Robots-Tag: noindex` sur toutes les réponses de recherche.
 
 ## 3.6 Comment le MVP accueille la plateforme collaborative sans réécriture
 

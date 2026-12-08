@@ -448,6 +448,49 @@ Iterate on dev only. When I say "final", run once on test and write ADR-0005 wit
 - **Repris de S10** : le classement, son cache, le journal des coûts et le budget existent (`application/classify_stance.py`, ADR-0017) : le flux SSE les appelle tels quels ; la normalisation de l'hypothèse est `domain/hypothesis.py` ; les passages « non classés » pour cause de budget en sortent déjà avec leur raison. La synthèse inscrira son coût dans `llm_usage` (nouvelle valeur `summary` de `purpose`, avec sa migration : la colonne a une contrainte CHECK).
 - **Critères d'acceptation** : premier résultat en moins de 4 s, tout en moins de 15 s sur le VPS cible (mesuré) ; un second appel identique sort du cache en moins de 500 ms sans appel au LLM ; budget dépassé → résultats « non classés » affichables, pas d'erreur 500 ; la conclusion ne dépend pas du moteur de synthèse (calculée sans LLM) ; une synthèse qui cite un texte absent des passages ou renvoie à un passage inconnu n'est jamais renvoyée.
 - **Tests** : conclusion sur des cas calculés à la main (dont égalité, aucun passage, sous le minimum) ; vérification des citations et des renvois de la synthèse ; intégration avec un classifieur et un rédacteur de synthèse factices ; test SSE (httpx) ; limitation de débit ; garde budgétaire ; supprimer une `claim_query` supprime sa `claim_summary` (intégration).
+- **Code fait (8 décembre 2026)** (ADR-0018, proposé) :
+  - **Décisions validées par le mainteneur** :
+    - le `POST` valide, limite et cherche les passages, puis les enregistre dans `claim_query` ; le flux classe, puis calcule la conclusion et écrit la synthèse ; le `GET` relit le stockage sous la méthode de la recherche ;
+    - sans clé Mistral, les passages sortent « non classés » (raison `unavailable`) ;
+    - la limitation de débit compte les `claim_query` du client sous un verrou consultatif, à 30 par heure et par adresse, sur une empreinte HMAC de l'adresse ;
+    - la formule `conclusion@1` (majorité entre « pour » et « contre », arrondie à la demie supérieure ; 50 % sans côté à égalité ; au moins 3 passages forts) ;
+    - la synthèse lit les passages « pour », « contre » et « nuancé » ; une citation doit venir d'un passage cité par la même phrase ; elle est copiée pour une recherche identique ; elle utilise le modèle du classement ;
+    - l'identifiant de la recherche est un UUID v4 ;
+    - un point d'entrée `paroles.asgi` charge les modèles.
+  - **Domaine** :
+    - `domain/conclusion.py` ;
+    - `domain/summary.py` (renvois, citations mot pour mot réécrites dans les caractères du passage, guillemets imbriqués, lecture de la sortie JSON) ;
+    - `domain/claims.py` (`MethodVersion` et son empreinte, `ClaimQuery`, fiche d'un passage, empreinte HMAC du client).
+  - **Stockage** : migration `0015` :
+    - `claim_query.filters` et `passage_ids` ;
+    - un index (empreinte, date) ;
+    - la table `claim_summary`, en `ON DELETE CASCADE`, en lecture et insertion seulement pour `paroles_app` ;
+    - `llm_usage.purpose = 'summary'`.
+  - **Cas d'usage** :
+    - `WriteSummary` (cache par recherche, copie par clé, budget, journal des coûts dans la même transaction que la synthèse, à l'abri d'une annulation) ;
+    - `SearchClaim` (enregistrer, diffuser par lots, relire) ;
+    - `PassageContexts` (le contexte des annotateurs, sorti de `build_pool`).
+  - **Adaptateurs** :
+    - `mistral_chat.py` (échange vérifié commun au classement et à la synthèse, sorti de `mistral_stance.py` sans rien changer aux requêtes ni aux versions) ;
+    - `summary_prompt.py` et `prompts/summary_v1.md` ;
+    - `mistral_summary.py` ;
+    - `prompt_file.py`.
+  - **API** (`api/claims.py`) : les trois routes, SSE, `noindex` et `X-Method-Version` partout, et les codes 404, 409, 422, 429 et 503.
+  - **Revue de la base** : aucun blocage, deux constats majeurs corrigés avec un test :
+    - le lien de partage d'une recherche par défaut montrait un passage devenu non vérifiable, ou d'une personne devenue inactive ;
+    - une synthèse stockée restait affichée alors qu'un passage qu'elle cite n'était plus montré (raison `outdated`) ; les passages manquants sont comptés.
+  - **Critères** :
+    - cache sous 500 ms sans appel au LLM (0,30 s pour les deux recherches et leurs flux) ;
+    - budget dépassé : 200 et passages « non classés » ;
+    - conclusion indépendante du rédacteur ;
+    - synthèse fautive jamais renvoyée ;
+    - ⚠️ latence non mesurée (ni VPS ni clé ; l'événement `claim_streamed` donne `first_result_ms` et `total_ms`).
+  - **Suites** :
+    - **clé Mistral** : mesurer la latence (S17), vérifier les limites du compte (`PAROLES_STANCE_CONCURRENCY`), lire de vraies synthèses et ajouter des exemples au prompt (depuis dev, après S08b) ;
+    - **S12** : un verrou par recherche si deux flux paient deux fois ; `GET /v1/persons` pour afficher le nom sur un lien de partage ; client généré depuis l'OpenAPI ;
+    - **S16** : droits étroits de la purge (`purge_fingerprints`, suppression des `claim_query`) ; un plafond en mémoire des recherches simultanées d'un même client (le premier compte ne les arrête pas) ;
+    - **S17** : `--proxy-headers --forwarded-allow-ips` derrière Caddy ; l'extra `ml` et les poids des modèles dans l'image (sans eux, la recherche répond 503) ;
+    - **avec `GET /v1/methodology`** : la formule et les versions.
 - **Durée** : 10 h.
 
 **Prompt Claude Code :**
@@ -834,7 +877,7 @@ Goal: bridging-based validation of contributions.
 ## Suivi
 
 - [x] S00 · [x] S01 · [x] S02 · [x] S03 · [x] S04 · [x] S06
-- [x] S07 · [x] S08a (outillage) · [x] S09 (code ; mesures à S08b) · [x] S10 (code ; cassette à la clé Mistral, mesures à S08b) · [ ] S11
+- [x] S07 · [x] S08a (outillage) · [x] S09 (code ; mesures à S08b) · [x] S10 (code ; cassette à la clé Mistral, mesures à S08b) · [x] S11 (code ; latence à mesurer à S17 avec la clé)
 - [ ] S12 · [ ] S13 · [ ] S14
 - [ ] S15 · [ ] S16 · [ ] S17 · [ ] S08b (annotation, puis mesures de S09, S10, S14) · [ ] S18 → **Démo MVP**
 - [ ] S19 … S25 → **V2**

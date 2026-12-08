@@ -131,6 +131,33 @@ uv run paroles search Q… "Il faut repousser l'âge de départ à la retraite" 
 - Les mêmes requêtes sur 300 000 passages synthétiques, dans un conteneur jetable (Docker, environ 6 Go de mémoire,
   3 minutes environ) : `uv run python ../scripts/search_scale_check.py [NOMBRE]`.
 
+## Recherche par affirmation dans l'API (S11, ADR-0018)
+
+`make api` sert `paroles.asgi:create_app`, qui charge les modèles de la configuration et les passe à l'API :
+
+- **sans l'extra `ml`** : `POST /v1/claims/search` répond 503 (le reste de l'API fonctionne), avec l'événement de
+  journal `claim_search_unavailable` au démarrage. Installer l'extra (`uv sync --all-groups --extra ml`) et remplir
+  l'index (`paroles index embed`) d'abord ;
+- **sans `PAROLES_MISTRAL_API_KEY`** : la recherche marche, mais les passages sortent « non classés » (raison
+  `unavailable`), sans conclusion ni synthèse (événement `claim_search_without_llm`) ;
+- **avec la clé** : chaque recherche classe ses passages et écrit sa synthèse, dans le budget mensuel
+  (`PAROLES_LLM_MONTHLY_BUDGET_EUR`).
+
+Essai à la main (identifiant d'une personne active dans `person`) :
+
+```bash
+curl -s -X POST 127.0.0.1:8000/v1/claims/search -H 'content-type: application/json' \
+  -d '{"person_id": "<uuid>", "hypothesis": "Il faut repousser l'"'"'âge de départ à la retraite"}'
+curl -sN 127.0.0.1:8000/v1/claims/<query_id>/stream      # le flux SSE
+curl -s 127.0.0.1:8000/v1/claims/<query_id>              # le résultat stocké (lien de partage)
+```
+
+- 30 recherches par heure et par adresse (`PAROLES_CLAIM_RATE_LIMIT`) : en local, toutes les requêtes viennent de
+  `127.0.0.1`. Le compteur se remet à zéro au redémarrage tant que `PAROLES_FINGERPRINT_SALT` n'est pas réglé.
+- Derrière un proxy (Caddy, S17), l'adresse du client vient de `X-Forwarded-For` : lancer uvicorn avec
+  `--proxy-headers --forwarded-allow-ips <adresse du proxy>`, sinon tous les clients partagent la limite du proxy.
+- Le journal `claim_streamed` donne, pour chaque flux, `first_result_ms` et `total_ms` (la latence à mesurer à S17).
+
 ## Pièges connus
 
 ### `127.0.0.1`, pas `localhost`, dans `PAROLES_DATABASE_URL`
