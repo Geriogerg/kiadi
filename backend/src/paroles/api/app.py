@@ -10,7 +10,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from paroles.adapters.db.session import create_engine
-from paroles.api import health, statements
+from paroles.api import health, persons, statements
 from paroles.api.claims import router as claims_router
 from paroles.api.deps import ClaimModels, build_search_claim
 from paroles.api.errors import register_error_handlers
@@ -60,6 +60,7 @@ def create_app(settings: Settings | None = None, *, claims: ClaimModels | None =
     )
     register_error_handlers(app)
     app.include_router(health.router)
+    app.include_router(persons.router)
     app.include_router(statements.router)
     app.include_router(claims_router)
     return app

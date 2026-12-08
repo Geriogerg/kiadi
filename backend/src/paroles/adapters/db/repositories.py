@@ -10,7 +10,21 @@ from dataclasses import replace
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import and_, delete, exists, literal, or_, select, tuple_, update
+from sqlalchemy import (
+    ColumnElement,
+    SQLColumnExpression,
+    Text,
+    and_,
+    case,
+    delete,
+    exists,
+    func,
+    literal,
+    or_,
+    select,
+    tuple_,
+    update,
+)
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -200,6 +214,22 @@ class SqlPersonRepository(_VersionedRepository[Person, PersonRow]):
     async def get_by_wikidata_qid(self, qid: str) -> Person | None:
         return await self._one(PersonRow.wikidata_qid == qid)
 
+    async def search(self, query: str, limit: int) -> Sequence[Person]:
+        needle = _folded(literal(_like_escaped(query), Text))
+        name = _folded(PersonRow.display_name)
+        # The aliases as one text, each after a space: a word of an alias starts after one.
+        aliases = _folded(func.array_to_string(PersonRow.search_aliases, " | "))
+        rank = case(
+            (_starts_a_word(name, needle), 0), (_starts_a_word(aliases, needle), 1), else_=2
+        )
+        rows = await self._session.scalars(
+            select(PersonRow)
+            .where(or_(_holds(name, needle), _holds(aliases, needle)))
+            .order_by(rank, name, PersonRow.id)
+            .limit(limit)
+        )
+        return [self._to_domain(row) for row in rows]
+
     async def actor_refs(self) -> Mapping[str, str]:
         rows = await self._session.execute(
             select(PersonRow.an_actor_ref, PersonRow.wikidata_qid).where(
@@ -215,6 +245,31 @@ class SqlPersonRepository(_VersionedRepository[Person, PersonRow]):
 
     async def update(self, person: Person, context: ChangeContext) -> Person:
         return await self._update(person, person.id, context)
+
+
+def _folded(text: SQLColumnExpression[Any]) -> ColumnElement[str]:
+    """``text`` in lower case, without accents."""
+    return func.unaccent(func.lower(text), type_=Text)
+
+
+def _like_escaped(text: str) -> str:
+    """``text`` matched as written by LIKE: its wildcards and escape character escaped."""
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _holds(text: ColumnElement[str], needle: ColumnElement[str]) -> ColumnElement[bool]:
+    return text.like("%" + needle + "%", escape="\\")
+
+
+# A word starts the text, or follows a space, a hyphen or an apostrophe ("Jean-Luc", "d'Estaing").
+_WORD_STARTS = (" ", "-", "'", "\u2019")
+
+
+def _starts_a_word(text: ColumnElement[str], needle: ColumnElement[str]) -> ColumnElement[bool]:
+    return or_(
+        text.like(needle + "%", escape="\\"),
+        *(text.like("%" + before + needle + "%", escape="\\") for before in _WORD_STARTS),
+    )
 
 
 class SqlPublisherRepository(_VersionedRepository[Publisher, PublisherRow]):

@@ -60,6 +60,12 @@ class ChangeContext:
 class PersonRepository(Protocol):
     async def get(self, person_id: PersonId) -> Person | None: ...
     async def get_by_wikidata_qid(self, qid: str) -> Person | None: ...
+    async def search(self, query: str, limit: int) -> Sequence[Person]:
+        """At most ``limit`` persons whose display name or a search alias holds ``query``,
+        accents and case ignored: first those with a word of the name starting with it, then
+        those with a word of an alias, then the others; by name within each group."""
+        ...
+
     async def actor_refs(self) -> Mapping[str, str]:
         """``an_actor_ref`` to Wikidata QID, for active persons: the only names an adapter of
         Assemblée nationale records may attribute a speech to."""

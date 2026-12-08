@@ -7,13 +7,14 @@ from functools import partial
 from http import HTTPStatus
 from typing import Protocol
 
-from fastapi import HTTPException, Request
+from fastapi import HTTPException, Request, Response
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from paroles.adapters.db.health import database_is_up
 from paroles.adapters.db.session import create_session_factory
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.application.classify_stance import ClassifyStance
+from paroles.application.find_persons import FindPersons
 from paroles.application.passage_context import PassageContexts
 from paroles.application.search_claim import SearchClaim
 from paroles.application.search_passages import SearchPassages
@@ -40,6 +41,17 @@ def get_engine(request: Request) -> AsyncEngine:
 def get_database_check(request: Request) -> DatabaseCheck:
     """Return a zero-argument coroutine function telling whether the database answers."""
     return partial(database_is_up, get_engine(request))
+
+
+def no_index(response: Response) -> None:
+    """Search results and person cards are never indexed (pages are ``noindex``)."""
+    response.headers["X-Robots-Tag"] = "noindex"
+
+
+def get_find_persons(request: Request) -> FindPersons:
+    """Find persons and read their cards, on the application role's engine."""
+    session_factory = create_session_factory(get_engine(request))
+    return FindPersons(lambda: SqlUnitOfWork(session_factory))
 
 
 class StatementPageQuery(Protocol):

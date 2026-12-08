@@ -19,7 +19,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from paroles.api.deps import get_client_fingerprint, get_search_claim, get_settings_of
+from paroles.api.deps import get_client_fingerprint, get_search_claim, get_settings_of, no_index
 from paroles.application.search_claim import (
     ClaimDone,
     ClaimEvent,
@@ -53,12 +53,8 @@ _RAW_MAX_CHARS = 2000
 HYPOTHESIS_MIN_CHARS = 3
 
 
-def _noindex(response: Response) -> None:
-    """Search results are never indexed: shared links are opaque, pages are ``noindex``."""
-    response.headers["X-Robots-Tag"] = "noindex"
-
-
-router = APIRouter(prefix="/v1/claims", tags=["claims"], dependencies=[Depends(_noindex)])
+# Search results are never indexed: shared links are opaque, pages are ``noindex``.
+router = APIRouter(prefix="/v1/claims", tags=["claims"], dependencies=[Depends(no_index)])
 
 
 class FiltersIn(BaseModel):
