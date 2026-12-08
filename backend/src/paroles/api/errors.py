@@ -32,7 +32,13 @@ def problem_response(
     if request_id is not None:
         body["request_id"] = request_id
     body.update(extensions)
-    return JSONResponse(body, status_code=status, media_type=PROBLEM_JSON, headers=headers)
+    # An error is never worth indexing, wherever it comes from (roadmap R05).
+    return JSONResponse(
+        body,
+        status_code=status,
+        media_type=PROBLEM_JSON,
+        headers={**(headers or {}), "X-Robots-Tag": "noindex"},
+    )
 
 
 async def _http_exception_handler(request: Request, exc: Exception) -> JSONResponse:
