@@ -10,6 +10,7 @@ from collections.abc import AsyncIterator
 from uuid import uuid4
 
 import pytest
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from paroles.adapters.db.locks import PgStreamLocks
@@ -115,3 +116,44 @@ async def test_a_cancelled_holder_or_waiter_leaves_the_search_free(
     after = Holder(locks, query_id)
     assert await after.gets_in()
     await after.let_go()
+
+
+@pytest.fixture
+async def small_pool(app_url: str) -> AsyncIterator[AsyncEngine]:
+    """Two connections, and a short wait for one: a starved pool fails fast."""
+    engine = create_async_engine(app_url, pool_size=2, max_overflow=0, pool_timeout=2)
+    yield engine
+    await engine.dispose()
+
+
+async def work(engine: AsyncEngine) -> None:
+    """What a stream does with the database while it holds the lock (cache, ledger)."""
+    async with engine.connect() as connection:
+        await connection.execute(text("SELECT 1"))
+
+
+# Review of R07 (M1): every holder and every waiter kept a connection of the pool, so a few streams
+# took them all and none could do its own work.
+async def test_a_waiter_keeps_no_connection_between_its_tries(small_pool: AsyncEngine) -> None:
+    locks = PgStreamLocks(small_pool, poll_s=0.01, holders=2)
+    query_id = search_id()
+    holder = Holder(locks, query_id)
+    assert await holder.gets_in()
+    waiter = Holder(locks, query_id)
+    assert await waiter.still_waits()
+
+    await work(small_pool)  # the holder's work finds a connection
+
+    await holder.let_go()
+    assert await waiter.gets_in()
+    await waiter.let_go()
+
+
+async def test_holders_never_take_every_connection_of_the_pool(small_pool: AsyncEngine) -> None:
+    locks = PgStreamLocks(small_pool, poll_s=0.01, holders=1)
+
+    async def stream() -> None:
+        async with locks.hold(search_id()):
+            await work(small_pool)
+
+    await asyncio.wait_for(asyncio.gather(*(stream() for _ in range(3))), GETS_IN_S * 2)
