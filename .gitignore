@@ -18,11 +18,11 @@ node_modules/
 .next/
 out/
 *.tsbuildinfo
-# data & caches
-data/cache/
-data/raw/
-data/seed/
-data/annotation/
+# data & caches, at any depth (a command run from backend/ may write backend/data/…)
+**/data/cache/
+**/data/raw/
+**/data/seed/
+**/data/annotation/
 *.parquet
 # audio/video never committed (public repo)
 *.mp3

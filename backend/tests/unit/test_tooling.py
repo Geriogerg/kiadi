@@ -77,3 +77,19 @@ def test_env_example_lists_every_setting_and_parses() -> None:
     expected = {f"PAROLES_{name.upper()}" for name in Settings.model_fields}
     assert sorted(expected - listed) == [], "settings missing from .env.example"
     assert sorted(listed - expected) == [], "unknown PAROLES_ keys in .env.example"
+
+
+@pytest.mark.skipif(GIT is None, reason="needs git")
+@pytest.mark.parametrize(
+    "path",
+    [
+        "data/seed/x.jsonl",
+        "backend/data/seed/x.jsonl",
+        "backend/data/raw/x.zip",
+        "backend/data/cache/x.json",
+        "backend/data/annotation/x.json",
+    ],
+)
+def test_data_folders_are_ignored_from_backend_too(path: str) -> None:
+    # Commands run from backend/ may write ../data/… or data/…: the corpus never reaches git.
+    assert git("check-ignore", "-q", "--no-index", path).returncode == 0, path
