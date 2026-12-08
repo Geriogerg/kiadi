@@ -316,3 +316,35 @@ def test_a_french_apostrophe_is_not_a_quotation(text: str) -> None:
     summary = Summary((sentence(text, P1),))
 
     assert check_summary(summary, PASSAGES) == summary
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Au total, la personne soutient à 100 % l'hypothèse.",
+        "La personne soutient l'hypothèse à cent pour cent.",
+        "La personne y est opposée à 75 \uff05.",
+    ],
+)
+def test_a_sentence_with_a_percentage_outside_a_quotation_is_refused(text: str) -> None:
+    assert c01_refusal(text) is SummaryRefusal.NUMBER_OUTSIDE_QUOTE
+
+
+def test_a_number_absent_from_the_cited_passages_is_refused() -> None:
+    # P1 says "de moitié": the model turned it into a figure.
+    paraphrased = sentence("La personne promet de réduire la dette de 40 %.", P1)
+    quoted = sentence("La personne promet de « réduire la dette de 40 % ».", P1)
+
+    assert refusal(Summary((paraphrased,))) is SummaryRefusal.NUMBER_OUTSIDE_QUOTE
+    assert refusal(Summary((quoted,))) is SummaryRefusal.QUOTE_NOT_IN_PASSAGE
+
+
+def test_a_number_is_shown_only_inside_a_verified_quotation() -> None:
+    passages = {P3: "Nous baisserons les impôts de 2 % en 2027, c’est promis."}
+    paraphrased = Summary((sentence("La personne promet une baisse de 2 % en 2027.", P3),))
+    quoted = Summary(
+        (sentence("La personne promet : « Nous baisserons les impôts de 2 % en 2027 ».", P3),)
+    )
+
+    assert refusal(paraphrased, passages) is SummaryRefusal.NUMBER_OUTSIDE_QUOTE
+    assert check_summary(quoted, passages) == quoted

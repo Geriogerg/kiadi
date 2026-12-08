@@ -34,3 +34,4 @@ Ta réponse a été refusée : {reason}. Réponds à nouveau par un seul objet J
 - unknown_reference : une phrase cite un passage qui ne t'a pas été donné ; seuls les passages P1, P2… donnés peuvent être cités
 - unbalanced_quotes : des guillemets sont ouverts sans être fermés, ou fermés sans être ouverts
 - quote_not_in_passage : un texte entre guillemets n'est pas recopié mot pour mot d'un passage que la même phrase cite ; recopie-le exactement, ou reformule sans guillemets
+- number_outside_quote : une phrase contient un chiffre, un nombre, une date ou un pourcentage hors des guillemets ; un chiffre n'apparaît que dans une citation exacte d'un passage, sinon écris la phrase sans chiffre

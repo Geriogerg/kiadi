@@ -151,11 +151,12 @@ class ScriptedStanceClassifier:
 
 
 def cite_each_passage(passages: Sequence[SummaryPassage]) -> Summary:
-    """A summary with one sentence per passage, citing it, quoting nothing."""
+    """A summary with one sentence per passage, citing it, quoting nothing (and no figure: a
+    figure outside a quotation is refused)."""
     return Summary(
         tuple(
-            SummarySentence(f"Passage {n} : {item.label}.", passage_ids=(item.passage_id,))
-            for n, item in enumerate(passages, start=1)
+            SummarySentence(f"Un passage : {item.label}.", passage_ids=(item.passage_id,))
+            for item in passages
         )
     )
 

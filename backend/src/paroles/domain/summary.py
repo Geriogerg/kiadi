@@ -111,6 +111,7 @@ class SummaryRefusal(StrEnum):
     UNKNOWN_REFERENCE = "unknown_reference"
     UNBALANCED_QUOTES = "unbalanced_quotes"
     QUOTE_NOT_IN_PASSAGE = "quote_not_in_passage"
+    NUMBER_OUTSIDE_QUOTE = "number_outside_quote"
 
 
 class InvalidSummaryError(DomainError):
@@ -271,13 +272,37 @@ def _checked(sentence: SummarySentence, passages: Mapping[PassageId, str]) -> Su
     if any(passage_id not in passages for passage_id in sentence.passage_ids):
         raise InvalidSummaryError(SummaryRefusal.UNKNOWN_REFERENCE)
     cited = [passages[passage_id] for passage_id in sentence.passage_ids]
-    for quotation in reversed(_quotations(text)):
+    quotations = _quotations(text)
+    if _has_figure(_outside(text, quotations)):
+        raise InvalidSummaryError(SummaryRefusal.NUMBER_OUTSIDE_QUOTE)
+    for quotation in reversed(quotations):
         original = _original(_variants(text, quotation), cited)
         written = text[quotation.start : quotation.end]
         start = quotation.start + len(written) - len(written.lstrip())
         end = quotation.end - (len(written) - len(written.rstrip()))
         text = text[:start] + original + text[end:]
     return SummarySentence(text=text, passage_ids=sentence.passage_ids)
+
+
+# A figure is a verdict or a fact the model could get wrong: it is shown only in the speaker's
+# own words, inside a verified quotation (ADR-0019).
+_PERCENT = re.compile(r"[%\u2030\u2031\uff05\ufe6a]|\bpour\s*cents?\b", re.IGNORECASE)
+
+
+def _outside(text: str, quotations: Sequence[_Quotation]) -> str:
+    """``text`` without its quotations and their marks."""
+    kept, at = [], 0
+    for quotation in quotations:
+        kept.append(text[at : quotation.start - 1])
+        at = quotation.end + 1
+    kept.append(text[at:])
+    return " ".join(kept)
+
+
+def _has_figure(text: str) -> bool:
+    """Whether ``text`` holds a number (any script), a percent sign or "pour cent"."""
+    numbers = any(unicodedata.category(char) in {"Nd", "Nl", "No"} for char in text)
+    return numbers or _PERCENT.search(text) is not None
 
 
 _MARKS = frozenset({*_OPENERS, *_CLOSERS})
