@@ -3,11 +3,14 @@
 
 import json
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
+
+from paroles.settings import Settings
 
 ROOT = Path(__file__).resolve().parents[3]
 HOOKS = sorted((ROOT / ".claude" / "hooks").glob("*.sh"))
@@ -54,3 +57,23 @@ def test_protect_hook_blocks_secrets_files(name: str) -> None:
 @pytest.mark.skipif(shutil.which("jq") is None, reason="the hooks need jq")
 def test_protect_hook_lets_env_example_through() -> None:
     assert run_protect_hook(ROOT / ".env.example").returncode == 0
+
+
+_ASSIGNMENT = re.compile(r"^[A-Z_][A-Z0-9_]*=")
+_LISTED_KEY = re.compile(r"^(?:#\s*)?(PAROLES_[A-Z0-9_]+)=")
+
+
+def test_env_example_lists_every_setting_and_parses() -> None:
+    lines = (ROOT / ".env.example").read_text(encoding="utf-8").splitlines()
+    malformed = [
+        (number, line)
+        for number, line in enumerate(lines, start=1)
+        if line.strip() and not line.startswith("#") and not _ASSIGNMENT.match(line)
+    ]
+    assert not malformed, f"not KEY=VALUE nor a comment: {malformed}"
+
+    # A setting is listed when it is set, or shown commented out with its default or a placeholder.
+    listed = {m.group(1) for line in lines if (m := _LISTED_KEY.match(line))}
+    expected = {f"PAROLES_{name.upper()}" for name in Settings.model_fields}
+    assert sorted(expected - listed) == [], "settings missing from .env.example"
+    assert sorted(listed - expected) == [], "unknown PAROLES_ keys in .env.example"
