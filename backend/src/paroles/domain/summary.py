@@ -112,6 +112,7 @@ class SummaryRefusal(StrEnum):
     UNBALANCED_QUOTES = "unbalanced_quotes"
     QUOTE_NOT_IN_PASSAGE = "quote_not_in_passage"
     NUMBER_OUTSIDE_QUOTE = "number_outside_quote"
+    QUOTE_AFTER_NEGATION = "quote_after_negation"
 
 
 class InvalidSummaryError(DomainError):
@@ -346,18 +347,40 @@ def _has_figure(text: str) -> bool:
 _MARKS = frozenset({*_OPENERS, *_CLOSERS})
 
 
+# French words that turn what follows into its opposite: a quotation cut right after one of them
+# ("favorable à la retraite" out of "je ne suis pas favorable à la retraite") says the reverse
+# of what was said. "n" is the elided "n’".
+_NEGATIONS = frozenset(
+    {"ne", "n", "pas", "plus", "jamais", "aucun", "aucune", "non", "ni", "rien", "sans", "guère"}
+    | {"nullement"}
+)
+# The last word before an occurrence, separated from it by spaces, an apostrophe or quote marks.
+_WORD_BEFORE = re.compile(r"(\w+)['’\u02bc]?[\s«“„‘\u201a\u2039\"']*$")
+
+
+def _after_negation(passage: str, start: int) -> bool:
+    found = _WORD_BEFORE.search(passage[:start])
+    return found is not None and found.group(1).casefold() in _NEGATIONS
+
+
 def _original(variants: list[str], cited: list[str]) -> str:
     """The passage's own characters for the first variant found in a cited passage.
 
     The evidence locator leaves out the quote marks at the edges of a quote: when the quotation
-    starts or ends with an inner mark, the passage's own mark is taken back with it.
+    starts or ends with an inner mark, the passage's own mark is taken back with it. An occurrence
+    right after a negation is passed over: it is refused if no other cited passage holds the
+    quotation.
     """
     written = variants[0].strip()
+    negated = False
     for passage in cited:
         for variant in variants:
             span = locate_evidence(passage, variant)
             if span is None:
                 continue
+            if _after_negation(passage, span.start):
+                negated = True
+                break
             start, end = span.start, span.end
             if written[-1] in _MARKS:
                 after = len(passage) - len(passage[end:].lstrip())
@@ -366,6 +389,8 @@ def _original(variants: list[str], cited: list[str]) -> str:
                 before = len(passage[:start].rstrip())
                 start = before - 1 if before > 0 and passage[before - 1] in _MARKS else start
             return passage[start:end]
+    if negated:
+        raise InvalidSummaryError(SummaryRefusal.QUOTE_AFTER_NEGATION)
     raise InvalidSummaryError(SummaryRefusal.QUOTE_NOT_IN_PASSAGE)
 
 

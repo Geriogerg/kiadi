@@ -394,3 +394,42 @@ def test_a_question_mark_inside_the_quote_marks_must_be_the_speakers(mark: str) 
         c01_refusal(f"Elle demande : « Nous ne voterons pas ce texte {mark} »")
         is SummaryRefusal.QUOTE_NOT_IN_PASSAGE
     )
+
+
+NEG = PassageId(uuid7())
+
+
+@pytest.mark.parametrize(
+    ("passage", "quote"),
+    [
+        ("Je ne suis pas favorable à la retraite à 60 ans.", "favorable à la retraite à 60 ans"),
+        ("Je ne suis pas favorable à la retraite à 60 ans.", "suis pas favorable"),
+        ("Je n’accepterai jamais cette réforme.", "accepterai jamais cette réforme"),
+        ("Je n’accepterai jamais cette réforme.", "cette réforme"),
+        ("Nous agirons sans augmenter les impôts.", "augmenter les impôts"),
+        ("Ni la dette ni les impôts : rien.", "les impôts"),
+        ("Nous ne voulons plus de cette dette.", "de cette dette"),
+    ],
+)
+def test_a_quotation_cut_after_a_negation_is_refused(passage: str, quote: str) -> None:
+    summary = Summary((sentence(f"La personne dit : « {quote} ».", NEG),))
+
+    assert refusal(summary, {NEG: passage}) is SummaryRefusal.QUOTE_AFTER_NEGATION
+
+
+def test_a_quotation_that_keeps_its_negation_is_accepted() -> None:
+    negated, plain = PassageId(uuid7()), PassageId(uuid7())
+    passages = {
+        NEG: "Je ne suis pas favorable à la retraite à 60 ans.",
+        negated: "Nous ne voulons pas réduire la dette.",
+        plain: "Il faut réduire la dette.",
+    }
+    summary = Summary(
+        (
+            sentence("Elle dit : « Je ne suis pas favorable à la retraite à 60 ans ».", NEG),
+            # Cut after a negation in one cited passage, found whole in another.
+            sentence("Elle veut « réduire la dette ».", negated, plain),
+        )
+    )
+
+    assert check_summary(summary, passages) == summary

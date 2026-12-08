@@ -35,3 +35,4 @@ Ta réponse a été refusée : {reason}. Réponds à nouveau par un seul objet J
 - unbalanced_quotes : des guillemets sont ouverts sans être fermés, ou fermés sans être ouverts
 - quote_not_in_passage : un texte entre guillemets n'est pas recopié mot pour mot d'un passage que la même phrase cite ; recopie-le exactement, ou reformule sans guillemets
 - number_outside_quote : une phrase contient un chiffre, un nombre, une date ou un pourcentage hors des guillemets ; un chiffre n'apparaît que dans une citation exacte d'un passage, sinon écris la phrase sans chiffre
+- quote_after_negation : une citation commence juste après une négation du passage (ne, n', pas, plus, jamais, aucun, non, ni, rien, sans…) et lui fait dire le contraire ; cite la phrase avec sa négation, ou reformule sans guillemets
