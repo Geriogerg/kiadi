@@ -272,10 +272,10 @@ def _in_token(text: str, index: int) -> bool:
         char.isalnum()
         or _signs_a_number(text, index)
         or (char == " " and index > 0 and _signs_a_number(text, index - 1))
-        or (
+        or (  # "+-2 %", "2+-0,5"; not the doubled dash of "budget--2"
             char in _SIGNS
-            and not _after_a_word(text, index)
             and index + 1 < len(text)
+            and not (_after_a_word(text, index) and text[index + 1] == char)
             and _signs_a_number(text, index + 1)
         )
     ):
@@ -359,7 +359,7 @@ def parse_stance_output(raw: str, passage: str) -> StanceResult:
     """
     try:
         payload = json.loads(raw)
-    except ValueError:
+    except (ValueError, RecursionError):  # RecursionError: nested beyond the parser's depth
         raise InvalidStanceOutputError(InvalidOutputReason.NOT_JSON) from None
     if not isinstance(payload, dict):
         raise InvalidStanceOutputError(InvalidOutputReason.NOT_JSON)

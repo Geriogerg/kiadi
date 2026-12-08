@@ -192,6 +192,9 @@ def test_evidence_absent_empty_or_only_in_the_context_is_not_located(quote: str)
         ("Le solde sera de -\u2469 points.", "\u2469 points"),
         ("Le solde sera de -\u215f3 de point.", "\u215f3 de point"),
         ("Le solde sera de -\u2cfd point.", "\u2cfd point"),
+        # S10-T98 (eighth round): a plus-minus glued to the number before it.
+        ("La marge d'erreur est de 2+-0,5 point.", "-0,5 point"),
+        ("La marge d'erreur est de 2+-0,5 point.", "+-0,5 point"),
     ],
 )
 def test_a_quote_cut_out_of_a_longer_word_is_not_located(passage: str, quote: str) -> None:
@@ -345,6 +348,7 @@ def test_a_valid_output_gives_a_result_with_its_span_sorted_flags_and_confidence
     [
         ("Je pense que le passage va dans le sens de l'hypothèse.", InvalidOutputReason.NOT_JSON),
         ("[1, 2]", InvalidOutputReason.NOT_JSON),
+        ("[" * 100_000, InvalidOutputReason.NOT_JSON),  # S10-T98: RecursionError, eighth round
         (_output(label="agrees"), InvalidOutputReason.UNKNOWN_LABEL),
         (_output(flags=["sarcasm"]), InvalidOutputReason.UNKNOWN_FLAG),
         (_output(flags="question"), InvalidOutputReason.MALFORMED),
