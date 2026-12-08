@@ -1,10 +1,10 @@
 # The gates of CI (docs/07-evaluation.md §7.4), checked by a test, never by hand.
 #
 # stance: the production configuration (evals/configs/stance/mistral-small-fewshot.yaml) on the
-# 30 synthetic cases of backend/tests/fixtures/stance/smoke.jsonl, replayed from its cassette
+# 32 synthetic cases of backend/tests/fixtures/stance/smoke.jsonl, replayed from its cassette
 # (backend/tests/cassettes/stance/). Bounds of the roadmap (S10), set before the recording:
-# macro-F1 at least 0.70, critical flip rate at most 3 % (safety metric no. 1). On the 17 cases
-# with a strong gold label, one flip is 5.9 %: the bound means no flip at all. They gate a
+# macro-F1 at least 0.70, critical flip rate at most 3 % (safety metric no. 1). On the 18 cases
+# with a strong gold label, one flip is 5.6 %: the bound means no flip at all. They gate a
 # regression on synthetic text; the real measure is the dev split of evals/datasets/v1 (S08b),
 # where ADR-0005 decides whether the flip bound applies to the value or to its upper interval.
 # Not checked yet: the cassette and its test wait for a Mistral key (ADR-0017,

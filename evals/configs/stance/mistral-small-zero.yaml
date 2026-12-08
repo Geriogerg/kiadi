@@ -1,4 +1,4 @@
-# (c) Mistral Small 4, zero-shot: the prompt without its examples (stance_v1-zero).
+# (c) Mistral Small 4, zero-shot: the prompt without its examples (stance_v2-zero).
 # Prices in euros per million tokens on the EU endpoint (docs/ops/eval-stance.md).
 classifier: mistral
 model: mistral-small-2603

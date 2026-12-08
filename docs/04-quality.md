@@ -249,7 +249,7 @@ Les hooks locaux appellent `uv run --directory backend …` et `pnpm --dir front
 | Jeux d'évaluation (petits, ~1 Mo) | **git** (JSONL) + `DATASHEET.md` + étiquette git `evalset-stance-v1.0` (pas encore posée). Le split `test` est **verrouillé** (hook qui bloque toute modification, changement uniquement via une nouvelle version) |
 | Registres (`persons.yaml`, `publishers.yaml`, `topics.yaml`) | git, avec revue |
 | Modèles tiers (HF) | Révision **épinglée** (hash de commit HF) dans `settings` ; stockée en base avec chaque sortie (`engine_version`) |
-| Prompts | Fichiers versionnés `src/paroles/adapters/ml/prompts/stance_v1.md` ; `prompt_version` = nom du fichier + hash court |
+| Prompts | Fichiers versionnés `src/paroles/adapters/ml/prompts/*.md` (en production : `stance_v2.md`, `summary_v1.md` ; les anciennes versions restent dans le dépôt) ; `prompt_version` = nom du fichier + hash court |
 | Résultats d'évaluation | `evals/results/<date>_<git-sha>_<system>.json` versionnés, avec `LEADERBOARD.md` régénéré |
 | Instantanés de démo | Dump `pg_dump` du jeu de démo publié en release GitHub (pour `make demo` sans GPU) |
 

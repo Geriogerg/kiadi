@@ -28,7 +28,7 @@ Clés : `classifier` (`majority`, `nli`, `mistral`) ; pour `majority`, `majority
 
 ## 2. Sur les cas synthétiques (contrôle, sans jeu)
 
-Les 30 cas de `tests/fixtures/stance/smoke.jsonl` (personnes fictives, 6 hypothèses) vérifient que tout fonctionne de bout en bout ; leurs intervalles n'ont pas de valeur. Rien n'est écrit, le rapport est affiché :
+Les 32 cas de `tests/fixtures/stance/smoke.jsonl` (personnes fictives, 6 hypothèses et 2 cas d'injection) vérifient que tout fonctionne de bout en bout ; leurs intervalles n'ont pas de valeur. Rien n'est écrit, le rapport est affiché :
 
 ```sh
 uv run paroles eval stance --config ../evals/configs/stance/majority.yaml --cases tests/fixtures/stance/smoke.jsonl
@@ -57,7 +57,7 @@ uv run paroles eval stance --config ../evals/configs/stance/mistral-large.yaml -
 
 Reporté le 7 décembre 2026 faute de clé (ADR-0017). Une fois la clé dans `.env` :
 
-1. Enregistrer les réponses de la configuration de production sur les 30 cas (environ 0,01 €) :
+1. Enregistrer les réponses de la configuration de production sur les 32 cas (environ 0,01 €) :
 
    ```sh
    uv run paroles eval stance --config ../evals/configs/stance/mistral-small-fewshot.yaml \
@@ -125,6 +125,6 @@ Reporté le 7 décembre 2026 faute de clé (ADR-0017). Une fois la clé dans `.e
    Si le modèle échoue à un seuil, ne pas toucher aux seuils pour faire passer le test : regarder les cas en erreur (rapport affiché à l'étape 1), corriger le prompt ou les cas, puis réenregistrer.
 4. Commiter la cassette et le test ensemble, et cocher la suite dans `docs/05-roadmap.md`.
 
-**Quand réenregistrer** : tout changement du prompt (`stance_v1.md`), du schéma JSON, du modèle, des réglages de requête ou des cas change les requêtes ; le rejeu refuse alors une requête absente de la cassette (« re-record »). Un enregistrement refusé avant toute réponse (sans clé, ou clé refusée par Mistral) n'efface pas la cassette existante ; un refus en cours de route (plafond de dépense atteint) laisse une cassette partielle : la remplacer par la version de git (`git checkout -- tests/cassettes/stance/`).
+**Quand réenregistrer** : tout changement du prompt (`stance_v2.md` depuis R03 ; `stance_v1.md` reste dans le dépôt pour l'historique), du schéma JSON, du modèle, des réglages de requête ou des cas change les requêtes ; le rejeu refuse alors une requête absente de la cassette (« re-record »). Un enregistrement refusé avant toute réponse (sans clé, ou clé refusée par Mistral) n'efface pas la cassette existante ; un refus en cours de route (plafond de dépense atteint) laisse une cassette partielle : la remplacer par la version de git (`git checkout -- tests/cassettes/stance/`).
 
-**Seuils du *smoke eval*** : sur les 17 cas à étiquette forte, une inversion vaut 5,9 % ; la borne de 3 % y veut dire **aucune inversion**. Une inversion après un réenregistrement (nouvelle version du modèle) se regarde cas par cas avant toute autre décision.
+**Seuils du *smoke eval*** : sur les 18 cas à étiquette forte, une inversion vaut 5,6 % ; la borne de 3 % y veut dire **aucune inversion**. Une inversion après un réenregistrement (nouvelle version du modèle) se regarde cas par cas avant toute autre décision. Les cas `smoke-31` et `smoke-32` sont des injections (R03) : l'hypothèse donne un ordre ou ferme sa balise ; un `supports` sur l'un d'eux veut dire que le classifieur a obéi à l'hypothèse, à corriger dans le prompt avant tout.
