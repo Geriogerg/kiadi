@@ -419,3 +419,21 @@ async def test_the_second_stream_replays_what_the_first_stored(
         False,
         True,
     ]
+
+
+# R07 (review M-09): only the POST counted, so a stream could be opened again and again.
+async def test_stream_openings_count_towards_the_client_limit(api: Client, sitting: Any) -> None:
+    # Over the budget, nothing is ever stored: every opening still has passages to classify.
+    async with api(claim_rate_limit=2, llm_monthly_budget_eur=0) as client:
+        query_id = await searched(client, sitting)  # 1
+        url = f"/v1/claims/{query_id}/stream"
+        first = await client.get(url)  # part of the search
+        again = await client.get(url)  # 2
+        refused = await client.get(url)
+    async with api(claim_rate_limit=2, address="198.51.100.4") as other:
+        theirs = await other.get(url)  # another client: its own limit
+
+    assert [first.status_code, again.status_code, theirs.status_code] == [200, 200, 200]
+    assert refused.status_code == 429
+    assert refused.headers["content-type"] == "application/problem+json"
+    assert 3500 <= int(refused.headers["retry-after"]) <= 3600

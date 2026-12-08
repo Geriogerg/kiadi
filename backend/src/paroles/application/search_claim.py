@@ -278,12 +278,19 @@ class SearchClaim:
             stats=_stats(query, items),
         )
 
-    async def streamable(self, query_id: ClaimQueryId) -> ClaimQuery:
+    async def streamable(
+        self, query_id: ClaimQueryId, *, fingerprint: str | None = None
+    ) -> ClaimQuery:
         """The search, if its stream can run now.
+
+        Opened by the client of ``fingerprint`` while passages are left to classify, the stream
+        is counted (roadmap R07): its first opening is part of the search, any other counts as
+        one more search of that client. A stream with nothing left to pay for is not counted.
 
         Raises:
             NotFoundError: If there is no such search (or it was purged).
             MethodChangedError: If it was made with another method than the current one.
+            RateLimitedError: If the opening counts and the client reached its limit.
         """
         async with self._uow_factory() as uow:
             query = await uow.claim_queries.get(query_id)
@@ -291,7 +298,20 @@ class SearchClaim:
             raise NotFoundError(f"no search {query_id}")
         if query.method != self.method:
             raise MethodChangedError(f"search {query_id} was made with another method")
+        if fingerprint is not None and await self._left_to_classify(query):
+            async with self._uow_factory() as uow:
+                await uow.claim_queries.lock_client(fingerprint)
+                if await uow.claim_queries.opened(query.id):
+                    await self._refuse_over_limit(uow, fingerprint)
+                await uow.claim_queries.add_opening(query.id, fingerprint)
+                await uow.commit()
         return query
+
+    async def _left_to_classify(self, query: ClaimQuery) -> bool:
+        if self._classify is None:
+            return False
+        stored = await self._classify.stored(query.hypothesis_norm, query.passage_ids)
+        return len(stored) < len(query.passage_ids)
 
     async def stream(self, query_id: ClaimQueryId) -> AsyncIterator[ClaimEvent]:
         """The passages of the search classified batch by batch, best first; then the

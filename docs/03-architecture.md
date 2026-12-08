@@ -253,7 +253,7 @@ Tâche nocturne et incrémentale : similarité entre l'embedding du passage et l
 
 > Notation : PK = clé primaire, FK = clé étrangère. Identifiants en `uuid` v7 (triables dans le temps). Tous les horodatages en `timestamptz` UTC. Les tables marquées 🕓 sont **versionnées** (voir §3.4.9).
 >
-> **Ce schéma est indicatif ; le fichier `backend/src/paroles/adapters/db/models.py` fait foi.** Écarts de détail avec les extraits ci-dessous : les nombres notés `real` sont stockés en `double precision` (une valeur relue est égale à la valeur écrite) ; les invariants du domaine sont repris en contraintes `CHECK` (texte non vide, ratios entre 0 et 1, URL `http(s)` pour une source, préfixe `bot:` réservé aux robots, cible obligatoire pour une correction…) ; chaque clé étrangère a un index ; rien n'est supprimé en cascade, sauf `stance_judgment` avec son passage et `claim_summary` avec sa recherche (`ON DELETE CASCADE`).
+> **Ce schéma est indicatif ; le fichier `backend/src/paroles/adapters/db/models.py` fait foi.** Écarts de détail avec les extraits ci-dessous : les nombres notés `real` sont stockés en `double precision` (une valeur relue est égale à la valeur écrite) ; les invariants du domaine sont repris en contraintes `CHECK` (texte non vide, ratios entre 0 et 1, URL `http(s)` pour une source, préfixe `bot:` réservé aux robots, cible obligatoire pour une correction…) ; chaque clé étrangère a un index ; rien n'est supprimé en cascade, sauf `stance_judgment` avec son passage, `claim_summary` et `claim_stream_opening` avec leur recherche (`ON DELETE CASCADE`).
 >
 > **Identifiants** : valeur par défaut `uuidv7()` de PostgreSQL 18 sur les colonnes PK ; `domain/ids.py` fournit un petit générateur testé pour les identifiants créés avant l'insertion (Python 3.13 n'a pas `uuid.uuid7()`, arrivé en 3.14). Pas de dépendance supplémentaire.
 >
@@ -433,6 +433,13 @@ claim_query (                             -- une recherche ; l'identifiant (UUID
   client_fingerprint_hash text            -- HMAC de l'adresse (limitation de débit), conservé 30 jours ;
                                           -- index (client_fingerprint_hash, created_at)
 )
+claim_stream_opening (                    -- une ouverture du flux d'une recherche (R07, migration 0016)
+  id uuid PK,                             -- UUID v7 : la plus petite d'une recherche est sa première ouverture
+  claim_query_id FK ON DELETE CASCADE,    -- supprimée avec sa recherche, jamais seule
+  client_fingerprint_hash text,           -- HMAC de l'adresse de qui l'ouvre ; même conservation (30 jours)
+  created_at                              -- index (client_fingerprint_hash, created_at)
+)                                         -- notée seulement s'il reste des passages à classer ;
+                                          -- paroles_app : SELECT, INSERT seulement
 stance_judgment (
   id uuid PK, passage_id FK ON DELETE CASCADE,  -- refaire les passages efface leurs jugements (migration 0013)
   hypothesis_hash text,                   -- empreinte de l'hypothèse normalisée (domain/hypothesis.py)

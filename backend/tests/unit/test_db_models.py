@@ -31,6 +31,7 @@ DOCUMENTED_TABLES = {
     "topic",
     "passage_topic",
     "claim_query",
+    "claim_stream_opening",
     "claim_summary",
     "stance_judgment",
     "stance_feedback",

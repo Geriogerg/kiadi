@@ -1,15 +1,17 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Stored claim searches and their summaries (roadmap S11, migration 0015)."""
+"""Stored claim searches, the openings of their streams and their summaries (roadmap S11,
+migrations 0015 and 0016)."""
 
 from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import func, select, text
+from sqlalchemy import exists, func, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
-from paroles.adapters.db.models import ClaimQueryRow, ClaimSummaryRow
+from paroles.adapters.db.models import ClaimQueryRow, ClaimStreamOpeningRow, ClaimSummaryRow
 from paroles.domain.claims import (
     ClaimQuery,
     LlmSystem,
@@ -69,7 +71,7 @@ class SqlClaimQueryRepository:
         )
 
     async def recent(self, fingerprint: str, *, since: datetime) -> tuple[int, datetime | None]:
-        row = (
+        searches = (
             await self._session.execute(
                 select(func.count(), func.min(ClaimQueryRow.created_at)).where(
                     ClaimQueryRow.client_fingerprint_hash == fingerprint,
@@ -77,7 +79,34 @@ class SqlClaimQueryRepository:
                 )
             )
         ).one()
-        return int(row[0]), row[1]
+        opening, earlier = ClaimStreamOpeningRow, aliased(ClaimStreamOpeningRow)
+        # The first opening of a search (the smallest id, time-ordered) is part of it.
+        again = exists().where(
+            earlier.claim_query_id == opening.claim_query_id, earlier.id < opening.id
+        )
+        reopenings = (
+            await self._session.execute(
+                select(func.count(), func.min(opening.created_at)).where(
+                    opening.client_fingerprint_hash == fingerprint,
+                    opening.created_at >= since,
+                    again,
+                )
+            )
+        ).one()
+        oldest = [moment for moment in (searches[1], reopenings[1]) if moment is not None]
+        return int(searches[0]) + int(reopenings[0]), min(oldest, default=None)
+
+    async def add_opening(self, query_id: ClaimQueryId, fingerprint: str) -> None:
+        self._session.add(
+            ClaimStreamOpeningRow(claim_query_id=query_id, client_fingerprint_hash=fingerprint)
+        )
+        await self._session.flush()
+
+    async def opened(self, query_id: ClaimQueryId) -> bool:
+        found = await self._session.scalar(
+            select(exists().where(ClaimStreamOpeningRow.claim_query_id == query_id))
+        )
+        return bool(found)
 
 
 def _sentences(summary: Summary) -> list[dict[str, Any]]:

@@ -660,6 +660,29 @@ class ClaimQueryRow(Base):
     created_at: Mapped[CreatedAt]
 
 
+class ClaimStreamOpeningRow(Base):
+    """An opening of a search's stream while passages were left to classify (roadmap R07): the
+    rate limit counts every one but the first of its search, for the client that opened it.
+    Deleted with its search, never on its own (docs/legal/retention.md)."""
+
+    __tablename__ = "claim_stream_opening"
+    __table_args__ = (
+        *_not_empty("client_fingerprint_hash"),
+        Index(
+            "ix_claim_stream_opening_client_fingerprint_hash_created_at",
+            "client_fingerprint_hash",
+            "created_at",
+        ),
+    )
+
+    id: Mapped[UuidPk]
+    claim_query_id: Mapped[UUID] = mapped_column(
+        ForeignKey("claim_query.id", ondelete="CASCADE"), index=True
+    )
+    client_fingerprint_hash: Mapped[str]
+    created_at: Mapped[CreatedAt]
+
+
 class ClaimSummaryRow(Base):
     """The summary of one search (ADR-0010): deleted with its search, never on its own."""
 

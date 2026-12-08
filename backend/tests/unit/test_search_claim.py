@@ -106,6 +106,7 @@ class Queries:
     def __init__(self) -> None:
         self.rows: dict[ClaimQueryId, ClaimQuery] = {}
         self.locked: list[str] = []
+        self.openings: list[tuple[ClaimQueryId, str]] = []
 
     async def add(self, query: ClaimQuery) -> None:
         self.rows[query.id] = query
@@ -124,7 +125,20 @@ class Queries:
             for row in self.rows.values()
             if row.client_fingerprint_hash == fingerprint and (row.created_at or NOW) >= since
         ]
+        # Every opening of a stream but the first of its search; all made now.
+        reopened = [
+            NOW
+            for n, (query_id, opener) in enumerate(self.openings)
+            if opener == fingerprint and query_id in {q for q, _ in self.openings[:n]}
+        ]
+        times += reopened if since <= NOW else []
         return len(times), min(times, default=None)
+
+    async def add_opening(self, query_id: ClaimQueryId, fingerprint: str) -> None:
+        self.openings.append((query_id, fingerprint))
+
+    async def opened(self, query_id: ClaimQueryId) -> bool:
+        return any(opened == query_id for opened, _ in self.openings)
 
 
 class Persons:
@@ -313,7 +327,13 @@ def claim(
     )
 
 
-def searched(store: Store, search: SearchClaim, texts: Sequence[str] = TEXTS) -> ClaimQueryId:
+def searched(
+    store: Store,
+    search: SearchClaim,
+    texts: Sequence[str] = TEXTS,
+    *,
+    fingerprint: str | None = None,
+) -> ClaimQueryId:
     """A search recorded with ``texts`` as its passages, best first."""
     cards = [card(text) for text in texts]
     for item in cards:
@@ -327,7 +347,7 @@ def searched(store: Store, search: SearchClaim, texts: Sequence[str] = TEXTS) ->
         filters=SearchFilters(),
         passage_ids=tuple(item.passage.id for item in cards),
         method=search.method,
-        client_fingerprint_hash=None,
+        client_fingerprint_hash=fingerprint,
     )
     store.claim_queries.rows[query.id] = query
     return query.id
@@ -848,3 +868,27 @@ async def test_the_second_stream_replays_what_the_first_stored(
     assert len(writer.calls) == 1
     assert sorted(summary.cached for summary in summaries) == [False, True]
     assert summaries[0].summary == summaries[1].summary
+
+
+CLIENT = "f" * 64
+
+
+# R07 (review M-09): only the search counted, so its stream could be opened again and again.
+async def test_stream_openings_count_towards_the_client_limit(
+    classifier: Any, scripted_summary: Any
+) -> None:
+    store = Store()
+    search = claim(store, classifier=classifier, writer=scripted_summary(), rate_limit=2)
+    query_id = searched(store, search, fingerprint=CLIENT)  # the search counts: 1
+
+    await search.streamable(query_id, fingerprint=CLIENT)  # its first opening is part of it
+    await search.streamable(query_id, fingerprint=CLIENT)  # opened again: 2
+
+    with pytest.raises(RateLimitedError) as refused:
+        await search.streamable(query_id, fingerprint=CLIENT)
+    assert refused.value.retry_after_s == 3600
+    # Nothing left to classify: opening it again costs nothing, and counts for nothing.
+    await events(search, query_id)
+    opened = len(store.claim_queries.openings)
+    await search.streamable(query_id, fingerprint=CLIENT)
+    assert len(store.claim_queries.openings) == opened

@@ -22,7 +22,19 @@ class ClaimQueryRepository(Protocol):
         ...
 
     async def recent(self, fingerprint: str, *, since: datetime) -> tuple[int, datetime | None]:
-        """How many searches the client made at or after ``since``, and when the oldest was."""
+        """How many searches the client made at or after ``since``, and when the oldest was.
+
+        A stream the client opened again counts as one more search (roadmap R07): every
+        opening of a search but the first.
+        """
+        ...
+
+    async def add_opening(self, query_id: ClaimQueryId, fingerprint: str) -> None:
+        """Record that the client opened the stream of the search."""
+        ...
+
+    async def opened(self, query_id: ClaimQueryId) -> bool:
+        """Whether the stream of the search was opened before, by anyone."""
         ...
 
 

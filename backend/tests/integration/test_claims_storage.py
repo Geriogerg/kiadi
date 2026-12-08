@@ -160,6 +160,40 @@ async def test_recent_searches_are_counted_per_fingerprint_in_the_window(
     assert nobody == (0, None)
 
 
+# R07: a stream opened again counts as one more search of the client that opened it.
+async def test_every_opening_of_a_stream_but_the_first_counts(
+    uow_factory: Any, sitting: Any, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    mine, theirs = query(sitting), query(sitting, fingerprint="b" * 64)
+    async with uow_factory() as uow:
+        for search in (mine, theirs):
+            await uow.claim_queries.add(search)
+        await uow.commit()
+    async with uow_factory() as uow:
+        never = await uow.claim_queries.opened(mine.id)
+        await uow.claim_queries.add_opening(mine.id, "a" * 64)  # part of the search
+        await uow.commit()
+    async with uow_factory() as uow:
+        once = await uow.claim_queries.opened(mine.id)
+        await uow.claim_queries.add_opening(mine.id, "a" * 64)  # again: counts
+        await uow.claim_queries.add_opening(theirs.id, "a" * 64)  # the first of theirs
+        await uow.claim_queries.add_opening(theirs.id, "a" * 64)  # again: counts for "a"
+        await uow.commit()
+
+    since = datetime.now(UTC) - timedelta(hours=1)
+    async with uow_factory() as uow:
+        counted = await uow.claim_queries.recent("a" * 64, since=since)
+        theirs_counted = await uow.claim_queries.recent("b" * 64, since=since)
+    assert (never, once) == (False, True)
+    assert counted[0] == 1 + 2  # its search, and two openings again
+    assert theirs_counted[0] == 1  # the openings were not theirs
+    # The retention purge deletes a search, as the application role: its openings go with it.
+    async with session_factory() as session:
+        await session.execute(text("DELETE FROM claim_query WHERE id = :id"), {"id": mine.id})
+        await session.commit()
+    assert await count(session_factory, "claim_stream_opening") == 2
+
+
 async def test_one_client_is_locked_while_its_search_is_recorded(uow_factory: Any) -> None:
     async with uow_factory() as holder:
         await holder.claim_queries.lock_client("a" * 64)

@@ -234,6 +234,8 @@ def test_app_role_privileges_are_exactly_the_intended_ones(engine: Engine) -> No
     expected |= {key: {"SELECT", "INSERT"} for key in ("revision", "audit_event", "llm_usage")}
     # A search's summary is written once, and deleted only with its search (ON DELETE CASCADE).
     expected["claim_summary"] = {"SELECT", "INSERT"}
+    # Each opening of a stream, counted by the rate limit, deleted with its search.
+    expected["claim_stream_opening"] = {"SELECT", "INSERT"}
     expected |= dict.fromkeys(("claim_query", "pipeline_step"), ordinary | {"DELETE"})
     # A projection of the person's current revision, replaced when the affiliations change.
     expected["person_affiliation"] = ordinary | {"DELETE"}

@@ -127,7 +127,7 @@ QUERY = SimpleNamespace(
 class FailingStream:
     """A search whose stream breaks on something nobody planned for, after a first batch."""
 
-    async def streamable(self, _query_id: Any) -> Any:
+    async def streamable(self, _query_id: Any, **_kwargs: Any) -> Any:
         return QUERY
 
     async def stream(self, _query_id: Any) -> AsyncIterator[Any]:
@@ -169,7 +169,7 @@ def test_every_operation_has_a_short_id(document: dict[str, Any]) -> None:
 # Every error a route can answer, as problem details: 409 only where a method can change.
 ERRORS = {
     "search_claim": {"404", "422", "429", "503"},
-    "stream_claim": {"404", "409", "422", "503"},
+    "stream_claim": {"404", "409", "422", "429", "503"},
     "get_claim": {"404", "422", "503"},
     "search_persons": {"422"},
     "get_person": {"404", "422"},
@@ -206,7 +206,8 @@ def test_the_problem_and_the_headers_are_declared(document: dict[str, Any]) -> N
     }
     assert "HTTPValidationError" not in schemas  # FastAPI's, a body the API never sends
     search = found["search_claim"]["responses"]
-    assert set(search["429"]["headers"]) == {"Retry-After"}
+    for operation_id in ("search_claim", "stream_claim"):
+        assert set(found[operation_id]["responses"]["429"]["headers"]) == {"Retry-After"}
     assert set(search["202"]["headers"]) == {"Location", "X-Method-Version"}
     for operation_id in ("stream_claim", "get_claim"):
         assert set(found[operation_id]["responses"]["200"]["headers"]) == {"X-Method-Version"}

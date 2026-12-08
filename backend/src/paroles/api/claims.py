@@ -454,16 +454,22 @@ async def _streamable(
     query_id: UUID,
     response: Response,
     claims: Annotated[SearchClaim, Depends(get_search_claim)],
+    fingerprint: Annotated[str, Depends(get_client_fingerprint)],
 ) -> ClaimQuery:
-    """The search to stream, checked before the stream starts: once started, it is a 200."""
+    """The search to stream, checked before the stream starts: once started, it is a 200.
+    Opened again while passages are left to classify, it counts as a search (roadmap R07)."""
     try:
-        query = await claims.streamable(ClaimQueryId(query_id))
+        query = await claims.streamable(ClaimQueryId(query_id), fingerprint=fingerprint)
     except NotFoundError:
         raise HTTPException(HTTPStatus.NOT_FOUND, detail="No such search.") from None
     except MethodChangedError:
         raise HTTPException(
             HTTPStatus.CONFLICT,
             detail="The search method changed since this search: search again.",
+        ) from None
+    except RateLimitedError as limited:
+        raise RetryLaterError(
+            "Too many searches: try again later.", limited.retry_after_s
         ) from None
     response.headers["X-Method-Version"] = query.method.digest
     return query
@@ -478,6 +484,7 @@ async def _streamable(
             HTTPStatus.NOT_FOUND,
             HTTPStatus.CONFLICT,
             HTTPStatus.UNPROCESSABLE_ENTITY,
+            HTTPStatus.TOO_MANY_REQUESTS,
             HTTPStatus.SERVICE_UNAVAILABLE,
         ),
     },
