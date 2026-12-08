@@ -9,6 +9,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime
 from typing import Any
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -166,3 +167,44 @@ async def test_only_active_persons_are_listed(
 
     assert await names(api, "fict") == ["Élodie Fictive", "Marc Durand", "Anne Superfictive"]
     assert await names(api, "lise fict") == []
+
+
+async def test_a_person_is_read_by_id(api: Api, directory: None) -> None:
+    async with api() as client:
+        response = await client.get(f"/v1/persons/{ELODIE.id}")
+
+    assert response.status_code == 200
+    assert response.headers["x-robots-tag"] == "noindex"
+    party = {
+        "label": "Parti Fictif",
+        "wikidata_qid": "Q900101",
+        "role": "member",
+        "start": "2016",  # known to the year: never shown as a day
+        "end": None,
+    }
+    body = response.json()
+    assert body["id"] == str(ELODIE.id)
+    assert body["display_name"] == "Élodie Fictive"
+    assert body["wikidata_qid"] == "Q900001"
+    assert body["party"] == party  # the current party, not the one left in 2015
+    assert {(item["label"], item["start"], item["end"]) for item in body["affiliations"]} == {
+        ("Ancien Parti Fictif", "2010", "2015"),
+        ("Parti Fictif", "2016", None),
+        ("Députée fictive", "2017-06", "2019-04"),
+    }
+
+
+async def test_an_unknown_person_is_404(api: Api, directory: None, add_persons: AddPersons) -> None:
+    await add_persons(PROPOSED, REJECTED)
+    async with api() as client:
+        missing = [
+            await client.get(f"/v1/persons/{person_id}")
+            for person_id in (uuid4(), PROPOSED.id, REJECTED.id)
+        ]
+        malformed = await client.get("/v1/persons/pas-un-uuid")
+
+    assert [response.status_code for response in missing] == [404, 404, 404]
+    for response in missing:
+        assert response.headers["content-type"] == "application/problem+json"
+        assert "Fictive" not in response.text
+    assert malformed.status_code == 422

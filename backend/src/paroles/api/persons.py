@@ -16,6 +16,7 @@ from pydantic import BaseModel
 from paroles.api.deps import get_find_persons, no_index
 from paroles.application.find_persons import FindPersons
 from paroles.domain.entities import Person, PersonAffiliation
+from paroles.domain.ids import PersonId
 from paroles.ports.person_directory import ROLE_PARTY_MEMBER
 
 router = APIRouter(prefix="/v1/persons", tags=["persons"], dependencies=[Depends(no_index)])
@@ -37,6 +38,10 @@ class PersonCardOut(BaseModel):
     display_name: str
     wikidata_qid: str | None
     party: AffiliationOut | None  # the current party, if one is stored
+
+
+class PersonDetailOut(PersonCardOut):
+    affiliations: list[AffiliationOut]  # parties and positions, past ones included
 
 
 class PersonListOut(BaseModel):
@@ -86,3 +91,17 @@ async def search_persons(
             detail=f"The query must hold {QUERY_MIN_CHARS} to {QUERY_MAX_CHARS} characters.",
         )
     return PersonListOut(persons=[_card(person) for person in await persons.search(query)])
+
+
+@router.get("/{person_id}")
+async def get_person(
+    person_id: UUID, persons: Annotated[FindPersons, Depends(get_find_persons)]
+) -> PersonDetailOut:
+    """The card of an active person, with every dated affiliation."""
+    person = await persons.get(PersonId(person_id))
+    if person is None:
+        raise HTTPException(HTTPStatus.NOT_FOUND, detail="No such person.")
+    return PersonDetailOut(
+        **_card(person).model_dump(),
+        affiliations=[_affiliation(item) for item in person.affiliations],
+    )
