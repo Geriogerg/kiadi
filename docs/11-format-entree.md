@@ -164,14 +164,19 @@ test `slow` sur les données réelles locales quand elles existent.
 
 ### `an-syceron` : comptes rendus de séance de l'Assemblée nationale (S04)
 
-`paroles adapt an --zip syseron.xml.zip --out data/seed/an-17.jsonl [--retrieved-at DATE]` (archive par législature
-sur `data.assemblee-nationale.fr`, Licence Ouverte).
+`paroles adapt an --zip syseron.xml.zip --out ../data/seed/an-17.jsonl [--retrieved-at DATE]`, depuis `backend/`
+(archive par législature sur `data.assemblee-nationale.fr`, Licence Ouverte).
 
 - **Une prise de parole** = les paragraphes `PAROLE_GENERIQUE` consécutifs d'un même orateur, sur un même point de
   l'ordre du jour (`valeur_ptsodj`). Les interruptions des autres députés et les paragraphes qui ne contiennent qu'une
   didascalie ne la coupent pas ; tout autre paragraphe la termine.
 - **Jamais une prise de parole** : les interruptions (`INTERRUPTION_*`), y compris celles d'une personne du registre ;
   la présidence de séance ; la procédure (votes, sort des amendements, ouverture et suspension).
+- **Limite connue** : tout paragraphe d'un autre code que `PAROLE_GENERIQUE` est écarté, pas seulement la procédure.
+  Sur l'archive de la 17ᵉ législature (688 fichiers de séance ; paragraphes qui ont un `id_acteur`, hors rôle de
+  présidence), cela écarte environ 3,0 M de mots d'orateurs : `DISC_ARTICLES*` (défenses d'amendement) 2,61 M,
+  `QOSD*` 164 000, `RAP_REGLEMENT*` 159 000, `DISC_GENERALE*` 38 000, `MOTION_RP*` 26 000, contre 15,07 M sous
+  `PAROLE_GENERIQUE` (comptage de la revue de décembre 2026, `docs/reviews/2026-12-backend.md`, M-04 ; étape R09).
 - **Présidence de séance** : reconnue par `roledebat="president"` **ou** par le titre de l'orateur
   (« Mme la présidente », « M. le président ») ; sur la 17ᵉ législature, environ 55 000 paragraphes de présidence n'ont
   pas l'attribut `roledebat`.

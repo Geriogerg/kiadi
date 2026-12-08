@@ -70,19 +70,20 @@ paroles/
 │                  # Orchestration du domaine via les ports. Pas de SQL, pas de HTTP.
 ├── adapters/      # Implémentations concrètes des ports
 │   ├── db/        #   SQLAlchemy (modèles ORM, dépôts), requêtes de recherche hybride
-│   ├── ml/        #   voxtral.py, whisperx.py, qwen3_embedder.py, bge_reranker.py, mistral_stance.py, nli_stance.py,
+│   ├── ml/        #   voxtral.py, whisperx.py (après le MVP), qwen3_embedder.py, bge_reranker.py, mistral_stance.py, nli_stance.py,
 │   │              #   majority_stance.py, cassettes.py (rejeu des appels d'API en CI), prompts/*.md versionnés
 │   ├── sources/   #   an_syceron.py (adaptateur AN), jsonl_reader.py (lecture du format d'entrée), wikidata.py,
 │   │              #   registry_files.py (lecture de data/registry) ; après le MVP : vie_publique.py, rss_podcast.py
-│   ├── archive/   #   wayback.py, internal_snapshot.py
-│   └── queue/     #   procrastinate_queue.py
+│   ├── archive/   #   wayback.py, internal_snapshot.py (après le MVP, S21 ; dossier vide aujourd'hui)
+│   └── queue/     #   procrastinate_queue.py (à venir : Procrastinate n'est pas encore installé ; dossier vide aujourd'hui)
 ├── pipelines/     # Étapes idempotentes : fetch → parse → segment → attribute → embed → index → classify_topics
-├── api/           # FastAPI : routeurs, schémas Pydantic (DTO), dépendances (`deps.py` : seul endroit où l'API
-│                  # branche des adaptateurs), erreurs `application/problem+json` (RFC 9457), journal des requêtes
+├── api/           # FastAPI : routeurs, schémas Pydantic (DTO), dépendances (`deps.py`, et `app.py` qui crée le
+│                  # moteur de base : seuls endroits où l'API branche des adaptateurs), erreurs
+│                  # `application/problem+json` (RFC 9457), journal des requêtes
 ├── worker/        # Point d'entrée Procrastinate, déclaration des tâches (fines enveloppes autour d'application/)
 ├── community/     # (V3) bridging.py, reputation.py
 ├── cli/           # Typer : `paroles registry …`, `paroles adapt …`, `paroles import` / `export`, `paroles data schema`,
-│                  # `paroles admin …` ; plus tard `paroles eval …`, `paroles index …`, `paroles media fetch …` (après le MVP)
+│                  # `paroles admin …`, `paroles eval …`, `paroles index …` ; plus tard `paroles media fetch …` (après le MVP)
 ├── settings.py    # pydantic-settings : toute la configuration, variables préfixées `PAROLES_` (+ fichier `.env`)
 └── logging.py     # structlog en JSON, masquage des champs contenant key/token/password/secret
 ```
@@ -95,7 +96,7 @@ paroles/
 - `api`, `worker`, `cli` → tout le reste, mais `api` n'importe **jamais** un adaptateur ML directement : il passe par l'injection de dépendances (`api/deps.py`).
 - `domain`, `ports` et `application` n'importent ni `settings` ni `logging` : la configuration leur est passée par injection.
 
-Conséquence : changer de transcripteur, d'embedder ou de LLM se fait par une ligne de configuration (`PAROLES_STANCE_ENGINE=mistral|nli|openweights`) et un adaptateur, sans toucher au métier.
+Conséquence : changer de transcripteur, d'embedder ou de LLM se fait par un adaptateur, sans toucher au métier. L'embedder et le reranker se choisissent par configuration (`PAROLES_EMBEDDER`, `PAROLES_RERANKER`) ; le moteur de position, non : `paroles/asgi.py` construit toujours le classifieur Mistral (seul le modèle se règle, `PAROLES_STANCE_MODEL`), la NLI ne sert qu'à l'évaluation.
 
 | Composant | Responsabilité | Ne fait pas |
 |---|---|---|
@@ -162,7 +163,7 @@ sequenceDiagram
 - **Passages** (`domain/segmentation.py`) : une phrase s'ajoute au passage tant qu'il reste sous 180 mots. Un passage de moins de 60 mots prend quand même la phrase suivante, dans la limite de 250 mots. Le dernier passage, s'il a moins de 60 mots, rejoint le précédent quand les deux restent sous 250 mots. Une phrase de plus de 180 mots est d'abord coupée près d'un partage égal : à une marque de proposition (`;`, `:`, sinon `,` ou un tiret) dans les 40 mots qui précèdent, sinon entre deux mots. Un passage est une **tranche exacte** du texte (`char_start`, `char_end`) : leur concaténation redonne le texte, aux espaces près entre deux passages. Une prise de parole de moins de 60 mots donne un seul passage, plus court.
 - **Versions** : `SEGMENTER_VERSION` (aujourd'hui `"1"`) est enregistré sur chaque passage (`passage.segmenter_version`) et monte à chaque changement de règles qui modifie des coupures.
 - **Quand** : l'import (`paroles import`) découpe chaque prise de parole qu'il crée ou révise. `paroles segment` découpe ensuite celles qui n'ont pas de passages de la version courante : prises de parole importées avant S06, ou passages coupés par des règles plus anciennes. La commande s'exécute à la main, par lots ; relancée, elle reprend où elle en était. Il n'y a pas de file de tâches. Remplacer les passages d'une prise de parole les supprime puis les recrée dans la même transaction. Si la coupe est identique, rien ne change ; si seules les règles ont changé (même coupe, autre version), les passages gardent leurs identifiants et ce qui s'y rattache, et seule leur version change. `paroles segment` lit chaque prise de parole sous verrou (`StatementRepository.lock`, `SELECT … FOR UPDATE`) avant de la découper : il attend qu'une importation qui la révise ait fini, puis découpe la version révisée, y compris quand la révision ajoute du texte ou ne change que l'horodatage. En écrivant les passages, le dépôt verrouille aussi la prise de parole et refuse ceux qui ne sont pas des tranches de son texte actuel (`ConflictError`).
-- Le **contexte affiché** (`GET /v1/statements/{id}`) comprend 2 passages avant et 2 après, pris dans les prises de parole voisines de la même source. Pour l'Assemblée nationale, ce sont les interventions qui précèdent et suivent dans la séance. Seules comptent les prises de parole recherchables (`is_searchable`) de personnes actives, dans l'ordre de l'enregistrement : `start_ms`, puis l'identifiant. Une prise de parole sans `start_ms` (25 dans le jeu de départ, adaptateurs v4 et v5) n'a pas de contexte. Les orateurs absents du registre ne sont pas importés : ils n'apparaissent pas dans le contexte. Pour un entretien (après le MVP), le contexte sera le dernier tour de l'interlocuteur (la question posée).
+- Le **contexte affiché** (`GET /v1/statements/{id}`) comprend 2 passages avant et 2 après, pris dans les prises de parole voisines de la même source. Pour l'Assemblée nationale, ce sont les passages enregistrés les plus proches dans la séance, à n'importe quelle distance, pas forcément l'intervention voisine (le classifieur lit les mêmes, un de chaque côté ; la table `context_turn` n'est jamais écrite ; étape R11). Seules comptent les prises de parole recherchables (`is_searchable`) de personnes actives, dans l'ordre de l'enregistrement : `start_ms`, puis l'identifiant. Une prise de parole sans `start_ms` (25 dans le jeu de départ, adaptateurs v4 et v5) n'a pas de contexte. Les orateurs absents du registre ne sont pas importés : ils n'apparaissent pas dans le contexte. Pour un entretien (après le MVP), le contexte sera le dernier tour de l'interlocuteur (la question posée).
 - Chaque passage garde ses **positions de caractères** dans la prise de parole. Pour l'Assemblée nationale, il reprend le `start_ms` et le `end_ms` de sa prise de parole (horodatage de la vidéo de la séance). La correspondance au mot près entre caractères et millisecondes attend l'audio (S05, après le MVP). L'horodatage du lien source se calcule de là (`?t=1234`).
 
 ### 3.3.4 Indexation
@@ -215,7 +216,7 @@ sequenceDiagram
 - **Méthode** : `MethodVersion` (`domain/claims.py`) enregistre tout ce qui décide d'un résultat ; son empreinte (12 caractères hexadécimaux) est `X-Method-Version`. Le flux d'une recherche faite sous une autre méthode est refusé (409) : il mélangerait deux méthodes.
 - **Statistiques de transparence** (`done`) : passages examinés, hors sujet, non classés par raison, nombre par type de source, manquants.
 - **Journal** : un événement `claim_streamed` par flux (empreinte de l'hypothèse, méthode, passages envoyés, fin, `first_result_ms`, `total_ms`), jamais l'hypothèse ni un texte ; un événement `summary_written` par appel de synthèse.
-- **Point d'entrée** : `paroles.asgi:create_app` (`make api`, image, compose) charge l'embedder, le reranker et, avec une clé, le classifieur et le rédacteur Mistral, puis les passe à l'API, qui n'importe jamais `adapters.ml`. Sans l'extra `ml`, la recherche par affirmation répond 503.
+- **Point d'entrée** : `paroles.asgi:create_app` (`make api`, image, compose) charge l'embedder, le reranker et, avec une clé, le classifieur et le rédacteur Mistral, puis les passe à l'API, qui n'importe jamais `adapters.ml`. Sans l'extra `ml`, la recherche par affirmation répond 503 : c'est le cas de l'image (`backend/Dockerfile` l'installe sans cet extra), donc de compose, jusqu'à S17.
 
 **Récupération des passages (S07, ADR-0013)** — `application/search_passages.py`, SQL dans `adapters/db/search.py` :
 
@@ -233,7 +234,7 @@ sequenceDiagram
 **Classement de la position (S10, ADR-0017)** — `application/classify_stance.py` (`ClassifyStance`), port `StanceClassifier` :
 
 - L'hypothèse est normalisée (`domain/hypothesis.py` : largeurs, espaces, guillemets ; la casse est gardée) : le classifieur lit ce texte, et son empreinte, avec le moteur, le modèle et la version du prompt, est la clé du cache `stance_judgment`. Un passage déjà jugé sous cette clé est servi sans appel ; une autre graphie de la même hypothèse le retrouve.
-- Les autres passages partent au classifieur (au plus 4 appels à la fois) tant que la dépense du mois (mois UTC, lue dans `llm_usage`) reste sous `PAROLES_LLM_MONTHLY_BUDGET_EUR` ; au-delà, ils restent « non classés » (raison `budget`). Le budget est vérifié au départ de chaque appel : les appels en cours peuvent le dépasser de leur propre coût.
+- Les autres passages partent au classifieur (au plus `PAROLES_STANCE_CONCURRENCY` appels à la fois, 5 par défaut, par lot d'un même flux et non entre flux) tant que la dépense du mois (mois UTC, lue dans `llm_usage`) reste sous `PAROLES_LLM_MONTHLY_BUDGET_EUR` ; au-delà, ils restent « non classés » (raison `budget`). Le budget est vérifié au départ de chaque appel : les appels en cours peuvent le dépasser de leur propre coût.
 - Chaque appel payé écrit une ligne de `llm_usage` (issue `ok`, `invalid_output` ou `failed`), et une étiquette valide écrit son jugement, dans la même transaction. Une erreur n'est jamais stockée comme étiquette : la recherche suivante réessaie.
 - Adaptateur Mistral (`adapters/ml/mistral_stance.py`) : `POST /v1/chat/completions`, modèle daté épinglé, température 0, graine fixe, raisonnement désactivé, sortie JSON stricte. La preuve est demandée mot pour mot ; le code la retrouve dans le passage (`locate_evidence`) et stocke ses positions dans le texte original. Sortie invalide → une nouvelle tentative corrective, puis une erreur avec un code fixe (jamais le texte du modèle). 429, 5xx et erreurs réseau : nouvelles tentatives avec attente croissante, puis une erreur. Autre 4xx (clé, modèle, quota) : `ConfigurationError`, qui arrête tout le classement et annule les appels en cours. Un événement structlog par appel (jetons, coût, latence, empreinte de l'hypothèse ; jamais la clé ni le texte de l'hypothèse).
 - À l'affichage, un plancher de confiance réglable montre `nuanced` à la place d'une étiquette forte trop peu sûre, sans réécrire le jugement stocké (désactivé jusqu'au réglage sur dev, S08b).
@@ -249,7 +250,7 @@ Tâche nocturne et incrémentale : similarité entre l'embedding du passage et l
 
 > Notation : PK = clé primaire, FK = clé étrangère. Identifiants en `uuid` v7 (triables dans le temps). Tous les horodatages en `timestamptz` UTC. Les tables marquées 🕓 sont **versionnées** (voir §3.4.9).
 >
-> **Ce schéma est indicatif ; le fichier `backend/src/paroles/adapters/db/models.py` fait foi.** Écarts de détail avec les extraits ci-dessous : les nombres notés `real` sont stockés en `double precision` (une valeur relue est égale à la valeur écrite) ; les invariants du domaine sont repris en contraintes `CHECK` (texte non vide, ratios entre 0 et 1, URL `http(s)` pour une source, préfixe `bot:` réservé aux robots, cible obligatoire pour une correction…) ; chaque clé étrangère a un index ; rien n'est supprimé en cascade.
+> **Ce schéma est indicatif ; le fichier `backend/src/paroles/adapters/db/models.py` fait foi.** Écarts de détail avec les extraits ci-dessous : les nombres notés `real` sont stockés en `double precision` (une valeur relue est égale à la valeur écrite) ; les invariants du domaine sont repris en contraintes `CHECK` (texte non vide, ratios entre 0 et 1, URL `http(s)` pour une source, préfixe `bot:` réservé aux robots, cible obligatoire pour une correction…) ; chaque clé étrangère a un index ; rien n'est supprimé en cascade, sauf `stance_judgment` avec son passage et `claim_summary` avec sa recherche (`ON DELETE CASCADE`).
 >
 > **Identifiants** : valeur par défaut `uuidv7()` de PostgreSQL 18 sur les colonnes PK ; `domain/ids.py` fournit un petit générateur testé pour les identifiants créés avant l'insertion (Python 3.13 n'a pas `uuid.uuid7()`, arrivé en 3.14). Pas de dépendance supplémentaire.
 >
@@ -556,8 +557,8 @@ pipeline_step (id uuid PK, entity_type text, entity_id uuid, step text, status t
 
 | Méthode et chemin | Rôle | Phase |
 |---|---|---|
-| `GET /v1/persons?q=&kind=&party=` | Recherche de personnes (nom, alias) | MVP |
-| `GET /v1/persons/{id}` | Fiche : identité Wikidata, affiliations datées, statistiques de couverture | MVP |
+| `GET /v1/persons?q=&kind=&party=` | Recherche de personnes (nom, alias) | MVP (à faire, étape R04) |
+| `GET /v1/persons/{id}` | Fiche : identité Wikidata, affiliations datées, statistiques de couverture | MVP (à faire, étape R04) |
 | `GET /v1/persons/{id}/topics` | Thèmes et nombre de passages par thème | MVP |
 | `GET /v1/persons/{id}/timeline?topic=&from=&to=&cursor=` | Frise des prises de parole | MVP |
 | `POST /v1/claims/search` | `{person_id, hypothesis, filters{include_unverifiable, spoken_from, spoken_to, source_kinds, topic_ids}}` → `202 {query_id, stream_url, result_url, method_version}` et `Location` ; 404 (personne inconnue ou inactive), 422 (hypothèse de moins de 3 ou de plus de 300 caractères, jamais renvoyée), 429 + `Retry-After`, 503 (modèles absents, index vide) | MVP (fait, S11) |

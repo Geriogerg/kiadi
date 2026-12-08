@@ -4,7 +4,7 @@
 
 **Choix : un seul dépôt** contenant le backend Python, le frontend et les données de référence.
 - Une personne seule : un seul endroit pour les issues, la CI et les ADR.
-- Le contrat API (OpenAPI) est généré par le backend et consommé par le frontend **dans le même commit**. La CI échoue si le client TypeScript n'est pas régénéré.
+- Le contrat API (OpenAPI) est généré par le backend et consommé par le frontend **dans le même commit**. La CI échoue si le client TypeScript n'est pas régénéré (à venir, étape R05).
 - Claude Code voit tout le contexte (modèle de données, API, front) dans une seule session.
 - Pas d'espace de travail uv multi-paquets : **un seul paquet Python**, dont les frontières internes sont imposées par `import-linter`. Plus simple qu'un espace de travail, et tout aussi strict.
 
@@ -16,10 +16,10 @@ paroles/
 ├── DATA_LICENSE.md                # ODbL 1.0 (base) + DbCL (contenus) + exceptions
 ├── Makefile                       # make help / db / api / web / up-full / test / test-int / lint / …
 ├── docker-compose.yml             # db par défaut ; api, worker, web sous le profil « full » (make up-full)
-├── docker-compose.prod.yml        # surcharges prod : caddy, images GHCR, pas de montage de code
+├── docker-compose.prod.yml        # surcharges prod : caddy, images GHCR, pas de montage de code (à venir, S17)
 ├── .env.example                   # TOUTES les variables documentées, aucune valeur secrète (copie locale : .env)
 ├── .pre-commit-config.yaml
-├── .github/workflows/{ci.yml,eval.yml,deploy.yml}
+├── .github/workflows/ci.yml       # eval.yml et deploy.yml à venir (deploy.yml : S17)
 ├── .claude/                       # settings.json, hooks/, agents/, skills/
 ├── backend/
 │   ├── pyproject.toml
@@ -33,13 +33,13 @@ paroles/
 │       ├── integration/           # Postgres réel (testcontainers), API (httpx), dépôts
 │       ├── contract/              # tests de contrat des ports (chaque adaptateur passe la même suite)
 │       ├── fixtures/              # Wikidata (CC0), données synthétiques (séances AN fictives ; personnes fictives dans les entrées du format), courts extraits sous Licence Ouverte ; jamais d'audio ni de texte protégé ; un README par dossier
-│       └── cassettes/             # réponses LLM/ASR enregistrées (vcrpy / pytest-recording)
+│       └── cassettes/             # réponses LLM/ASR enregistrées (format maison, `adapters/ml/cassettes.py`) ; à venir, étape R06
 ├── frontend/
 │   ├── package.json, pnpm-lock.yaml, tsconfig.json, next.config.ts
 │   ├── src/app/                   # routes App Router
 │   ├── src/components/
 │   ├── src/lib/api/               # client généré (openapi-typescript) — NE PAS ÉDITER
-│   └── tests/{unit,e2e}/
+│   └── tests/unit/                # tests/e2e/ (Playwright) à venir, S12
 ├── data/
 │   ├── registry/
 │   │   ├── persons.yaml           # 29 personnalités, QID
@@ -56,12 +56,12 @@ paroles/
 │   ├── annotation/{GUIDE.md,label_studio.xml}
 │   ├── configs/*.yaml             # une config par système évalué
 │   └── results/                   # JSON horodatés + LEADERBOARD.md généré
-├── notebooks/                     # exploration uniquement (BERTopic…), jamais importés par le code
+├── notebooks/                     # exploration uniquement (BERTopic…), jamais importés par le code (à venir, S14)
 └── docs/
     ├── 01-hypotheses.md … 10-licensing.md   # ce dossier de cadrage
     ├── 11-format-entree.md        # contrat du format d'entrée paroles.statement/1 (ADR-0011)
     ├── schemas/statement-1.json   # JSON Schema du format, généré et vérifié par un test
-    ├── methodology.md             # publique (FR), servie par le site (S13)
+    ├── methodology.md             # publique (FR), servie par le site (à venir, S13)
     ├── ops/dev.md                 # environnement de développement (macOS, Linux), jeu de départ
     ├── legal/retention.md         # durées de conservation (à valider par un juriste)
     ├── prompts/phase-0.md         # prompts des sessions de la phase 0
@@ -202,11 +202,11 @@ Pas de code de production sans un test en échec qui le demande. Une correction 
 
 | Niveau | Outil | Ce qui est testé | Quand |
 |---|---|---|---|
-| Unitaires | pytest + hypothesis | Domaine (machine à états des contributions, normalisation des hypothèses, RRF, segmentation, correspondance approximative), parseurs sur des fixtures réelles | Chaque commit (Stop hook + pre-commit `pytest -m "not slow and not integration"`) |
+| Unitaires | pytest + hypothesis | Domaine (machine à états des contributions, normalisation des hypothèses, RRF, segmentation, correspondance approximative), parseurs sur des fixtures réelles | `make test` ; hook Stop à chaque tour de Claude Code (ne tourne pas avant l'étape R01) ; CI. Le pre-commit ne lance pas pytest |
 | Contrat | pytest paramétré | Chaque adaptateur d'un port passe la même suite (`tests/contract/test_embedder_contract.py` : un vecteur par texte, dans l'ordre, de la dimension annoncée ; norme 1 ; même vecteur seul ou en lot ; une requête plus proche d'un passage de son sujet). Le faux `HashingEmbedder` (`tests/conftest.py`) la passe en CI ; Qwen3 et BGE-M3 sous le marqueur `ml`. De même `tests/contract/test_stance_contract.py` (S10) : chaque classifieur de position nomme son moteur, son modèle et sa version de prompt, rend une étiquette forte ou nuancée avec une preuve dans le passage, `off_topic` sans preuve ; le faux scripté, la classe majoritaire et Mistral (sur un transport httpx simulé) en CI, la NLI sous `ml` | CI (faux) ; local (vrais modèles) |
 | Modèles réels (`ml`) | pytest, extra `ml` | `tests/ml/` : scores des fiches de modèle reproduits, requête vectorisée en moins de 400 ms sur CPU ; `tests/integration/test_search_quality.py` : les 18 hypothèses du corpus synthétique trouvent leur passage dans les 5 premiers | Local, à chaque changement d'embedder ou de recherche : `uv run pytest -m ml` (télécharge les modèles la première fois, environ 3,5 Go dans `~/.cache/huggingface`) |
 | Intégration | testcontainers (pgvector/pg18), httpx `AsyncClient` | Migrations aller-retour, dépôts, recherche hybride sur un mini-corpus, API de bout en bout avec un LLM factice | CI |
-| Régression ML | `paroles eval` sur `evals/datasets/*/dev` + **cassettes** | Les métriques ne descendent pas sous les seuils de `evals/thresholds.yaml` (ex. `stance.macro_f1 ≥ 0.70`, `retrieval.recall@20 ≥ 0.85`, `critical_flip_rate ≤ 0.03`) | CI (sous-ensemble *smoke* avec cassettes, déterministe) ; complet en déclenchement manuel ou hebdomadaire |
+| Régression ML | `paroles eval` sur `evals/datasets/*/dev` + **cassettes** | Les métriques ne descendent pas sous les seuils de `evals/thresholds.yaml`, qui ne fixe que ceux de `stance` (`macro_f1 ≥ 0.70`, `critical_flip_rate ≤ 0.03`) ; pas encore vérifiés : la cassette et son test attendent une clé Mistral (étape R06) | CI (sous-ensemble *smoke* avec cassettes, déterministe) ; complet en déclenchement manuel ou hebdomadaire |
 | Frontend | Vitest + Testing Library ; Playwright | Composants (colonnes « Pour » / « Contre », conclusion, renvois de la synthèse) ; parcours E2E recherche → prise de parole → source | CI |
 
 **Règle d'or** : les tests unitaires et la CI n'appellent **jamais** une API externe réelle (marqueur `live`). Les LLM et l'ASR sont remplacés par des faux en mémoire ou des cassettes.
@@ -239,17 +239,17 @@ Les hooks locaux appellent `uv run --directory backend …` et `pnpm --dir front
 - **Secrets** : `.env` local (ignoré par git), `.env.example` exhaustif. En production, fichier `.env` sur le VPS en `chmod 600`, déposé par Ansible ou à la main, **ou** chiffré dans le dépôt avec **SOPS + age** (recommandé : il est versionné et auditable). Secrets GitHub Actions uniquement pour SSH et GHCR.
 - Les secrets sont lus **uniquement** par `Settings` (`SecretStr`) et jamais journalisés (filtre structlog qui masque `*_KEY`, `*_TOKEN` et `password`).
 - `gitleaks` en pre-commit et en CI ; hook Claude Code `PreToolUse` qui bloque l'écriture dans `.env*` (voir `.claude/`).
-- **Dépendances** : `uv.lock` et `pnpm-lock.yaml` versionnés ; **Renovate** avec regroupement hebdomadaire ; `pip-audit` et `pnpm audit` en CI (non bloquants au début, bloquants avant la mise en ligne publique). Toute nouvelle dépendance doit être justifiée dans la PR ou le commit, avec un ADR si elle est structurante.
+- **Dépendances** : `uv.lock` et `pnpm-lock.yaml` versionnés ; **Renovate** avec regroupement hebdomadaire (à venir, aucune configuration dans le dépôt) ; `pip-audit` et `pnpm audit` en CI (à venir, S16 ; non bloquants au début, bloquants avant la mise en ligne publique). Toute nouvelle dépendance doit être justifiée dans la PR ou le commit, avec un ADR si elle est structurante.
 
 ## 4.7 Versionnement des données et des modèles
 
 | Objet | Mécanisme |
 |---|---|
 | Archives brutes (AN : `data/raw/`) et jeu de départ converti (`data/seed/an-17.jsonl`) | **Pas versionnés dans git** : on les retélécharge et on les reconvertit (`docs/ops/dev.md`). Chaque prise de parole garde sa provenance (adaptateur, version, identifiant d'origine, date de récupération) dans sa contribution |
-| Jeux d'évaluation (petits, ~1 Mo) | **git** (JSONL) + `DATASHEET.md` + étiquette git `evalset-stance-v1.0`. Le split `test` est **verrouillé** (hook qui bloque toute modification, changement uniquement via une nouvelle version) |
+| Jeux d'évaluation (petits, ~1 Mo) | **git** (JSONL) + `DATASHEET.md` + étiquette git `evalset-stance-v1.0` (pas encore posée). Le split `test` est **verrouillé** (hook qui bloque toute modification, changement uniquement via une nouvelle version) |
 | Registres (`persons.yaml`, `publishers.yaml`, `topics.yaml`) | git, avec revue |
 | Modèles tiers (HF) | Révision **épinglée** (hash de commit HF) dans `settings` ; stockée en base avec chaque sortie (`engine_version`) |
-| Prompts | Fichiers versionnés `src/paroles/adapters/ml/prompts/stance_v3.md` ; `prompt_version` = nom du fichier + hash court |
+| Prompts | Fichiers versionnés `src/paroles/adapters/ml/prompts/stance_v1.md` ; `prompt_version` = nom du fichier + hash court |
 | Résultats d'évaluation | `evals/results/<date>_<git-sha>_<system>.json` versionnés, avec `LEADERBOARD.md` régénéré |
 | Instantanés de démo | Dump `pg_dump` du jeu de démo publié en release GitHub (pour `make demo` sans GPU) |
 

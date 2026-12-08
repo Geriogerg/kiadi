@@ -2,7 +2,11 @@
 
 > **Projet en cours de construction.** Rien n'est encore en ligne : ce dépôt contient les fondations techniques
 > (backend, API et site en squelette) et le chemin d'entrée des données (format d'entrée unique, import, adaptateur
-> des comptes rendus de l'Assemblée nationale). `paroles` est un nom de code provisoire.
+> des comptes rendus de l'Assemblée nationale). Le backend contient aussi le découpage en passages, les vecteurs et la
+> recherche hybride (`paroles index`, `paroles search`), le classement de la position et la synthèse, un harnais
+> d'évaluation et l'API de recherche par affirmation (`/v1/claims`). Le classement et la synthèse n'ont encore jamais
+> tourné avec le vrai modèle de langage, et le harnais n'a pas encore de données annotées : rien de cela n'est mesuré.
+> `paroles` est un nom de code provisoire.
 
 `paroles` est une plateforme ouverte, en cours de construction, qui vise à indexer des **prises de parole publiques,
 réelles et sourcées**, de personnalités publiques (la France d'abord). On y saisira une **hypothèse**, et la plateforme
@@ -43,6 +47,8 @@ Postgres tourne dans Docker ; l'API et le site tournent en natif.
    cd backend && uv sync --all-groups && cd ..
    cd frontend && pnpm install && cd ..
    ```
+
+   Sans `--extra ml` (torch, transformers), la recherche par affirmation répond 503.
 
 3. Lancer, chacun dans son terminal :
 

@@ -102,7 +102,7 @@ Le schéma est dans `backend/src/paroles/domain/eval_set.py`. Un champ inconnu e
 ## 7.2 Métriques
 
 **Recherche** (par hypothèse, moyennées, avec IC à 95 % par bootstrap) :
-- **Recall@20** (métrique principale : ce que le classifieur verra ; un passage pertinent manqué est invisible pour l'utilisateur) ;
+- **Recall@20** (métrique principale : ce que le classifieur verra ; un passage pertinent manqué est invisible pour l'utilisateur) ; le pool d'annotation ne va aujourd'hui que jusqu'au rang 10 (`build-pool --k 10` par défaut) : les rangs 11 à 20 ne sont pas jugés (étape R13) ;
 - nDCG@10, P@5, MRR ;
 - taux de « rien trouvé » correct sur les hypothèses hors corpus ;
 - latence p50/p95.
@@ -154,7 +154,7 @@ Position (S10, ADR-0017) : une configuration par système dans `evals/configs/st
 
 ## 7.4 Suivi des résultats dans le temps
 
-- `paroles eval <task> --config evals/configs/<name>.yaml --split dev|test` → `evals/results/<YYYY-MM-DD>_<git-sha>_<config>.json` (métriques, IC, versions exactes des modèles et prompts, hash du jeu, coût). Pour la recherche (S09) : `paroles eval retrieval --config … --dataset evals/datasets/v1 [--split dev|test]` écrit `evals/results/<date>_<révision>_<jeu>-<split>_<config>.json` (un run de test ne remplace jamais celui de dev) ; la révision finit en `-dirty` si des fichiers suivis hors `evals/results/` n'étaient pas commités. Pour la position (S10) : `paroles eval stance --config evals/configs/stance/<nom>.yaml --dataset evals/datasets/v1 [--split dev|test]`, même nommage ; `--cases FICHIER` mesure des cas synthétiques sans rien écrire (`--cassette` pour rejouer les réponses de Mistral sans clé, `--record` pour les enregistrer).
+- `paroles eval <task> --config ../evals/configs/<name>.yaml --dataset ../evals/datasets/v1 --split dev|test` (depuis `backend/`) → `evals/results/<YYYY-MM-DD>_<git-sha>_<config>.json` (métriques, IC, versions exactes des modèles et prompts, hash du jeu, coût). Pour la recherche (S09) : `paroles eval retrieval --config … --dataset ../evals/datasets/v1 [--split dev|test]` écrit `evals/results/<date>_<révision>_<jeu>-<split>_<config>.json` (un run de test ne remplace jamais celui de dev) ; la révision finit en `-dirty` si des fichiers suivis hors `evals/results/` n'étaient pas commités. Pour la position (S10) : `paroles eval stance --config ../evals/configs/stance/<nom>.yaml --dataset ../evals/datasets/v1 [--split dev|test]`, même nommage ; `--cases FICHIER` mesure des cas synthétiques sans rien écrire (`--cassette` pour rejouer les réponses de Mistral sans clé, `--record` pour les enregistrer).
 - `LEADERBOARD.md` régénéré automatiquement (tableau par tâche, meilleure configuration en gras, lien vers le JSON).
 - **CI** : `eval smoke` à chaque `push` et chaque _pull request_ (30 items, cassettes, déterministe) ; échec si la régression dépasse les seuils de `evals/thresholds.yaml`. Pour la position, c'est un test pytest qui rejoue la cassette de la configuration de production sur `backend/tests/fixtures/stance/smoke.jsonl` ; ⚠️ pas encore en place : la cassette attend une clé Mistral (ADR-0017, `docs/ops/eval-stance.md` §4).
 - **Hebdomadaire** (workflow manuel ou cron) : eval complète sur dev avec les vraies API, pour détecter la **dérive du fournisseur** (même version annoncée, comportement différent).

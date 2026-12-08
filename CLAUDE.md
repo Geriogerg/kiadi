@@ -51,19 +51,20 @@ seed dataset), `data/cache/` (Wikidata responses).
 
 ## Stack (versions pinned by `backend/uv.lock` and `frontend/pnpm-lock.yaml`)
 
-- Python 3.13, uv, FastAPI, Pydantic v2, SQLAlchemy 2 (async) + Alembic, psycopg 3, Procrastinate (Postgres task queue), Typer CLI, structlog
+- Python 3.13, uv, FastAPI, Pydantic v2, SQLAlchemy 2 (async) + Alembic, psycopg 3, Procrastinate (Postgres task queue; planned, ADR-0006, not installed yet), Typer CLI, structlog
 - PostgreSQL 18 + pgvector (halfvec 1024, HNSW) + French FTS (`paroles_fr` config, unaccent)
 - ML (behind ports): Qwen3-Embedding-0.6B / BGE-M3, bge-reranker-v2-m3, Mistral Small (stance and summary, structured
   output), NLI baseline; after the MVP: Voxtral (ASR + diarization, Mistral API) for audio sources (ADR-0011)
 - Data sources: MVP = Assemblée nationale plenary records only (17th legislature, ADR-0011); vie-publique and audio after the MVP
 - Frontend: Next.js 16 (App Router), React 19, TypeScript strict, Tailwind, shadcn/ui, client generated from OpenAPI
-- Ops: Docker Compose, Caddy, GitHub Actions → GHCR, EU VPS, Langfuse (EU), GlitchTip
+- Ops: Docker Compose, GitHub Actions (CI only, `ci.yml`); planned (S16–S17): Caddy, GHCR, EU VPS, Langfuse (EU), GlitchTip
 
 ## Repository map
 
 ```
 backend/src/paroles/{domain,ports,application,adapters/{db,ml,sources,archive,queue},pipelines,api,worker,cli,community}
-backend/tests/{unit,integration,contract,fixtures,cassettes}   backend/migrations/
+  (archive, queue, pipelines, worker, community: empty placeholders, `__init__.py` only)
+backend/tests/{unit,integration,contract,fixtures,live,ml}   backend/migrations/
 frontend/src/{app,components,lib/api (GENERATED),i18n/fr.ts}
 data/registry/{persons,publishers}.yaml   data/{raw,seed,cache}/ (git-ignored)   scripts/ (setup, checks)
 docs/ (architecture, roadmap, adr/, ops/, legal/, schemas/ …)   docs/prompts/phase-0.md (session prompts)
@@ -83,15 +84,15 @@ entry of this format through `paroles import`; a source is an adapter that produ
 | Install | `cd backend && uv sync --all-groups` · `cd frontend && pnpm install` |
 | Run stack | `make db`, `make migrate` and `make seed` (first time and after a new migration), then `make api` (:8000, `API_PORT=` to change) and `make web` (:3000) in separate terminals · `make up-full` (all in Docker, instead of `make api`) · `make down` · `make help` · `make demo` (later) |
 | Tests (fast) | `make test` (= `uv run pytest -m "not slow and not integration and not ml and not live"`) |
-| Tests (all CI) | `make test-int` (= all except `ml`/`live`, starts Postgres via testcontainers) · frontend `pnpm test` · e2e `pnpm e2e` |
+| Tests (all CI) | `make test-int` (= all except `ml`/`live`, starts Postgres via testcontainers) · frontend `pnpm test` · e2e `pnpm e2e` (no such script yet; comes with S12) |
 | Lint/type | `make lint` (ruff check, ruff format --check, mypy --strict, lint-imports, eslint, tsc) · `make fmt` |
 | DB | `make migrate` (migrations, then enables the `paroles_app` role with the password of `PAROLES_APP_DATABASE_URL`; both as the owner) · `make seed` (bot accounts, as the owner) · new migration: `cd backend && uv run alembic revision --autogenerate -m "..." --rev-id 000N` (always review the diff; a test fails if models and migrations drift) |
-| API client | `make gen-api` (export OpenAPI → regenerate `frontend/src/lib/api`) |
+| API client | `make gen-api` (export OpenAPI → regenerate `frontend/src/lib/api`; the target does not exist yet, step R05) |
 | Eval set (S08) | `make annotate` (Label Studio, local) · `uv run paroles eval build-pool \| export-ls \| import-ls \| gold \| agreement \| split --dataset ../evals/datasets/v1` (`docs/ops/annotation.md`) |
 | Eval | Retrieval (S09): `uv run paroles eval retrieval --config ../evals/configs/<x>.yaml --dataset ../evals/datasets/v1 [--split dev]` → `evals/results/` + `LEADERBOARD.md` (`docs/ops/eval-retrieval.md`) · `uv run paroles eval leaderboard --results ../evals/results` · Stance (S10): `uv run paroles eval stance --config ../evals/configs/stance/<x>.yaml (--dataset ../evals/datasets/v1 [--split dev] \| --cases tests/fixtures/stance/smoke.jsonl [--cassette F [--record]])` (`docs/ops/eval-stance.md`; Mistral runs are paid, NLI needs `--extra ml`) |
 | Registry | `cd backend && uv run paroles registry validate` (checks `data/registry/*.yaml`) · `uv run paroles registry sync [--dry-run] [--refresh]` (persons.yaml + Wikidata → database; needs `make migrate` and `make seed`) |
 | Vectors, search | `uv sync --all-groups --extra ml` (torch, transformers; not in CI) · `uv run paroles index embed [--model] [--device auto] [--replace]` · GPU machine: `index export-texts` → `index embed-file` → `index import-vectors` (`docs/ops/gpu-batch.md`) · `uv run paroles search Q… "hypothesis"` · `uv run pytest -m ml` (real models, local) · `uv run python ../scripts/explain_search.py` |
-| Import | `uv run paroles import FILE --as bot:an [--dry-run]` (maintainer only; validates the whole file, then the persons) · `uv run paroles export --out FILE` · `uv run paroles data schema` (JSON Schema of the format) · from S04: `uv run paroles adapt an --zip PATH --out data/seed/an-17.jsonl` · `uv run paroles segment` (cuts into passages the statements that lack current ones; the import cuts those it writes) |
+| Import | `uv run paroles import FILE --as bot:an [--dry-run]` (maintainer only; validates the whole file, then the persons) · `uv run paroles export --out FILE` · `uv run paroles data schema` (JSON Schema of the format) · from S04: `uv run paroles adapt an --zip PATH --out ../data/seed/an-17.jsonl` · `uv run paroles segment` (cuts into passages the statements that lack current ones; the import cuts those it writes) |
 
 ## Code conventions
 
@@ -146,6 +147,7 @@ entry of this format through `paroles import`; a source is an adapter that produ
 ## Useful project tooling (.claude/)
 
 - Hooks: auto-format + lint on edited Python/TS files; fast checks on Stop; edits to `.env*` and locked test sets are blocked.
+  None of them runs until step R01 (the scripts are not executable: "permission denied").
 - Subagents: `ml-evaluator` (run evals, compare to baseline), `schema-reviewer` (migrations, traceability).
 - Skills: `/step S07` (run a roadmap step with the standard TDD protocol), `/adr "title"`, `/eval stance dev`,
   `/retro 1` (read-only review of a phase or a commit range against the roadmap and the phase prompts).
