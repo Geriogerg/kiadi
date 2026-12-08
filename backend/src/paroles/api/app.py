@@ -8,6 +8,7 @@ from importlib.metadata import version
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.routing import APIRoute
 
 from paroles.adapters.db.session import create_engine
 from paroles.api import health, persons, statements
@@ -17,6 +18,11 @@ from paroles.api.errors import register_error_handlers
 from paroles.api.middleware import REQUEST_ID_HEADER, log_requests
 from paroles.logging import configure_logging
 from paroles.settings import Settings, get_settings
+
+
+def _operation_id(route: APIRoute) -> str:
+    """The name of the route's function: the generated client names its operations after it."""
+    return route.name
 
 
 @asynccontextmanager
@@ -39,7 +45,12 @@ def create_app(settings: Settings | None = None, *, claims: ClaimModels | None =
     settings = settings or get_settings()
     configure_logging(settings.log_level)
 
-    app = FastAPI(title="paroles API", version=version("paroles"), lifespan=_lifespan)
+    app = FastAPI(
+        title="paroles API",
+        version=version("paroles"),
+        lifespan=_lifespan,
+        generate_unique_id_function=_operation_id,
+    )
     app.state.settings = settings
     # The engine connects lazily: creating it here opens no connection.
     app.state.engine = create_engine(settings)

@@ -21,18 +21,33 @@ from paroles.domain.errors import RateLimitedError
 from paroles.settings import Settings
 
 ORIGIN = "http://localhost:3000"
+SETTINGS = Settings(
+    _env_file=None,
+    env="test",
+    database_url="postgresql+psycopg://user:unused@localhost:1/unused",
+    app_database_url="postgresql+psycopg://paroles_app:unused@localhost:1/unused",
+    api_cors_origins=[ORIGIN],
+)
+
+
+@pytest.fixture(scope="module")
+def document() -> dict[str, Any]:
+    """The OpenAPI document of the API."""
+    return create_app(SETTINGS).openapi()
+
+
+def operations(document: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Every operation of the document, by its id."""
+    return {
+        operation["operationId"]: operation
+        for path in document["paths"].values()
+        for operation in path.values()
+    }
 
 
 @pytest.fixture
 def app() -> FastAPI:
-    settings = Settings(
-        _env_file=None,
-        env="test",
-        database_url="postgresql+psycopg://user:unused@localhost:1/unused",
-        app_database_url="postgresql+psycopg://paroles_app:unused@localhost:1/unused",
-        api_cors_origins=[ORIGIN],
-    )
-    app = create_app(settings)
+    app = create_app(SETTINGS)
 
     @app.get("/_boom")
     async def boom() -> None:
@@ -132,3 +147,16 @@ async def test_an_unexpected_failure_ends_the_stream_with_an_error_event(
     logged = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     streamed = [line for line in logged if line["event"] == "claim_streamed"]
     assert [line["ending"] for line in streamed] == ["internal"]
+
+
+def test_every_operation_has_a_short_id(document: dict[str, Any]) -> None:
+    # The generated client names its functions and types after them.
+    assert set(operations(document)) == {
+        "healthz",
+        "search_persons",
+        "get_person",
+        "get_statement",
+        "search_claim",
+        "stream_claim",
+        "get_claim",
+    }
