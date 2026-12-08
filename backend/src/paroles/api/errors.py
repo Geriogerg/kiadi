@@ -12,6 +12,19 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 PROBLEM_JSON = "application/problem+json"
 
 
+class RetryLaterError(StarletteHTTPException):
+    """429: the client may try again in ``retry_after_s`` seconds, which the body also says
+    (a browser reads it there even where it cannot read the ``Retry-After`` header)."""
+
+    def __init__(self, detail: str, retry_after_s: int) -> None:
+        super().__init__(
+            HTTPStatus.TOO_MANY_REQUESTS,
+            detail=detail,
+            headers={"Retry-After": str(retry_after_s)},
+        )
+        self.retry_after_s = retry_after_s
+
+
 def problem_response(
     request: Request,
     status: int,
@@ -46,7 +59,8 @@ async def _http_exception_handler(request: Request, exc: Exception) -> JSONRespo
         raise TypeError(exc)
     detail = exc.detail if isinstance(exc.detail, str) else None
     headers = dict(exc.headers) if exc.headers else None
-    return problem_response(request, exc.status_code, detail=detail, headers=headers)
+    extensions = {"retry_after_s": exc.retry_after_s} if isinstance(exc, RetryLaterError) else {}
+    return problem_response(request, exc.status_code, detail=detail, headers=headers, **extensions)
 
 
 async def _validation_exception_handler(request: Request, exc: Exception) -> JSONResponse:

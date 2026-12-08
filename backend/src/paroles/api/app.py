@@ -56,7 +56,9 @@ def create_app(settings: Settings | None = None, *, claims: ClaimModels | None =
         allow_origins=settings.api_cors_origins,
         allow_methods=["*"],
         allow_headers=["*"],
-        expose_headers=[REQUEST_ID_HEADER],
+        # What a browser page of another origin may read: the request id, when to retry,
+        # the method of a search and where its result lives.
+        expose_headers=[REQUEST_ID_HEADER, "Retry-After", "X-Method-Version", "Location"],
     )
     register_error_handlers(app)
     app.include_router(health.router)

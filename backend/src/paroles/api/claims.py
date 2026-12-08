@@ -20,6 +20,7 @@ from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from paroles.api.deps import get_client_fingerprint, get_search_claim, get_settings_of, no_index
+from paroles.api.errors import RetryLaterError
 from paroles.application.search_claim import (
     ClaimDone,
     ClaimEvent,
@@ -328,10 +329,8 @@ async def search_claim(
     except NotFoundError:
         raise HTTPException(HTTPStatus.NOT_FOUND, detail="No such person.") from None
     except RateLimitedError as limited:
-        raise HTTPException(
-            HTTPStatus.TOO_MANY_REQUESTS,
-            detail="Too many searches: try again later.",
-            headers={"Retry-After": str(limited.retry_after_s)},
+        raise RetryLaterError(
+            "Too many searches: try again later.", limited.retry_after_s
         ) from None
     except ConfigurationError:
         logger.exception("claim_search_unavailable")
