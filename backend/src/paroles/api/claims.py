@@ -11,13 +11,13 @@ import time
 from collections.abc import AsyncIterable
 from datetime import date, datetime
 from http import HTTPStatus
-from typing import Annotated, Any, Self
+from typing import Annotated, Any, Literal, Self
 from uuid import UUID
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Response
 from fastapi.sse import EventSourceResponse, ServerSentEvent
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, RootModel, model_validator
 
 from paroles.api.deps import get_client_fingerprint, get_search_claim, get_settings_of, no_index
 from paroles.api.errors import RetryLaterError, problem_responses
@@ -30,7 +30,9 @@ from paroles.application.search_claim import (
     PassageClassified,
     Progress,
     SearchClaim,
+    SummaryMissing,
     SummaryReady,
+    UnclassifiedReason,
 )
 from paroles.domain.claims import ClaimQuery, filters_as_dict
 from paroles.domain.conclusion import CONCLUSION_VERSION, Conclusion
@@ -67,6 +69,9 @@ _LOCATION = {
         "schema": {"type": "string"},
     }
 }
+
+# The stream of a search: its events are declared by ``ClaimStreamEvent`` (``api/openapi.py``).
+STREAM_PATH = "/{query_id}/stream"
 
 # Search results are never indexed: shared links are opaque, pages are ``noindex``.
 router = APIRouter(prefix="/v1/claims", tags=["claims"], dependencies=[Depends(no_index)])
@@ -146,8 +151,8 @@ class ClaimPassageOut(BaseModel):
     evidence: SpanOut | None
     flags: list[StanceFlag]
     cached: bool
-    unclassified: str | None
-    error: str | None
+    unclassified: UnclassifiedReason | None
+    error: str | None  # the classifier's error code, never its text
 
 
 class ProgressOut(BaseModel):
@@ -180,14 +185,14 @@ class SummaryOut(BaseModel):
     """Every sentence cites its passages; ``reason`` says why there is no summary."""
 
     sentences: list[SentenceOut]
-    reason: str | None
+    reason: SummaryMissing | None
     cached: bool
 
 
 class StatsOut(BaseModel):
     examined: int
     off_topic: int
-    unclassified: dict[str, int]
+    unclassified: dict[UnclassifiedReason, int]
     source_kinds: dict[SourceKind, int]
     missing: int  # passages of the search hidden or cut again since: no longer shown
 
@@ -199,7 +204,62 @@ class DoneOut(BaseModel):
 
 
 class ErrorOut(BaseModel):
-    code: str
+    """Why the stream stopped: the provider refused every request (``classifier_refused``), or
+    something unplanned happened (``internal``). What was classified before is kept."""
+
+    code: Literal["classifier_refused", "internal"]
+
+
+# The events of the claim stream (roadmap R05). Each one leaves as a server-sent event: its name
+# on the ``event:`` line, its data as JSON on the ``data:`` line.
+
+
+class PassageClassifiedEvent(BaseModel):
+    event: Literal["passage_classified"]
+    data: ClaimPassageOut
+
+
+class ProgressEvent(BaseModel):
+    event: Literal["progress"]
+    data: ProgressOut
+
+
+class ConclusionEvent(BaseModel):
+    event: Literal["conclusion"]
+    data: ConclusionOut | None  # null: too few passages bear on the hypothesis to conclude
+
+
+class SummaryEvent(BaseModel):
+    event: Literal["summary"]
+    data: SummaryOut
+
+
+class DoneEvent(BaseModel):
+    event: Literal["done"]
+    data: DoneOut
+
+
+class ErrorEvent(BaseModel):
+    event: Literal["error"]
+    data: ErrorOut
+
+
+class ClaimStreamEvent(
+    RootModel[
+        Annotated[
+            PassageClassifiedEvent
+            | ProgressEvent
+            | ConclusionEvent
+            | SummaryEvent
+            | DoneEvent
+            | ErrorEvent,
+            Field(discriminator="event"),
+        ]
+    ]
+):
+    """An event of the claim stream, its ``data`` read as JSON: the passages batch by batch,
+    each batch followed by ``progress``; then ``conclusion``, ``summary`` and ``done``; or
+    ``error``, which ends the stream."""
 
 
 class ClaimOut(BaseModel):
@@ -267,7 +327,7 @@ def _conclusion(conclusion: Conclusion | None) -> ConclusionOut | None:
     )
 
 
-def _summary(summary: Summary | None, reason: str | None, *, cached: bool) -> SummaryOut:
+def _summary(summary: Summary | None, reason: SummaryMissing | None, *, cached: bool) -> SummaryOut:
     sentences = [] if summary is None else summary.sentences
     return SummaryOut(
         sentences=[
@@ -289,29 +349,41 @@ def _stats(stats: ClaimStats) -> StatsOut:
     )
 
 
-def _event(event: ClaimEvent) -> ServerSentEvent:
-    name, data = _named(event)
-    if data is None:  # no conclusion: an explicit null, as every event carries its data
-        return ServerSentEvent(event=name, raw_data="null")
-    return ServerSentEvent(event=name, data=data)
+def _sent(event: ClaimStreamEvent) -> ServerSentEvent:
+    """The event as it leaves: what the contract declares, and nothing else."""
+    named = event.root
+    if named.data is None:  # no conclusion: an explicit null, as every event carries its data
+        return ServerSentEvent(event=named.event, raw_data="null")
+    return ServerSentEvent(event=named.event, data=named.data)
 
 
-def _named(event: ClaimEvent) -> tuple[str, BaseModel | None]:
+def _declared(event: ClaimEvent) -> ClaimStreamEvent:
     match event:
         case PassageClassified():
-            return "passage_classified", _passage(event)
+            return ClaimStreamEvent(
+                PassageClassifiedEvent(event="passage_classified", data=_passage(event))
+            )
         case Progress(classified, total):
-            return "progress", ProgressOut(classified=classified, total=total)
+            return ClaimStreamEvent(
+                ProgressEvent(
+                    event="progress", data=ProgressOut(classified=classified, total=total)
+                )
+            )
         case ConclusionReached(conclusion):
-            return "conclusion", _conclusion(conclusion)
+            return ClaimStreamEvent(
+                ConclusionEvent(event="conclusion", data=_conclusion(conclusion))
+            )
         case SummaryReady(summary, reason, cached):
-            return "summary", _summary(summary, reason, cached=cached)
+            return ClaimStreamEvent(
+                SummaryEvent(event="summary", data=_summary(summary, reason, cached=cached))
+            )
         case ClaimDone(stats, method):
-            return "done", DoneOut(
+            done = DoneOut(
                 stats=_stats(stats), method=method.as_dict(), method_version=method.digest
             )
+            return ClaimStreamEvent(DoneEvent(event="done", data=done))
         case ClaimFailed(code):
-            return "error", ErrorOut(code=code)
+            return ClaimStreamEvent(ErrorEvent(event="error", data=ErrorOut(code=code)))
 
 
 @router.post(
@@ -398,7 +470,7 @@ async def _streamable(
 
 
 @router.get(
-    "/{query_id}/stream",
+    STREAM_PATH,
     response_class=EventSourceResponse,
     responses={
         HTTPStatus.OK: {"headers": _METHOD_VERSION},
@@ -428,13 +500,13 @@ async def stream_claim(
                     first_result_ms = round((time.perf_counter() - started) * 1000)
             elif isinstance(event, ClaimDone | ClaimFailed):
                 ending = "done" if isinstance(event, ClaimDone) else event.code
-            yield _event(event)
+            yield _sent(_declared(event))
     except Exception:
         # Anything unplanned ends the stream on an event the client can read, never with its
         # text; a cancelled or closed stream is not an Exception and passes through.
         logger.exception("claim_stream_failed", hypothesis_hash=query.hypothesis_hash)
         ending = "internal"
-        yield ServerSentEvent(event="error", data=ErrorOut(code="internal"))
+        yield _sent(ClaimStreamEvent(ErrorEvent(event="error", data=ErrorOut(code="internal"))))
     finally:
         # The latency of the search (roadmap S11): never the hypothesis nor any text.
         logger.info(

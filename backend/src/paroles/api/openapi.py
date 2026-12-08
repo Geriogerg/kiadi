@@ -3,7 +3,12 @@
 (roadmap R05, ``make gen-api``).
 
 FastAPI writes the document from the routes; it cannot see the body of an error, which the
-error handlers build. ``ContractApp`` adds those models, under the names the routes refer to.
+error handlers build, nor the events of a stream, sent as ``ServerSentEvent``. ``ContractApp``
+adds those models, under the names the routes refer to.
+
+A stream declares its events in ``itemSchema`` (OpenAPI 3.2, which FastAPI already writes): one
+named union, each event with its name and its data read as JSON. openapi-typescript does not read
+``itemSchema``; the client types its events with the union, ``components["schemas"][...]``.
 """
 
 from typing import Any
@@ -11,6 +16,7 @@ from typing import Any
 from fastapi import FastAPI
 from pydantic import BaseModel
 
+from paroles.api import claims
 from paroles.api.errors import Problem
 
 REF_TEMPLATE = "#/components/schemas/{model}"
@@ -30,12 +36,25 @@ def add_schemas(schemas: dict[str, Any], *models: type[BaseModel]) -> None:
                 raise ValueError(f"two schemas named {name} in the OpenAPI document")
 
 
+# The events of each stream, by path.
+STREAMS: dict[str, type[BaseModel]] = {
+    claims.router.prefix + claims.STREAM_PATH: claims.ClaimStreamEvent,
+}
+
+
 class ContractApp(FastAPI):
-    """FastAPI, whose OpenAPI document also declares the body of every error."""
+    """FastAPI, whose OpenAPI document also declares the body of every error and the events of
+    every stream."""
 
     def openapi(self) -> dict[str, Any]:
         if self.openapi_schema is not None:
             return self.openapi_schema
         document = super().openapi()  # kept by FastAPI as ``openapi_schema``: changed in place
-        add_schemas(document.setdefault("components", {}).setdefault("schemas", {}), Problem)
+        schemas = document.setdefault("components", {}).setdefault("schemas", {})
+        add_schemas(schemas, Problem, *STREAMS.values())
+        for path, events in STREAMS.items():
+            content = document["paths"][path]["get"]["responses"]["200"]["content"]
+            content["text/event-stream"]["itemSchema"] = {
+                "$ref": REF_TEMPLATE.format(model=events.__name__)
+            }
         return document

@@ -11,7 +11,7 @@ from collections import Counter
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Protocol
+from typing import Literal, Protocol
 from uuid import uuid4
 
 from paroles.application.classify_stance import Classified, ClassifyStance, Unclassified
@@ -32,6 +32,12 @@ from paroles.domain.search import SearchFilters, SearchHit
 from paroles.domain.stance import JudgmentKey, StanceInput, StanceResult, shown_label
 from paroles.domain.summary import Summary, SummaryPassage
 from paroles.ports.repositories import UnitOfWork
+
+# Why a passage shows no label: over the monthly budget, a classifier error, no classifier
+# configured, or (in a stored result) not judged yet.
+UnclassifiedReason = Literal["budget", "error", "unavailable", "pending"]
+# Why a search shows no summary: those of ``WriteSummary``, or no writer configured.
+SummaryMissing = Literal["no_passages", "budget", "invalid", "error", "outdated", "unavailable"]
 
 _BEARING = frozenset({StanceLabel.SUPPORTS, StanceLabel.CONTRADICTS, StanceLabel.NUANCED})
 
@@ -67,7 +73,7 @@ class PassageClassified:
     label: StanceLabel | None
     result: StanceResult | None = None
     cached: bool = False
-    unclassified: str | None = None
+    unclassified: UnclassifiedReason | None = None
     error: str | None = None
 
 
@@ -85,7 +91,7 @@ class ConclusionReached:
 @dataclass(frozen=True, slots=True)
 class SummaryReady:
     summary: Summary | None
-    reason: str | None
+    reason: SummaryMissing | None
     cached: bool
 
 
@@ -97,7 +103,7 @@ class ClaimStats:
 
     examined: int
     off_topic: int
-    unclassified: dict[str, int]
+    unclassified: dict[UnclassifiedReason, int]
     source_kinds: dict[SourceKind, int]
     missing: int
 
@@ -113,7 +119,7 @@ class ClaimFailed:
     """The stream stops: ``classifier_refused`` when the provider refuses every request (key,
     model, billing). What was classified before is stored; the next search resumes from it."""
 
-    code: str
+    code: Literal["classifier_refused"]
 
 
 ClaimEvent = (

@@ -218,3 +218,62 @@ def test_every_component_has_a_short_name(document: dict[str, Any]) -> None:
     # A passage of a search shows the licence of its source, as a statement page does.
     assert "license" in schemas["PassageSourceOut"]["properties"]
     assert "license" in schemas["SourceOut"]["properties"]
+
+
+def ref(name: str) -> dict[str, str]:
+    return {"$ref": f"#/components/schemas/{name}"}
+
+
+# Each event of the claim stream, and the model of its data.
+STREAM_EVENTS = {
+    "passage_classified": "ClaimPassageOut",
+    "progress": "ProgressOut",
+    "conclusion": "ConclusionOut",  # or null: too few passages to conclude
+    "summary": "SummaryOut",
+    "done": "DoneOut",
+    "error": "ErrorOut",
+}
+
+
+def test_every_stream_event_has_a_schema(document: dict[str, Any]) -> None:
+    schemas = document["components"]["schemas"]
+    union = schemas["ClaimStreamEvent"]
+    stream = operations(document)["stream_claim"]["responses"]["200"]["content"]
+
+    assert union["discriminator"]["propertyName"] == "event"
+    assert set(union["discriminator"]["mapping"]) == set(STREAM_EVENTS)
+    for name, payload in STREAM_EVENTS.items():
+        variant = schemas[union["discriminator"]["mapping"][name].rsplit("/", 1)[1]]
+        assert variant["properties"]["event"]["const"] == name
+        assert set(variant["required"]) == {"event", "data"}
+        data = variant["properties"]["data"]
+        assert ref(payload) in [data, *data.get("anyOf", [])]
+    assert stream["text/event-stream"]["itemSchema"] == ref("ClaimStreamEvent")
+
+
+def closed_list(schema: dict[str, Any]) -> set[str]:
+    """The values a string may take, whether nullable or the keys of a mapping."""
+    for option in [schema, *schema.get("anyOf", []), schema.get("propertyNames", {})]:
+        if "enum" in option:
+            return set(option["enum"])
+    raise AssertionError(f"not a closed list: {schema}")
+
+
+def test_every_reason_code_is_a_closed_list(document: dict[str, Any]) -> None:
+    schemas = document["components"]["schemas"]
+    unclassified = {"budget", "error", "unavailable", "pending"}
+
+    assert closed_list(schemas["ClaimPassageOut"]["properties"]["unclassified"]) == unclassified
+    assert closed_list(schemas["StatsOut"]["properties"]["unclassified"]) == unclassified
+    assert closed_list(schemas["SummaryOut"]["properties"]["reason"]) == {
+        "no_passages",
+        "budget",
+        "invalid",
+        "error",
+        "outdated",
+        "unavailable",
+    }
+    assert closed_list(schemas["ErrorOut"]["properties"]["code"]) == {
+        "classifier_refused",
+        "internal",
+    }
