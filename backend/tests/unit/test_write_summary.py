@@ -4,6 +4,7 @@
 In-memory repositories and the scripted writer; synthetic text, a fictional speaker.
 """
 
+import asyncio
 from datetime import UTC, datetime
 from types import TracebackType
 from typing import Any, Self
@@ -277,3 +278,24 @@ async def test_a_refused_writer_gives_no_summary_and_records_what_was_paid(
     assert [(row.usage, row.outcome) for row in store.llm_usage.rows] == [
         (paid, LlmOutcome.FAILED)  # nothing recorded for a refusal that cost nothing
     ]
+
+
+# R07 (review M-10): the summary is one more paid call; it takes a slot of the classifier's
+# semaphore, so the limit counts every call in flight.
+async def test_a_summary_waits_for_a_free_slot_of_the_shared_limit(scripted_summary: Any) -> None:
+    store, writer = Store(), scripted_summary()
+    uow_factory: Any = store
+    slots = asyncio.Semaphore(1)
+    summary = WriteSummary(
+        uow_factory, writer, monthly_budget_eur=10.0, clock=lambda: NOW, slots=slots
+    )
+
+    async with slots:  # a classification holds the only slot
+        writing = asyncio.create_task(summary.run(QUERY, HYPOTHESIS, BEARING))
+        for _ in range(10):
+            await asyncio.sleep(0)
+        assert writer.calls == []
+    result = await writing
+
+    assert isinstance(result, Summarized)
+    assert len(writer.calls) == 1

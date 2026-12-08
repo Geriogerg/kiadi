@@ -339,3 +339,42 @@ async def test_stored_returns_the_cached_judgments_without_calling(classifier: A
     assert stored == {FOR[0]: cached}
     assert classifier.calls == []
     assert store.llm_usage.rows == []
+
+
+class InFlight:
+    """A classifier that counts its calls in flight: each one holds its slot for a few turns of
+    the event loop, so the calls of every run start before any ends."""
+
+    engine, engine_version, prompt_version = "test", "inflight@1", "none@1"
+
+    def __init__(self) -> None:
+        self.now = 0
+        self.most = 0
+
+    async def classify(self, hypothesis: str, passage: StanceInput) -> StanceOutcome:
+        self.now += 1
+        self.most = max(self.most, self.now)
+        for _ in range(5):
+            await asyncio.sleep(0)
+        self.now -= 1
+        result = StanceResult(
+            label=StanceLabel.SUPPORTS, flags=(), confidence=0.9, evidence=Span(0, 4)
+        )
+        return StanceOutcome(result=result, error=None, usage=LlmUsage(cost_eur=COST, attempts=1))
+
+    async def aclose(self) -> None:
+        return None
+
+
+# R07 (review M-10): the semaphore was made in run(), so ten streams made fifty calls at once.
+async def test_calls_in_flight_never_exceed_the_limit_across_streams() -> None:
+    counted = InFlight()
+    uow_factory: Any = Store()
+    classify_stance = ClassifyStance(
+        uow_factory, counted, monthly_budget_eur=10.0, clock=lambda: NOW, concurrency=2
+    )
+    hypotheses = [f"L'orateur veut la mesure numéro {n}" for n in range(3)]
+
+    await asyncio.gather(*(classify_stance.run(text, [FOR, AGAINST, OFF]) for text in hypotheses))
+
+    assert counted.most == 2

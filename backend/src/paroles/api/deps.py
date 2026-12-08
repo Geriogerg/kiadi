@@ -95,7 +95,12 @@ def build_search_claim(engine: AsyncEngine, settings: Settings, models: ClaimMod
         )
     summarize = None
     if models.writer is not None:
-        summarize = WriteSummary(uow_factory, models.writer, monthly_budget_eur=budget)
+        summarize = WriteSummary(
+            uow_factory,
+            models.writer,
+            monthly_budget_eur=budget,
+            slots=None if classify is None else classify.slots,
+        )
     return SearchClaim(
         uow_factory,
         SearchPassages(uow_factory, models.embedder, reranker=models.reranker),

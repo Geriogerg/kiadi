@@ -11,9 +11,11 @@ with what it cost, whatever its outcome. A label is stored with its versions; an
 stored as a label, so the next search tries again. A ``ConfigurationError`` (refused key,
 unknown model) stops at once, cancelling the calls in flight: what was paid for before stays.
 
-At most ``concurrency`` calls run at once. The budget is checked when a call starts, against the
-spending recorded so far: the calls in flight may overshoot it by their own cost (about 0.0003 €
-each), as may other searches running at the same time.
+At most ``concurrency`` calls run at once, across every run of the instance: the app builds one
+for the whole process, so the limit holds across streams (roadmap R07), and the summary writer
+takes its slots from the same semaphore (``slots``). The budget is checked when a call starts,
+against the spending recorded so far: the calls in flight may overshoot it by their own cost
+(about 0.0003 € each).
 """
 
 import asyncio
@@ -82,7 +84,12 @@ class ClassifyStance:
         self._classifier = classifier
         self._budget = monthly_budget_eur
         self._clock = clock
-        self._concurrency = concurrency
+        self._slots = asyncio.Semaphore(concurrency)
+
+    @property
+    def slots(self) -> asyncio.Semaphore:
+        """The calls the process may have in flight: shared with the summary writer."""
+        return self._slots
 
     @property
     def system(self) -> LlmSystem:
@@ -124,7 +131,6 @@ class ClassifyStance:
         results: dict[PassageId, Classified | Unclassified] = {
             passage_id: Classified(result, cached=True) for passage_id, result in stored.items()
         }
-        slots = asyncio.Semaphore(self._concurrency)
         stopped = False
 
         async def record(
@@ -159,7 +165,7 @@ class ClassifyStance:
 
         async def classify(passage_id: PassageId, passage: StanceInput) -> None:
             nonlocal spent, stopped
-            async with slots:
+            async with self._slots:
                 if stopped:  # a refused call: the passages waiting for a slot are not sent
                     return
                 if over_budget(spent, self._budget):

@@ -15,6 +15,7 @@ in one transaction with the summary it wrote, which a cancelled stream does not 
 
 import asyncio
 from collections.abc import Callable, Collection, Mapping, Sequence
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal
@@ -64,11 +65,15 @@ class WriteSummary:
         *,
         monthly_budget_eur: float,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        slots: asyncio.Semaphore | None = None,
     ) -> None:
+        """``slots``: the calls the process may have in flight, the classifier's (roadmap R07);
+        without it, a summary call waits for nothing."""
         self._uow_factory = uow_factory
         self._writer = writer
         self._budget = monthly_budget_eur
         self._clock = clock
+        self._slots = slots
 
     @property
     def system(self) -> LlmSystem:
@@ -119,7 +124,8 @@ class WriteSummary:
         """A new summary from the writer, checked, then stored with what it cost."""
         system = self.system
         try:
-            outcome = await self._writer.write(text, bearing)
+            async with self._slots or nullcontext():
+                outcome = await self._writer.write(text, bearing)
         except WriterRefusedError as refused:
             if refused.usage.attempts:
                 await self._record(_spending(system, refused.usage, LlmOutcome.FAILED))
