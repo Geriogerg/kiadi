@@ -4,7 +4,7 @@
 
 **Choix : un seul dépôt** contenant le backend Python, le frontend et les données de référence.
 - Une personne seule : un seul endroit pour les issues, la CI et les ADR.
-- Le contrat API (OpenAPI) est généré par le backend et consommé par le frontend **dans le même commit**. La CI échoue si le client TypeScript n'est pas régénéré (à venir, étape R05).
+- Le contrat API (OpenAPI) est généré par le backend et consommé par le frontend **dans le même commit** (`make gen-api`, R05). Un test backend compare `docs/schemas/openapi.json` au code ; la CI régénère `frontend/src/lib/api` et échoue à la moindre différence.
 - Claude Code voit tout le contexte (modèle de données, API, front) dans une seule session.
 - Pas d'espace de travail uv multi-paquets : **un seul paquet Python**, dont les frontières internes sont imposées par `import-linter`. Plus simple qu'un espace de travail, et tout aussi strict.
 
@@ -222,15 +222,15 @@ Pas de code de production sans un test en échec qui le demande. Une correction 
 - `gitleaks` (détection de secrets) ;
 - des hooks locaux, lancés seulement quand les fichiers concernés changent : `mypy --strict`, `import-linter`, `eslint`, `tsc`.
 
-Les hooks locaux appellent `uv run --directory backend …` et `pnpm --dir frontend …` directement, sans `bash -c`. Installation : `cd backend && uv run pre-commit install`. Mise à jour des versions : `uv run pre-commit autoupdate`.
+Les hooks locaux appellent `uv run --directory backend …` directement ; pnpm part de `frontend/` (`sh -c 'cd frontend && pnpm …'`), comme `make lint` : depuis la racine, corepack lancerait son pnpm par défaut, qui refuse la version épinglée dans `package.json`. Installation : `cd backend && uv run pre-commit install`. Mise à jour des versions : `uv run pre-commit autoupdate`.
 
 `.github/workflows/ci.yml` : voir le fichier (il fait foi). Trois tâches, sur chaque `push` et chaque *pull request*, avec annulation des exécutions devenues obsolètes :
 
 - **backend** : `uv sync --locked`, ruff, mypy, import-linter, puis `pytest -m "not ml and not live"` avec couverture (les tests d'intégration démarrent Postgres via testcontainers) ;
-- **frontend** : `pnpm install --frozen-lockfile`, eslint, tsc, prettier, tests, build ;
+- **frontend** : `pnpm install --frozen-lockfile`, client API régénéré depuis `docs/schemas/openapi.json` et comparé à celui du dépôt (R05), eslint, tsc (dont les tests de types du client), prettier, tests, build ;
 - **gitleaks** : recherche de secrets sur tout l'historique.
 
-À ajouter aux étapes correspondantes de la feuille de route : la régression ML (`paroles eval smoke --cassettes`), la vérification que le client OpenAPI est régénéré (`make gen-api`) et la tâche e2e (Playwright).
+À ajouter aux étapes correspondantes de la feuille de route : la régression ML (`paroles eval smoke --cassettes`) et la tâche e2e (Playwright).
 
 `deploy.yml` : déclenché sur un tag `v*` → construit les images `api`, `worker` et `web` (multi-étapes, utilisateur non root), les pousse sur GHCR, puis se connecte en SSH au VPS : `docker compose pull && docker compose run --rm migrate && docker compose up -d`, et vérifie que `/healthz` répond.
 

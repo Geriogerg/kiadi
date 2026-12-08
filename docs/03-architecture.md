@@ -79,7 +79,8 @@ paroles/
 ├── pipelines/     # Étapes idempotentes : fetch → parse → segment → attribute → embed → index → classify_topics (pas encore créé)
 ├── api/           # FastAPI : routeurs, schémas Pydantic (DTO), dépendances (`deps.py`, et `app.py` qui crée le
 │                  # moteur de base : seuls endroits où l'API branche des adaptateurs), erreurs
-│                  # `application/problem+json` (RFC 9457), journal des requêtes
+│                  # `application/problem+json` (RFC 9457, modèle `Problem`), journal des requêtes,
+│                  # contrat OpenAPI (`openapi.py`, export par `contract.py`, `make gen-api`)
 ├── worker/        # Point d'entrée Procrastinate, déclaration des tâches (fines enveloppes autour d'application/) (pas encore créé)
 ├── community/     # (V3) bridging.py, reputation.py (pas encore créé)
 ├── cli/           # Typer : `paroles registry …`, `paroles adapt …`, `paroles import` / `export`, `paroles data schema`,
@@ -563,8 +564,8 @@ pipeline_step (id uuid PK, entity_type text, entity_id uuid, step text, status t
 | `GET /v1/persons/{id}` | Fiche : la carte de la recherche et toutes les affiliations datées (partis et fonctions, passées comprises) ; 404 pour une personne inconnue, proposée ou rejetée. Statistiques de couverture : plus tard (S14) | MVP (fait, R04) |
 | `GET /v1/persons/{id}/topics` | Thèmes et nombre de passages par thème | MVP |
 | `GET /v1/persons/{id}/timeline?topic=&from=&to=&cursor=` | Frise des prises de parole | MVP |
-| `POST /v1/claims/search` | `{person_id, hypothesis, filters{include_unverifiable, spoken_from, spoken_to, source_kinds, topic_ids}}` → `202 {query_id, stream_url, result_url, method_version}` et `Location` ; 404 (personne inconnue ou inactive), 422 (hypothèse de moins de 3 ou de plus de 300 caractères, ou qui contient un caractère invisible ; jamais renvoyée), 429 + `Retry-After`, 503 (modèles absents, index vide) | MVP (fait, S11) |
-| `GET /v1/claims/{query_id}/stream` | SSE : `passage_classified` (lots de 5), `progress`, `conclusion` (ou `null`), `summary`, `done` (statistiques, méthode) ou `error` ; 404 ou 409 (méthode changée) avant le flux | MVP (fait, S11) |
+| `POST /v1/claims/search` | `{person_id, hypothesis, filters{include_unverifiable, spoken_from, spoken_to, source_kinds, topic_ids}}` → `202 {query_id, stream_url, result_url, method_version}` et `Location` ; 404 (personne inconnue ou inactive), 422 (hypothèse de moins de 3 ou de plus de 300 caractères, ou qui contient un caractère invisible ; jamais renvoyée), 429 + `Retry-After` (et `retry_after_s` dans le corps), 503 (modèles absents, index vide) | MVP (fait, S11) |
+| `GET /v1/claims/{query_id}/stream` | SSE : `passage_classified` (lots de 5), `progress`, `conclusion` (ou `null`), `summary`, `done` (statistiques, méthode) ou `error`, qui termine le flux (`classifier_refused` : le fournisseur refuse toute requête ; `internal` : toute autre panne, sans son texte) ; 404 ou 409 (méthode changée) avant le flux. Chaque événement est typé dans le contrat (`ClaimStreamEvent`, R05) ; une carte de passage porte la licence de sa source (`source.license`) | MVP (fait, S11 ; contrat, R05) |
 | `GET /v1/claims/{query_id}` | Résultat stocké, sous la méthode de la recherche, sans rien classer (pour un partage par lien opaque) | MVP (fait, S11) |
 | `GET /v1/statements/{id}` | Prise de parole, ses passages, personne, source et éditeur, archives publiques (copie Wayback seulement), contributeur, niveau de vérification, contexte (2 passages avant et après, §3.3.3). Une prise de parole masquée, ou d'une personne inactive, renvoie 404 ; une non vérifiable s'affiche avec son étiquette (ADR-0009) | MVP (fait, S06) |
 | `GET /v1/statements/{id}/revisions` | Historique des versions | MVP |
@@ -579,7 +580,13 @@ pipeline_step (id uuid PK, entity_type text, entity_id uuid, step text, status t
 | `POST /v1/contributions/{id}/votes` | Vote utile / pas utile, avec motifs | V3 |
 | `/admin/*` | Modération, annotation ; transcriptions et validation des attributions (avec l'audio, après le MVP) | MVP (admin) |
 
-Conventions : pagination par curseur, erreurs au format `application/problem+json` (RFC 9457), limitation de débit par IP sur `POST /v1/claims/search`, en-têtes `X-Method-Version` et `X-Robots-Tag: noindex` sur toutes les réponses de recherche et sur les fiches de personnes.
+Conventions : pagination par curseur ; limitation de débit par IP sur `POST /v1/claims/search` ; en-têtes `X-Method-Version` et `X-Robots-Tag: noindex` sur toutes les réponses de recherche, sur les fiches de personnes et sur toute erreur ; CORS laisse lire `X-Request-ID`, `Retry-After`, `X-Method-Version` et `Location` aux origines autorisées. Erreurs au format `application/problem+json` (RFC 9457), toutes construites par le modèle `Problem` (`type`, `title`, `status`, `instance`, `detail`, `request_id` ; `errors` pour un 422, sans jamais la valeur envoyée ; `retry_after_s` pour un 429).
+
+**Contrat (R05, ADR-0020).** Le document OpenAPI est versionné dans `docs/schemas/openapi.json` ; `make gen-api` l'exporte (`python -m paroles.api.contract`), puis génère les types du frontend (`frontend/src/lib/api/schema.d.ts`, openapi-typescript). Deux contrôles : un test compare le document au code (`test_the_openapi_document_matches_its_snapshot`), la CI régénère le client et refuse toute différence. Dans le document :
+- chaque route `/v1` déclare ses erreurs (404, 409, 422, 429, 503 selon la route) en `application/problem+json` vers `Problem`, et ses en-têtes (`Location`, `X-Method-Version`, `Retry-After`) ;
+- les identifiants d'opération sont les noms des fonctions (`search_claim`, `stream_claim`, `get_claim`, `search_persons`, `get_person`, `get_statement`, `healthz`) ;
+- les codes de raison sont des listes fermées : `unclassified` (`budget`, `error`, `unavailable`, `pending`), `summary.reason` (`no_passages`, `budget`, `invalid`, `error`, `outdated`, `unavailable`), `error.code` (`classifier_refused`, `internal`) ;
+- les événements du flux forment une union discriminée par `event`, `ClaimStreamEvent`, déclarée dans l'`itemSchema` de la réponse SSE (mot-clé d'OpenAPI 3.2, que FastAPI écrit déjà) : chaque variante porte le nom de l'événement (ligne `event:`) et le modèle de ses données (JSON de la ligne `data:`). openapi-typescript ne lit pas `itemSchema` : le frontend type ses événements par `components["schemas"]["ClaimStreamEvent"]`. Le flux construit chaque événement à partir de cette union : ce qui part est ce qui est déclaré.
 
 ## 3.6 Comment le MVP accueille la plateforme collaborative sans réécriture
 

@@ -21,3 +21,4 @@
 | 0017 | [Classement de la position : classifieurs, cassettes, budget et seuils (S10)](0017-classement-de-la-position-classifieurs-cassettes-budget-et-seuils.md) | proposed | 2026-12-07 |
 | 0018 | [Recherche par affirmation : API en flux, méthode enregistrée, limitation de débit, conclusion et synthèse (S11)](0018-recherche-par-affirmation-api-en-flux-methode-limitation-conclusion-synthese.md) | proposed | 2026-12-08 |
 | 0019 | [Contrôle de la synthèse : guillemets de toutes sortes, aucun chiffre hors citation, pas de citation coupée après une négation](0019-controle-de-la-synthese-guillemets-chiffres-negations.md) | proposed | 2026-12-08 |
+| 0020 | [Contrat d'API : document OpenAPI versionné, erreurs `Problem` et événements du flux typés](0020-contrat-openapi-versionne-et-evenements-du-flux-types.md) | proposed | 2026-12-08 |
