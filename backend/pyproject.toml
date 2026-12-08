@@ -111,8 +111,8 @@ root_package = "paroles"
 name = "Hexagonal layers"
 type = "layers"
 layers = [
-  "paroles.api | paroles.worker | paroles.cli",
-  "paroles.pipelines | paroles.adapters",
+  "paroles.api | paroles.cli",
+  "paroles.adapters",
   "paroles.application",
   "paroles.ports",
   "paroles.domain",

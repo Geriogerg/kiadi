@@ -62,8 +62,8 @@ seed dataset), `data/cache/` (Wikidata responses).
 ## Repository map
 
 ```
-backend/src/paroles/{domain,ports,application,adapters/{db,ml,sources,archive,queue},pipelines,api,worker,cli,community}
-  (archive, queue, pipelines, worker, community: empty placeholders, `__init__.py` only)
+backend/src/paroles/{domain,ports,application,adapters/{db,ml,sources},api,cli}
+  (planned, not created yet: adapters/{archive,queue}, pipelines, worker, community; docs/03-architecture.md §3.2)
 backend/tests/{unit,integration,contract,fixtures,live,ml}   backend/migrations/
 frontend/src/{app,components,lib/api (GENERATED),i18n/fr.ts}
 data/registry/{persons,publishers}.yaml   data/{raw,seed,cache}/ (git-ignored)   scripts/ (setup, checks)

@@ -169,7 +169,7 @@ root_package = "paroles"
 [[tool.importlinter.contracts]]
 name = "Hexagonal layers"
 type = "layers"
-layers = ["paroles.api | paroles.worker | paroles.cli", "paroles.pipelines | paroles.adapters", "paroles.application", "paroles.ports", "paroles.domain"]
+layers = ["paroles.api | paroles.cli", "paroles.adapters", "paroles.application", "paroles.ports", "paroles.domain"]
 [[tool.importlinter.contracts]]
 name = "API never imports ML adapters directly"
 type = "forbidden"

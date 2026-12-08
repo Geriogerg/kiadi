@@ -74,19 +74,21 @@ paroles/
 │   │              #   majority_stance.py, cassettes.py (rejeu des appels d'API en CI), prompts/*.md versionnés
 │   ├── sources/   #   an_syceron.py (adaptateur AN), jsonl_reader.py (lecture du format d'entrée), wikidata.py,
 │   │              #   registry_files.py (lecture de data/registry) ; après le MVP : vie_publique.py, rss_podcast.py
-│   ├── archive/   #   wayback.py, internal_snapshot.py (après le MVP, S21 ; dossier vide aujourd'hui)
-│   └── queue/     #   procrastinate_queue.py (à venir : Procrastinate n'est pas encore installé ; dossier vide aujourd'hui)
-├── pipelines/     # Étapes idempotentes : fetch → parse → segment → attribute → embed → index → classify_topics
+│   ├── archive/   #   wayback.py, internal_snapshot.py (après le MVP, S21 ; pas encore créé)
+│   └── queue/     #   procrastinate_queue.py (à venir : Procrastinate n'est pas encore installé ; pas encore créé)
+├── pipelines/     # Étapes idempotentes : fetch → parse → segment → attribute → embed → index → classify_topics (pas encore créé)
 ├── api/           # FastAPI : routeurs, schémas Pydantic (DTO), dépendances (`deps.py`, et `app.py` qui crée le
 │                  # moteur de base : seuls endroits où l'API branche des adaptateurs), erreurs
 │                  # `application/problem+json` (RFC 9457), journal des requêtes
-├── worker/        # Point d'entrée Procrastinate, déclaration des tâches (fines enveloppes autour d'application/)
-├── community/     # (V3) bridging.py, reputation.py
+├── worker/        # Point d'entrée Procrastinate, déclaration des tâches (fines enveloppes autour d'application/) (pas encore créé)
+├── community/     # (V3) bridging.py, reputation.py (pas encore créé)
 ├── cli/           # Typer : `paroles registry …`, `paroles adapt …`, `paroles import` / `export`, `paroles data schema`,
 │                  # `paroles admin …`, `paroles eval …`, `paroles index …` ; plus tard `paroles media fetch …` (après le MVP)
 ├── settings.py    # pydantic-settings : toute la configuration, variables préfixées `PAROLES_` (+ fichier `.env`)
 └── logging.py     # structlog en JSON, masquage des champs contenant key/token/password/secret
 ```
+
+Les paquets marqués « pas encore créé » ont été retirés à l'étape R01 (ils ne contenaient qu'un `__init__.py`) : l'étape qui en a besoin le crée et l'ajoute au contrat de couches d'`import-linter` (`backend/pyproject.toml`).
 
 **Règles de dépendance** (vérifiées par `import-linter` en CI) :
 - `domain` n'importe rien du projet.
