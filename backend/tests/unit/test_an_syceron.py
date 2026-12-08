@@ -446,6 +446,17 @@ def test_a_reaction_whose_opening_parenthesis_is_missing_is_left_out(
     assert texts(sitting(para(1, text))) == [("Q100000001", expected)]
 
 
+# 4l (R09, found on the real archive in a point of order): the italics open inside the first word
+# of the stage direction, after a space the record adds.
+def test_a_stage_direction_whose_first_letter_is_outside_the_italics_is_left_out() -> None:
+    text = (
+        "Nous demandons des excuses. (A<italique> pplaudissements sur plusieurs bancs du groupe EX."
+        " – Exclamations sur quelques bancs des groupes EY et EZ.)</italique>"
+    )
+
+    assert texts(sitting(para(1, text))) == [("Q100000001", "Nous demandons des excuses.")]
+
+
 # 4k (review). A quotation in italic parentheses is the speaker's words.
 def test_a_quotation_in_italic_parentheses_is_kept() -> None:
     text = "le roman (<italique>« Les Années Exemple »</italique>) est au programme."
@@ -775,3 +786,16 @@ def test_the_real_archive_leaves_no_stage_direction_in_a_statement() -> None:
     ]
 
     assert leftovers == []
+
+
+# 18 (R09, review M-04)
+@pytest.mark.slow
+@pytest.mark.skipif(not REAL_ARCHIVE.exists(), reason="local archive data/raw/an/17 not downloaded")
+def test_the_real_archive_keeps_every_non_chair_speech_code() -> None:
+    reader = SyceronAdapter(_EverySpeaker(), retrieved_at=RETRIEVED)
+
+    words = sum(len(entry.text.split()) for entry in reader.archive(REAL_ARCHIVE))
+
+    # Version 5 kept 14.03 M words (PAROLE_GENERIQUE only); the defences of amendments, the
+    # questions and the points of order add about 2.9 M (16.96 M measured on 2026-12-08).
+    assert words > 16_500_000

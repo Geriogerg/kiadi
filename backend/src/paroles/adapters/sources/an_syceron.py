@@ -37,7 +37,8 @@ ADAPTER_VERSION = "6"  # 2 (S06): stage directions spread around the italics are
 # reactions without their ")", the record's formulas, stage directions later in an italic run;
 # 5 (second review): the formulas only where italics are, "L’orateur…", "Madame…", reactions
 # without their "("; 6 (R09): every speech of a named deputy, whatever its code (amendments,
-# questions, points of order), not only PAROLE_GENERIQUE
+# questions, points of order), not only PAROLE_GENERIQUE; italics opened inside the first word
+# of a stage direction
 _NS = "{http://schemas.assemblee-nationale.fr/referentiel}"
 _INTERRUPTION = "INTERRUPTION"
 _CHAIR = "president"
@@ -85,6 +86,9 @@ _REACTION = re.compile(
     rf"\s*(?:{_CHAMBER}|Mouvements|Mmes?\s|MM?\.|Madame\s|Monsieur\s|Plusieurs députés|Le vote"
     r"|L’orat)"
 )
+# The record sometimes opens the italics inside the first word of a stage direction, after a space
+# it adds: "(A<italique> pplaudissements…". The letter goes back into the word, in the italics.
+_SPLIT_FIRST_LETTER = re.compile(rf"\(([A-ZÉ]){_ITALIC_START}\s+(?=[a-zé])")
 # What may stand between the start of an italic run and a stage direction that starts it.
 _LEADING = ".,;:!?…»" + _REMOVED
 # Invisible characters the entry format refuses (docs/11-format-entree.md §11.6).
@@ -258,6 +262,7 @@ def _starts_italics(out: list[str]) -> bool:
 
 
 def _without_stage_directions(marked: str) -> str:
+    marked = _SPLIT_FIRST_LETTER.sub(rf"({_ITALIC_START}\1", marked)
     out: list[str] = []
     depth = 0
     index = 0

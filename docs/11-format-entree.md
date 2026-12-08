@@ -167,16 +167,21 @@ test `slow` sur les données réelles locales quand elles existent.
 `paroles adapt an --zip syseron.xml.zip --out ../data/seed/an-17.jsonl [--retrieved-at DATE]`, depuis `backend/`
 (archive par législature sur `data.assemblee-nationale.fr`, Licence Ouverte).
 
-- **Une prise de parole** = les paragraphes `PAROLE_GENERIQUE` consécutifs d'un même orateur, sur un même point de
-  l'ordre du jour (`valeur_ptsodj`). Les interruptions des autres députés et les paragraphes qui ne contiennent qu'une
-  didascalie ne la coupent pas ; tout autre paragraphe la termine.
+- **Une prise de parole** = les paragraphes consécutifs d'un même orateur, sur un même point de l'ordre du jour
+  (`valeur_ptsodj`), **quel que soit leur code** (version 6, R09) : discours (`PAROLE_GENERIQUE`), défense d'un
+  amendement et réponse du rapporteur (`DISC_ARTICLES_*`), question orale (`QOSD_*`), rappel au règlement
+  (`RAP_REGLEMENT_*`), discussion générale, motion… Un paragraphe est d'un orateur s'il porte un `id_acteur` **et**
+  nomme son orateur (`orateurs/orateur/nom`). Les interruptions des autres députés et les paragraphes qui ne
+  contiennent qu'une didascalie ne la coupent pas ; tout autre paragraphe la termine.
 - **Jamais une prise de parole** : les interruptions (`INTERRUPTION_*`), y compris celles d'une personne du registre ;
-  la présidence de séance ; la procédure (votes, sort des amendements, ouverture et suspension).
-- **Limite connue** : tout paragraphe d'un autre code que `PAROLE_GENERIQUE` est écarté, pas seulement la procédure.
-  Sur l'archive de la 17ᵉ législature (688 fichiers de séance ; paragraphes qui ont un `id_acteur`, hors rôle de
-  présidence), cela écarte environ 3,0 M de mots d'orateurs : `DISC_ARTICLES*` (défenses d'amendement) 2,61 M,
-  `QOSD*` 164 000, `RAP_REGLEMENT*` 159 000, `DISC_GENERALE*` 38 000, `MOTION_RP*` 26 000, contre 15,07 M sous
-  `PAROLE_GENERIQUE` (comptage de la revue de décembre 2026, `docs/reviews/2026-12-backend.md`, M-04 ; étape R09).
+  la présidence de séance, sous tous les codes ; un paragraphe qui ne nomme aucun orateur, même avec un `id_acteur` :
+  c'est une note du compte rendu (« La séance, suspendue à…, est reprise », changement de présidence, vote).
+- **Mesure sur la 17ᵉ législature** (688 séances, 8 décembre 2026, tous orateurs comptés) : la version 5, qui ne
+  gardait que `PAROLE_GENERIQUE`, donnait 64 456 prises de parole et 14,03 M de mots ; la version 6 en donne 83 959
+  et 16,96 M de mots (+2,93 M, surtout des défenses d'amendement ; constat M-04 de `docs/reviews/2026-12-backend.md`).
+  Aucune didascalie ne reste (test `slow` sur l'archive réelle). Le compte rendu ouvre parfois l'italique dans le
+  premier mot d'une didascalie, après une espace qu'il ajoute (« (A<italique> pplaudissements… ») : la lettre est
+  remise dans le mot.
 - **Présidence de séance** : reconnue par `roledebat="president"` **ou** par le titre de l'orateur
   (« Mme la présidente », « M. le président ») ; sur la 17ᵉ législature, environ 55 000 paragraphes de présidence n'ont
   pas l'attribut `roledebat`.
@@ -224,7 +229,13 @@ test `slow` sur les données réelles locales quand elles existent.
   donne un saut de ligne ; les exposants restent du texte (« 1er ») ; les espaces de mise en page du XML disparaissent,
   les espaces insécables restent ; les caractères invisibles sont retirés et comptés.
 - **Personne** : uniquement par `id_acteur`, égal à `person.an_actor_ref` (`PA` + identifiant Wikidata P4123) ; les
-  autres orateurs sont comptés et ignorés. Une personne avec deux identifiants dans Wikidata n'en a aucun en base :
+  autres orateurs sont comptés et ignorés. **Recoupement du nom** (version 6, R09, constat m-07) : le nom que le
+  compte rendu donne à l'orateur doit être l'un des noms d'attribution de la personne (`display_name` et
+  `match_aliases`, jamais `search_aliases`), sans la civilité (« M. », « Mme »), sans le groupe entre parenthèses ni
+  la fonction après une virgule, casse, accents, espaces et apostrophes ignorés (`Person.is_named`). Sinon la prise de
+  parole ne donne pas d'entrée : `paroles adapt an` compte et affiche chaque écart (`PA… named '…'`). Un écart veut
+  dire qu'un identifiant est faux quelque part, ou qu'un nom manque dans `match_aliases` : le mainteneur vérifie,
+  puis corrige `persons.yaml`. Une personne avec deux identifiants dans Wikidata n'en a aucun en base :
   elle n'a pas d'entrée (ambiguïté laissée au mainteneur).
 - **Source** : `https://www.assemblee-nationale.fr/dyn/<législature>/comptes-rendus/seance/<uid>` (vérifié : la page
   du compte rendu s'ouvre) ; chaque intervention y a une ancre `#<id_syceron>`, qui est le `source_record_id` de

@@ -64,6 +64,28 @@ des didascalies que la v1 laissait. Le 5 décembre 2026, sur la base de dévelop
 
 Depuis un jeu v1, l'écart avec la v5 (comme avec la v4) porte sur 539 prises de parole.
 
+**Reconstruction après la version 6 de l'adaptateur (R09)** : la v6 garde toute la parole des députés (défenses
+d'amendement, questions, rappels au règlement) et regroupe donc autrement les paragraphes. Un réimport sur la base
+actuelle laisserait en ligne des prises de parole v5 que la v6 n'émet plus (constat M-06 ; R10 n'est pas fait) : on
+reconstruit la base de développement depuis zéro. Rien n'en dépend encore : le jeu d'évaluation v1 ne contient que
+des hypothèses, aucun jugement sur un passage. **Avec l'accord du mainteneur seulement** :
+
+```bash
+make down
+docker volume rm paroles_pgdata        # efface la base de développement (et seulement elle)
+make db && make migrate && make seed
+cd backend
+uv run paroles registry sync
+uv run paroles adapt an --zip ../data/raw/an/17/syseron.xml.zip --out ../data/seed/an-17.jsonl
+#   lire le rapport : « Speaker names not those of the registry » doit être 0, sinon corriger persons.yaml
+uv run paroles import ../data/seed/an-17.jsonl --as bot:an --dry-run
+uv run paroles import ../data/seed/an-17.jsonl --as bot:an
+uv run paroles segment
+uv run paroles index embed --device auto   # ou le lot GPU (docs/ops/gpu-batch.md)
+```
+
+Noter ensuite ici le nombre de séances, de prises de parole et de passages obtenus.
+
 ## Deux rôles de base de données
 
 Le développement utilise les mêmes droits que la production : l'application ne se connecte jamais avec le propriétaire.
