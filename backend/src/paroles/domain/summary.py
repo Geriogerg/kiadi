@@ -276,12 +276,50 @@ def _checked(sentence: SummarySentence, passages: Mapping[PassageId, str]) -> Su
     if _has_figure(_outside(text, quotations)):
         raise InvalidSummaryError(SummaryRefusal.NUMBER_OUTSIDE_QUOTE)
     for quotation in reversed(quotations):
-        original = _original(_variants(text, quotation), cited)
-        written = text[quotation.start : quotation.end]
-        start = quotation.start + len(written) - len(written.lstrip())
-        end = quotation.end - (len(written) - len(written.rstrip()))
-        text = text[:start] + original + text[end:]
+        text = _quoted_from_passage(text, quotation, cited)
     return SummarySentence(text=text, passage_ids=sentence.passage_ids)
+
+
+# Punctuation a writer may close a quotation with although the speaker went on ("ce texte." for
+# "ce texte, qui…"). A "?" or a "!" changes what was said: it must be the speaker's.
+_CLOSING_PUNCTUATION = frozenset(".,;:")
+_PUNCTUATION = frozenset(".,;:!?…")
+
+
+def _quoted_from_passage(text: str, quotation: _Quotation, cited: list[str]) -> str:
+    """``text`` with ``quotation`` in the passage's own characters.
+
+    A closing punctuation mark found in no passage moves after the closing quote mark, unless
+    punctuation already follows it: what stands between the marks is the speaker's text only.
+    """
+    try:
+        return _replaced(text, quotation, _original(_variants(text, quotation), cited))
+    except InvalidSummaryError as refused:
+        trimmed = _trimmed(text, quotation)
+        if trimmed is None or refused.reason is not SummaryRefusal.QUOTE_NOT_IN_PASSAGE:
+            raise
+    original = _original(_variants(text, trimmed), cited)
+    mark, rest = text[trimmed.end], text[quotation.end + 1 :]
+    moved = "" if rest.lstrip()[:1] in _PUNCTUATION else mark
+    inside = text[trimmed.end + 1 : quotation.end + 1]  # spaces and the closing mark
+    return _replaced(text[: trimmed.end], trimmed, original) + inside + moved + rest
+
+
+def _trimmed(text: str, quotation: _Quotation) -> _Quotation | None:
+    """The quotation without the closing punctuation it ends with (``end`` is that mark)."""
+    end = len(text[: quotation.end].rstrip()) - 1
+    if end <= quotation.start or text[end] not in _CLOSING_PUNCTUATION:
+        return None
+    closing = tuple(index for index in quotation.closing if index < end)
+    return _Quotation(quotation.start, end, quotation.opening, closing)
+
+
+def _replaced(text: str, quotation: _Quotation, original: str) -> str:
+    """``text`` with what stands between the marks of ``quotation``, spaces kept, replaced."""
+    written = text[quotation.start : quotation.end]
+    start = quotation.start + len(written) - len(written.lstrip())
+    end = quotation.end - (len(written) - len(written.rstrip()))
+    return text[:start] + original + text[end:]
 
 
 # A figure is a verdict or a fact the model could get wrong: it is shown only in the speaker's

@@ -205,7 +205,14 @@ def test_an_unusable_model_output_is_refused_with_its_reason(payload: object, re
 
 # Text made of what the check looks at: quote marks, spaces, apostrophes, words of the passages.
 _PIECES = st.sampled_from(
-    [*"«»“”„\u2039\u203a\"'’ \u202f\n.…", "la dette", "une faute", "d’ici", "Il dit", "P1"]
+    [
+        *"«»“”„\u2039\u203a\"'’‘「」″ \u202f\n.,;:?…%2",
+        "la dette",
+        "une faute",
+        "d’ici",
+        "Il dit",
+        "P1",
+    ]
 )
 _TEXTS = st.lists(_PIECES, max_size=12).map("".join) | st.text(max_size=40)
 _JSON = st.recursive(
@@ -348,3 +355,42 @@ def test_a_number_is_shown_only_inside_a_verified_quotation() -> None:
 
     assert refusal(paraphrased, passages) is SummaryRefusal.NUMBER_OUTSIDE_QUOTE
     assert check_summary(quoted, passages) == quoted
+
+
+@pytest.mark.parametrize(
+    ("written", "shown"),
+    [
+        # The passage goes on with a comma: the period is the writer's, it moves after the marks.
+        (
+            "Elle affirme : « Nous ne voterons pas ce texte. »",
+            "Elle affirme : « Nous ne voterons pas ce texte ».",
+        ),
+        (
+            "Elle dit « nous ne voterons pas ce texte; » puis se tait.",
+            "Elle dit « Nous ne voterons pas ce texte »; puis se tait.",
+        ),
+        # Punctuation after the marks already ends the sentence: none is added.
+        (
+            "Elle affirme : « Nous ne voterons pas ce texte. ».",
+            "Elle affirme : « Nous ne voterons pas ce texte ».",
+        ),
+        # The speaker's own comma stays inside.
+        (
+            "Elle dit : « Nous ne voterons pas ce texte, ».",
+            "Elle dit : « Nous ne voterons pas ce texte, ».",
+        ),
+    ],
+)
+def test_a_final_period_inside_the_quote_marks_is_accepted(written: str, shown: str) -> None:
+    checked = check_summary(Summary((sentence(written, C01),)), C01_PASSAGES)
+
+    assert checked.sentences[0].text == shown
+    assert check_summary(checked, C01_PASSAGES) == checked
+
+
+@pytest.mark.parametrize("mark", ["?", "!"])
+def test_a_question_mark_inside_the_quote_marks_must_be_the_speakers(mark: str) -> None:
+    assert (
+        c01_refusal(f"Elle demande : « Nous ne voterons pas ce texte {mark} »")
+        is SummaryRefusal.QUOTE_NOT_IN_PASSAGE
+    )
