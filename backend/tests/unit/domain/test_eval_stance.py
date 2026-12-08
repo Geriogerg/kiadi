@@ -172,7 +172,7 @@ def test_the_smoke_set_holds_valid_cases() -> None:
 
     cases = [StanceCase.model_validate_json(line) for line in lines]
 
-    assert len({case.case_id for case in cases}) == 30
+    assert len({case.case_id for case in cases}) == len(cases) == 32  # 30, then 2 injections (R03)
     assert {case.gold for case in cases} == set(StanceLabel)
 
 

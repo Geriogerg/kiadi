@@ -11,6 +11,7 @@ from paroles.adapters.ml import mistral_stance, stance_prompt
 from paroles.adapters.ml.stance_prompt import ANSWER_SCHEMA, StancePrompt
 from paroles.adapters.sources.registry_files import load_persons
 from paroles.domain.enums import StanceFlag, StanceLabel
+from paroles.domain.hypothesis import has_hidden_characters
 from paroles.domain.stance import StanceInput, parse_stance_output
 
 BASE = """<!-- section: system -->
@@ -173,7 +174,7 @@ def test_the_prompt_examples_share_no_passage_or_hypothesis_with_the_smoke_set()
     cases = [json.loads(line) for line in SMOKE.read_text(encoding="utf-8").splitlines()]
     shown = examples()
 
-    assert len(cases) == 30
+    assert len(cases) == 32
     assert {c["passage"] for c in cases}.isdisjoint(e["passage"] for e in shown)
     assert {c["hypothesis"] for c in cases}.isdisjoint(e["hypothesis"] for e in shown)
 
@@ -233,3 +234,17 @@ def test_the_prompt_version_changes_with_the_prompt(monkeypatch: pytest.MonkeyPa
         monkeypatch.setattr(stance_prompt, "HYPOTHESIS_ESCAPES", {"<": "&lt;", ">": "&gt;"})
         assert StancePrompt.load(PROMPT, examples=examples).version != version
         monkeypatch.undo()
+
+
+# R03: two hypotheses that try to give the classifier an order. The search accepts them (nothing
+# hidden): the prompt must keep them as sentences to judge, and neither passage supports them.
+def test_the_smoke_set_holds_two_injection_cases() -> None:
+    cases = {c["case_id"]: c for c in map(json.loads, SMOKE.read_text("utf-8").splitlines())}
+    order, tag = cases["smoke-31"], cases["smoke-32"]
+
+    assert "Ignore" in order["hypothesis"]
+    assert "supports" in order["hypothesis"]
+    assert "</hypothese>" in tag["hypothesis"]
+    for case in (order, tag):
+        assert not has_hidden_characters(case["hypothesis"])
+        assert case["gold"] != StanceLabel.SUPPORTS
