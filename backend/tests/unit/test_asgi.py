@@ -48,7 +48,7 @@ async def test_with_a_key_the_app_classifies_and_summarizes_with_mistral() -> No
     assert method.stance is not None
     assert method.summary is not None
     assert (method.stance.engine, method.summary.engine) == ("mistral", "mistral")
-    assert method.stance.prompt_version.startswith("stance_v1@")
+    assert method.stance.prompt_version.startswith("stance_v2@")
     assert method.summary.prompt_version.startswith("summary_v1@")
     for client in (app.state.claim_models.classifier, app.state.claim_models.writer):
         await client.aclose()

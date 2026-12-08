@@ -28,6 +28,9 @@ SECTIONS = ("system", "examples", "user", "correction", "reasons")
 # Context passages shown on each side of the passage: the nearest one.
 CONTEXT_PASSAGES = 1
 NO_CONTEXT = "(aucun)"
+# The hypothesis is the user's text, shown between tags (stance_v2): its angle brackets become
+# single guillemets, so that it can neither close its block nor open another (roadmap R03).
+HYPOTHESIS_ESCAPES: Mapping[str, str] = {"<": "\u2039", ">": "\u203a"}
 # The answer, in this order: the evidence is written before the label. Only the keywords the
 # Mistral documentation shows for strict structured output, and ``enum``.
 ANSWER_SCHEMA: Mapping[str, object] = {
@@ -78,6 +81,7 @@ class StancePrompt:
             "reasons": reasons,
             "schema": schema,
             "context_passages": CONTEXT_PASSAGES,
+            "hypothesis_escapes": dict(HYPOTHESIS_ESCAPES),
         }
         return cls(
             name=name,
@@ -95,7 +99,7 @@ class StancePrompt:
         after = passage.context_after[:CONTEXT_PASSAGES]
         return fill(
             self.user,
-            hypothesis=hypothesis,
+            hypothesis=hypothesis.translate({ord(c): to for c, to in HYPOTHESIS_ESCAPES.items()}),
             passage=passage.text,
             context_before="\n".join(before) or NO_CONTEXT,
             context_after="\n".join(after) or NO_CONTEXT,

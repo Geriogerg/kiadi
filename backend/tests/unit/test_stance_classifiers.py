@@ -63,4 +63,4 @@ async def test_a_mistral_config_sends_its_model_and_effort_and_bills_its_prices(
     assert (sent[0]["model"], sent[0]["reasoning_effort"]) == ("mistral-large-4-0", "low")
     assert outcome.usage.cost_eur == 2.0
     assert classifier.engine_version == "mistral-large-4-0"
-    assert classifier.prompt_version.startswith("stance_v1-zero@")
+    assert classifier.prompt_version.startswith("stance_v2-zero@")

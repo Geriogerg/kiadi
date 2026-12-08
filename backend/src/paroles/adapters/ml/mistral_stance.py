@@ -37,7 +37,7 @@ from paroles.settings import Settings
 
 logger = structlog.get_logger(__name__)
 
-PROMPT = Path(__file__).parent / "prompts" / "stance_v1.md"
+PROMPT = Path(__file__).parent / "prompts" / "stance_v2.md"
 MAX_TOKENS = 400
 
 
