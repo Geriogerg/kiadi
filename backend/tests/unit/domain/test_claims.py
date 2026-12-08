@@ -1,0 +1,77 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""What a claim search records about itself: the client's fingerprint, the method (roadmap S11)."""
+
+from dataclasses import replace
+from typing import Any
+
+from paroles.domain.claims import LlmSystem, MethodVersion, client_fingerprint
+
+IP = "203.0.113.7"  # documentation range (RFC 5737)
+
+
+# S11-T14
+def test_client_fingerprint_is_a_keyed_hash() -> None:
+    fingerprint = client_fingerprint(IP, salt="first-salt")
+
+    assert fingerprint == client_fingerprint(IP, salt="first-salt")
+    assert fingerprint != client_fingerprint(IP, salt="other-salt")
+    assert fingerprint != client_fingerprint("203.0.113.8", salt="first-salt")
+    assert IP not in fingerprint
+    assert len(fingerprint) == 64
+    assert int(fingerprint, 16) >= 0  # hexadecimal
+
+
+STANCE = LlmSystem(
+    engine="mistral", engine_version="mistral-small-2603", prompt_version="stance_v1@1a2b3c4d"
+)
+SUMMARY = LlmSystem(
+    engine="mistral", engine_version="mistral-small-2603", prompt_version="summary_v1@5e6f7a8b"
+)
+
+
+CURRENT = MethodVersion(
+    embedder="Qwen/Qwen3-Embedding-0.6B@97b0c61",
+    reranker=None,
+    passages=20,
+    stance=STANCE,
+    min_confidence=None,
+    conclusion_minimum=3,
+    summary=SUMMARY,
+)
+
+
+def method(**changes: Any) -> MethodVersion:
+    return replace(CURRENT, **changes)
+
+
+# S11-T15
+def test_method_version_names_every_component_and_has_a_stable_digest() -> None:
+    current = method()
+
+    assert current.as_dict() == {
+        "retrieval": "hybrid-rrf@1",
+        "embedder": "Qwen/Qwen3-Embedding-0.6B@97b0c61",
+        "reranker": None,
+        "passages": 20,
+        "stance": {
+            "engine": "mistral",
+            "engine_version": "mistral-small-2603",
+            "prompt_version": "stance_v1@1a2b3c4d",
+        },
+        "min_confidence": None,
+        "conclusion": "conclusion@1",
+        "conclusion_minimum": 3,
+        "summary": {
+            "engine": "mistral",
+            "engine_version": "mistral-small-2603",
+            "prompt_version": "summary_v1@5e6f7a8b",
+        },
+    }
+    assert MethodVersion.from_dict(current.as_dict()) == current
+    assert MethodVersion.from_dict(method(stance=None, summary=None).as_dict()).stance is None
+    # The digest names the method in a header: short, stable, changed by any component.
+    assert current.digest == method().digest
+    assert len(current.digest) == 12
+    other_prompt = LlmSystem("mistral", "mistral-small-2603", "stance_v1@ffffffff")
+    assert method(stance=other_prompt).digest != current.digest
+    assert method(conclusion_minimum=4).digest != current.digest

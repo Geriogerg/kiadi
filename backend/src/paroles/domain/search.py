@@ -17,6 +17,8 @@ from paroles.domain.errors import InvariantViolationError
 from paroles.domain.ids import TopicId
 
 RRF_K = 60
+# The hybrid search and its fusion; raised when either changes what a search finds.
+RETRIEVAL_VERSION = "hybrid-rrf@1"
 
 
 @dataclass(frozen=True, slots=True)
