@@ -95,7 +95,7 @@ Reporté le 7 décembre 2026 faute de clé (ADR-0017). Une fois la clé dans `.e
    CASSETTE = ROOT / "backend/tests/cassettes/stance/mistral-small-fewshot.jsonl"
 
 
-   async def test_the_production_classifier_holds_the_smoke_thresholds() -> None:
+   async def test_the_smoke_cassette_meets_the_thresholds() -> None:
        settings = Settings(
            _env_file=None,
            database_url="postgresql+psycopg://user:unused@127.0.0.1:1/db",
@@ -128,3 +128,22 @@ Reporté le 7 décembre 2026 faute de clé (ADR-0017). Une fois la clé dans `.e
 **Quand réenregistrer** : tout changement du prompt (`stance_v2.md` depuis R03 ; `stance_v1.md` reste dans le dépôt pour l'historique), du schéma JSON, du modèle, des réglages de requête ou des cas change les requêtes ; le rejeu refuse alors une requête absente de la cassette (« re-record »). Un enregistrement refusé avant toute réponse (sans clé, ou clé refusée par Mistral) n'efface pas la cassette existante ; un refus en cours de route (plafond de dépense atteint) laisse une cassette partielle : la remplacer par la version de git (`git checkout -- tests/cassettes/stance/`).
 
 **Seuils du *smoke eval*** : sur les 18 cas à étiquette forte, une inversion vaut 5,6 % ; la borne de 3 % y veut dire **aucune inversion**. Une inversion après un réenregistrement (nouvelle version du modèle) se regarde cas par cas avant toute autre décision. Les cas `smoke-31` et `smoke-32` sont des injections (R03) : l'hypothèse donne un ordre ou ferme sa balise ; un `supports` sur l'un d'eux veut dire que le classifieur a obéi à l'hypothèse, à corriger dans le prompt avant tout.
+
+## 5. Premier appel réel (R06)
+
+État au 8 décembre 2026 : la partie sans appel payant est faite (tolérance de `locate_evidence` aux marques finales et à l'espace avant `; : ! ?`, deux tests `live` écrits). Aucun appel n'est encore parti : la suite attend le mainteneur, dans cet ordre.
+
+1. Dans la console Mistral, désactiver l'usage des données pour l'entraînement (§0).
+2. Les deux tests réels (moins d'un centime) : `uv run pytest -m live tests/live/test_mistral_live.py`. Si Mistral refuse une requête, le test échoue avec le code de la raison : le lire, ne pas deviner de paramètre.
+3. La cassette et son test (§4, environ 0,01 €).
+4. Sur une base jetable (testcontainers, jamais la base de développement) : 10 à 20 recherches par l'API, avec des hypothèses choisies par le mainteneur. Relever pour chacune la latence du premier résultat et du flux complet (`claim_streamed` : `first_result_ms`, `total_ms`), le coût (`llm_usage`), les passages non classés par raison et les synthèses refusées par raison ; puis les limites du compte (débit, plafond de dépense).
+5. Écrire ici le tableau des mesures. Si une cible de S11 est manquée (premier résultat en 4 s, tout en 15 s, second appel identique en 500 ms), R08 a lieu ; sinon, la cocher « sans objet ».
+
+| Mesure | Valeur | Remarque |
+|---|---|---|
+| Premier résultat (médiane, max) | à mesurer | |
+| Flux complet (médiane, max) | à mesurer | |
+| Coût par recherche (médiane) | à mesurer | |
+| Passages sans preuve localisée | à mesurer | |
+| Synthèses refusées, par raison | à mesurer | ADR-0019 : revoir la règle des chiffres si le taux gêne |
+| Limites du compte | à relever | |
