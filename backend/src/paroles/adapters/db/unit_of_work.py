@@ -6,6 +6,7 @@ from typing import Self
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from paroles.adapters.db.claims import SqlClaimQueryRepository, SqlClaimSummaryRepository
 from paroles.adapters.db.repositories import (
     SqlAuditLog,
     SqlContributionRepository,
@@ -20,6 +21,7 @@ from paroles.adapters.db.repositories import (
 )
 from paroles.adapters.db.search import SqlLexicalIndex, SqlVectorIndex
 from paroles.adapters.db.stance import SqlLlmUsageRepository, SqlStanceJudgmentRepository
+from paroles.ports.claims import ClaimQueryRepository
 from paroles.ports.repositories import (
     AuditLog,
     ContributionRepository,
@@ -34,6 +36,7 @@ from paroles.ports.repositories import (
 )
 from paroles.ports.search import LexicalIndex, VectorIndex
 from paroles.ports.stance import LlmUsageRepository, StanceJudgmentRepository
+from paroles.ports.summary import ClaimSummaryRepository
 
 
 class SqlUnitOfWork:
@@ -53,6 +56,8 @@ class SqlUnitOfWork:
     vector_index: VectorIndex
     stance_judgments: StanceJudgmentRepository
     llm_usage: LlmUsageRepository
+    claim_queries: ClaimQueryRepository
+    claim_summaries: ClaimSummaryRepository
 
     def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
         self._session_factory = session_factory
@@ -77,6 +82,8 @@ class SqlUnitOfWork:
         self.vector_index = SqlVectorIndex(session)
         self.stance_judgments = SqlStanceJudgmentRepository(session)
         self.llm_usage = SqlLlmUsageRepository(session)
+        self.claim_queries = SqlClaimQueryRepository(session)
+        self.claim_summaries = SqlClaimSummaryRepository(session)
         return self
 
     async def __aexit__(

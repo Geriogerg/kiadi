@@ -21,6 +21,7 @@ UserId = NewType("UserId", UUID)
 TranscriptId = NewType("TranscriptId", UUID)
 SpeakerAttributionId = NewType("SpeakerAttributionId", UUID)
 TopicId = NewType("TopicId", UUID)
+ClaimQueryId = NewType("ClaimQueryId", UUID)
 
 _MAX_TIMESTAMP_MS = (1 << 48) - 1
 _VERSION_7 = 0x7

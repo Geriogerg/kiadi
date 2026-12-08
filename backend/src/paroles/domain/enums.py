@@ -135,6 +135,7 @@ class LlmPurpose(StrEnum):
     """What a paid LLM call was for (``llm_usage``)."""
 
     STANCE = "stance"
+    SUMMARY = "summary"
 
 
 class LlmOutcome(StrEnum):

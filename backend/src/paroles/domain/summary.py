@@ -13,15 +13,19 @@ quote marks here ("’" is the French apostrophe): a quotation typed between the
 of its words, never the check of its references.
 """
 
+import hashlib
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 
-from paroles.domain.errors import DomainError
+from paroles.domain.claims import LlmSystem
+from paroles.domain.enums import StanceLabel
+from paroles.domain.errors import DomainError, InvariantViolationError
+from paroles.domain.hypothesis import normalize_hypothesis
 from paroles.domain.ids import PassageId
-from paroles.domain.stance import locate_evidence
+from paroles.domain.stance import LlmUsage, locate_evidence
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,6 +41,54 @@ class Summary:
     """What the person said on the subject, sentence by sentence."""
 
     sentences: tuple[SummarySentence, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class SummaryPassage:
+    """A passage the summary may rest on: its text and the label shown for it."""
+
+    passage_id: PassageId
+    text: str
+    label: StanceLabel
+
+
+@dataclass(frozen=True, slots=True)
+class SummaryOutcome:
+    """A summary, or the reason code of a failure (never free text), and what it cost."""
+
+    summary: Summary | None
+    error: str | None
+    usage: LlmUsage
+
+    def __post_init__(self) -> None:
+        if (self.summary is None) == (self.error is None):
+            raise InvariantViolationError("an outcome is either a summary or an error")
+
+
+@dataclass(frozen=True, slots=True)
+class StoredSummary:
+    """A summary as stored with its search: the passages given to the writer, in order, the
+    system that wrote it, and the key an identical request finds it by."""
+
+    summary: Summary
+    passage_ids: tuple[PassageId, ...]
+    system: LlmSystem
+    key: str
+
+
+def summary_key(hypothesis: str, passages: Sequence[SummaryPassage], system: LlmSystem) -> str:
+    """SHA-256 of what shapes a summary: the normalized hypothesis, the passages given and their
+    labels in order (a passage's text never changes: a new text is a new passage), the system."""
+    canonical = json.dumps(
+        {
+            "hypothesis": normalize_hypothesis(hypothesis),
+            "passages": [[str(item.passage_id), item.label.value] for item in passages],
+            "system": [system.engine, system.engine_version, system.prompt_version],
+        },
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 class SummaryRefusal(StrEnum):

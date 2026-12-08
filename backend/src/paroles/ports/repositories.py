@@ -35,8 +35,10 @@ from paroles.domain.ids import (
     StatementId,
     UserId,
 )
+from paroles.ports.claims import ClaimQueryRepository
 from paroles.ports.search import LexicalIndex, VectorIndex
 from paroles.ports.stance import LlmUsageRepository, StanceJudgmentRepository
+from paroles.ports.summary import ClaimSummaryRepository
 
 
 @dataclass(frozen=True, slots=True)
@@ -251,6 +253,8 @@ class UnitOfWork(Protocol):
     vector_index: VectorIndex
     stance_judgments: StanceJudgmentRepository
     llm_usage: LlmUsageRepository
+    claim_queries: ClaimQueryRepository
+    claim_summaries: ClaimSummaryRepository
 
     async def __aenter__(self) -> Self: ...
     async def __aexit__(

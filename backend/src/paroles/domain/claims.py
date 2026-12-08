@@ -6,10 +6,14 @@ import hmac
 import json
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass
+from datetime import date, datetime
 from typing import Any
+from uuid import UUID
 
 from paroles.domain.conclusion import CONCLUSION_VERSION
-from paroles.domain.search import RETRIEVAL_VERSION
+from paroles.domain.enums import SourceKind
+from paroles.domain.ids import ClaimQueryId, PassageId, PersonId, TopicId
+from paroles.domain.search import RETRIEVAL_VERSION, SearchFilters
 
 
 def client_fingerprint(address: str, *, salt: str) -> str:
@@ -81,3 +85,48 @@ class MethodVersion:
         """12 hexadecimal digits of the SHA-256 of the method: equal methods, equal digests."""
         canonical = json.dumps(self.as_dict(), sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:12]
+
+
+def filters_as_dict(filters: SearchFilters) -> dict[str, Any]:
+    """The filters of a search as stored (``claim_query.filters``): plain JSON, sorted sets."""
+    return {
+        "include_unverifiable": filters.include_unverifiable,
+        "spoken_from": None if filters.spoken_from is None else filters.spoken_from.isoformat(),
+        "spoken_to": None if filters.spoken_to is None else filters.spoken_to.isoformat(),
+        "source_kinds": sorted(kind.value for kind in filters.source_kinds),
+        "topic_ids": sorted(str(topic) for topic in filters.topic_ids),
+    }
+
+
+def filters_from_dict(data: Mapping[str, Any]) -> SearchFilters:
+    """The filters :func:`filters_as_dict` gave; an empty object is no filter."""
+    spoken_from, spoken_to = data.get("spoken_from"), data.get("spoken_to")
+    return SearchFilters(
+        include_unverifiable=bool(data.get("include_unverifiable", False)),
+        spoken_from=None if spoken_from is None else date.fromisoformat(spoken_from),
+        spoken_to=None if spoken_to is None else date.fromisoformat(spoken_to),
+        source_kinds=frozenset(SourceKind(kind) for kind in data.get("source_kinds", [])),
+        topic_ids=frozenset(TopicId(UUID(topic)) for topic in data.get("topic_ids", [])),
+    )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ClaimQuery:
+    """A search as recorded: who it is about, the hypothesis as typed and normalized, its
+    filters, the passages it found (best first) and the method that found and judges them.
+
+    ``id`` is random (UUID v4): it is the share link, and must not tell when the search was
+    made. ``client_fingerprint_hash`` is the keyed hash of the client's address (rate limit).
+    ``created_at`` is set by the database.
+    """
+
+    id: ClaimQueryId
+    person_id: PersonId
+    hypothesis_raw: str
+    hypothesis_norm: str
+    hypothesis_hash: str
+    filters: SearchFilters
+    passage_ids: tuple[PassageId, ...]
+    method: MethodVersion
+    client_fingerprint_hash: str | None
+    created_at: datetime | None = None
