@@ -559,8 +559,8 @@ pipeline_step (id uuid PK, entity_type text, entity_id uuid, step text, status t
 
 | Méthode et chemin | Rôle | Phase |
 |---|---|---|
-| `GET /v1/persons?q=&kind=&party=` | Recherche de personnes (nom, alias) | MVP (à faire, étape R04) |
-| `GET /v1/persons/{id}` | Fiche : identité Wikidata, affiliations datées, statistiques de couverture | MVP (à faire, étape R04) |
+| `GET /v1/persons?q=` | Recherche de personnes actives (`application/find_persons.py`) : `q` de 2 à 100 caractères une fois les espaces réduits, sans caractère invisible (sinon 422) ; cherché sans accents ni casse dans `display_name` et `search_aliases` ; d'abord les personnes dont un mot du nom commence par `q`, puis celles dont un mot d'un alias commence par `q`, puis les autres ; 20 au plus. Rend `{persons: [{id, display_name, wikidata_qid, party}]}`, où `party` est le parti actuel (`{label, wikidata_qid, role, start, end}`, dates par `start_display()` / `end_display()`) ou `null`. Un alias sert à trouver la personne et n'est jamais rendu. Filtres `kind` et `party` : plus tard | MVP (fait, R04) |
+| `GET /v1/persons/{id}` | Fiche : la carte de la recherche et toutes les affiliations datées (partis et fonctions, passées comprises) ; 404 pour une personne inconnue, proposée ou rejetée. Statistiques de couverture : plus tard (S14) | MVP (fait, R04) |
 | `GET /v1/persons/{id}/topics` | Thèmes et nombre de passages par thème | MVP |
 | `GET /v1/persons/{id}/timeline?topic=&from=&to=&cursor=` | Frise des prises de parole | MVP |
 | `POST /v1/claims/search` | `{person_id, hypothesis, filters{include_unverifiable, spoken_from, spoken_to, source_kinds, topic_ids}}` → `202 {query_id, stream_url, result_url, method_version}` et `Location` ; 404 (personne inconnue ou inactive), 422 (hypothèse de moins de 3 ou de plus de 300 caractères, ou qui contient un caractère invisible ; jamais renvoyée), 429 + `Retry-After`, 503 (modèles absents, index vide) | MVP (fait, S11) |
@@ -579,7 +579,7 @@ pipeline_step (id uuid PK, entity_type text, entity_id uuid, step text, status t
 | `POST /v1/contributions/{id}/votes` | Vote utile / pas utile, avec motifs | V3 |
 | `/admin/*` | Modération, annotation ; transcriptions et validation des attributions (avec l'audio, après le MVP) | MVP (admin) |
 
-Conventions : pagination par curseur, erreurs au format `application/problem+json` (RFC 9457), limitation de débit par IP sur `POST /v1/claims/search`, en-têtes `X-Method-Version` et `X-Robots-Tag: noindex` sur toutes les réponses de recherche.
+Conventions : pagination par curseur, erreurs au format `application/problem+json` (RFC 9457), limitation de débit par IP sur `POST /v1/claims/search`, en-têtes `X-Method-Version` et `X-Robots-Tag: noindex` sur toutes les réponses de recherche et sur les fiches de personnes.
 
 ## 3.6 Comment le MVP accueille la plateforme collaborative sans réécriture
 

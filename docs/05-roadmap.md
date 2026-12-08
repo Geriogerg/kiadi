@@ -1291,7 +1291,7 @@ Goal: bridging-based validation of contributions.
 
 - [x] S00 · [x] S01 · [x] S02 · [x] S03 · [x] S04 · [x] S06
 - [x] S07 · [x] S08a (outillage) · [x] S09 (code ; mesures à S08b) · [x] S10 (code ; cassette à la clé Mistral, mesures à S08b) · [x] S11 (code ; latence à mesurer à S17 avec la clé)
-- Revue du backend, avant S12 : [x] R01 · [x] R02 · [x] R03 · [ ] R04 · [ ] R05 · [ ] R06 (dès la clé Mistral)
+- Revue du backend, avant S12 : [x] R01 · [x] R02 · [x] R03 · [x] R04 · [ ] R05 · [ ] R06 (dès la clé Mistral)
 - [ ] S12 · [ ] S13 · [ ] R16 (avant S14) · [ ] S14
 - Revue du backend, avant S08b : [ ] R09 · [ ] R11 · [ ] R12 · [ ] R13
 - Revue du backend, sous condition : [ ] R08 (si les mesures de R06 montrent une cible de latence manquée) · [ ] R10 (si l'adaptateur change après l'annotation)
