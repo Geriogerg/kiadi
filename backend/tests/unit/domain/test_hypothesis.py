@@ -58,6 +58,9 @@ from paroles.domain.hypothesis import hypothesis_hash, normalize_hypothesis
         ("a dit \u00ab non \u00bb- à la réforme", 'a dit "non"- à la réforme'),
         ("X a dit\u00a0:\u00ab non \u00bb", 'X a dit :"non"'),
         ("X a dit \u2014\u00ab non \u00bb", 'X a dit \u2014"non"'),
+        # S10-T99 (eighth round): nothing opens a quote right after a currency or a unit.
+        ("X a dit \u201c3 \u20ac\u201c de hausse", 'X a dit "3 \u20ac" de hausse'),
+        ("X a dit \u201c20 \u00b0\u201c de plus", 'X a dit "20 \u00b0" de plus'),
     ],
 )
 def test_normalize_folds_width_spaces_and_quotes_and_keeps_case(

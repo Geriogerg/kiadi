@@ -19,12 +19,14 @@ import unicodedata
 _APOSTROPHES = str.maketrans(dict.fromkeys("\u2019\u2018\u201b`\u02bc\u00b4\u1ffd\u0384", "'"))
 _SPACED_ACUTE = re.compile(r"\s\u0301")
 # An opening mark eats the spaces after it, a closing one the spaces before it ("« non »"), when its
-# outer side is free. Before an opening mark: anything but a word or closing punctuation ("l'«",
-# ":«", "—«", "/«"). After a closing mark: closing punctuation ("»,", "»."; not an ellipsis that
-# opens a word), or any punctuation up to a space or the end ("»… à", "»» à", "»/« oui", "»- à").
-# A mark glued to text on its outer side and spaced on its inner side is typed the other way round
-# ("“non !“ à", "”(sic) non”"): it keeps its spaces.
-_OPENING = re.compile(r"(?<![\w!?.,;%)\]»”])[«“„‟]\s+")
+# outer side is free. Before an opening mark: anything but a word, closing punctuation or the end
+# of a quantity ("%", "€", "°"): "l'«", ":«", "—«", "/«". After a closing mark: closing punctuation
+# ("»,", "»."; not an ellipsis that opens a word), or any punctuation up to a space or the end
+# ("»… à", "»» à", "»/« oui", "»- à"). A mark glued to text on its outer side and spaced on its
+# inner side is typed the other way round ("“non !“ à", "”(sic) non”"): it keeps its spaces.
+# Without pairing the marks, a reversed one after a dash, a colon or a slash, or before an
+# ellipsis and a space ("”… non”"), is taken the usual way round: rare, and only a cache miss.
+_OPENING = re.compile(r"(?<![\w!?.,;%€$£¥°‰)\]»”])[«“„‟]\s+")
 _CLOSING = re.compile(r"\s+[»”](?=[,;:!?)\]]|\.(?!\.)|[^\w\s]*(?:\s|$))")
 _QUOTES = str.maketrans(dict.fromkeys("«»“”„‟", '"'))
 _SPACES = re.compile(r"\s+")
