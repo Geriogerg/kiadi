@@ -7,15 +7,18 @@ text between quote marks) lies, word for word, in a passage the same sentence ci
 is then shown in the passage's own characters (apostrophes, quote marks, case): what stands
 between quote marks is always the speaker's text.
 
+Every kind of quote mark counts, single, full-width and CJK ones included; "'" and "’" between
+a letter and a letter (or an opening mark) are the French apostrophe, and marks that only look
+like quote marks are refused (ADR-0019).
+
 What the check cannot see: a sentence without quote marks may still misread its passages. Its
-references let the reader check it; ADR-0010 accepts that risk. The single curly quotes are not
-quote marks here ("’" is the French apostrophe): a quotation typed between them escapes the check
-of its words, never the check of its references.
+references let the reader check it; ADR-0010 accepts that risk.
 """
 
 import hashlib
 import json
 import re
+import unicodedata
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
@@ -127,11 +130,52 @@ class WriterRefusedError(ConfigurationError):
         self.usage = usage
 
 
-# Each opening mark and the marks that close it: French, English, German („…“) and Polish („…”)
-# and single guillemets. A straight double quote closes the one before it. The single curly
-# quotes are not quote marks here: "’" is the French apostrophe.
-_OPENERS = {"«": "»", "“": "”", "„": "“”", "\u2039": "\u203a", '"': '"'}
-_CLOSERS = frozenset("»”\u203a")
+# Each opening mark and the marks that close it: French, English, German („…“) and Polish („…”),
+# single guillemets, single curly and straight quotes, full-width and CJK marks. A symmetric mark
+# (straight quotes, "’") closes the one before it. Every mark the model could quote with is here:
+# anything between quote marks must be checked.
+_OPENERS = {
+    "«": "»",
+    "“": "”",
+    "„": "“”",
+    "‟": "”",
+    "\u2039": "\u203a",
+    '"': '"',
+    "‘": "’'",
+    "\u201a": "‘’",
+    "\u201b": "’",
+    "'": "'’",
+    "’": "’'",
+    "「": "」",
+    "『": "』",
+    "〝": "〞〟",
+    "\uff02": "\uff02",
+    "\uff07": "\uff07",
+    "｢": "｣",
+    "《": "》",
+    "〈": "〉",
+    "❛": "❜",
+    "❝": "❞",
+}
+_CLOSERS = frozenset("»”\u203a」』〞〟｣》〉❜❞")
+# "'" and "’" are also the apostrophe: after a letter or a digit, and before a letter, a digit or
+# an opening mark ("d’un", "aujourd'hui", "d’« engagement »", "1'500"). Anywhere else, a mark.
+_APOSTROPHES = frozenset("'’")
+# Marks that look like quote marks but open nothing here (primes, other initial and final
+# punctuation): a quotation typed between them would escape the check, so they are refused.
+_LOOKALIKES = frozenset("″‶˝ˮ״〃‴‷")
+
+
+def _is_apostrophe(text: str, index: int) -> bool:
+    before = text[index - 1] if index > 0 else ""
+    after = text[index + 1] if index + 1 < len(text) else ""
+    return before.isalnum() and (after.isalnum() or after in _OPENERS)
+
+
+def _is_lookalike(char: str) -> bool:
+    if char in _OPENERS or char in _CLOSERS:
+        return False
+    return char in _LOOKALIKES or unicodedata.category(char) in {"Pi", "Pf"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -154,6 +198,10 @@ def _quotations(text: str) -> list[_Quotation]:
     expected: list[str] = []
     start, opening, closing = 0, list[int](), list[int]()
     for index, char in enumerate(text):
+        if char in _APOSTROPHES and _is_apostrophe(text, index):
+            continue
+        if _is_lookalike(char):
+            raise InvalidSummaryError(SummaryRefusal.UNBALANCED_QUOTES)
         if expected and char in expected[-1]:
             expected.pop()
             if expected:

@@ -234,3 +234,85 @@ def test_parsing_a_summary_never_raises_anything_but_a_refusal(raw: str) -> None
         return
     # What passes is checked again: the check is stable on its own output.
     assert check_summary(summary, PASSAGES) == summary
+
+
+# R02: nothing the model writes passes for a quotation unless it is one.
+C01 = PassageId(uuid7())
+C01_PASSAGES = {C01: "Nous ne voterons pas ce texte, qui affaiblit les services publics."}
+
+
+def c01_refusal(text: str) -> SummaryRefusal:
+    return refusal(Summary((sentence(text, C01),)), C01_PASSAGES)
+
+
+@pytest.mark.parametrize(
+    ("opening", "closing"),
+    [("‘", "’"), ("’", "’"), ("\u201a", "‘"), ("\u201b", "’"), ("'", "'")],
+)
+def test_single_quote_marks_are_quotations(opening: str, closing: str) -> None:
+    text = f"Elle dit {opening}je voterai ce texte avec enthousiasme{closing}."
+
+    assert c01_refusal(text) is SummaryRefusal.QUOTE_NOT_IN_PASSAGE
+
+
+@pytest.mark.parametrize(
+    ("opening", "closing"),
+    [
+        ("「", "」"),
+        ("『", "』"),
+        ("〝", "〞"),
+        ("〝", "〟"),
+        ("\uff02", "\uff02"),
+        ("\uff07", "\uff07"),
+        ("｢", "｣"),
+        ("《", "》"),
+        ("〈", "〉"),
+        ("‟", "”"),
+        ("❛", "❜"),
+        ("❝", "❞"),
+    ],
+)
+def test_full_width_and_cjk_quote_marks_are_quotations(opening: str, closing: str) -> None:
+    text = f"Elle dit {opening}je voterai ce texte avec enthousiasme{closing}."
+
+    assert c01_refusal(text) is SummaryRefusal.QUOTE_NOT_IN_PASSAGE
+
+
+def test_a_verbatim_quotation_between_single_marks_is_shown_in_the_passages_characters() -> None:
+    summary = Summary(
+        (sentence("Il dit ‘nous réduirons la dette de moitié d'ici la fin du mandat’.", P1),)
+    )
+
+    checked = check_summary(summary, PASSAGES)
+
+    assert checked.sentences[0].text == (
+        "Il dit ‘Nous réduirons la dette de moitié d’ici la fin du mandat’."
+    )
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Elle dit ″je voterai ce texte″.",
+        "Elle dit ‶je voterai ce texte″.",
+        "Elle dit ˝je voterai ce texte˝.",
+        "Elle dit ⸂je voterai ce texte⸃.",
+    ],
+)
+def test_a_quote_like_mark_without_a_pair_is_refused(text: str) -> None:
+    assert c01_refusal(text) is SummaryRefusal.UNBALANCED_QUOTES
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "La personne parle d’un texte qu’elle ne votera pas.",
+        "Aujourd'hui, elle juge l'hypothèse sans fondement.",
+        "Il parle d’« engagement ».",
+        "Il parle d'“engagement”.",
+    ],
+)
+def test_a_french_apostrophe_is_not_a_quotation(text: str) -> None:
+    summary = Summary((sentence(text, P1),))
+
+    assert check_summary(summary, PASSAGES) == summary
