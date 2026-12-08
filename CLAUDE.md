@@ -146,8 +146,10 @@ entry of this format through `paroles import`; a source is an adapter that produ
 
 ## Useful project tooling (.claude/)
 
-- Hooks: auto-format + lint on edited Python/TS files; fast checks on Stop; edits to `.env*` and locked test sets are blocked.
-  None of them runs until step R01 (the scripts are not executable: "permission denied").
+- Hooks: auto-format + lint on edited Python/TS files; fast checks on Stop; edits to `.env*` (except `.env.example`),
+  locked test sets, the generated client and committed migrations are blocked. They need `jq`; `backend/tests/unit/test_tooling.py`
+  keeps them executable (git mode 100755). Settings deny reading and editing secrets files and allow only
+  `docker compose up|ps|logs|exec|config`.
 - Subagents: `ml-evaluator` (run evals, compare to baseline), `schema-reviewer` (migrations, traceability).
 - Skills: `/step S07` (run a roadmap step with the standard TDD protocol), `/adr "title"`, `/eval stance dev`,
   `/retro 1` (read-only review of a phase or a commit range against the roadmap and the phase prompts).

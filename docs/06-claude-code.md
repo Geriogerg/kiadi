@@ -6,7 +6,7 @@ Le fichier **`CLAUDE.md`** est à la racine du dépôt. Il est rédigé **en ang
 
 | Fichier | Type | Rôle |
 |---|---|---|
-| `.claude/settings.json` | Paramètres projet (versionnés) | Permissions (autorise `make`, `uv run`, `pnpm`, `docker compose`, git en lecture et commit ; **interdit** de lire `.env*`, `rm -rf`, `push --force`) et déclaration des hooks |
+| `.claude/settings.json` | Paramètres projet (versionnés) | Permissions (autorise `make`, `uv run`, `pnpm`, `docker compose` limité à `up`, `ps`, `logs`, `exec` et `config`, git en lecture et commit ; **interdit** de lire et de modifier les fichiers de secrets `.env*` (pas `.env.example`), `rm -rf`, `push --force`) et déclaration des hooks. Une règle `Edit(...)` couvre aussi l'outil `Write` (https://code.claude.com/docs/en/permissions) |
 | `.claude/hooks/protect-files.sh` | Hook `PreToolUse` (Edit\|Write) | **Bloque** (code de sortie 2) l'écriture dans `.env*`, dans les splits de test verrouillés, dans le client API généré et dans les migrations déjà commitées. Le message d'erreur est renvoyé à Claude, qui s'ajuste |
 | `.claude/hooks/format-and-lint.sh` | Hook `PostToolUse` (Edit\|Write) | Formate (ruff format / prettier) et corrige (ruff --fix / eslint --fix) le fichier modifié, puis renvoie les erreurs restantes à Claude |
 | `.claude/hooks/stop-checks.sh` | Hook `Stop` | Avant que Claude ne déclare avoir fini : mypy, import-linter, tests rapides et tsc **si du code a changé**. En cas d'échec, Claude doit continuer. Protégé contre les boucles infinies par `stop_hook_active` |
@@ -21,9 +21,9 @@ Formats conformes à la documentation actuelle de Claude Code : les sous-agents 
 
 ## 6.2 Installation
 
+Les trois scripts sont exécutables dans git (mode 100755) : un clone les reçoit prêts à tourner. Un script non exécutable fait échouer le hook (« permission denied ») sans rien bloquer : `test_every_claude_hook_is_executable` (`backend/tests/unit/test_tooling.py`) l'empêche, et `test_protect_hook_blocks_secrets_files` lance le hook comme Claude Code le fait. Pour ajouter un hook : `git add` puis `git update-index --chmod=+x .claude/hooks/<nom>.sh`.
+
 ```bash
-# depuis la racine du dépôt
-chmod +x .claude/hooks/*.sh
 # prérequis des hooks : jq, uv, pnpm
 jq --version && uv --version && pnpm --version
 ```
@@ -42,6 +42,7 @@ Dans VS Code : ouvre le dépôt, lance Claude Code (extension ou terminal intég
 ## 6.4 Points d'attention
 
 - Le hook `Stop` lance des tests : garde le marqueur `slow` pour tout test de plus de 2 s, sinon chaque fin de tour devient lente.
-- Les hooks utilisent `jq` : installe-le (`brew install jq` sous macOS, `apt install jq` sous Linux).
+- Les hooks utilisent `jq` : installe-le (`brew install jq` sous macOS, `apt install jq` sous Linux). Sans `jq`, `protect-files.sh` échoue sans bloquer (seul le code de sortie 2 bloque).
+- Claude Code recharge `.claude/settings.json` pendant la session : une modification des permissions ou des hooks vaut tout de suite.
 - `allowed-tools` d'une skill ne vaut que pour le tour où elle est invoquée.
 - Avant de lancer une éval « live », le sous-agent `ml-evaluator` demande une confirmation, parce que ça coûte de l'argent.
