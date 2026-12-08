@@ -217,7 +217,8 @@ def _clean_quote(quote: str) -> str:
 # signs) rather than a minus ever being dropped.
 _HYPHEN, _EN_DASH, _SIGN_PAIR = "-", "\u2013", "/"
 _SIGNS = frozenset("+-\u2013\u00b1\u2213")  # a set: the empty string is not a sign
-_DECIMAL_SEPARATORS, _THOUSANDS_SEPARATORS = ",.", " '"
+_DECIMAL_SEPARATORS, _THOUSANDS_SEPARATORS = frozenset(",."), frozenset(" '")
+_NUMBERS = frozenset({"Nd", "No"})  # digits and numeric symbols ("½", "⑩"), not letters ("Ⅳ")
 _THOUSANDS_GROUP = 3
 
 
@@ -229,17 +230,24 @@ def _boundary_view(passage: str, folded: str, origin: list[int]) -> str:
     )
 
 
+def _after_a_word(text: str, index: int) -> bool:
+    return index > 0 and text[index - 1].isalnum()
+
+
+def _starts_a_number(char: str) -> bool:
+    return len(char) == 1 and unicodedata.category(char) in _NUMBERS
+
+
 def _signs_a_number(text: str, index: int) -> bool:
     """Whether ``text[index]`` is the sign of the number after it, glued to it or one space away;
-    the number may start with its decimal separator (",5") or be a fraction ("\u00bd")."""
-    if text[index] not in _SIGNS or (index > 0 and text[index - 1].isalnum()):
+    the number may start with its decimal separator (",5") or be a numeric symbol ("\u00bd")."""
+    if text[index] not in _SIGNS or _after_a_word(text, index):
         return False
     after = text[index + 1 : index + 4]
     if after[:1] == " ":
         after = after[1:]
     first, second = after[:1], after[1:2]
-    fraction = unicodedata.name(first, "").startswith("VULGAR FRACTION")
-    return first.isdigit() or fraction or (first in _DECIMAL_SEPARATORS and second.isdigit())
+    return _starts_a_number(first) or (first in _DECIMAL_SEPARATORS and second.isdigit())
 
 
 def _digits_around(text: str, index: int) -> tuple[int, int]:
@@ -264,7 +272,12 @@ def _in_token(text: str, index: int) -> bool:
         char.isalnum()
         or _signs_a_number(text, index)
         or (char == " " and index > 0 and _signs_a_number(text, index - 1))
-        or (char in _SIGNS and index + 1 < len(text) and _signs_a_number(text, index + 1))
+        or (
+            char in _SIGNS
+            and not _after_a_word(text, index)
+            and index + 1 < len(text)
+            and _signs_a_number(text, index + 1)
+        )
     ):
         return True
     before = text[index - 1] if index > 0 else ""

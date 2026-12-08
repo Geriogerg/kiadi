@@ -8,7 +8,7 @@ import re
 from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
-from hypothesis import given
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from paroles.domain.enums import StanceFlag, StanceLabel
@@ -188,6 +188,10 @@ def test_evidence_absent_empty_or_only_in_the_context_is_not_located(quote: str)
         ("La marge d'erreur est de \u2213 2 % selon les cas.", "2 % selon les cas"),
         ("Le solde sera de \u20522 % cette année.", "2 % cette année"),
         ("Le solde sera de \u208b2 % cette année.", "2 % cette année"),
+        # S10-T96 (seventh round): a minus before a circled number or another numeric symbol.
+        ("Le solde sera de -\u2469 points.", "\u2469 points"),
+        ("Le solde sera de -\u215f3 de point.", "\u215f3 de point"),
+        ("Le solde sera de -\u2cfd point.", "\u2cfd point"),
     ],
 )
 def test_a_quote_cut_out_of_a_longer_word_is_not_located(passage: str, quote: str) -> None:
@@ -238,6 +242,11 @@ def test_a_quote_found_first_inside_a_longer_word_is_located_on_its_own_words() 
         ("/-2 % ce mois-ci", "-2 % ce mois-ci"),
         ("Le chapitre \u2013 \u2163 traite des retraites.", "\u2163 traite des retraites"),
         ("Le chapitre - \u2163 traite des retraites.", "\u2163 traite des retraites"),
+        # S10-T96 (seventh round): signs that end the passage; a double sign glued to a word.
+        ("Nous refusons cette hausse--", "Nous refusons cette hausse"),
+        ("Nous refusons cette hausse\u2013\u2013", "Nous refusons cette hausse"),
+        ("La marge est de 2+-", "La marge est de 2"),
+        ("Le budget--2 milliards--sera voté.", "Le budget"),
     ],
 )
 def test_whole_numbers_and_whole_hyphenated_words_are_located(passage: str, quote: str) -> None:
@@ -245,6 +254,28 @@ def test_whole_numbers_and_whole_hyphenated_words_are_located(passage: str, quot
 
     assert span is not None
     assert _fold(passage[span.start : span.end]) == _fold(quote)
+
+
+# S10-T96 (seventh round): a passage ending in two signs raised a TypeError, which a paid answer
+# would have carried out of the classifier. No passage and no quote may make the locator raise.
+_TRICKY = "a2 -+\u2013\u00b1\u2213/,.\u00bd\u2163\u2469\u00a0'\u2026"  # signs, numbers, spaces
+
+
+@given(
+    st.text(st.sampled_from(_TRICKY), max_size=12),
+    st.integers(min_value=0),
+    st.integers(min_value=0),
+)
+@example("a--", 0, 1)
+@example("2+-", 0, 1)
+@example("a \u2013\u2013", 0, 1)
+@settings(max_examples=500)
+def test_the_locator_never_raises(passage: str, first: int, second: int) -> None:
+    start, end = sorted((first % (len(passage) + 1), second % (len(passage) + 1)))
+
+    span = locate_evidence(passage, passage[start:end])
+
+    assert span is None or 0 <= span.start < span.end <= len(passage)
 
 
 # S10-T85: a hyphen variant matches the plain hyphen, and the span keeps the passage's own one.
