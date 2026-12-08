@@ -36,13 +36,12 @@ from paroles.domain.stance import (
     StanceOutcome,
     StanceResult,
     month_start,
+    over_budget,
 )
 from paroles.ports.repositories import UnitOfWork
 from paroles.ports.stance import StanceClassifier
 
 CONCURRENCY = 4
-# Spending is summed in floating point: a sum that lands a hair under the budget is the budget.
-_TOLERANCE_EUR = 1e-8
 
 
 @dataclass(frozen=True, slots=True)
@@ -155,7 +154,7 @@ class ClassifyStance:
             async with slots:
                 if stopped:  # a refused call: the passages waiting for a slot are not sent
                     return
-                if spent >= self._budget - _TOLERANCE_EUR:
+                if over_budget(spent, self._budget):
                     results[passage_id] = Unclassified("budget")
                     return
                 try:

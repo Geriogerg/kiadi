@@ -22,7 +22,7 @@ from enum import StrEnum
 
 from paroles.domain.claims import LlmSystem
 from paroles.domain.enums import StanceLabel
-from paroles.domain.errors import DomainError, InvariantViolationError
+from paroles.domain.errors import ConfigurationError, DomainError, InvariantViolationError
 from paroles.domain.hypothesis import normalize_hypothesis
 from paroles.domain.ids import PassageId
 from paroles.domain.stance import LlmUsage, locate_evidence
@@ -109,6 +109,15 @@ class InvalidSummaryError(DomainError):
     def __init__(self, reason: SummaryRefusal) -> None:
         super().__init__(f"invalid summary: {reason}")
         self.reason = reason
+
+
+class WriterRefusedError(ConfigurationError):
+    """The provider refused a request (key, model, billing): every summary would fail the same
+    way. ``usage`` is what the summary had already paid before the refusal."""
+
+    def __init__(self, message: str, *, usage: LlmUsage) -> None:
+        super().__init__(message)
+        self.usage = usage
 
 
 # Each opening mark and the marks that close it: French, English, German („…“) and Polish („…”)

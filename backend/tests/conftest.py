@@ -16,6 +16,7 @@ from paroles.domain.stance import (
     StanceResult,
     locate_evidence,
 )
+from paroles.domain.summary import Summary, SummaryOutcome, SummaryPassage, SummarySentence
 from paroles.settings import Settings, get_settings
 
 _WORD = re.compile(r"\w+")
@@ -147,6 +148,57 @@ class ScriptedStanceClassifier:
             evidence=evidence,
         )
         return StanceOutcome(result=result, error=None, usage=self.usage)
+
+
+def cite_each_passage(passages: Sequence[SummaryPassage]) -> Summary:
+    """A summary with one sentence per passage, citing it, quoting nothing."""
+    return Summary(
+        tuple(
+            SummarySentence(f"Passage {n} : {item.label}.", passage_ids=(item.passage_id,))
+            for n, item in enumerate(passages, start=1)
+        )
+    )
+
+
+SummaryAnswer = Callable[[Sequence[SummaryPassage]], Summary] | str | Exception
+
+
+class ScriptedSummaryWriter:
+    """A deterministic stand-in for a summary writer: answers ``answer(passages)``, an error code
+    or an exception. Records every call and charges ``usage`` for each one."""
+
+    def __init__(
+        self,
+        answer: SummaryAnswer = cite_each_passage,
+        *,
+        engine: str = "test",
+        engine_version: str = "scripted@1",
+        prompt_version: str = "summary@1",
+        usage: LlmUsage = SCRIPTED_USAGE,
+    ) -> None:
+        self.answer = answer
+        self.engine = engine
+        self.engine_version = engine_version
+        self.prompt_version = prompt_version
+        self.usage = usage
+        self.calls: list[tuple[str, list[SummaryPassage]]] = []
+
+    async def aclose(self) -> None:
+        """Nothing to release."""
+
+    async def write(self, hypothesis: str, passages: Sequence[SummaryPassage]) -> SummaryOutcome:
+        self.calls.append((hypothesis, list(passages)))
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        if isinstance(self.answer, str):
+            return SummaryOutcome(summary=None, error=self.answer, usage=self.usage)
+        return SummaryOutcome(summary=self.answer(passages), error=None, usage=self.usage)
+
+
+@pytest.fixture(scope="session")
+def scripted_summary() -> type[ScriptedSummaryWriter]:
+    """The class of the fake summary writer: build one per answer."""
+    return ScriptedSummaryWriter
 
 
 @pytest.fixture(scope="session")

@@ -119,6 +119,15 @@ def month_start(now: datetime) -> datetime:
     return datetime(utc.year, utc.month, 1, tzinfo=UTC)
 
 
+# Spending is summed in floating point: a sum that lands a hair under the budget is the budget.
+_BUDGET_TOLERANCE_EUR = 1e-8
+
+
+def over_budget(spent_eur: float, budget_eur: float) -> bool:
+    """Whether the month's spending has reached the budget: no further paid call is made."""
+    return spent_eur >= budget_eur - _BUDGET_TOLERANCE_EUR
+
+
 @dataclass(frozen=True, slots=True)
 class LlmSpending:
     """One classification paid to a provider, as the ledger records it: no text of any kind."""
