@@ -16,6 +16,7 @@ from pydantic import BaseModel
 from paroles.api.deps import get_find_persons, no_index
 from paroles.application.find_persons import FindPersons
 from paroles.domain.entities import Person, PersonAffiliation
+from paroles.domain.hypothesis import has_hidden_characters
 from paroles.domain.ids import PersonId
 from paroles.ports.person_directory import ROLE_PARTY_MEMBER
 
@@ -84,6 +85,11 @@ async def search_persons(
     persons: Annotated[FindPersons, Depends(get_find_persons)],
 ) -> PersonListOut:
     """Active persons whose name or a search alias holds ``q`` (accents and case ignored)."""
+    if has_hidden_characters(q):  # a NUL byte would also fail in PostgreSQL
+        raise HTTPException(
+            HTTPStatus.UNPROCESSABLE_ENTITY,
+            detail="The query holds invisible or unassigned characters.",
+        )
     query = " ".join(q.split())
     if not QUERY_MIN_CHARS <= len(query) <= QUERY_MAX_CHARS:
         raise HTTPException(

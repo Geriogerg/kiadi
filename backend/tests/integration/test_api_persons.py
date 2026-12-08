@@ -208,3 +208,14 @@ async def test_an_unknown_person_is_404(api: Api, directory: None, add_persons: 
         assert response.headers["content-type"] == "application/problem+json"
         assert "Fictive" not in response.text
     assert malformed.status_code == 422
+
+
+# Schema review of R04: a NUL byte reached PostgreSQL, which refuses it (500). Like a hypothesis,
+# a query with a character nobody sees is refused.
+@pytest.mark.parametrize("char", ["\x00", "\u200b"])
+async def test_a_query_with_hidden_characters_is_422(api: Api, char: str) -> None:
+    async with api() as client:
+        response = await client.get("/v1/persons", params={"q": f"fict{char}ive"})
+
+    assert response.status_code == 422
+    assert response.headers["content-type"] == "application/problem+json"
