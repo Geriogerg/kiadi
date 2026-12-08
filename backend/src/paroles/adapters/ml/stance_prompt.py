@@ -16,23 +16,17 @@ the answer and how much context is shown. Changing any of them changes ``prompt_
 no cached judgment survives a change of what the model was asked.
 """
 
-import hashlib
-import json
-import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from paroles.adapters.ml.prompt_file import fill, prompt_version, read_reasons, read_sections
 from paroles.domain.enums import StanceFlag, StanceLabel
-from paroles.domain.errors import ConfigurationError
 from paroles.domain.stance import StanceInput
 
 SECTIONS = ("system", "examples", "user", "correction", "reasons")
 # Context passages shown on each side of the passage: the nearest one.
 CONTEXT_PASSAGES = 1
-_MARKER = re.compile(r"^<!-- section: ([a-z]+) -->$", re.MULTILINE)
-_PLACEHOLDER = re.compile(r"\{(hypothesis|passage|context_before|context_after|reason)\}")
-_REASON = re.compile(r"^- ([a-z_]+) : (.+)$")
 NO_CONTEXT = "(aucun)"
 # The answer, in this order: the evidence is written before the label. Only the keywords the
 # Mistral documentation shows for strict structured output, and ``enum``.
@@ -50,18 +44,6 @@ ANSWER_SCHEMA: Mapping[str, object] = {
     "required": ["evidence", "label", "flags", "confidence"],
     "additionalProperties": False,
 }
-
-
-def _sections(text: str, source: Path) -> dict[str, str]:
-    markers = list(_MARKER.finditer(text))
-    names = [marker.group(1) for marker in markers]
-    if sorted(names) != sorted(SECTIONS):
-        raise ConfigurationError(f"{source}: sections must be {', '.join(SECTIONS)}, once each")
-    ends = [marker.start() for marker in markers[1:]] + [len(text)]
-    return {
-        marker.group(1): text[marker.end() : end].strip()
-        for marker, end in zip(markers, ends, strict=True)
-    }
 
 
 @dataclass(frozen=True, slots=True)
@@ -83,13 +65,8 @@ class StancePrompt:
         Raises:
             ConfigurationError: If the file lacks a section or a reason line is malformed.
         """
-        sections = _sections(path.read_text(encoding="utf-8"), path)
-        reasons: dict[str, str] = {}
-        for line in sections["reasons"].splitlines():
-            match = _REASON.match(line.strip())
-            if match is None:
-                raise ConfigurationError(f"{path}: reason lines read '- <code> : <text>'")
-            reasons[match.group(1)] = match.group(2)
+        sections = read_sections(path, SECTIONS)
+        reasons = read_reasons(sections["reasons"], path)
         system = sections["system"]
         if examples:
             system = f"{system}\n\n{sections['examples']}"
@@ -102,7 +79,6 @@ class StancePrompt:
             "schema": schema,
             "context_passages": CONTEXT_PASSAGES,
         }
-        canonical = json.dumps(recipe, ensure_ascii=False, sort_keys=True).encode("utf-8")
         return cls(
             name=name,
             system=system,
@@ -110,14 +86,14 @@ class StancePrompt:
             correction=sections["correction"],
             reasons=reasons,
             schema=schema,
-            version=f"{name}@{hashlib.sha256(canonical).hexdigest()[:8]}",
+            version=prompt_version(name, recipe),
         )
 
     def user_message(self, hypothesis: str, passage: StanceInput) -> str:
         """The message of one classification: the nearest context passage on each side."""
         before = passage.context_before[-CONTEXT_PASSAGES:]
         after = passage.context_after[:CONTEXT_PASSAGES]
-        return _fill(
+        return fill(
             self.user,
             hypothesis=hypothesis,
             passage=passage.text,
@@ -127,9 +103,4 @@ class StancePrompt:
 
     def correction_message(self, reason: str) -> str:
         """Why the previous answer was refused, from the prompt's own explanations."""
-        return _fill(self.correction, reason=self.reasons.get(reason, reason))
-
-
-def _fill(template: str, **values: str) -> str:
-    """Replace each placeholder in one pass: a value that contains ``{passage}`` stays as is."""
-    return _PLACEHOLDER.sub(lambda match: values.get(match.group(1), match.group(0)), template)
+        return fill(self.correction, reason=self.reasons.get(reason, reason))
