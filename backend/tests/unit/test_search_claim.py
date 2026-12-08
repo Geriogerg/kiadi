@@ -5,9 +5,9 @@ In-memory repositories, the real stance and summary use cases with the scripted 
 synthetic text, a fictional speaker.
 """
 
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import TracebackType
 from typing import Any, Self
 from uuid import uuid4
@@ -27,18 +27,20 @@ from paroles.application.search_claim import (
 )
 from paroles.application.write_summary import WriteSummary
 from paroles.domain.claims import ClaimQuery, PassageCard
-from paroles.domain.entities import Passage
+from paroles.domain.entities import Passage, Person
 from paroles.domain.enums import (
     DataLayer,
+    PersonKind,
+    PersonStatus,
     SourceKind,
     StanceLabel,
     VerificationLevel,
     Visibility,
 )
-from paroles.domain.errors import MethodChangedError, NotFoundError
+from paroles.domain.errors import MethodChangedError, NotFoundError, RateLimitedError
 from paroles.domain.hypothesis import hypothesis_hash, normalize_hypothesis
 from paroles.domain.ids import ClaimQueryId, PassageId, PersonId, StatementId, uuid7
-from paroles.domain.search import SearchFilters
+from paroles.domain.search import SearchFilters, SearchHit
 from paroles.domain.stance import (
     ClassifierRefusedError,
     JudgmentKey,
@@ -98,12 +100,42 @@ def card(text: str, kind: SourceKind = SourceKind.PARLIAMENT_RECORD) -> PassageC
 class Queries:
     def __init__(self) -> None:
         self.rows: dict[ClaimQueryId, ClaimQuery] = {}
+        self.locked: list[str] = []
 
     async def add(self, query: ClaimQuery) -> None:
         self.rows[query.id] = query
 
     async def get(self, query_id: ClaimQueryId) -> ClaimQuery | None:
-        return self.rows.get(query_id)
+        found = self.rows.get(query_id)
+        # The database dates each search as it records it.
+        return found if found is None or found.created_at else replace(found, created_at=NOW)
+
+    async def lock_client(self, fingerprint: str) -> None:
+        self.locked.append(fingerprint)
+
+    async def recent(self, fingerprint: str, *, since: datetime) -> tuple[int, datetime | None]:
+        times = [
+            row.created_at or NOW
+            for row in self.rows.values()
+            if row.client_fingerprint_hash == fingerprint and (row.created_at or NOW) >= since
+        ]
+        return len(times), min(times, default=None)
+
+
+class Persons:
+    def __init__(self) -> None:
+        self.rows: dict[PersonId, Person] = {
+            PERSON: Person(
+                id=PERSON,
+                display_name="Orateur fictif",
+                kind=PersonKind.POLITICIAN,
+                layer=DataLayer.CURATED,
+                wikidata_qid="Q100000001",
+            )
+        }
+
+    async def get(self, person_id: PersonId) -> Person | None:
+        return self.rows.get(person_id)
 
 
 class Passages:
@@ -156,6 +188,7 @@ class Store:
 
     def __init__(self, spent_before: float = 0.0) -> None:
         self.claim_queries = Queries()
+        self.persons = Persons()
         self.passages = Passages()
         self.stance_judgments = Judgments()
         self.llm_usage = Ledger(spent_before)
@@ -200,6 +233,37 @@ class NoSearch:
         raise AssertionError("the stream reads the recorded passages")
 
 
+class Search:
+    """Finds ``texts``, best first; records each search, and may run ``during`` meanwhile."""
+
+    embedder_id = "test/hashing@1"
+    reranker_id: str | None = None
+
+    def __init__(
+        self,
+        store: Store,
+        texts: Sequence[str] = TEXTS,
+        *,
+        during: Callable[[], Awaitable[None]] | None = None,
+    ) -> None:
+        self.cards = [card(text) for text in texts]
+        for item in self.cards:
+            store.passages.rows[item.passage.id] = item
+        self.calls: list[tuple[PersonId, str, SearchFilters, int]] = []
+        self.during = during
+
+    async def run(
+        self, person_id: PersonId, query: str, filters: SearchFilters, *, limit: int
+    ) -> list[SearchHit]:
+        self.calls.append((person_id, query, filters, limit))
+        if self.during is not None:
+            await self.during()
+        return [
+            SearchHit(item.passage, 1 / rank, rank, rank)
+            for rank, item in enumerate(self.cards[:limit], start=1)
+        ]
+
+
 def claim(
     store: Store,
     *,
@@ -208,6 +272,8 @@ def claim(
     budget: float = 10.0,
     min_confidence: float | None = None,
     contexts: Contexts | None = None,
+    search: Search | None = None,
+    rate_limit: int = 30,
 ) -> SearchClaim:
     uow_factory: Any = store
     classify = (
@@ -222,7 +288,7 @@ def claim(
     )
     return SearchClaim(
         uow_factory,
-        NoSearch(),
+        search or NoSearch(),
         classify,
         summarize,
         contexts or Contexts(),
@@ -230,7 +296,7 @@ def claim(
         batch_size=5,
         min_confidence=min_confidence,
         conclusion_minimum=3,
-        rate_limit=30,
+        rate_limit=rate_limit,
         rate_window_s=3600,
         clock=lambda: NOW,
     )
@@ -532,3 +598,144 @@ async def test_a_search_made_with_another_method_is_not_streamed_again(
         await before.streamable(ClaimQueryId(uuid4()))
     assert (await before.streamable(query_id)).id == query_id
     assert classifier.calls == []
+
+
+def earlier(store: Store, fingerprint: str, at: datetime) -> None:
+    """A search the client recorded at ``at``."""
+    query = ClaimQuery(
+        id=ClaimQueryId(uuid4()),
+        person_id=PERSON,
+        hypothesis_raw=HYPOTHESIS,
+        hypothesis_norm=normalize_hypothesis(HYPOTHESIS),
+        hypothesis_hash=hypothesis_hash(HYPOTHESIS),
+        filters=SearchFilters(),
+        passage_ids=(),
+        method=claim(store, classifier=None, writer=None).method,
+        client_fingerprint_hash=fingerprint,
+        created_at=at,
+    )
+    store.claim_queries.rows[query.id] = query
+
+
+# S11-T46 (use case)
+async def test_a_submitted_search_is_recorded_with_its_passages_and_method(
+    classifier: Any, scripted_summary: Any
+) -> None:
+    store = Store()
+    search = Search(store)
+    claimant = claim(store, classifier=classifier, writer=scripted_summary(), search=search)
+    filters = SearchFilters(include_unverifiable=True)
+    typed = "  L’orateur veut  « réduire » la dette "
+
+    query = await claimant.submit(PERSON, typed, filters, fingerprint="f" * 64)
+
+    # The search reads the hypothesis as the classifier will: normalized.
+    assert search.calls == [(PERSON, normalize_hypothesis(typed), filters, 20)]
+    assert store.claim_queries.rows[query.id] == query
+    assert query.id.version == 4  # random: a share link cannot be guessed
+    assert (query.hypothesis_raw, query.hypothesis_norm) == (typed, normalize_hypothesis(typed))
+    assert query.hypothesis_hash == hypothesis_hash(typed)
+    assert query.passage_ids == tuple(item.passage.id for item in search.cards)
+    assert (query.filters, query.method) == (filters, claimant.method)
+    assert query.client_fingerprint_hash == "f" * 64
+    assert store.claim_queries.locked == ["f" * 64]
+    assert isinstance((await events(claimant, query.id))[-1], ClaimDone)
+
+
+# S11-T51 (use case)
+async def test_a_client_over_the_rate_limit_is_refused_before_any_search() -> None:
+    store = Store()
+    search = Search(store)
+    claimant = claim(store, classifier=None, writer=None, search=search, rate_limit=2)
+    earlier(store, "f" * 64, NOW - timedelta(hours=2))  # out of the window
+    earlier(store, "f" * 64, NOW - timedelta(minutes=50))
+    earlier(store, "f" * 64, NOW - timedelta(minutes=10))
+
+    with pytest.raises(RateLimitedError) as refused:
+        await claimant.submit(PERSON, HYPOTHESIS, SearchFilters(), fingerprint="f" * 64)
+
+    assert refused.value.retry_after_s == 600  # when the search of 50 minutes ago leaves it
+    assert search.calls == []
+    assert len(store.claim_queries.rows) == 3
+    # Another client is not limited by this one.
+    await claimant.submit(PERSON, HYPOTHESIS, SearchFilters(), fingerprint="g" * 64)
+    assert len(search.calls) == 1
+
+
+async def test_a_client_that_reached_the_limit_while_searching_is_refused() -> None:
+    store = Store()
+
+    async def another_search_recorded_meanwhile() -> None:
+        earlier(store, "f" * 64, NOW)
+
+    search = Search(store, during=another_search_recorded_meanwhile)
+    claimant = claim(store, classifier=None, writer=None, search=search, rate_limit=1)
+
+    with pytest.raises(RateLimitedError) as refused:
+        await claimant.submit(PERSON, HYPOTHESIS, SearchFilters(), fingerprint="f" * 64)
+
+    assert refused.value.retry_after_s == 3600
+    assert len(store.claim_queries.rows) == 1  # only the other search
+    assert store.claim_queries.locked == ["f" * 64]
+
+
+# S11-T52 (use case)
+async def test_a_search_of_an_unknown_or_unreviewed_person_is_refused() -> None:
+    store = Store()
+    search = Search(store)
+    claimant = claim(store, classifier=None, writer=None, search=search)
+    proposed = PersonId(uuid7())
+    store.persons.rows[proposed] = replace(
+        store.persons.rows[PERSON], id=proposed, status=PersonStatus.PROPOSED, wikidata_qid=None
+    )
+
+    for person_id in (proposed, PersonId(uuid7())):
+        with pytest.raises(NotFoundError):
+            await claimant.submit(person_id, HYPOTHESIS, SearchFilters(), fingerprint="f" * 64)
+
+    assert search.calls == []
+    assert store.claim_queries.rows == {}
+
+
+# S11-T50 (use case)
+async def test_the_result_of_a_search_is_read_from_storage_under_its_own_method(
+    classifier: Any, scripted_stance: Any, scripted_summary: Any
+) -> None:
+    store = Store()
+    before = claim(store, classifier=classifier, writer=scripted_summary())
+    query_id = searched(store, before)
+    streamed = await events(before, query_id)
+    # A share link opened after the models changed: the stored result, nothing classified.
+    classifier_now, writer_now = scripted_stance({}, prompt_version="v2"), scripted_summary()
+    after = claim(store, classifier=classifier_now, writer=writer_now)
+
+    result = await after.result(query_id)
+
+    shown = [event for event in streamed if isinstance(event, PassageClassified)]
+    assert result.query.id == query_id
+    assert [(item.rank, item.card, item.label) for item in result.items] == [
+        (event.rank, event.card, event.label) for event in shown
+    ]
+    assert [item.result for item in result.items] == [event.result for event in shown]
+    assert all(item.cached for item in result.items)
+    assert ConclusionReached(result.conclusion) in streamed
+    summary = next(event for event in streamed if isinstance(event, SummaryReady)).summary
+    assert result.summary == summary is not None
+    assert result.stats == next(event for event in streamed if isinstance(event, ClaimDone)).stats
+    assert (classifier_now.calls, writer_now.calls) == ([], [])
+
+
+async def test_passages_never_classified_are_pending_in_the_result(classifier: Any) -> None:
+    store = Store()
+    search = claim(store, classifier=classifier, writer=None)
+    query_id = searched(store, search, TEXTS[:4])
+
+    result = await search.result(query_id)
+
+    assert [item.label for item in result.items] == [None] * 4
+    assert {item.unclassified for item in result.items} == {"pending"}
+    assert (result.conclusion, result.summary) == (None, None)
+    assert result.stats.unclassified == {"pending": 4}
+    assert classifier.calls == []
+    with pytest.raises(NotFoundError):
+        await search.result(ClaimQueryId(uuid4()))

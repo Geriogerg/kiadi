@@ -6,22 +6,30 @@ batch as it ends; then the conclusion, computed by code from the labels shown; t
 then what was examined.
 """
 
+import math
 from collections import Counter
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Protocol
+from uuid import uuid4
 
 from paroles.application.classify_stance import Classified, ClassifyStance, Unclassified
 from paroles.application.write_summary import Summarized, WriteSummary
 from paroles.domain.claims import ClaimQuery, MethodVersion, PassageCard
 from paroles.domain.conclusion import Conclusion, conclude
 from paroles.domain.entities import Passage
-from paroles.domain.enums import SourceKind, StanceLabel
-from paroles.domain.errors import ConfigurationError, MethodChangedError, NotFoundError
+from paroles.domain.enums import PersonStatus, SourceKind, StanceLabel
+from paroles.domain.errors import (
+    ConfigurationError,
+    MethodChangedError,
+    NotFoundError,
+    RateLimitedError,
+)
+from paroles.domain.hypothesis import hypothesis_hash, normalize_hypothesis
 from paroles.domain.ids import ClaimQueryId, PassageId, PersonId
 from paroles.domain.search import SearchFilters, SearchHit
-from paroles.domain.stance import StanceInput, StanceResult, shown_label
+from paroles.domain.stance import JudgmentKey, StanceInput, StanceResult, shown_label
 from paroles.domain.summary import Summary, SummaryPassage
 from paroles.ports.repositories import UnitOfWork
 
@@ -109,6 +117,18 @@ ClaimEvent = (
 )
 
 
+@dataclass(frozen=True, slots=True)
+class ClaimResult:
+    """The stored result of a search, as a share link shows it. A passage without a stored
+    judgment is ``pending``: its stream did not reach it, or could not classify it."""
+
+    query: ClaimQuery
+    items: tuple[PassageClassified, ...]
+    conclusion: Conclusion | None
+    summary: Summary | None
+    stats: ClaimStats
+
+
 class SearchClaim:
     """A search for a hypothesis: recorded with its passages, then streamed, then read again."""
 
@@ -154,6 +174,89 @@ class SearchClaim:
             summary=None if self._summarize is None else self._summarize.system,
         )
 
+    async def submit(
+        self, person_id: PersonId, hypothesis: str, filters: SearchFilters, *, fingerprint: str
+    ) -> ClaimQuery:
+        """Record a search: its best passages for the hypothesis, under the current method.
+
+        Raises:
+            NotFoundError: If the person is unknown, or not reviewed yet.
+            RateLimitedError: If the client already made ``rate_limit`` searches in the window.
+            ConfigurationError: If the passages cannot be searched (empty or foreign index).
+        """
+        async with self._uow_factory() as uow:
+            person = await uow.persons.get(person_id)
+            if person is None or person.status is not PersonStatus.ACTIVE:
+                raise NotFoundError(f"no person {person_id}")
+            # A first look: a client over its limit costs no search.
+            await self._refuse_over_limit(uow, fingerprint)
+        text = normalize_hypothesis(hypothesis)
+        hits = await self._search.run(person_id, text, filters, limit=self._passages)
+        query = ClaimQuery(
+            id=ClaimQueryId(uuid4()),
+            person_id=person_id,
+            hypothesis_raw=hypothesis,
+            hypothesis_norm=text,
+            hypothesis_hash=hypothesis_hash(hypothesis),
+            filters=filters,
+            passage_ids=tuple(hit.passage.id for hit in hits),
+            method=self.method,
+            client_fingerprint_hash=fingerprint,
+        )
+        async with self._uow_factory() as uow:
+            # Counted again under the client's lock: its other searches may have been recorded
+            # meanwhile, and two at once must not both pass the limit.
+            await uow.claim_queries.lock_client(fingerprint)
+            await self._refuse_over_limit(uow, fingerprint)
+            await uow.claim_queries.add(query)
+            await uow.commit()
+        return query
+
+    async def _refuse_over_limit(self, uow: UnitOfWork, fingerprint: str) -> None:
+        now = self._clock()
+        window = timedelta(seconds=self._rate_window_s)
+        count, oldest = await uow.claim_queries.recent(fingerprint, since=now - window)
+        if count < self._rate_limit:
+            return
+        # The oldest search of the window leaves it first.
+        free_at = (oldest or now) + window
+        raise RateLimitedError(max(1, math.ceil((free_at - now).total_seconds())))
+
+    async def result(self, query_id: ClaimQueryId) -> ClaimResult:
+        """The stored result of a search, under the method it was made with: nothing is
+        classified nor written, whatever the current method.
+
+        Raises:
+            NotFoundError: If there is no such search (or it was purged).
+        """
+        async with self._uow_factory() as uow:
+            query = await uow.claim_queries.get(query_id)
+            if query is None:
+                raise NotFoundError(f"no search {query_id}")
+            cards = await uow.passages.cards(query.passage_ids)
+            judged = await _judgments(uow, query, list(cards))
+            stored = await uow.claim_summaries.get(query_id)
+        items: list[PassageClassified] = []
+        for rank, card in _ranked(query, cards):
+            found = judged.get(card.passage.id)
+            if found is None:
+                items.append(
+                    PassageClassified(rank=rank, card=card, label=None, unclassified="pending")
+                )
+            else:
+                label = shown_label(found, query.method.min_confidence)
+                items.append(
+                    PassageClassified(rank=rank, card=card, label=label, result=found, cached=True)
+                )
+        labels = [item.label for item in items if item.label is not None]
+        return ClaimResult(
+            query=query,
+            items=tuple(items),
+            conclusion=conclude(labels, minimum=query.method.conclusion_minimum),
+            summary=None if stored is None else stored.summary,
+            stats=_stats(items),
+        )
+
     async def streamable(self, query_id: ClaimQueryId) -> ClaimQuery:
         """The search, if its stream can run now.
 
@@ -176,13 +279,8 @@ class SearchClaim:
         query = await self.streamable(query_id)
         async with self._uow_factory() as uow:
             cards = await uow.passages.cards(query.passage_ids)
-        ranked = [
-            (rank, cards[passage_id])
-            for rank, passage_id in enumerate(query.passage_ids, start=1)
-            if passage_id in cards
-        ]
-        labelled: list[tuple[PassageCard, StanceLabel]] = []
-        unclassified: Counter[str] = Counter()
+        ranked = _ranked(query, cards)
+        shown: list[PassageClassified] = []
         for start in range(0, len(ranked), self._batch_size):
             batch = ranked[start : start + self._batch_size]
             try:
@@ -193,38 +291,31 @@ class SearchClaim:
                 yield ClaimFailed("classifier_refused")
                 return
             for rank, card in batch:
-                outcome = outcomes[card.passage.id]
-                if isinstance(outcome, Classified):
-                    shown = shown_label(outcome.result, self._min_confidence)
-                    labelled.append((card, shown))
-                    yield PassageClassified(
-                        rank=rank,
-                        card=card,
-                        label=shown,
-                        result=outcome.result,
-                        cached=outcome.cached,
-                    )
-                else:
-                    unclassified[outcome.reason] += 1
-                    yield PassageClassified(
-                        rank=rank,
-                        card=card,
-                        label=None,
-                        unclassified=outcome.reason,
-                        error=outcome.error,
-                    )
+                item = self._item(rank, card, outcomes[card.passage.id])
+                shown.append(item)
+                yield item
             yield Progress(min(start + self._batch_size, len(ranked)), len(ranked))
+        labelled = [(item.card, item.label) for item in shown if item.label is not None]
         yield ConclusionReached(
             conclude([label for _, label in labelled], minimum=self._conclusion_minimum)
         )
         yield await self._summary(query.id, query.hypothesis_norm, labelled)
-        stats = ClaimStats(
-            examined=len(ranked),
-            off_topic=sum(label is StanceLabel.OFF_TOPIC for _, label in labelled),
-            unclassified=dict(unclassified),
-            source_kinds=dict(Counter(card.source_kind for _, card in ranked)),
+        yield ClaimDone(_stats(shown), self.method)
+
+    def _item(
+        self, rank: int, card: PassageCard, outcome: Classified | Unclassified
+    ) -> PassageClassified:
+        if isinstance(outcome, Classified):
+            return PassageClassified(
+                rank=rank,
+                card=card,
+                label=shown_label(outcome.result, self._min_confidence),
+                result=outcome.result,
+                cached=outcome.cached,
+            )
+        return PassageClassified(
+            rank=rank, card=card, label=None, unclassified=outcome.reason, error=outcome.error
         )
-        yield ClaimDone(stats, self.method)
 
     async def _summary(
         self,
@@ -260,3 +351,42 @@ class SearchClaim:
                 hypothesis, [(passage.id, inputs[passage.id]) for passage in missing]
             )
         return outcomes
+
+
+def _ranked(
+    query: ClaimQuery, cards: Mapping[PassageId, PassageCard]
+) -> list[tuple[int, PassageCard]]:
+    """The passages of the search that can still be shown, at their rank. A passage hidden or
+    replaced since the search keeps its rank empty: the ranks are those of the search."""
+    return [
+        (rank, cards[passage_id])
+        for rank, passage_id in enumerate(query.passage_ids, start=1)
+        if passage_id in cards
+    ]
+
+
+def _stats(items: Sequence[PassageClassified]) -> ClaimStats:
+    return ClaimStats(
+        examined=len(items),
+        off_topic=sum(item.label is StanceLabel.OFF_TOPIC for item in items),
+        unclassified=dict(
+            Counter(item.unclassified for item in items if item.unclassified is not None)
+        ),
+        source_kinds=dict(Counter(item.card.source_kind for item in items)),
+    )
+
+
+async def _judgments(
+    uow: UnitOfWork, query: ClaimQuery, passage_ids: Sequence[PassageId]
+) -> Mapping[PassageId, StanceResult]:
+    """The judgments stored for the search under the classifier of its own method."""
+    stance = query.method.stance
+    if stance is None:
+        return {}
+    key = JudgmentKey(
+        hypothesis_hash=query.hypothesis_hash,
+        engine=stance.engine,
+        engine_version=stance.engine_version,
+        prompt_version=stance.prompt_version,
+    )
+    return await uow.stance_judgments.get_many(passage_ids, key)
