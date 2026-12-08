@@ -108,7 +108,14 @@ async def streamed(client: httpx.AsyncClient, query_id: str) -> list[tuple[str, 
     assert response.status_code == 200, response.text
     assert response.headers["content-type"].startswith("text/event-stream")
     assert response.headers["x-robots-tag"] == "noindex"
-    return events(response.text)
+    found = events(response.text)
+    found.append(("x-method-version", response.headers.get("x-method-version")))
+    return found
+
+
+def method_version(stream: list[tuple[str, Any]]) -> Any:
+    """The method version the stream's response header gave."""
+    return dict(stream)["x-method-version"]
 
 
 async def count(session_factory: async_sessionmaker[AsyncSession], sql: str) -> int:
@@ -151,7 +158,7 @@ async def test_the_stream_sends_passages_then_conclusion_summary_and_done(
         query_id = await searched(client, sitting)
         stream = await streamed(client, query_id)
 
-    kinds = [kind for kind, _ in stream]
+    kinds = [kind for kind, _ in stream][:-1]
     assert kinds == [
         *(["passage_classified"] * 5 + ["progress"]) * 4,
         "conclusion",
@@ -173,6 +180,7 @@ async def test_the_stream_sends_passages_then_conclusion_summary_and_done(
     assert summary["sentences"]
     assert summary["cached"] is False
     assert dict(stream)["done"]["stats"]["examined"] == 20
+    assert dict(stream)["done"]["method_version"] == method_version(stream)
     assert len(classifier.calls) == 20
     assert await count(session_factory, "SELECT count(*) FROM stance_judgment") == 20
     assert await count(session_factory, "SELECT count(*) FROM claim_summary") == 1
@@ -230,6 +238,7 @@ async def test_get_claim_returns_the_stored_result_for_a_share_link(
     assert response.status_code == 200
     assert response.headers["x-robots-tag"] == "noindex"
     body = response.json()
+    assert response.headers["x-method-version"] == body["method_version"]
     assert body["query_id"] == query_id
     assert body["hypothesis"] == HYPOTHESIS
     streamed_passages = [data for kind, data in stream if kind == "passage_classified"]

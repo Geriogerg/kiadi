@@ -347,11 +347,13 @@ async def search_claim(
 
 
 async def _streamable(
-    query_id: UUID, claims: Annotated[SearchClaim, Depends(get_search_claim)]
+    query_id: UUID,
+    response: Response,
+    claims: Annotated[SearchClaim, Depends(get_search_claim)],
 ) -> ClaimQuery:
     """The search to stream, checked before the stream starts: once started, it is a 200."""
     try:
-        return await claims.streamable(ClaimQueryId(query_id))
+        query = await claims.streamable(ClaimQueryId(query_id))
     except NotFoundError:
         raise HTTPException(HTTPStatus.NOT_FOUND, detail="No such search.") from None
     except MethodChangedError:
@@ -359,6 +361,8 @@ async def _streamable(
             HTTPStatus.CONFLICT,
             detail="The search method changed since this search: search again.",
         ) from None
+    response.headers["X-Method-Version"] = query.method.digest
+    return query
 
 
 @router.get("/{query_id}/stream", response_class=EventSourceResponse)
@@ -396,7 +400,9 @@ async def stream_claim(
 
 @router.get("/{query_id}")
 async def get_claim(
-    query_id: UUID, claims: Annotated[SearchClaim, Depends(get_search_claim)]
+    query_id: UUID,
+    response: Response,
+    claims: Annotated[SearchClaim, Depends(get_search_claim)],
 ) -> ClaimOut:
     """The stored result of a search, under the method it was made with: what a share link
     shows. Nothing is classified; a passage not judged yet is ``pending``."""
@@ -405,6 +411,7 @@ async def get_claim(
     except NotFoundError:
         raise HTTPException(HTTPStatus.NOT_FOUND, detail="No such search.") from None
     query = result.query
+    response.headers["X-Method-Version"] = query.method.digest
     return ClaimOut(
         query_id=query.id,
         person_id=query.person_id,
