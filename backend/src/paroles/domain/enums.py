@@ -234,3 +234,11 @@ class ReplyStatus(StrEnum):
     VERIFIED = "verified"
     PUBLISHED = "published"
     REFUSED = "refused"
+
+
+class ReplyCapacity(StrEnum):
+    """Who asks for a right of reply: the person the statement is attributed to, or someone
+    who acts for them."""
+
+    PERSON = "person"
+    REPRESENTATIVE = "representative"

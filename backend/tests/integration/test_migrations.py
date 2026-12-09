@@ -818,9 +818,11 @@ def test_other_domain_invariants_are_enforced_by_the_database(
         connection.execute(text(statement))
 
 
-# S15-A6: a notice and a decision are legal records. The database refuses a notice without its
-# explanation, its good-faith declaration or a known kind of target, and a decision without
-# its facts, its ground, or about anything but a statement, whatever wrote them. Synthetic text.
+# S15-A6: a notice, a decision and a reply are legal records. The database refuses a notice
+# without its explanation, its good-faith declaration or a known kind of target, a decision
+# without its facts, its ground, or about anything but a statement, and a reply without its
+# text, the name or the capacity of who asks, about anything but a statement, published without
+# its time or refused without a reason, whatever wrote them. Synthetic text, fictional names.
 _REPORT = (
     "INSERT INTO report (target_type, target_id, category, explanation, good_faith_declared,"
     " status) VALUES ('{target}', uuidv7(), 'not_a_quote', '{explanation}', {good_faith},"
@@ -832,6 +834,26 @@ _ACTION = (
     " legal_or_policy_ground) VALUES ('{target}', uuidv7(), 'hide', '{facts}', '{ground}')"
 )
 _AN_ACTION = {"target": "statement", "facts": "Des faits.", "ground": "Un fondement."}
+_REPLY = (
+    "INSERT INTO right_of_reply (person_id, target_type, target_id, requester_name,"
+    " requester_capacity, text, status, published_at, refusal_reason) VALUES ("
+    "(SELECT id FROM person LIMIT 1), {target}, {target_id}, '{name}', '{capacity}', '{text}',"
+    " '{status}', {published_at}, {reason})"
+)
+_A_REPLY = {
+    "target": "'statement'",
+    "target_id": "uuidv7()",
+    "name": "Camille Exemple",
+    "capacity": "person",
+    "text": "Une réponse.",
+    "status": "received",
+    "published_at": "NULL",
+    "reason": "NULL",
+}
+_A_PUBLISHED_REPLY = _A_REPLY | {"status": "published", "published_at": "now()"}
+_A_REFUSED_REPLY = _A_REPLY | {"status": "refused", "reason": "'Un motif.'"}
+_REPLY_TARGET = "ck_right_of_reply_target_is_statement"
+_REPLY_PUBLISHED = "ck_right_of_reply_published_at_when_published"
 
 
 @pytest.mark.parametrize(
@@ -852,6 +874,21 @@ _AN_ACTION = {"target": "statement", "facts": "Des faits.", "ground": "Un fondem
             _ACTION.format(**_AN_ACTION | {"target": "passage"}),
             "ck_moderation_action_target_is_statement",
         ),
+        (_REPLY.format(**_A_REPLY | {"text": "  "}), "ck_right_of_reply_text_not_empty"),
+        (_REPLY.format(**_A_REPLY | {"name": " "}), "ck_right_of_reply_requester_name_not_empty"),
+        (
+            _REPLY.format(**_A_REPLY | {"capacity": "journalist"}),
+            "ck_right_of_reply_requester_capacity_enum",
+        ),
+        (_REPLY.format(**_A_REPLY | {"target": "'passage'"}), _REPLY_TARGET),
+        (_REPLY.format(**_A_REPLY | {"target": "NULL"}), _REPLY_TARGET),
+        (_REPLY.format(**_A_REPLY | {"target_id": "NULL"}), _REPLY_TARGET),
+        (_REPLY.format(**_A_REPLY | {"status": "published"}), _REPLY_PUBLISHED),
+        (_REPLY.format(**_A_REPLY | {"published_at": "now()"}), _REPLY_PUBLISHED),
+        (
+            _REPLY.format(**_A_REPLY | {"status": "refused"}),
+            "ck_right_of_reply_refusal_reason_when_refused",
+        ),
     ],
     ids=[
         "report-blank-explanation",
@@ -860,6 +897,15 @@ _AN_ACTION = {"target": "statement", "facts": "Des faits.", "ground": "Un fondem
         "action-blank-facts",
         "action-blank-ground",
         "action-not-on-a-statement",
+        "reply-blank-text",
+        "reply-blank-name",
+        "reply-unknown-capacity",
+        "reply-not-on-a-statement",
+        "reply-without-a-kind-of-target",
+        "reply-without-a-target",
+        "reply-published-without-its-time",
+        "reply-with-a-publication-time-but-not-published",
+        "reply-refused-without-a-reason",
     ],
 )
 def test_a_report_or_an_action_without_its_required_text_is_refused_by_the_database(
@@ -868,6 +914,14 @@ def test_a_report_or_an_action_without_its_required_text_is_refused_by_the_datab
     with engine.begin() as connection:  # complete ones are taken
         connection.execute(text(_REPORT.format(**_A_REPORT)))
         connection.execute(text(_ACTION.format(**_AN_ACTION)))
+        connection.execute(
+            text(
+                "INSERT INTO person (display_name, kind, layer, status)"
+                " VALUES ('Personne Exemple', 'other', 'community', 'proposed')"
+            )
+        )
+        for complete in (_A_REPLY, _A_PUBLISHED_REPLY, _A_REFUSED_REPLY):
+            connection.execute(text(_REPLY.format(**complete)))
 
     with pytest.raises(IntegrityError, match=constraint), engine.begin() as connection:
         connection.execute(text(statement))

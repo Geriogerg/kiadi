@@ -65,6 +65,7 @@ from paroles.domain.enums import (
     PersonKind,
     PersonStatus,
     PublisherKind,
+    ReplyCapacity,
     ReplyStatus,
     ReportCategory,
     ReportStatus,
@@ -954,17 +955,49 @@ class ModerationActionRow(Base):
 
 
 class RightOfReplyRow(Base):
+    """A request for a right of reply to a statement (S15): the answer of the person it is
+    attributed to, shown next to it once a moderator checked who asks and published it. Never
+    a statement nor a passage: never searched, never classified. The name of who asks and the
+    text before its publication are personal data, the address is stored encrypted
+    (``PAROLES_PII_KEY``); all that is kept of the network address is a keyed hash."""
+
     __tablename__ = "right_of_reply"
+    __table_args__ = (
+        # The page of a statement reads its published replies (migration 0025).
+        Index("ix_right_of_reply_target_type_target_id", "target_type", "target_id"),
+        # The rate limit counts a client's recent requests.
+        Index(
+            "ix_right_of_reply_client_fingerprint_hash_received_at",
+            "client_fingerprint_hash",
+            "received_at",
+        ),
+        *_not_empty("text", "requester_name"),
+        # A reply answers a statement, and names it (a NULL kind of target is refused too).
+        CheckConstraint(
+            "target_type IS NOT NULL AND target_type = 'statement' AND target_id IS NOT NULL",
+            name="target_is_statement",
+        ),
+        CheckConstraint(
+            "(status = 'published') = (published_at IS NOT NULL)",
+            name="published_at_when_published",
+        ),
+        CheckConstraint(
+            "status <> 'refused' OR refusal_reason IS NOT NULL",
+            name="refusal_reason_when_refused",
+        ),
+    )
 
     id: Mapped[UuidPk]
     person_id: Mapped[PersonFk]
     target_type: Mapped[str | None]
     target_id: Mapped[UUID | None]
     requester_name: Mapped[str]
-    requester_capacity: Mapped[str]
+    requester_capacity: Mapped[ReplyCapacity]
+    requester_email_encrypted: Mapped[bytes | None]
     identity_check: Mapped[Json]
     text: Mapped[str]
     status: Mapped[ReplyStatus]
+    client_fingerprint_hash: Mapped[str | None]
     received_at: Mapped[CreatedAt]
     published_at: Mapped[datetime | None]
     refusal_reason: Mapped[str | None]
