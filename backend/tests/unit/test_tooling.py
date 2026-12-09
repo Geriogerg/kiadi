@@ -160,3 +160,24 @@ def test_the_web_server_is_told_where_it_reaches_the_api() -> None:
     # Inside the compose network the API is the service "api", not the browser's localhost.
     assert compose["services"]["web"]["environment"]["API_INTERNAL_URL"] == "http://api:8000"
     assert "API_INTERNAL_URL: API_URL" in playwright
+
+
+# S14: an exploration notebook, outside the application. It is committed without outputs
+# (they would hold passages of the corpus), and nothing it needs becomes a dependency.
+def test_the_bertopic_notebook_is_exploration_only() -> None:
+    notebook = json.loads(
+        (ROOT / "notebooks" / "bertopic_exploration.ipynb").read_text(encoding="utf-8")
+    )
+    code = [cell for cell in notebook["cells"] if cell["cell_type"] == "code"]
+    sources = [
+        path.read_text(encoding="utf-8") for path in (ROOT / "backend" / "src").rglob("*.py")
+    ]
+    project = (ROOT / "backend" / "pyproject.toml").read_text(encoding="utf-8")
+
+    assert notebook["nbformat"] == 4
+    assert code
+    assert [cell["outputs"] for cell in code] == [[] for _ in code]
+    assert {cell["execution_count"] for cell in code} == {None}
+    assert not [source for source in sources if "bertopic" in source.lower()]
+    assert "bertopic" not in project.lower()
+    assert "jupyter" not in project.lower()
