@@ -1,22 +1,22 @@
 "use client";
 
 import Link from "next/link";
-import { useId, useState, useSyncExternalStore, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { fr } from "@/i18n/fr";
+import { sendReport, type Receipt, type Report, type ReportCategory } from "@/lib/paroles";
 import {
-  ApiError,
-  sendReport,
-  type Receipt,
-  type Report,
-  type ReportCategory,
-} from "@/lib/paroles";
+  addressId,
+  EMAIL_MAX_CHARS,
+  NAME_MAX_CHARS,
+  Receipted,
+  refusal,
+  useAddressQuery,
+} from "@/components/intake";
 import { button, control, link, muted } from "@/components/styles";
 
 // The bounds of an explanation in the API (domain/moderation.py); the API has the last word.
 const EXPLANATION_MIN_CHARS = 20;
 const EXPLANATION_MAX_CHARS = 5000;
-const NAME_MAX_CHARS = 200;
-const EMAIL_MAX_CHARS = 254;
 // Every category of the contract has its label: a missing one fails the build.
 const LABELS: Record<ReportCategory, string> = fr.report.categories;
 const CATEGORIES = Object.keys(LABELS) as ReportCategory[];
@@ -29,58 +29,16 @@ const IDENTITY_REQUIRED: ReadonlySet<ReportCategory> = new Set([
   "fake_or_deepfake",
   "other_illegal",
 ]);
-const ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 type Target = Pick<Report, "target_type" | "target_id">;
 type Field = "category" | "explanation" | "name" | "email" | "goodFaith" | null;
 
 /** What the address names: `?passage=<id>` (a search result) or `?parole=<id>` (a statement). */
-function readTarget(search: string): Target | null {
-  const query = new URLSearchParams(search);
-  const passage = query.get("passage");
-  if (passage !== null && ID.test(passage)) return { target_type: "passage", target_id: passage };
-  const statement = query.get("parole");
-  if (statement !== null && ID.test(statement)) {
-    return { target_type: "statement", target_id: statement };
-  }
-  return null;
-}
-
-function refusal(error: unknown): string {
-  const status = error instanceof ApiError ? error.status : null;
-  if (status === 422) return fr.report.errors.invalid;
-  if (status === 404) return fr.report.errors.gone;
-  if (status === 429) {
-    const wait = error instanceof ApiError ? error.retryAfterS : null;
-    return fr.report.errors.limited(Math.ceil((wait ?? 60) / 60));
-  }
-  if (status === 503) return fr.report.errors.unavailable;
-  return fr.report.errors.other;
-}
-
-function onAddressChange(changed: () => void): () => void {
-  window.addEventListener("popstate", changed);
-  return () => window.removeEventListener("popstate", changed);
-}
-
-function Receipted({ receipt, withEmail }: { receipt: Receipt; withEmail: boolean }) {
-  return (
-    <div role="status" className="flex flex-col gap-2">
-      <p>{fr.report.sent}</p>
-      <p>
-        {fr.report.reference}
-        {fr.colon}
-        <code className="[overflow-wrap:anywhere]">{receipt.reference}</code>
-      </p>
-      <p>
-        {receipt.acknowledged
-          ? fr.report.acknowledged
-          : withEmail
-            ? fr.report.acknowledgedLater
-            : fr.report.keepReference}
-      </p>
-    </div>
-  );
+function readTarget(query: URLSearchParams): Target | null {
+  const passage = addressId(query, "passage");
+  if (passage !== null) return { target_type: "passage", target_id: passage };
+  const statement = addressId(query, "parole");
+  return statement === null ? null : { target_type: "statement", target_id: statement };
 }
 
 function Notice({ target }: { target: Target }) {
@@ -134,13 +92,20 @@ function Notice({ target }: { target: Target }) {
         }),
       );
     } catch (caught) {
-      setError({ field: null, message: refusal(caught) });
+      setError({ field: null, message: refusal(caught, fr.report.errors) });
     } finally {
       setSending(false);
     }
   }
 
-  if (receipt !== null) return <Receipted receipt={receipt} withEmail={email.trim() !== ""} />;
+  if (receipt !== null) {
+    const acknowledgment = receipt.acknowledged
+      ? fr.report.acknowledged
+      : email.trim() !== ""
+        ? fr.report.acknowledgedLater
+        : fr.report.keepReference;
+    return <Receipted receipt={receipt} sent={fr.report.sent} acknowledgment={acknowledgment} />;
+  }
   const identityRequired = category !== null && IDENTITY_REQUIRED.has(category);
   const errorId = `${id}-error`;
   const describes = (field: Field, hintId: string) =>
@@ -266,15 +231,10 @@ function Notice({ target }: { target: Target }) {
  * the address of the page. Sent once; the answer is the reference of the notice.
  */
 export function ReportForm() {
-  // Read from the address in the browser: the page itself stays static.
-  const search = useSyncExternalStore(
-    onAddressChange,
-    () => window.location.search,
-    () => null,
-  );
+  const query = useAddressQuery();
   // On the server the address is not known yet: nothing is shown until the browser reads it.
-  if (search === null) return null;
-  const target = readTarget(search);
+  if (query === null) return null;
+  const target = readTarget(query);
   if (target !== null) return <Notice target={target} />;
   return (
     <>

@@ -423,6 +423,10 @@ export const fr = {
       "Le formulaire de droit de réponse n’est pas encore en ligne. Il sera disponible avant l’ouverture du site au public.",
     back: "Retour à la recherche",
   },
+  // What the report and the request for a right of reply share.
+  intake: {
+    reference: "Référence",
+  },
   report: {
     title: "Signaler un contenu",
     target: {
@@ -461,7 +465,6 @@ export const fr = {
     submit: "Envoyer le signalement",
     sending: "Envoi…",
     sent: "Votre signalement est enregistré. Il sera lu par une personne de l’équipe.",
-    reference: "Référence",
     keepReference:
       "Conservez cette référence : sans adresse électronique, aucun accusé de réception n’est envoyé.",
     acknowledged: "Un accusé de réception vient d’être envoyé à votre adresse.",
