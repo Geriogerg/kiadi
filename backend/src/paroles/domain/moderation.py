@@ -149,7 +149,9 @@ def clean_notice(
 
 
 def clean_name(name: str | None) -> str | None:
-    """The name as stored: trimmed, ``None`` when nothing is left.
+    """The name as stored: on one line, each run of blanks made one space, ``None`` when
+    nothing is left. A moderator reads it on one line of a console: a line break kept in it
+    would let who sends it write lines of their own there.
 
     Raises:
         InvariantViolationError: If it is too long or holds a character nobody sees.
@@ -158,7 +160,7 @@ def clean_name(name: str | None) -> str | None:
         return None
     if has_hidden_characters(name):
         raise InvariantViolationError("The name holds invisible or unassigned characters.")
-    trimmed = name.strip()
+    trimmed = " ".join(name.split())
     if len(trimmed) > NAME_MAX_CHARS:
         raise InvariantViolationError(f"The name must hold at most {NAME_MAX_CHARS} characters.")
     return trimmed or None

@@ -156,6 +156,26 @@ def test_a_name_too_long_or_with_hidden_characters_is_refused(name: str) -> None
     assert notice(reporter_name="N" * 200).reporter_name == "N" * 200
 
 
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Camille Exemple\nStatus: published",
+        "Camille Exemple\r\nStatus: published",
+        "Camille\tExemple\u2028Status:\x0b\x1f published",
+    ],
+)
+def test_a_name_holds_on_one_line(name: str) -> None:
+    # A moderator reads the name on one line of a console: a line break in it would let who
+    # sends it write lines of their own there (a status, a check of identity).
+    one_line = "Camille Exemple Status: published"
+
+    assert notice(reporter_name=name, reporter_email=EMAIL).reporter_name == one_line
+    assert reply_request(requester_name=name).requester_name == one_line
+    assert notice(reporter_name="  Camille   Exemple ").reporter_name == NAME
+    # The bound is counted on what is kept.
+    assert notice(reporter_name="N" * 100 + " \n " + "N" * 99).reporter_name is not None
+
+
 # S15-A3
 @pytest.mark.parametrize("category", [ReportCategory.OTHER, ReportCategory.DEFAMATION], ids=str)
 def test_a_notice_needs_the_good_faith_declaration(category: ReportCategory) -> None:
