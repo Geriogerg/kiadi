@@ -48,6 +48,7 @@ from paroles.adapters.ml.stance_classifiers import build_stance_classifier, prom
 from paroles.application.build_pool import BuildPool, Pool
 from paroles.application.evaluate_retrieval import EvaluateRetrieval, RetrievalRun
 from paroles.application.evaluate_stance import EvaluateStance, StanceRun
+from paroles.cli.eval_topics import topics, topics_import, topics_sample
 from paroles.domain.errors import DomainError
 from paroles.domain.eval_agreement import (
     ALPHA_THRESHOLD,
@@ -620,6 +621,11 @@ def _print_stance(config: StanceConfig, source: str, report: StanceMetrics, run:
         f"{report.cost_per_search_eur:.4f} €"
     )
     typer.echo(f"cost of the run: {run.cost_eur:.4f} €")
+
+
+eval_app.command("topics-sample")(topics_sample)
+eval_app.command("topics-import")(topics_import)
+eval_app.command("topics")(topics)
 
 
 @eval_app.command("leaderboard")

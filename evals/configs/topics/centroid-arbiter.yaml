@@ -1,0 +1,7 @@
+# The same, with Mistral Small deciding the themes whose similarity is within the margin of the
+# threshold (paid: ask before a run, docs/ops/eval-topics.md). Threshold and margin provisional
+# (settings.topic_threshold, settings.topic_margin), to tune on the dev half (S08b).
+embedder: qwen3-embedding-0.6b
+threshold: 0.5
+arbiter: true
+margin: 0.05

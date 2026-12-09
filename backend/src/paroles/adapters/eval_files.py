@@ -8,7 +8,7 @@ hypotheses of each split, and :func:`check_lock` finds a test split that no long
 import hashlib
 import json
 import os
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 
 from pydantic import BaseModel
@@ -108,3 +108,40 @@ def check_lock(folder: Path) -> list[str]:
     if actual != expected:
         return [f"{test} changed since it was locked: SHA-256 {actual}, {lock} says {expected}"]
     return []
+
+
+SAMPLE = "sample.jsonl"
+
+
+def write_topic_halves(
+    folder: Path,
+    dev: Sequence[BaseModel],
+    test: Sequence[BaseModel],
+    *,
+    taxonomy_version: str,
+    topics: Sequence[str],
+) -> None:
+    """Write dev.jsonl, test.jsonl and LOCK.json of a set of annotated themes (roadmap S14).
+
+    Raises:
+        ConflictError: If the folder already holds a test half or a lock: it is written once.
+    """
+    for name in (TEST, LOCK):
+        if (folder / name).exists():
+            raise ConflictError(
+                f"{folder / name} exists: the test half is locked. "
+                "Make a new version of the set instead (docs/07-evaluation.md)"
+            )
+    write_jsonl(folder / DEV, dev)
+    content = "".join(dump_jsonl(test)).encode()
+    with (folder / TEST).open("xb") as sink:  # never over an existing file
+        sink.write(content)
+    lock = {
+        "locked": TEST,
+        "sha256": hashlib.sha256(content).hexdigest(),
+        "items": len(test),
+        "taxonomy_version": taxonomy_version,
+        "topics": list(topics),
+    }
+    with (folder / LOCK).open("x", encoding="utf-8", newline="\n") as sink:
+        sink.write(json.dumps(lock, ensure_ascii=False, indent=2) + "\n")

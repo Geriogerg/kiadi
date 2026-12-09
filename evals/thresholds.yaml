@@ -9,6 +9,12 @@
 # where ADR-0005 decides whether the flip bound applies to the value or to its upper interval.
 # Not checked yet: the cassette and its test wait for a Mistral key (ADR-0017,
 # docs/ops/eval-stance.md §4).
+#
+# topics: the bound of the roadmap (S14) on the themes of a passage, micro-F1 at least 0.75 on
+# evals/datasets/topics_v1. Not checked in CI (it needs the real model and the annotated set,
+# S08b): `paroles eval topics` says whether it holds (docs/ops/eval-topics.md).
 stance:
   macro_f1: {min: 0.70}
   critical_flip_rate: {max: 0.03}
+topics:
+  micro_f1: {min: 0.75}

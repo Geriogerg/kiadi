@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Files of the evaluations (roadmap S09, S10, docs/07-evaluation.md §7.4).
 
-- ``evals/configs/<name>.yaml`` (retrieval) and ``evals/configs/stance/<name>.yaml``: one system
-  to evaluate; its name is the file's.
+- ``evals/configs/<name>.yaml`` (retrieval), ``evals/configs/stance/<name>.yaml`` and
+  ``evals/configs/topics/<name>.yaml``: one system to evaluate; its name is the file's.
 - ``evals/results/<YYYY-MM-DD>_<revision>_<dataset>-<split>_<config>.json``: one run; a run
   of another split or dataset never replaces it.
 - ``evals/results/LEADERBOARD.md``: regenerated from every result.
@@ -21,6 +21,7 @@ from paroles.domain.eval_leaderboard import Result, render_leaderboard
 from paroles.domain.eval_retrieval import RetrievalConfig, RetrievalResult
 from paroles.domain.eval_set import EvalSetError
 from paroles.domain.eval_stance import Bound, StanceConfig, StanceEvalResult
+from paroles.domain.eval_topics import TopicsConfig, TopicsEvalResult
 
 LEADERBOARD = "LEADERBOARD.md"
 
@@ -34,7 +35,7 @@ def _reasons(exc: ValidationError) -> str:
 
 _THRESHOLDS: TypeAdapter[dict[str, dict[str, Bound]]] = TypeAdapter(dict[str, dict[str, Bound]])
 _RESULT: TypeAdapter[Result] = TypeAdapter(
-    Annotated[RetrievalResult | StanceEvalResult, Field(discriminator="task")]
+    Annotated[RetrievalResult | StanceEvalResult | TopicsEvalResult, Field(discriminator="task")]
 )
 
 
@@ -54,6 +55,15 @@ def read_stance_config(path: Path) -> StanceConfig:
         EvalSetError: Naming the file, and every bad key if any.
     """
     return _read_config(path, StanceConfig)
+
+
+def read_topics_config(path: Path) -> TopicsConfig:
+    """The topics config of a YAML file (``evals/configs/topics/``), named after the file.
+
+    Raises:
+        EvalSetError: Naming the file, and every bad key if any.
+    """
+    return _read_config(path, TopicsConfig)
 
 
 def read_thresholds(path: Path) -> dict[str, dict[str, Bound]]:

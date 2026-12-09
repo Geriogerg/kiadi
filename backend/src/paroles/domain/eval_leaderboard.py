@@ -7,6 +7,7 @@ from collections.abc import Mapping, Sequence
 
 from paroles.domain.eval_retrieval import Interval, RetrievalResult, reranker_verdict
 from paroles.domain.eval_stance import Measure, StanceEvalResult
+from paroles.domain.eval_topics import TopicsEvalResult
 
 _QUALITY = (
     ("Recall@20", "recall@20"),
@@ -19,23 +20,24 @@ _QUALITY = (
 _LATENCY = (("p50 (ms)", "p50"), ("p95 (ms)", "p95"))
 
 
-type Result = RetrievalResult | StanceEvalResult
+type Result = RetrievalResult | StanceEvalResult | TopicsEvalResult
 
 
 def render_leaderboard(results: Mapping[str, Result]) -> str:
     """``LEADERBOARD.md``: per dataset and split, the latest run of each config of each task.
 
     ``results`` maps the file name of each result to it. Under each dataset and split, a
-    "Recherche" table and a "Position" table. The best figure of each column is in bold
-    (highest for quality, lowest for flips, calibration error, latency and cost); each row links
-    to its JSON.
+    "Recherche" table, a "Position" table and a "Thèmes" table. The best figure of each column
+    is in bold (highest for quality, lowest for flips, calibration error, latency and cost);
+    each row links to its JSON.
     """
     lines = [
         "# Classement des évaluations",
         "",
-        "Généré par `paroles eval retrieval`, `paroles eval stance` ou "
+        "Généré par `paroles eval retrieval`, `paroles eval stance`, `paroles eval topics` ou "
         "`paroles eval leaderboard` : ne pas modifier à la main. Méthode : "
-        "`docs/07-evaluation.md` §7.2–7.4 ; intervalles à 95 % par bootstrap sur les hypothèses.",
+        "`docs/07-evaluation.md` §7.2–7.4 ; intervalles à 95 % par bootstrap sur les hypothèses "
+        "(sur les passages pour les thèmes).",
         "",
     ]
     if not results:
@@ -55,12 +57,15 @@ def render_leaderboard(results: Mapping[str, Result]) -> str:
     # Configs that count relevance from another grade measure something else: their own table.
     searches: dict[tuple[str, str, int], list[tuple[str, RetrievalResult]]] = defaultdict(list)
     positions: dict[tuple[str, str, int], list[tuple[str, StanceEvalResult]]] = defaultdict(list)
+    themes: dict[tuple[str, str, int], list[tuple[str, TopicsEvalResult]]] = defaultdict(list)
     for (_, dataset, split, _), (file_name, result) in sorted(latest.items()):
         if isinstance(result, RetrievalResult):
             searches[(dataset, split, result.config.min_relevance)].append((file_name, result))
+        elif isinstance(result, TopicsEvalResult):
+            themes[(dataset, split, 1)].append((file_name, result))
         else:
             positions[(dataset, split, 1)].append((file_name, result))
-    for dataset, split, level in sorted(searches.keys() | positions.keys()):
+    for dataset, split, level in sorted(searches.keys() | positions.keys() | themes.keys()):
         threshold = "" if level == 1 else f" · pertinent si grade ≥ {level}"
         lines += [f"## {dataset} · {split}{threshold}", ""]
         if entries := searches.get((dataset, split, level)):
@@ -70,6 +75,9 @@ def render_leaderboard(results: Mapping[str, Result]) -> str:
         if stance_entries := positions.get((dataset, split, level)):
             lines += ["### Position", ""]
             lines += _stance_table(stance_entries)
+        if topic_entries := themes.get((dataset, split, level)):
+            lines += ["### Thèmes", ""]
+            lines += _topics_table(topic_entries)
     return "\n".join(lines).rstrip("\n") + "\n"
 
 
@@ -190,6 +198,61 @@ def _stance_table(entries: Sequence[tuple[str, StanceEvalResult]]) -> list[str]:
         cost = _number(result.report.cost_per_search_eur, 4)
         cells += [
             f"{result.report.errors} / {result.report.cases}",
+            f"**{cost}**" if cost == cheapest else cost,
+            result.run_at.date().isoformat(),
+            f"`{result.git_revision}`",
+            f"[JSON]({file_name})",
+        ]
+        rows.append("| " + " | ".join(cells) + " |")
+    return [*rows, ""]
+
+
+_THEMES = (
+    ("Micro-F1", "micro_f1"),
+    ("Macro-F1", "macro_f1"),
+    ("Précision", "micro_precision"),
+    ("Rappel", "micro_recall"),
+)
+
+
+def _topics_table(entries: Sequence[tuple[str, TopicsEvalResult]]) -> list[str]:
+    best: dict[str, str] = {}
+    for _, metric in _THEMES:
+        values = [v.value for _, r in entries if (v := r.report.metrics.get(metric)) is not None]
+        if values:
+            best[metric] = _number(max(values), 3)
+    cheapest = _number(min(r.report.cost_eur for _, r in entries), 4)
+    header = [
+        "Configuration",
+        *(title for title, _ in _THEMES),
+        "Passages",
+        "Sans thème (annoté / prédit)",
+        "Arbitrés",
+        "Coût du run (€)",
+        "Date",
+        "Révision",
+        "Résultat",
+    ]
+    rows = [
+        "| " + " | ".join(header) + " |",
+        "|" + "|".join("---" for _ in header) + "|",
+    ]
+    for file_name, result in entries:
+        report = result.report
+        cells = [result.config.name]
+        for _, metric in _THEMES:
+            measure = report.metrics.get(metric)
+            if measure is None:
+                cells.append("–")
+                continue
+            value = _number(measure.value, 3)
+            shown = f"**{value}**" if best.get(metric) == value else value
+            cells.append(f"{shown} [{_number(measure.low, 3)}–{_number(measure.high, 3)}]")
+        cost = _number(report.cost_eur, 4)
+        cells += [
+            str(report.passages),
+            f"{report.without_gold_topic} / {report.without_predicted_topic}",
+            str(report.arbitrated),
             f"**{cost}**" if cost == cheapest else cost,
             result.run_at.date().isoformat(),
             f"`{result.git_revision}`",

@@ -5,6 +5,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
+from paroles.domain.eval_topics import PoolPassage
 from paroles.domain.ids import PassageId, TopicId
 from paroles.domain.registry import RegistryTopic
 from paroles.domain.stance import LlmUsage
@@ -125,4 +126,9 @@ class TopicRepository(Protocol):
         Raises:
             ConflictError: For a method that was not recorded, or a slug the taxonomy lacks.
         """
+        ...
+
+    async def annotation_pool(self) -> Sequence[PoolPassage]:
+        """Every passage the default search may show (searchable, person active), with its
+        person: what a sample to annotate is drawn from."""
         ...

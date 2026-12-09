@@ -11,6 +11,7 @@ from paroles.domain.eval_retrieval import (
     RetrievalResult,
 )
 from paroles.domain.eval_stance import Measure, StanceConfig, StanceEvalResult, StanceMetrics
+from paroles.domain.eval_topics import TopicsConfig, TopicsEvalResult, TopicsMetrics
 
 DAY = datetime(2027, 1, 10, tzinfo=UTC)
 
@@ -102,3 +103,63 @@ def test_a_position_table_follows_the_retrieval_table_of_its_split() -> None:
     assert "### Recherche" not in test
     assert "### Position" in test
     assert "test-small.json" in test
+
+
+def topics(
+    name: str, *, micro: float, cost: float = 0.0, arbiter: bool = False
+) -> TopicsEvalResult:
+    def measure(value: float) -> Measure:
+        return Measure(value=value, low=value - 0.05, high=value + 0.05)
+
+    return TopicsEvalResult(
+        config=TopicsConfig(
+            name=name,
+            embedder="qwen3-embedding-0.6b",
+            threshold=0.5,
+            arbiter=arbiter,
+            margin=0.05 if arbiter else 0.0,
+        ),
+        dataset="topics_v1",
+        split="dev",
+        split_sha256="0" * 64,
+        git_revision="abc1234",
+        run_at=DAY,
+        systems={"method_version": "centroid-0123456789ab"},
+        report=TopicsMetrics(
+            passages=100,
+            true_positives=60,
+            false_positives=20,
+            false_negatives=20,
+            without_gold_topic=30,
+            without_predicted_topic=25,
+            metrics={"micro_f1": measure(micro), "macro_f1": measure(micro - 0.1)},
+            per_topic=(),
+            arbitrated=40 if arbiter else 0,
+            cost_eur=cost,
+        ),
+    )
+
+
+# S14
+def test_the_leaderboard_has_a_topics_table() -> None:
+    results: dict[str, RetrievalResult | StanceEvalResult | TopicsEvalResult] = {
+        "lexical.json": retrieval("lexical"),
+        "centroid.json": topics("centroid", micro=0.71),
+        "arbiter.json": topics("centroid-arbiter", micro=0.78, cost=0.012, arbiter=True),
+    }
+
+    page = render_leaderboard(results)
+
+    themes, search = page.split("## topics_v1 · dev")[1].split("## v1 · dev")
+    assert "### Recherche" in search
+    assert "### Thèmes" in themes
+    assert "### Recherche" not in themes
+    rows = {line.split(" | ")[0]: line for line in themes.splitlines() if line.startswith("| ")}
+    assert "Micro-F1" in rows["| Configuration"]
+    assert "**0.780** [0.730–0.830]" in rows["| centroid-arbiter"]  # best micro-F1
+    assert "0.710 [0.660–0.760]" in rows["| centroid"]
+    assert "0.610" in rows["| centroid"]  # macro-F1
+    assert "30 / 25" in rows["| centroid"]  # passages without a theme: gold / predicted
+    assert "**0.0000**" in rows["| centroid"]  # cheapest
+    assert "0.0120" in rows["| centroid-arbiter"]
+    assert "[JSON](arbiter.json)" in rows["| centroid-arbiter"]

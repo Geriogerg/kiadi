@@ -13,6 +13,7 @@ from paroles.adapters.eval_results import (
     read_retrieval_config,
     read_stance_config,
     read_thresholds,
+    read_topics_config,
     result_file_name,
     write_leaderboard,
     write_result,
@@ -303,3 +304,16 @@ def test_the_thresholds_file_holds_the_stance_gate_of_the_roadmap(tmp_path: Path
     bad.write_text("stance:\n  macro_f1: {}\n", encoding="utf-8")
     with pytest.raises(EvalSetError, match=r"thresholds\.yaml: .*macro_f1"):
         read_thresholds(bad)
+
+
+# S14 (the two systems of the themes, and the bound of the roadmap)
+def test_the_committed_topics_configs_and_their_bound() -> None:
+    configs = {p.stem: read_topics_config(p) for p in sorted((CONFIGS / "topics").glob("*.yaml"))}
+
+    assert sorted(configs) == ["centroid", "centroid-arbiter"]
+    assert {c.embedder for c in configs.values()} == {"qwen3-embedding-0.6b"}
+    assert (configs["centroid"].arbiter, configs["centroid"].margin) == (False, 0.0)
+    assert configs["centroid-arbiter"].arbiter
+    assert configs["centroid-arbiter"].margin > 0
+    assert configs["centroid-arbiter"].threshold == configs["centroid"].threshold
+    assert read_thresholds(THRESHOLDS)["topics"] == {"micro_f1": Bound(min=0.75)}

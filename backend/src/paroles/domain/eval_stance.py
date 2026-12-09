@@ -422,9 +422,14 @@ class Bound(_Record):
 
 def check_thresholds(report: StanceMetrics, bounds: Mapping[str, Bound]) -> list[str]:
     """One message per figure out of its bounds or that could not be computed; none if all hold."""
+    return check_bounds(report.metrics, bounds)
+
+
+def check_bounds(metrics: Mapping[str, Measure], bounds: Mapping[str, Bound]) -> list[str]:
+    """As :func:`check_thresholds`, for the figures of any task."""
     failures: list[str] = []
     for name, bound in bounds.items():
-        measure = report.metrics.get(name)
+        measure = metrics.get(name)
         if measure is None:
             failures.append(f"{name} could not be computed")
         elif bound.min is not None and measure.value < bound.min:

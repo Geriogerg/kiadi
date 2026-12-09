@@ -1,0 +1,6 @@
+# Themes by similarity to the centroid of each theme (definition and examples of
+# data/registry/topics.yaml), with the model of the index. Free: no LLM call.
+# Threshold provisional (settings.topic_threshold), to tune on the dev half once it is
+# annotated (S08b).
+embedder: qwen3-embedding-0.6b
+threshold: 0.5

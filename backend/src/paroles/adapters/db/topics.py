@@ -17,6 +17,7 @@ from paroles.adapters.db.models import (
 )
 from paroles.domain.enums import PersonStatus, Visibility
 from paroles.domain.errors import ConflictError
+from paroles.domain.eval_topics import PoolPassage
 from paroles.domain.ids import PassageId, TopicId
 from paroles.domain.topics import Taxonomy, TopicLabel, TopicMethod
 from paroles.ports.topics import UnlabelledPassage
@@ -150,3 +151,19 @@ class SqlTopicRepository:
             ],
         )
         return len(passages)
+
+    async def annotation_pool(self) -> Sequence[PoolPassage]:
+        rows = await self._session.execute(
+            select(PassageRow.id, PassageRow.person_id, PassageRow.text)
+            .where(
+                PassageRow.is_searchable,
+                exists().where(
+                    PersonRow.id == PassageRow.person_id, PersonRow.status == PersonStatus.ACTIVE
+                ),
+            )
+            .order_by(PassageRow.id)
+        )
+        return [
+            PoolPassage(passage_id=passage_id, person_id=person_id, text=passage_text)
+            for passage_id, person_id, passage_text in rows
+        ]
