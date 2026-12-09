@@ -57,6 +57,9 @@ Mesure après le changement (même script, même base, `hybrid-rrf@2`) :
 | Attendues dans le corpus (64) | 47 | 12 |
 | Écrites pour ne pas y être (`expected_in_corpus: false`, 14) | 13 | 10 |
 
+Après la reconstruction de la base (R09, 9 décembre 2026, 5 083 passages au lieu de 4 479), les chiffres de
+`hybrid-rrf@2` ne changent pas : 22 sur 78, les mêmes hypothèses, dont 12 des 64 attendues.
+
 Le critère de R12 (« moins de 20 sur 78 ») n'est pas atteint au sens strict : il en reste 22. Mais 10 d'entre elles
 sont des hypothèses écrites pour ne pas être dans le corpus, pour lesquelles ne rien trouver est la bonne réponse
 (v1-043, « … est contre le nucléaire », ne trouvait avant que par le nom et « contre »). Parmi les 64 attendues, 12

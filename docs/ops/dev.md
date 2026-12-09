@@ -84,7 +84,14 @@ uv run paroles segment
 uv run paroles index embed --device auto   # ou le lot GPU (docs/ops/gpu-batch.md)
 ```
 
-Noter ensuite ici le nombre de séances, de prises de parole et de passages obtenus.
+Le 9 décembre 2026 (archive du 4 décembre, adaptateur v6), cela a donné :
+- 688 séances lues et 2 436 prises de parole pour 17 personnes, dans 430 séances (v5 : 1 948 dans 420) ;
+- 727 443 mots gardés, au lieu de 655 785 en v5 (+11 %) ;
+- 0 nom d'orateur différent de ceux du registre, et 113 prises de parole de moins de 10 mots ;
+- 5 083 passages (v5 : 4 479), de 234 mots au plus, tous recherchables ;
+- `index embed --model qwen3-embedding-0.6b --device auto` (MPS) : 5 083 vecteurs.
+
+Les quatre tests `slow` passent sur l'archive et le nouveau jeu.
 
 ## Deux rôles de base de données
 
