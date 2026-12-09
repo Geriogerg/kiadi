@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Persistence of notices (roadmap S15). A notice holds personal data: nothing here is a
-public read."""
+"""Persistence of notices and of the decisions of moderators (roadmap S15). A notice holds
+personal data, a decision its reasons: nothing here is a public read."""
 
 from collections.abc import Sequence
 from datetime import datetime
 from typing import Protocol
 
 from paroles.domain.ids import ReportId, StatementId
-from paroles.domain.moderation import Report
+from paroles.domain.moderation import ModerationAction, Report
 
 
 class ReportRepository(Protocol):
@@ -39,3 +39,9 @@ class ReportRepository(Protocol):
         its visibility. None if it is not known: a passage cut again since (a new cut
         replaces the passages of a statement), or an ID that names nothing."""
         ...
+
+
+class ModerationActionRepository(Protocol):
+    """Decisions are added, never rewritten nor deleted."""
+
+    async def add(self, action: ModerationAction) -> None: ...

@@ -38,7 +38,7 @@ from paroles.domain.ids import (
 )
 from paroles.domain.revisions import Revision
 from paroles.ports.claims import ClaimQueryRepository
-from paroles.ports.moderation import ReportRepository
+from paroles.ports.moderation import ModerationActionRepository, ReportRepository
 from paroles.ports.profile import ProfileReader
 from paroles.ports.search import LexicalIndex, VectorIndex
 from paroles.ports.stance import (
@@ -297,6 +297,7 @@ class UnitOfWork(Protocol):
     topics: TopicRepository
     profiles: ProfileReader
     reports: ReportRepository
+    moderation_actions: ModerationActionRepository
 
     async def __aenter__(self) -> Self: ...
     async def __aexit__(

@@ -22,7 +22,13 @@ from paroles.application.moderate_statement import ModerateStatement
 from paroles.application.search_passages import SearchPassages
 from paroles.domain.entities import AppUser
 from paroles.domain.enums import ModerationActionKind, StanceLabel, UserKind
-from paroles.domain.ids import UserId, uuid7
+from paroles.domain.errors import (
+    InvalidTransition,
+    InvariantViolationError,
+    ModerationRefusedError,
+    NotFoundError,
+)
+from paroles.domain.ids import StatementId, UserId, uuid7
 from paroles.domain.search import SearchFilters
 from paroles.settings import Settings
 
@@ -237,3 +243,168 @@ async def test_a_hidden_statement_leaves_its_page_the_timeline_and_stored_result
         for passage_id in sentence["passage_ids"]
     }
     assert shown["passage_id"] not in cited
+
+
+async def rows(session_factory: async_sessionmaker[AsyncSession], sql: str, **params: Any) -> Any:
+    async with session_factory() as session:
+        return list(await session.execute(text(sql), params))
+
+
+async def written(session_factory: async_sessionmaker[AsyncSession], statement_id: Any) -> Any:
+    """What a decision writes about a statement: its visibility, its revisions, the actions
+    and the audit events of moderation."""
+    visibility = await rows(
+        session_factory, "SELECT visibility FROM statement WHERE id = :id", id=statement_id
+    )
+    revisions = await rows(
+        session_factory,
+        "SELECT revision, reason, author_id, data FROM revision"
+        " WHERE entity_type = 'statement' AND entity_id = :id ORDER BY revision",
+        id=statement_id,
+    )
+    actions = await rows(session_factory, "SELECT * FROM moderation_action ORDER BY created_at")
+    events = await rows(
+        session_factory,
+        "SELECT action, actor_id, target_type, target_id, details FROM audit_event"
+        " WHERE action LIKE 'moderation.%' ORDER BY created_at",
+    )
+    return visibility[0].visibility, revisions, actions, events
+
+
+async def a_statement(session_factory: async_sessionmaker[AsyncSession], person: Any) -> Any:
+    found = await rows(
+        session_factory,
+        "SELECT id FROM statement WHERE person_id = :person ORDER BY id LIMIT 1",
+        person=person.id,
+    )
+    return found[0].id
+
+
+class AuditDown(SqlUnitOfWork):
+    """A unit of work whose audit log refuses every event: the last write of a decision."""
+
+    async def __aenter__(self) -> "AuditDown":
+        await super().__aenter__()
+        self.audit = self  # type: ignore[assignment]  # only ``record`` is called
+        return self
+
+    async def record(self, *_args: Any, **_details: Any) -> None:
+        raise RuntimeError("the audit log is down (test)")
+
+
+# S15-B6
+async def test_an_action_writes_its_reasons_a_revision_and_an_audit_entry(
+    sitting: Any,
+    uow_factory: Any,
+    moderator: AppUser,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    statement_id = await a_statement(session_factory, sitting.persons["A"])
+
+    decided = await hide(uow_factory, statement_id, facts=f"  {FACTS}\n", ground=f" {GROUND} ")
+
+    visibility, revisions, [action], [event] = await written(session_factory, statement_id)
+    assert visibility == "hidden_moderated"
+    assert decided.id == action.id
+    assert (action.target_type, action.target_id, action.action) == (
+        "statement",
+        statement_id,
+        "hide",
+    )
+    assert (action.facts_and_circumstances, action.legal_or_policy_ground) == (FACTS, GROUND)
+    assert (action.decided_by, action.automated) == (moderator.id, False)
+    assert (action.report_id, action.notified_at) == (None, None)
+    assert action.created_at is not None
+    # The revision tells the public that the statement was moderated, in fixed words: neither
+    # the facts nor the ground.
+    assert [revision.revision for revision in revisions] == [1, 2]
+    last = revisions[-1]
+    assert (last.reason, last.author_id) == ("moderation: hidden pending review", moderator.id)
+    assert last.data["visibility"] == "hidden_moderated"
+    assert (event.action, event.actor_id) == ("moderation.hide", moderator.id)
+    assert (event.target_type, event.target_id) == ("statement", statement_id)
+    assert event.details == {"action_id": str(action.id), "report_id": None}
+
+
+@pytest.mark.parametrize(
+    "account",
+    ["unknown", "bot", "human with the role", "administrator without the role", "deleted"],
+)
+async def test_only_a_moderator_account_takes_an_action(
+    sitting: Any,
+    uow_factory: Any,
+    moderator: AppUser,
+    session_factory: async_sessionmaker[AsyncSession],
+    account: str,
+) -> None:
+    accounts = {
+        "bot": AppUser(id=UserId(uuid7()), kind=UserKind.BOT, handle="bot:temoin", created_at=NOW),
+        "human with the role": AppUser(
+            id=UserId(uuid7()),
+            kind=UserKind.HUMAN,
+            handle="lectrice-exemple",
+            created_at=NOW,
+            roles=("moderator",),
+        ),
+        "administrator without the role": AppUser(
+            id=UserId(uuid7()), kind=UserKind.ADMIN, handle="admin-exemple", created_at=NOW
+        ),
+        "deleted": AppUser(
+            id=UserId(uuid7()),
+            kind=UserKind.ADMIN,
+            handle="ancienne-moderatrice",
+            created_at=NOW,
+            roles=("moderator",),
+            deleted_at=NOW,
+        ),
+    }
+    handle = "personne-inconnue"
+    if account in accounts:
+        handle = accounts[account].handle
+        async with uow_factory() as uow:
+            await uow.users.add(accounts[account])
+            await uow.commit()
+    statement_id = await a_statement(session_factory, sitting.persons["A"])
+
+    with pytest.raises(ModerationRefusedError, match="not a moderator") as refused:
+        await hide(uow_factory, statement_id, moderator_handle=handle)
+
+    assert handle in str(refused.value)
+    visibility, revisions, actions, events = await written(session_factory, statement_id)
+    assert (visibility, len(revisions), actions, events) == ("public", 1, [], [])
+
+
+async def test_a_refused_or_failed_action_changes_nothing(
+    sitting: Any,
+    uow_factory: Any,
+    moderator: AppUser,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    statement_id = await a_statement(session_factory, sitting.persons["A"])
+
+    for reasons in ({"facts": "  "}, {"ground": ""}, {"facts": "Motif temoin. " * 400}):
+        with pytest.raises(InvariantViolationError) as blank:
+            await hide(uow_factory, statement_id, **reasons)
+        assert "temoin" not in str(blank.value)
+    with pytest.raises(NotFoundError):
+        await hide(uow_factory, StatementId(uuid7()))
+    with pytest.raises(InvalidTransition):  # nothing to restore: it is public
+        await moderate(uow_factory).run(
+            statement_id,
+            ModerationActionKind.RESTORE,
+            facts=FACTS,
+            ground=GROUND,
+            moderator_handle=MODERATOR,
+        )
+    # The last write fails: the visibility, the revision and the action go with it.
+    with pytest.raises(RuntimeError, match="audit log is down"):
+        await hide(lambda: AuditDown(session_factory), statement_id)
+
+    visibility, revisions, actions, events = await written(session_factory, statement_id)
+    assert (visibility, len(revisions), actions, events) == ("public", 1, [], [])
+
+    await hide(uow_factory, statement_id)
+    with pytest.raises(InvalidTransition):  # hidden once
+        await hide(uow_factory, statement_id)
+    visibility, revisions, actions, events = await written(session_factory, statement_id)
+    assert (visibility, len(revisions), len(actions), len(events)) == ("hidden_moderated", 2, 1, 1)

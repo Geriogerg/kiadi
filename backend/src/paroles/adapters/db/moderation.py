@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Stored notices (roadmap S15, migration 0022)."""
+"""Stored notices and decisions of moderators (roadmap S15, migrations 0022 and 0023)."""
 
 from collections.abc import Sequence
 from datetime import datetime
@@ -8,10 +8,15 @@ from sqlalchemy import func, select, text, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from paroles.adapters.db.models import PassageRow, ReportRow, StatementRow
+from paroles.adapters.db.models import (
+    ModerationActionRow,
+    PassageRow,
+    ReportRow,
+    StatementRow,
+)
 from paroles.domain.enums import ReportStatus, ReportTargetType
 from paroles.domain.ids import ReportId, StatementId
-from paroles.domain.moderation import Report
+from paroles.domain.moderation import ModerationAction, Report
 
 
 def _report(row: ReportRow) -> Report:
@@ -98,3 +103,25 @@ class SqlReportRepository:
             query = select(StatementRow.id).where(StatementRow.id == report.target_id)
         found = await self._session.scalar(query)
         return None if found is None else StatementId(found)
+
+
+class SqlModerationActionRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def add(self, action: ModerationAction) -> None:
+        self._session.add(
+            ModerationActionRow(
+                id=action.id,
+                report_id=action.report_id,
+                # A decision is about a whole statement: its passages follow it.
+                target_type=ReportTargetType.STATEMENT.value,
+                target_id=action.statement_id,
+                action=action.action,
+                facts_and_circumstances=action.facts_and_circumstances,
+                legal_or_policy_ground=action.legal_or_policy_ground,
+                automated=action.automated,
+                decided_by=action.decided_by,
+            )
+        )
+        await self._session.flush()
