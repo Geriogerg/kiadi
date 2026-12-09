@@ -14,16 +14,19 @@ from typing import Any
 
 import httpx
 import pytest
+import structlog
 from cryptography.fernet import Fernet
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from paroles.adapters.crypto import FernetCipher
+from paroles.adapters.db.session import create_engine, create_session_factory
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.api.app import create_app
 from paroles.application.acknowledge_reports import AcknowledgePending
-from paroles.domain.enums import PersonStatus, Visibility
-from paroles.domain.ids import uuid7
+from paroles.domain.enums import PersonStatus, ReportCategory, ReportTargetType, Visibility
+from paroles.domain.ids import ReportId, uuid7
+from paroles.domain.moderation import Report
 from paroles.logging import configure_logging
 from paroles.ports.repositories import ChangeContext
 from paroles.settings import Settings
@@ -427,3 +430,83 @@ async def test_a_late_acknowledgment_of_a_passage_leads_to_its_statement_if_it_s
     assert f"https://paroles.example/parole/{kept}\n" in first.body
     assert "/parole/" not in second.body  # its statement is no longer known: no link
     assert "https://paroles.example/contact-dsa\n" in second.body
+
+
+REFUSED = {
+    "explanation too short": {"explanation": "Temoin court."},
+    "explanation over the raw bound": {"explanation": "Temoin long. " * 2000},
+    "explanation over the bound once read": {"explanation": "Temoin long. " * 500},
+    "hidden character": {"explanation": EXPLANATION + "\u200b"},
+    "explanation that is not text": {"explanation": [EXPLANATION]},
+    "no explanation": {"explanation": None},
+    "illegal content without a name": {"reporter_name": None},
+    "illegal content without an address": {"reporter_email": None},
+    "malformed address": {"reporter_email": "camille.temoin@example"},
+    "address over its bound": {"reporter_email": "c" * 250 + "@example.org"},
+    "name over its bound": {"reporter_name": "Camille Exemple " * 20},
+    "without good faith": {"good_faith": False},
+    "good faith that is not a boolean": {"good_faith": "oui"},
+    "unknown category": {"category": "spam"},
+    "unknown kind of target": {"target_type": "person"},
+    "target that is not an ID": {"target_id": EMAIL},
+    "unknown field": {"comment": EXPLANATION},
+}
+
+
+# S15-A12
+@pytest.mark.parametrize("change", REFUSED.values(), ids=list(REFUSED))
+async def test_a_refused_report_never_echoes_what_was_sent(
+    api: Client,
+    sitting: Any,
+    session_factory: async_sessionmaker[AsyncSession],
+    capsys: pytest.CaptureFixture[str],
+    change: dict[str, Any],
+) -> None:
+    # The app sets the level of its settings: everything it would ever log is read here.
+    async with api(log_level="DEBUG") as client:
+        capsys.readouterr()
+        response = await client.post("/v1/reports", json=report_body(sitting["9000006"], **change))
+    logged = capsys.readouterr().out
+
+    assert response.status_code == 422, response.text
+    assert response.headers["content-type"] == "application/problem+json"
+    assert response.headers["x-robots-tag"] == "noindex"
+    assert response.json()["detail"]  # the rule that refused it is said
+    assert "/v1/reports" in logged
+    for place in (response.text, logged):
+        for written in ("temoin", "camille", "exemple", "example"):
+            assert written not in place.casefold(), place[:2000]
+    assert await reports(session_factory) == []  # nothing recorded, so nothing acknowledged
+
+
+# As tests/integration/test_log_privacy.py, through the application's own engine: a write the
+# database refuses is logged without the row, which holds what the reporter wrote.
+async def test_a_failing_insert_of_a_report_logs_nothing_the_reporter_wrote(
+    app_url: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    engine = create_engine(Settings(database_url=app_url, app_database_url=app_url))
+    configure_logging("INFO")
+    report = Report(
+        id=ReportId(uuid7()),
+        target_type=ReportTargetType.STATEMENT,
+        target_id=uuid7(),
+        category=ReportCategory.OTHER,
+        explanation="   ",  # refused by the database (never built this way by the domain)
+        reporter_name=NAME,
+        reporter_email_encrypted=EMAIL.encode(),
+        client_fingerprint_hash="f0" * 32,
+    )
+    capsys.readouterr()
+
+    try:
+        async with SqlUnitOfWork(create_session_factory(engine)) as uow:
+            await uow.reports.add(report)
+    except Exception:
+        structlog.get_logger("test").exception("request_failed")
+    finally:
+        await engine.dispose()
+
+    logged = capsys.readouterr().out
+    assert "ck_report_explanation_not_empty" in logged
+    for written in (NAME, "Camille", EMAIL, "f0f0"):
+        assert written not in logged
