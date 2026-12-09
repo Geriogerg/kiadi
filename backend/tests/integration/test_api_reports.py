@@ -434,6 +434,39 @@ async def test_a_late_acknowledgment_of_a_passage_leads_to_its_statement_if_it_s
     assert "https://paroles.example/contact-dsa\n" in second.body
 
 
+async def test_an_address_this_server_cannot_read_does_not_hold_back_the_later_acknowledgments(
+    api: Client,
+    sitting: Any,
+    mailer: Any,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    other_email = "sacha.temoin@example.org"
+    mailer.failing = True
+    # The oldest notice was stored under a key this server no longer has.
+    async with api(pii_key=Fernet.generate_key().decode("ascii")) as client:
+        unreadable = await client.post("/v1/reports", json=report_body(sitting["9000006"]))
+    async with api() as client:
+        readable = await client.post(
+            "/v1/reports", json=report_body(sitting["9000012"], reporter_email=other_email)
+        )
+    assert (unreadable.status_code, readable.status_code) == (201, 201)
+    mailer.failing = False
+
+    outcome = await AcknowledgePending(
+        lambda: SqlUnitOfWork(session_factory),
+        FernetCipher(KEY),
+        mailer,
+        site_url="https://paroles.example",
+    ).run()
+
+    assert (outcome.sent, outcome.failed, outcome.unreadable) == (1, 0, 1)
+    assert [mail.to for mail in mailer.sent] == [other_email]
+    assert [report.status for report in await reports(session_factory)] == [
+        "received",  # kept as it is: the right key can still read it
+        "acknowledged",
+    ]
+
+
 REFUSED = {
     "explanation too short": {"explanation": "Temoin court."},
     "explanation over the raw bound": {"explanation": "Temoin long. " * 2000},

@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from paroles.application.notices import acknowledgment
-from paroles.domain.errors import MailError
+from paroles.domain.errors import MailError, PiiCipherError
 from paroles.domain.ids import StatementId
 from paroles.domain.moderation import Report
 from paroles.ports.crypto import PiiCipher
@@ -74,10 +74,12 @@ class ReportAcknowledger:
 
 @dataclass(frozen=True, slots=True)
 class PendingOutcome:
-    """How many acknowledgments left, and how many the mail server did not take."""
+    """How many acknowledgments left, how many the mail server did not take, and how many
+    notices hold an address the key of this server cannot read (left as they are)."""
 
     sent: int
     failed: int
+    unreadable: int = 0
 
 
 class AcknowledgePending:
@@ -101,19 +103,23 @@ class AcknowledgePending:
     async def run(self) -> PendingOutcome:
         """Send what was not sent.
 
-        Raises:
-            PiiCipherError: If a stored address cannot be read with the key of this server.
+        A stored address the key of this server cannot read is counted and skipped: the
+        notices received after it are still acknowledged.
         """
         async with self._uow_factory() as uow:
             pending = [
                 (report, await uow.reports.target_statement(report))
                 for report in await uow.reports.pending_acknowledgment()
             ]
-        sent = failed = 0
+        sent = failed = unreadable = 0
         for report, statement_id in pending:
             if report.reporter_email_encrypted is None:
                 continue
-            email = self._cipher.decrypt(report.reporter_email_encrypted)
+            try:
+                email = self._cipher.decrypt(report.reporter_email_encrypted)
+            except PiiCipherError:
+                unreadable += 1
+                continue
             received_at = report.created_at or self._clock()
             if await self._acknowledger.send(
                 report, email, statement_id=statement_id, received_at=received_at
@@ -121,4 +127,4 @@ class AcknowledgePending:
                 sent += 1
             else:
                 failed += 1
-        return PendingOutcome(sent=sent, failed=failed)
+        return PendingOutcome(sent=sent, failed=failed, unreadable=unreadable)
