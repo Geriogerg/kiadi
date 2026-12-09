@@ -1,0 +1,35 @@
+// How dates, shares and sources are written in French (roadmap S12).
+import { fr } from "@/i18n/fr";
+
+const SPOKEN = /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/;
+
+/**
+ * A date as the source stated it: `2026`, `2026-11` or `2026-11-26` from the API. Only the parts
+ * given are shown: never a day or a month the source did not state.
+ */
+export function formatSpoken(spoken: string | null): string {
+  const parts = spoken === null ? null : SPOKEN.exec(spoken);
+  if (!parts) return fr.passage.dateUnknown;
+  const [, year, month, day] = parts;
+  if (month === undefined) return `${year}`;
+  const name = fr.months[Number(month) - 1];
+  if (name === undefined) return fr.passage.dateUnknown;
+  if (day === undefined) return `${name} ${year}`;
+  const number = Number(day);
+  if (number < 1 || number > 31) return fr.passage.dateUnknown;
+  return `${number === 1 ? fr.firstDay : number} ${name} ${year}`;
+}
+
+/** A whole percentage with its non-breaking space; `ratio` reads a value between 0 and 1. */
+export function formatPercent(value: number, options: { ratio?: boolean } = {}): string {
+  return `${Math.round(options.ratio ? value * 100 : value)} %`;
+}
+
+/** The site of a source, without `www.`; null for an address that cannot be read. */
+export function sourceHost(url: string): string | null {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return null;
+  }
+}

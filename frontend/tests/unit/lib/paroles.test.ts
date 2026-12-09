@@ -1,0 +1,218 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  ApiError,
+  getClaim,
+  getPerson,
+  getStatement,
+  searchClaim,
+  searchPersons,
+  sendStanceFeedback,
+  streamClaim,
+} from "@/lib/paroles";
+import {
+  claim,
+  eventStream,
+  HYPOTHESIS,
+  json,
+  passage,
+  PERSON,
+  PERSON_ID,
+  problem,
+  QUERY_ID,
+  STATS,
+} from "../support/fixtures";
+
+/** Each request gets the next answer; anything that is not a response is thrown. */
+function fetchAnswers(...answers: (Response | Error | DOMException)[]) {
+  const mock = vi.fn<typeof fetch>(async () => {
+    const answer = answers.shift();
+    if (answer === undefined) throw new Error("unexpected request");
+    if (!(answer instanceof Response)) throw answer;
+    return answer;
+  });
+  vi.stubGlobal("fetch", mock);
+  return mock;
+}
+
+async function refusal(promise: Promise<unknown>): Promise<ApiError> {
+  try {
+    await promise;
+  } catch (error) {
+    if (error instanceof ApiError) return error;
+    throw error;
+  }
+  throw new Error("the request was not refused");
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("the API calls", () => {
+  it("a search returns its id", async () => {
+    const answer = {
+      query_id: QUERY_ID,
+      stream_url: `/v1/claims/${QUERY_ID}/stream`,
+      result_url: `/v1/claims/${QUERY_ID}`,
+      method_version: "0123456789ab",
+    };
+    const fetched = fetchAnswers(json(answer, 202));
+
+    const found = await searchClaim(PERSON_ID, HYPOTHESIS);
+
+    expect(found.query_id).toBe(QUERY_ID);
+    const [url, init] = fetched.mock.calls[0]!;
+    expect(url).toBe("http://api.test/v1/claims/search");
+    expect(init?.method).toBe("POST");
+    expect(JSON.parse(String(init?.body))).toEqual({
+      person_id: PERSON_ID,
+      hypothesis: HYPOTHESIS,
+      filters: { include_unverifiable: false, source_kinds: [], topic_ids: [] },
+    });
+    expect(new Headers(init?.headers).get("content-type")).toBe("application/json");
+  });
+
+  it("a refused search throws its problem, with when to retry", async () => {
+    fetchAnswers(problem(429, { retry_after_s: 120 }), problem(404), problem(503));
+
+    const limited = await refusal(searchClaim(PERSON_ID, HYPOTHESIS));
+    const gone = await refusal(searchClaim(PERSON_ID, HYPOTHESIS));
+    const unavailable = await refusal(searchClaim(PERSON_ID, HYPOTHESIS));
+
+    expect([limited.status, limited.retryAfterS]).toEqual([429, 120]);
+    expect([gone.status, gone.retryAfterS]).toEqual([404, null]);
+    expect(unavailable.status).toBe(503);
+  });
+
+  it("an answer that is not a problem document still throws its status", async () => {
+    fetchAnswers(new Response("<html>Bad Gateway</html>", { status: 502 }));
+
+    const refused = await refusal(getClaim(QUERY_ID));
+
+    expect([refused.status, refused.problem]).toEqual([502, null]);
+  });
+
+  it("a server that cannot be reached throws status 0", async () => {
+    fetchAnswers(new TypeError("Failed to fetch"));
+
+    expect((await refusal(getClaim(QUERY_ID))).status).toBe(0);
+  });
+
+  it("an aborted request is not reported as a failure of the API", async () => {
+    fetchAnswers(new DOMException("aborted", "AbortError"));
+
+    await expect(getClaim(QUERY_ID)).rejects.toMatchObject({ name: "AbortError" });
+  });
+
+  it("persons are searched by an encoded query", async () => {
+    const fetched = fetchAnswers(json({ persons: [PERSON] }));
+
+    const found = await searchPersons("Zoé & co");
+
+    expect(found.map((person) => person.display_name)).toEqual(["Personne A"]);
+    expect(fetched.mock.calls[0]![0]).toBe("http://api.test/v1/persons?q=Zo%C3%A9+%26+co");
+  });
+
+  it("reads a person, a stored search and a statement by id", async () => {
+    const fetched = fetchAnswers(json(PERSON), json(claim()), json({ id: "s" }));
+
+    expect((await getPerson(PERSON_ID)).display_name).toBe("Personne A");
+    expect((await getClaim(QUERY_ID)).hypothesis).toBe(HYPOTHESIS);
+    await getStatement("44444444-4444-4444-8444-444444444444");
+
+    expect(fetched.mock.calls.map(([url]) => url)).toEqual([
+      `http://api.test/v1/persons/${PERSON_ID}`,
+      `http://api.test/v1/claims/${QUERY_ID}`,
+      "http://api.test/v1/statements/44444444-4444-4444-8444-444444444444",
+    ]);
+  });
+
+  it("feedback sends the suggested label and no empty comment", async () => {
+    const fetched = fetchAnswers(new Response(null, { status: 204 }));
+
+    await sendStanceFeedback({
+      query_id: QUERY_ID,
+      passage_id: passage(1, "supports").passage_id,
+      suggested_label: "contradicts",
+      comment: "  ",
+    });
+
+    const [url, init] = fetched.mock.calls[0]!;
+    expect(url).toBe("http://api.test/v1/stance-feedback");
+    expect(JSON.parse(String(init?.body))).toEqual({
+      query_id: QUERY_ID,
+      passage_id: passage(1, "supports").passage_id,
+      suggested_label: "contradicts",
+      comment: null,
+    });
+  });
+});
+
+describe("streamClaim", () => {
+  it("yields each event with its data", async () => {
+    const fetched = fetchAnswers(
+      eventStream([
+        { event: "passage_classified", data: passage(1, "supports") },
+        { event: "progress", data: { classified: 1, total: 1 } },
+        { event: "conclusion", data: null },
+        { event: "summary", data: { sentences: [], reason: "no_passages", cached: false } },
+        { event: "done", data: { stats: STATS, method: {}, method_version: "0123456789ab" } },
+      ]),
+    );
+
+    const found = [];
+    for await (const event of streamClaim(QUERY_ID)) found.push(event);
+
+    expect(found.map((event) => event.event)).toEqual([
+      "passage_classified",
+      "progress",
+      "conclusion",
+      "summary",
+      "done",
+    ]);
+    expect(found[2]).toEqual({ event: "conclusion", data: null });
+    expect(found[0]?.event === "passage_classified" && found[0].data.rank).toBe(1);
+    const [url, init] = fetched.mock.calls[0]!;
+    expect(url).toBe(`http://api.test/v1/claims/${QUERY_ID}/stream`);
+    expect(new Headers(init?.headers).get("accept")).toBe("text/event-stream");
+  });
+
+  it("a stream refused before it starts throws its problem", async () => {
+    fetchAnswers(problem(409));
+
+    const events = streamClaim(QUERY_ID);
+
+    expect((await refusal(events.next())).status).toBe(409);
+  });
+
+  it("skips an event it does not know", async () => {
+    fetchAnswers(
+      new Response('event: later_addition\ndata: {"x":1}\n\nevent: conclusion\ndata: null\n\n', {
+        status: 200,
+      }),
+    );
+
+    const found = [];
+    for await (const event of streamClaim(QUERY_ID)) found.push(event.event);
+
+    expect(found).toEqual(["conclusion"]);
+  });
+
+  it("a stream cut before its end throws status 0", async () => {
+    let pulls = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulls += 1;
+        if (pulls === 1) {
+          controller.enqueue(new TextEncoder().encode("event: conclusion\ndata: null\n\n"));
+        } else {
+          controller.error(new TypeError("network error"));
+        }
+      },
+    });
+    fetchAnswers(new Response(body, { status: 200 }));
+
+    const events = streamClaim(QUERY_ID);
+
+    expect((await events.next()).value).toEqual({ event: "conclusion", data: null });
+    expect((await refusal(events.next())).status).toBe(0);
+  });
+});
