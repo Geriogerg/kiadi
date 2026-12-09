@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ReportForm } from "@/components/report-form";
 import { fr } from "@/i18n/fr";
 import type { ReportCategory } from "@/lib/paroles";
-import { json, passageId, STATEMENT_ID } from "../support/fixtures";
+import { json, passageId, problem, STATEMENT_ID } from "../support/fixtures";
 import { stubFetch } from "../support/fetch";
 
 afterEach(() => {
@@ -205,5 +205,45 @@ describe("ReportForm", () => {
     send();
 
     expect((await screen.findByRole("status")).textContent).toContain(REFERENCE);
+  });
+
+  it.each([
+    [422, {}, fr.report.errors.invalid],
+    [404, {}, fr.report.errors.gone],
+    [429, { retry_after_s: 1500 }, fr.report.errors.limited(25)],
+    [429, {}, fr.report.errors.limited(1)],
+    [503, {}, fr.report.errors.unavailable],
+    [500, {}, fr.report.errors.other],
+  ])(
+    "tells a refusal, a missing content and a limit apart (%i %o)",
+    async (status, extra, message) => {
+      stubFetch(() => problem(status, extra));
+      show(`?passage=${passageId(4)}`);
+
+      fill("out_of_context");
+      declareGoodFaith();
+      send();
+
+      expect((await screen.findByRole("alert")).textContent).toBe(message);
+      // What was typed is kept, and the notice can be sent again.
+      const explanation = screen.getByRole("textbox", { name: fr.report.explanationLabel });
+      expect((explanation as HTMLTextAreaElement).value).toBe(EXPLANATION);
+      expect(
+        screen.getByRole("button", { name: fr.report.submit }).getAttribute("aria-disabled"),
+      ).toBe("false");
+    },
+  );
+
+  it("says so when the service cannot be reached", async () => {
+    stubFetch(() => {
+      throw new TypeError("Failed to fetch");
+    });
+    show(`?passage=${passageId(4)}`);
+
+    fill("out_of_context");
+    declareGoodFaith();
+    send();
+
+    expect((await screen.findByRole("alert")).textContent).toBe(fr.report.errors.other);
   });
 });

@@ -467,6 +467,15 @@ export const fr = {
     errors: {
       identity: "Pour ce motif, indiquez votre nom et votre adresse électronique.",
       goodFaith: "Cochez la déclaration de bonne foi pour envoyer le signalement.",
+      invalid:
+        "Ce signalement n’a pas pu être lu. Vérifiez la longueur de l’explication et l’adresse électronique, et retirez les caractères invisibles.",
+      gone: "Ce contenu n’existe pas ou n’est plus public : il ne peut pas être signalé.",
+      limited: (minutes: number) =>
+        minutes <= 1
+          ? "Trop de signalements envoyés depuis votre connexion. Réessayez dans une minute."
+          : `Trop de signalements envoyés depuis votre connexion. Réessayez dans ${minutes} minutes.`,
+      unavailable: "Les signalements ne sont pas disponibles sur ce serveur pour le moment.",
+      other: "Votre signalement n’a pas pu être envoyé. Vérifiez votre connexion, puis réessayez.",
     },
     placeholder:
       "Le formulaire de signalement n’est pas encore en ligne. Il sera disponible avant l’ouverture du site au public.",

@@ -3,7 +3,13 @@
 import Link from "next/link";
 import { useId, useState, useSyncExternalStore, type FormEvent } from "react";
 import { fr } from "@/i18n/fr";
-import { sendReport, type Receipt, type Report, type ReportCategory } from "@/lib/paroles";
+import {
+  ApiError,
+  sendReport,
+  type Receipt,
+  type Report,
+  type ReportCategory,
+} from "@/lib/paroles";
 import { button, control, link, muted } from "@/components/styles";
 
 // The bounds of an explanation in the API (domain/moderation.py); the API has the last word.
@@ -38,6 +44,18 @@ function readTarget(search: string): Target | null {
     return { target_type: "statement", target_id: statement };
   }
   return null;
+}
+
+function refusal(error: unknown): string {
+  const status = error instanceof ApiError ? error.status : null;
+  if (status === 422) return fr.report.errors.invalid;
+  if (status === 404) return fr.report.errors.gone;
+  if (status === 429) {
+    const wait = error instanceof ApiError ? error.retryAfterS : null;
+    return fr.report.errors.limited(Math.ceil((wait ?? 60) / 60));
+  }
+  if (status === 503) return fr.report.errors.unavailable;
+  return fr.report.errors.other;
 }
 
 function onAddressChange(changed: () => void): () => void {
@@ -116,6 +134,8 @@ export function ReportForm() {
           good_faith: true,
         }),
       );
+    } catch (caught) {
+      setError({ field: null, message: refusal(caught) });
     } finally {
       setSending(false);
     }
