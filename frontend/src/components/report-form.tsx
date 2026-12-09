@@ -11,10 +11,22 @@ const EXPLANATION_MIN_CHARS = 20;
 const EXPLANATION_MAX_CHARS = 5000;
 const NAME_MAX_CHARS = 200;
 const EMAIL_MAX_CHARS = 254;
-const CATEGORIES = Object.keys(fr.report.categories) as ReportCategory[];
+// Every category of the contract has its label: a missing one fails the build.
+const LABELS: Record<ReportCategory, string> = fr.report.categories;
+const CATEGORIES = Object.keys(LABELS) as ReportCategory[];
+// A notice of illegal content names who sends it (domain/moderation.py, IDENTITY_REQUIRED).
+const IDENTITY_REQUIRED: ReadonlySet<ReportCategory> = new Set([
+  "defamation",
+  "privacy",
+  "private_person",
+  "copyright",
+  "fake_or_deepfake",
+  "other_illegal",
+]);
 const ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 type Target = Pick<Report, "target_type" | "target_id">;
+type Field = "name" | "email" | null;
 
 /** What the address names: `?passage=<id>` (a search result) or `?parole=<id>` (a statement). */
 function readTarget(search: string): Target | null {
@@ -72,6 +84,7 @@ export function ReportForm() {
   const [goodFaith, setGoodFaith] = useState(false);
   const [sending, setSending] = useState(false);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
+  const [error, setError] = useState<{ field: Field; message: string } | null>(null);
 
   const target = search === null ? null : readTarget(search);
   if (target === null) return null;
@@ -79,7 +92,15 @@ export function ReportForm() {
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (sending || target === null || category === null) return;
+    if (IDENTITY_REQUIRED.has(category) && (name.trim() === "" || email.trim() === "")) {
+      setError({
+        field: name.trim() === "" ? "name" : "email",
+        message: fr.report.errors.identity,
+      });
+      return;
+    }
     setSending(true);
+    setError(null);
     try {
       setReceipt(
         await sendReport({
@@ -97,6 +118,10 @@ export function ReportForm() {
   }
 
   if (receipt !== null) return <Receipted receipt={receipt} withEmail={email.trim() !== ""} />;
+  const identityRequired = category !== null && IDENTITY_REQUIRED.has(category);
+  const errorId = `${id}-error`;
+  const describes = (field: Field, hintId: string) =>
+    error?.field === field ? `${hintId} ${errorId}` : hintId;
   return (
     <form onSubmit={submit} noValidate className="flex flex-col gap-6">
       <p>
@@ -123,7 +148,7 @@ export function ReportForm() {
           <option value="">{fr.report.categoryChoose}</option>
           {CATEGORIES.map((item) => (
             <option key={item} value={item}>
-              {fr.report.categories[item]}
+              {LABELS[item]}
             </option>
           ))}
         </select>
@@ -145,6 +170,9 @@ export function ReportForm() {
           onChange={(event) => setExplanation(event.target.value)}
         />
       </div>
+      <p id={`${id}-identity-hint`} className={muted}>
+        {identityRequired ? fr.report.identityHint.required : fr.report.identityHint.optional}
+      </p>
       <div className="flex flex-col gap-1">
         <label htmlFor={`${id}-name`} className="font-medium">
           {fr.report.nameLabel}
@@ -155,6 +183,9 @@ export function ReportForm() {
           className={control}
           autoComplete="name"
           maxLength={NAME_MAX_CHARS}
+          required={identityRequired}
+          aria-describedby={describes("name", `${id}-identity-hint`)}
+          aria-invalid={error?.field === "name" || undefined}
           value={name}
           onChange={(event) => setName(event.target.value)}
         />
@@ -169,6 +200,9 @@ export function ReportForm() {
           className={control}
           autoComplete="email"
           maxLength={EMAIL_MAX_CHARS}
+          required={identityRequired}
+          aria-describedby={describes("email", `${id}-identity-hint`)}
+          aria-invalid={error?.field === "email" || undefined}
           value={email}
           onChange={(event) => setEmail(event.target.value)}
         />
@@ -182,6 +216,11 @@ export function ReportForm() {
         />
         {fr.report.goodFaith}
       </label>
+      {error !== null && (
+        <p id={errorId} role="alert" className="font-medium">
+          {error.message}
+        </p>
+      )}
       <div>
         <button type="submit" className={button} aria-disabled={sending}>
           {sending ? fr.report.sending : fr.report.submit}

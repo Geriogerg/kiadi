@@ -449,6 +449,11 @@ export const fr = {
       `De ${min} à ${max} caractères. Dites ce qui pose problème et pourquoi, le plus précisément possible.`,
     nameLabel: "Votre nom",
     emailLabel: "Votre adresse électronique",
+    identityHint: {
+      required: "Pour ce motif, votre nom et votre adresse électronique sont nécessaires.",
+      optional:
+        "Facultatifs pour ce motif. Avec une adresse électronique, vous recevez un accusé de réception.",
+    },
     goodFaith: "Je déclare que ce signalement est exact et fait de bonne foi.",
     submit: "Envoyer le signalement",
     sending: "Envoi…",
@@ -459,6 +464,9 @@ export const fr = {
     acknowledged: "Un accusé de réception vient d’être envoyé à votre adresse.",
     acknowledgedLater:
       "L’accusé de réception n’a pas pu être envoyé pour le moment ; il le sera plus tard. Conservez cette référence.",
+    errors: {
+      identity: "Pour ce motif, indiquez votre nom et votre adresse électronique.",
+    },
     placeholder:
       "Le formulaire de signalement n’est pas encore en ligne. Il sera disponible avant l’ouverture du site au public.",
     back: "Retour à la recherche",

@@ -123,4 +123,68 @@ describe("ReportForm", () => {
     expect(receipt.textContent).toContain(REFERENCE);
     expect(receipt.textContent).toContain(fr.report.acknowledgedLater);
   });
+
+  // Decision 4 of S15: a notice of illegal content names who sends it (domain/moderation.py).
+  const ILLEGAL: ReportCategory[] = [
+    "defamation",
+    "privacy",
+    "private_person",
+    "copyright",
+    "fake_or_deepfake",
+    "other_illegal",
+  ];
+  const OTHERS: ReportCategory[] = ["wrong_attribution", "out_of_context", "not_a_quote", "other"];
+
+  it("asks for a name and an e-mail only for illegal content", async () => {
+    const identity = () =>
+      [fr.report.nameLabel, fr.report.emailLabel].map(
+        (name) => screen.getByRole("textbox", { name }) as HTMLInputElement,
+      );
+
+    for (const category of ILLEGAL) {
+      const sent = stubFetch(received(true));
+      show(`?passage=${passageId(4)}`);
+      fill(category);
+      declareGoodFaith();
+
+      expect(
+        identity().map((field) => field.required),
+        category,
+      ).toEqual([true, true]);
+      expect(screen.getByText(fr.report.identityHint.required), category).toBeDefined();
+      identify("Lectrice Exemple", " ");
+      send();
+      expect(screen.getByRole("alert").textContent, category).toBe(fr.report.errors.identity);
+      expect(identity()[1]!.getAttribute("aria-invalid"), category).toBe("true");
+      expect(sent, category).toEqual([]);
+
+      identify("Lectrice Exemple", "lectrice@example.org");
+      send();
+      expect((await screen.findByRole("status")).textContent, category).toContain(REFERENCE);
+      cleanup();
+    }
+    for (const category of OTHERS) {
+      const sent = stubFetch(received(false));
+      show(`?passage=${passageId(4)}`);
+      fill(category);
+      declareGoodFaith();
+
+      expect(
+        identity().map((field) => field.required),
+        category,
+      ).toEqual([false, false]);
+      expect(screen.getByText(fr.report.identityHint.optional), category).toBeDefined();
+      send();
+      expect((await screen.findByRole("status")).textContent, category).toContain(REFERENCE);
+      expect(sent, category).toHaveLength(1);
+      cleanup();
+    }
+    // Every category of the contract is one or the other, and is offered.
+    show(`?passage=${passageId(4)}`);
+    const offered = screen
+      .getAllByRole("option")
+      .map((option) => option.getAttribute("value"))
+      .filter(Boolean);
+    expect([...offered].sort()).toEqual([...ILLEGAL, ...OTHERS].sort());
+  });
 });
