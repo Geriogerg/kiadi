@@ -140,3 +140,46 @@ describe("SearchForm", () => {
     expect(screen.getByRole("button", { name: fr.search.submit })).toBeDefined(); // can try again
   });
 });
+
+describe("a search opened from a profile", () => {
+  afterEach(() => window.history.replaceState({}, "", "/"));
+
+  const field = () =>
+    screen.getByRole("combobox", { name: fr.search.personLabel }) as HTMLInputElement;
+
+  it("starts with the person of the address chosen", async () => {
+    window.history.replaceState({}, "", `/recherche?personne=${PERSON_ID}`);
+    const sent = stubFetch((request) =>
+      request.url.endsWith(`/v1/persons/${PERSON_ID}`) ? json(PERSON) : json(SEARCHED, 202),
+    );
+    render(<SearchForm />);
+
+    await waitFor(() => expect(field().value).toBe("Personne A"));
+    typeHypothesis(HYPOTHESIS);
+    submit();
+
+    await waitFor(() => expect(push).toHaveBeenCalledWith(`/recherche/${QUERY_ID}`));
+    expect(searches(sent).map((request) => request.body)).toMatchObject([
+      { person_id: PERSON_ID, hypothesis: HYPOTHESIS },
+    ]);
+  });
+
+  it("leaves the field empty for a person the API does not know", async () => {
+    window.history.replaceState({}, "", "/recherche?personne=inconnue");
+    const sent = stubFetch(() => problem(404));
+    render(<SearchForm />);
+
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]!.url).toBe("http://api.test/v1/persons/inconnue");
+    expect(field().value).toBe("");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("asks for no person without one in the address", () => {
+    const sent = api();
+    render(<SearchForm />);
+
+    expect(sent).toEqual([]);
+    expect(field().value).toBe("");
+  });
+});

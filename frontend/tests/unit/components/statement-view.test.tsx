@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { StatementView } from "@/components/statement-view";
 import { fr } from "@/i18n/fr";
 import type { Statement } from "@/lib/paroles";
-import { onPage, passageId, statement, STATEMENT_ID } from "../support/fixtures";
+import { onPage, passageId, PERSON_ID, statement, STATEMENT_ID } from "../support/fixtures";
 
 afterEach(cleanup);
 
@@ -30,6 +30,15 @@ describe("StatementView", () => {
     expect(quote?.getAttribute("lang")).toBe("fr");
     expect(quote?.getAttribute("cite")).toBe("https://exemple.example/seance/1");
     expect(quote?.textContent).toBe("Premier passage. Deuxième passage. Troisième passage.");
+  });
+
+  it("links the name of the person to their profile", () => {
+    view();
+
+    const heading = screen.getByRole("heading", { level: 1 });
+    expect(within(heading).getByRole("link", { name: "Personne A" }).getAttribute("href")).toBe(
+      `/personne/${PERSON_ID}`,
+    );
   });
 
   it("gives each passage its anchor and marks the one a link points to", () => {

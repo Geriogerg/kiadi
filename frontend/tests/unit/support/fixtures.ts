@@ -216,3 +216,48 @@ export const METHODOLOGY: Schemas["MethodologyOut"] = {
     summary: { engine: "exemple", engine_version: "modele-1", prompt_version: "summary_v1" },
   },
 };
+
+/** The themes of "Personne A", as the API lists them: the most present first. */
+export const TOPICS: Schemas["PersonTopicOut"][] = [
+  {
+    slug: "retraites",
+    label: "Retraites",
+    definition: "L’âge légal de départ à la retraite et les pensions.",
+    passages: 12,
+  },
+  { slug: "sante", label: "Santé", definition: "L’hôpital et les médecins.", passages: 1 },
+];
+
+/** One statement of a timeline; invented words of a fictional person. */
+export function timelineItem(
+  n: number,
+  changes: Partial<Schemas["TimelineItemOut"]> = {},
+): Schemas["TimelineItemOut"] {
+  return {
+    statement_id: `33333333-3333-4333-8333-${String(n).padStart(12, "0")}`,
+    spoken_date: "2026-03-10",
+    excerpt: {
+      text: `Propos ${n} : les petites pensions doivent suivre les prix.`,
+      cut_before: false,
+      cut_after: false,
+    },
+    verification_level: "official",
+    layer: "curated",
+    contributor: "bot:exemple",
+    source: {
+      kind: "parliament_record",
+      url: "https://exemple.example/seance/1",
+      title: "Séance du 10 mars 2026",
+      publisher: "Assemblée fictive",
+    },
+    topics: [{ slug: "retraites", label: "Retraites" }],
+    ...changes,
+  };
+}
+
+export function timeline(
+  items: Schemas["TimelineItemOut"][] = [timelineItem(1)],
+  next_cursor: string | null = null,
+): Schemas["TimelineOut"] {
+  return { items, next_cursor };
+}

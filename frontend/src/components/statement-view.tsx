@@ -158,7 +158,10 @@ export function StatementView({
     <article className="flex flex-col gap-8">
       <header className="flex flex-col gap-1">
         <h1 className="text-3xl font-semibold tracking-tight">
-          {fr.statement.heading(statement.person.display_name)}
+          {fr.statement.headingBefore}
+          <Link href={`/personne/${encodeURIComponent(statement.person.id)}`} className={link}>
+            {statement.person.display_name}
+          </Link>
         </h1>
         <p className={muted}>
           {fr.statement.date}

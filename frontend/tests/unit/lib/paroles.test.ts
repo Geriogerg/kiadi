@@ -4,6 +4,8 @@ import {
   getClaim,
   getMethodology,
   getPerson,
+  getPersonTimeline,
+  getPersonTopics,
   getStatement,
   getStatementRevisions,
   searchClaim,
@@ -24,6 +26,8 @@ import {
   QUERY_ID,
   revision,
   STATS,
+  timeline,
+  TOPICS,
 } from "../support/fixtures";
 
 /** Each request gets the next answer; anything that is not a response is thrown. */
@@ -126,6 +130,25 @@ describe("the API calls", () => {
       `http://api.test/v1/persons/${PERSON_ID}`,
       `http://api.test/v1/claims/${QUERY_ID}`,
       "http://api.test/v1/statements/44444444-4444-4444-8444-444444444444",
+    ]);
+  });
+
+  it("reads the themes and the timeline of a person, with its filters", async () => {
+    const fetched = fetchAnswers(json({ topics: TOPICS }), json(timeline()), json(timeline()));
+
+    expect(await getPersonTopics(PERSON_ID)).toEqual(TOPICS);
+    expect(await getPersonTimeline(PERSON_ID)).toEqual(timeline());
+    await getPersonTimeline(PERSON_ID, {
+      topic: "retraites",
+      from: "2026-01-01",
+      to: "2026-03-10",
+      cursor: "abc_DEF",
+    });
+
+    expect(fetched.mock.calls.map(([url]) => url)).toEqual([
+      `http://api.test/v1/persons/${PERSON_ID}/topics`,
+      `http://api.test/v1/persons/${PERSON_ID}/timeline`,
+      `http://api.test/v1/persons/${PERSON_ID}/timeline?topic=retraites&from=2026-01-01&to=2026-03-10&cursor=abc_DEF`,
     ]);
   });
 

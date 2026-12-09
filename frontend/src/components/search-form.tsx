@@ -1,9 +1,9 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useState, type FormEvent } from "react";
 import { fr } from "@/i18n/fr";
-import { ApiError, searchClaim, type PersonCard } from "@/lib/paroles";
+import { ApiError, getPerson, searchClaim, type PersonCard } from "@/lib/paroles";
 import { PersonCombobox } from "@/components/person-combobox";
 import { button, control, muted } from "@/components/styles";
 
@@ -32,6 +32,23 @@ export function SearchForm() {
   const [hypothesis, setHypothesis] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<{ field: Field; message: string } | null>(null);
+  // The person a profile sent here (`?personne=<id>`), once the API has confirmed them.
+  const [preselected, setPreselected] = useState<string | null>(null);
+
+  useEffect(() => {
+    // Read from the address once the page is in the browser: the page itself stays static.
+    const personId = new URLSearchParams(window.location.search).get("personne");
+    if (!personId) return;
+    const controller = new AbortController();
+    getPerson(personId, controller.signal).then(
+      (found) => {
+        setPerson((current) => current ?? found);
+        setPreselected(found.id);
+      },
+      () => undefined, // unknown or unreachable: the field stays empty, as without the link
+    );
+    return () => controller.abort();
+  }, []);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -72,6 +89,8 @@ export function SearchForm() {
           {fr.search.personHint}
         </p>
         <PersonCombobox
+          // The field shows the name it starts with: start it again when that person arrives.
+          key={preselected ?? "none"}
           inputId={`${id}-person`}
           value={person}
           onChange={setPerson}

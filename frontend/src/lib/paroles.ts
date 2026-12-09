@@ -1,12 +1,15 @@
 // Calls to the API, typed by the generated client (src/lib/api, `make gen-api`). Nothing here
 // decides anything: the labels, the conclusion and the summary come from the API as they are.
 import type { components } from "@/lib/api/schema";
-import { API_URL } from "@/lib/config";
+import { API_URL, serverApiUrl } from "@/lib/config";
 import { readSse } from "@/lib/sse";
 
 type Schemas = components["schemas"];
 export type PersonCard = Schemas["PersonCardOut"];
 export type PersonDetail = Schemas["PersonDetailOut"];
+export type PersonTopic = Schemas["PersonTopicOut"];
+export type Timeline = Schemas["TimelineOut"];
+export type TimelineItem = Schemas["TimelineItemOut"];
 export type Claim = Schemas["ClaimOut"];
 export type ClaimPassage = Schemas["ClaimPassageOut"];
 export type ClaimSearch = Schemas["ClaimSearchOut"];
@@ -53,7 +56,9 @@ function isAbort(error: unknown): boolean {
 async function request(path: string, init: RequestInit = {}): Promise<Response> {
   let response: Response;
   try {
-    response = await fetch(`${API_URL}${path}`, init);
+    // A page rendered by the server asks the API from the server, not from a browser.
+    const base = typeof window === "undefined" ? serverApiUrl() : API_URL;
+    response = await fetch(`${base}${path}`, init);
   } catch (error) {
     if (isAbort(error)) throw error;
     throw new ApiError(0);
@@ -90,6 +95,41 @@ export async function searchPersons(query: string, signal?: AbortSignal): Promis
 
 export function getPerson(personId: string, signal?: AbortSignal): Promise<PersonDetail> {
   return read(`/v1/persons/${encodeURIComponent(personId)}`, signal);
+}
+
+/** The themes a person talked about, the most present first. */
+export async function getPersonTopics(
+  personId: string,
+  signal?: AbortSignal,
+): Promise<PersonTopic[]> {
+  const found = await read<Schemas["PersonTopicsOut"]>(
+    `/v1/persons/${encodeURIComponent(personId)}/topics`,
+    signal,
+  );
+  return found.topics;
+}
+
+/** What narrows a timeline: a theme, a period (days, both included), the cursor of a page. */
+export interface TimelineQuery {
+  topic?: string | null;
+  from?: string | null;
+  to?: string | null;
+  cursor?: string | null;
+}
+
+/** One page of the statements of a person, newest first, those without a date last. */
+export function getPersonTimeline(
+  personId: string,
+  query: TimelineQuery = {},
+  signal?: AbortSignal,
+): Promise<Timeline> {
+  const params = new URLSearchParams();
+  for (const name of ["topic", "from", "to", "cursor"] as const) {
+    const value = query[name];
+    if (value) params.set(name, value);
+  }
+  const suffix = params.size > 0 ? `?${params}` : "";
+  return read(`/v1/persons/${encodeURIComponent(personId)}/timeline${suffix}`, signal);
 }
 
 /** Record a search; its passages are then classified by its stream. */

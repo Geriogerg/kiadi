@@ -279,6 +279,8 @@ export const fr = {
   statement: {
     title: "Prise de parole",
     heading: (name: string) => `Prise de parole de ${name}`,
+    // The same heading, written around the name when it is a link to the person's profile.
+    headingBefore: "Prise de parole de ",
     loading: "Chargement de la prise de parole…",
     notFound: "Cette prise de parole n’existe pas ou n’est plus publique.",
     error:
@@ -329,6 +331,68 @@ export const fr = {
     actionsLabel: "Demandes",
     reply: "Droit de réponse",
     report: "Signaler",
+  },
+  profile: {
+    title: (name: string) => `Profil de ${name}`,
+    fallbackTitle: "Profil d’une personne",
+    notFound: "Cette personne n’existe pas ou n’est pas publiée sur ce site.",
+    error: "Le profil n’a pas pu être chargé. Vérifiez votre connexion, puis rechargez la page.",
+    backToSearch: "Tester une hypothèse",
+    party: (label: string) => `Parti actuel\u00a0: ${label}`,
+    affiliations: "Partis et fonctions",
+    period: (start: string | null, end: string | null) =>
+      start === null && end === null
+        ? ""
+        : start === null
+          ? ` (jusqu’à ${end})`
+          : end === null
+            ? ` (depuis ${start})`
+            : ` (${start} – ${end})`,
+    wikidata: "Fiche Wikidata",
+    identitySource: "Identité, partis et fonctions\u00a0: Wikidata.",
+    coverage: (statements: number, passages: number, first: string | null, last: string | null) => {
+      const count =
+        statements === 1 ? "1 prise de parole indexée" : `${statements} prises de parole indexées`;
+      const cut = passages === 1 ? "1 passage" : `${passages} passages`;
+      const period =
+        first === null || last === null
+          ? ""
+          : first === last
+            ? `, ${first}`
+            : `, de ${first} à ${last}`;
+      return `${count} (${cut})${period}.`;
+    },
+    coverageHelp:
+      "Ce profil ne montre que les prises de parole présentes dans notre corpus, pas tout ce que la personne a dit.",
+    noCoverage: "Aucune prise de parole de cette personne n’est indexée pour le moment.",
+    search: "Tester une hypothèse sur cette personne",
+    topics: {
+      title: "Thèmes abordés",
+      count: (passages: number) => (passages === 1 ? "(1 passage)" : `(${passages} passages)`),
+      automatic: "Les thèmes sont attribués automatiquement aux passages et peuvent être inexacts.",
+      method: "Comment les thèmes sont attribués",
+      definition: (label: string, definition: string) => `${label}\u00a0: ${definition}`,
+      all: "Tous les thèmes",
+      none: "Aucun thème n’est attribué aux passages de cette personne pour le moment.",
+    },
+    filters: {
+      title: "Période",
+      from: "Du",
+      to: "Au",
+      submit: "Filtrer",
+      reset: "Effacer les filtres",
+    },
+    timeline: {
+      title: "Chronologie des prises de parole",
+      undated: "Date inconnue",
+      cut: "[…]",
+      read: "Lire la prise de parole",
+      next: "Page suivante",
+      first: "Revenir au début",
+      empty: "Aucune prise de parole à afficher.",
+      emptyFiltered: "Aucune prise de parole ne correspond à ces filtres.",
+      error: "Cette page de la chronologie n’a pas pu être chargée.",
+    },
   },
   history: {
     version: (number: number) => `Version n°\u00a0${number}`,

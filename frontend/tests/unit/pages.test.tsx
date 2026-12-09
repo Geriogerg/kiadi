@@ -1,14 +1,24 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as resultPage from "@/app/recherche/[id]/page";
 import SearchPage, * as searchPage from "@/app/recherche/page";
 import ReportPage from "@/app/signaler/page";
 import MethodologyPage, * as methodologyPage from "@/app/methodologie/page";
 import * as statementPage from "@/app/parole/[id]/page";
+import ProfilePage, * as profilePage from "@/app/personne/[id]/page";
 import ReplyPage from "@/app/droit-de-reponse/page";
 import { fr } from "@/i18n/fr";
-import { json, METHODOLOGY } from "./support/fixtures";
-import { stubFetch } from "./support/fetch";
+import {
+  json,
+  METHODOLOGY,
+  PERSON,
+  PERSON_ID,
+  problem,
+  timeline,
+  timelineItem,
+  TOPICS,
+} from "./support/fixtures";
+import { stubFetch, type Sent } from "./support/fetch";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
@@ -77,5 +87,115 @@ describe("the report page", () => {
 
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(fr.report.title);
     expect(screen.getByText(fr.report.placeholder)).toBeDefined();
+  });
+});
+
+describe("the profile page", () => {
+  type Query = Record<string, string | string[] | undefined>;
+  const API = `http://api.test/v1/persons/${PERSON_ID}`;
+
+  /** An API that knows "Personne A"; `page` answers the request of the timeline. */
+  function api(page: () => Response = () => json(timeline([timelineItem(1)], "next_1"))): Sent[] {
+    return stubFetch((request) => {
+      if (request.url.startsWith(`${API}/timeline`)) return page();
+      if (request.url === `${API}/topics`) return json({ topics: TOPICS });
+      return request.url === API ? json(PERSON) : problem(404);
+    });
+  }
+
+  async function show(query: Query = {}, id = PERSON_ID): Promise<void> {
+    const props = { params: Promise.resolve({ id }), searchParams: Promise.resolve(query) };
+    render(await ProfilePage(props));
+  }
+
+  it("shows who the person is, their themes and their timeline", async () => {
+    const sent = api();
+    await show();
+
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Personne A");
+    expect(screen.getByRole("link", { name: fr.profile.search }).getAttribute("href")).toBe(
+      `/recherche?personne=${PERSON_ID}`,
+    );
+    const topics = screen.getByRole("region", { name: fr.profile.topics.title });
+    expect(within(topics).getAllByRole("listitem")).toHaveLength(2);
+    const statements = screen.getByRole("region", { name: fr.profile.timeline.title });
+    expect(within(statements).getAllByRole("article")).toHaveLength(1);
+    expect(screen.getByRole("link", { name: fr.profile.timeline.next }).getAttribute("href")).toBe(
+      `/personne/${PERSON_ID}?curseur=next_1`,
+    );
+    expect(sent.map((request) => request.url)).toEqual([API, `${API}/topics`, `${API}/timeline`]);
+  });
+
+  it("asks the API for the filters of the address", async () => {
+    const sent = api();
+    await show({ theme: "retraites", du: "2026-01-01", au: "2026-03-10", curseur: "abc" });
+
+    expect(sent.at(-1)!.url).toBe(
+      `${API}/timeline?topic=retraites&from=2026-01-01&to=2026-03-10&cursor=abc`,
+    );
+    expect(screen.getByRole("link", { name: /Retraites/ }).getAttribute("aria-current")).toBe(
+      "true",
+    );
+    expect((screen.getByLabelText(fr.profile.filters.from) as HTMLInputElement).value).toBe(
+      "2026-01-01",
+    );
+  });
+
+  it("ignores a theme the person never talked about", async () => {
+    const sent = api();
+    await show({ theme: "inconnu", du: "pas-une-date" });
+
+    expect(sent.at(-1)!.url).toBe(`${API}/timeline`);
+    expect(screen.queryByRole("link", { name: fr.profile.filters.reset })).toBeNull();
+  });
+
+  // The name of a public person may be in a title; their words never are.
+  it("has the name of the person as its title, and a fixed one otherwise", async () => {
+    api();
+    const known = await profilePage.generateMetadata({
+      params: Promise.resolve({ id: PERSON_ID }),
+    });
+    const unknown = await profilePage.generateMetadata({ params: Promise.resolve({ id: "x" }) });
+
+    expect(known.title).toBe(fr.profile.title("Personne A"));
+    expect(unknown.title).toBe(fr.profile.fallbackTitle);
+  });
+
+  it("says so for a person the API does not show", async () => {
+    const sent = api();
+    await show({}, "33333333-3333-4333-8333-333333333333");
+
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(fr.profile.fallbackTitle);
+    expect(screen.getByRole("alert").textContent).toBe(fr.profile.notFound);
+    expect(screen.getByRole("link", { name: fr.profile.backToSearch }).getAttribute("href")).toBe(
+      "/recherche",
+    );
+    // Nothing else is asked about a person who is not shown.
+    expect(sent).toHaveLength(1);
+  });
+
+  it("says so when the API cannot be reached", async () => {
+    stubFetch(() => {
+      throw new TypeError("fetch failed");
+    });
+    await show();
+
+    expect(screen.getByRole("alert").textContent).toBe(fr.profile.error);
+  });
+
+  it("keeps the profile when a page of the timeline is refused", async () => {
+    api(() => problem(422));
+    await show({ curseur: "perime" });
+
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Personne A");
+    expect(screen.getByRole("alert").textContent).toBe(fr.profile.timeline.error);
+    expect(screen.getByRole("link", { name: fr.profile.timeline.first }).getAttribute("href")).toBe(
+      `/personne/${PERSON_ID}`,
+    );
+  });
+
+  // Rendered whole by the server before it answers: the page reads without JavaScript.
+  it("is allowed to wait for its data on the server", () => {
+    expect(profilePage.instant).toBe(false);
   });
 });
