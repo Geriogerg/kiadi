@@ -65,6 +65,11 @@ class FeedbackLimitError(DomainError):
     """A stance label already holds as much feedback as it may (roadmap S12)."""
 
 
+class PiiCipherError(DomainError):
+    """A stored personal value cannot be read: wrong key, or altered. The message holds neither
+    the value nor what was stored (roadmap S15)."""
+
+
 @dataclass(frozen=True, slots=True)
 class RegistryIssue:
     """One problem in a registry file: where it is and what is wrong."""
