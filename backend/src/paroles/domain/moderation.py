@@ -15,6 +15,21 @@ from paroles.domain.hypothesis import has_hidden_characters
 # The explanation of a notice, in characters once trimmed: enough to say what is wrong.
 EXPLANATION_MIN_CHARS = 20
 EXPLANATION_MAX_CHARS = 5000
+NAME_MAX_CHARS = 200
+EMAIL_MAX_CHARS = 254
+_DOMAIN_MIN_LABELS = 2  # "example.org": a dot inside the domain
+# A notice of illegal content names who sends it (docs/08-legal-checklist.md); the other
+# categories may stay anonymous.
+IDENTITY_REQUIRED = frozenset(
+    {
+        ReportCategory.DEFAMATION,
+        ReportCategory.PRIVACY,
+        ReportCategory.PRIVATE_PERSON,
+        ReportCategory.COPYRIGHT,
+        ReportCategory.FAKE_OR_DEEPFAKE,
+        ReportCategory.OTHER_ILLEGAL,
+    }
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,12 +55,62 @@ def clean_notice(
     Raises:
         InvariantViolationError: If a rule is broken. The message never holds what was sent.
     """
+    name, email = clean_name(reporter_name), clean_email(reporter_email)
+    if category in IDENTITY_REQUIRED and (name is None or email is None):
+        raise InvariantViolationError(
+            "A notice of illegal content needs a name and an e-mail address."
+        )
     return Notice(
         category=category,
         explanation=_explanation(explanation),
-        reporter_name=reporter_name,
-        reporter_email=reporter_email,
+        reporter_name=name,
+        reporter_email=email,
     )
+
+
+def clean_name(name: str | None) -> str | None:
+    """The name as stored: trimmed, ``None`` when nothing is left.
+
+    Raises:
+        InvariantViolationError: If it is too long or holds a character nobody sees.
+    """
+    if name is None:
+        return None
+    if has_hidden_characters(name):
+        raise InvariantViolationError("The name holds invisible or unassigned characters.")
+    trimmed = name.strip()
+    if len(trimmed) > NAME_MAX_CHARS:
+        raise InvariantViolationError(f"The name must hold at most {NAME_MAX_CHARS} characters.")
+    return trimmed or None
+
+
+def clean_email(email: str | None) -> str | None:
+    """The e-mail address as stored: trimmed, ``None`` when nothing is left.
+
+    Only its shape is checked: one ``@`` after something, no space, a dot inside the domain.
+
+    Raises:
+        InvariantViolationError: If it is not an address. The message never holds it.
+    """
+    if email is None:
+        return None
+    trimmed = email.strip()
+    if not trimmed:
+        return None
+    local, at, domain = trimmed.partition("@")
+    labels = domain.split(".")
+    well_formed = (
+        len(trimmed) <= EMAIL_MAX_CHARS
+        and not has_hidden_characters(trimmed)
+        and not any(char.isspace() for char in trimmed)
+        and bool(local and at)
+        and "@" not in domain
+        and len(labels) >= _DOMAIN_MIN_LABELS
+        and all(labels)
+    )
+    if not well_formed:
+        raise InvariantViolationError("The e-mail address is not valid.")
+    return trimmed
 
 
 def _explanation(explanation: str) -> str:

@@ -10,11 +10,14 @@ from paroles.domain.errors import InvariantViolationError
 from paroles.domain.moderation import (
     EXPLANATION_MAX_CHARS,
     EXPLANATION_MIN_CHARS,
+    IDENTITY_REQUIRED,
     Notice,
     clean_notice,
 )
 
 EXPLANATION = "Cette phrase n'a pas été prononcée par la personne citée."
+NAME = "Camille Exemple"
+EMAIL = "camille@example.org"
 
 
 def notice(**changes: Any) -> Notice:
@@ -51,3 +54,66 @@ def test_a_notice_needs_a_substantiated_explanation() -> None:
         # The message names the rule, never what was written.
         assert "explanation" in str(error.value)
         assert explanation.strip()[:5] not in str(error.value) or not explanation.strip()
+
+
+# S15-A2
+@pytest.mark.parametrize("category", list(ReportCategory), ids=str)
+def test_a_notice_of_illegal_content_needs_a_name_and_an_email(category: ReportCategory) -> None:
+    illegal = {
+        ReportCategory.DEFAMATION,
+        ReportCategory.PRIVACY,
+        ReportCategory.PRIVATE_PERSON,
+        ReportCategory.COPYRIGHT,
+        ReportCategory.FAKE_OR_DEEPFAKE,
+        ReportCategory.OTHER_ILLEGAL,
+    }
+    assert illegal == IDENTITY_REQUIRED
+
+    named = notice(category=category, reporter_name=f"  {NAME} ", reporter_email=f" {EMAIL}\n")
+    assert (named.reporter_name, named.reporter_email) == (NAME, EMAIL)
+
+    for name, email in [(None, None), (NAME, None), (None, EMAIL), ("  ", EMAIL), (NAME, " ")]:
+        if category in illegal:
+            with pytest.raises(InvariantViolationError, match="name and an e-mail"):
+                notice(category=category, reporter_name=name, reporter_email=email)
+        else:
+            anonymous = notice(category=category, reporter_name=name, reporter_email=email)
+            assert anonymous.reporter_name == (name.strip() or None if name else None)
+            assert anonymous.reporter_email == (email.strip() or None if email else None)
+
+
+@pytest.mark.parametrize(
+    "email",
+    [
+        "camille",
+        "camille@example",  # no dot in the domain
+        "camille@@example.org",
+        "camille@exemple@example.org",
+        "@example.org",
+        "camille@.org",
+        "camille@example.",
+        "camille exemple@example.org",
+        "camille@example.org\ncc: autre@example.org",
+        "c" * 243 + "@example.org",  # 255 characters
+        "camille\u200b@example.org",
+    ],
+)
+def test_a_malformed_address_is_refused_without_being_quoted(email: str) -> None:
+    for category in (ReportCategory.DEFAMATION, ReportCategory.OTHER):
+        with pytest.raises(InvariantViolationError) as error:
+            notice(category=category, reporter_name=NAME, reporter_email=email)
+
+        assert "e-mail" in str(error.value)
+        assert "camille" not in str(error.value)
+    assert len("c" * 242 + "@example.org") == 254
+    assert notice(reporter_email="c" * 242 + "@example.org").reporter_email is not None
+
+
+@pytest.mark.parametrize("name", ["N" * 201, "Camille\u202e Exemple"])
+def test_a_name_too_long_or_with_hidden_characters_is_refused(name: str) -> None:
+    with pytest.raises(InvariantViolationError) as error:
+        notice(reporter_name=name, reporter_email=EMAIL)
+
+    assert "name" in str(error.value)
+    assert name[:7] not in str(error.value)
+    assert notice(reporter_name="N" * 200).reporter_name == "N" * 200
