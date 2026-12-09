@@ -69,6 +69,7 @@ backend/tests/{unit,integration,contract,fixtures,live,ml}   backend/migrations/
 frontend/src/{app,components,lib/api (GENERATED),i18n/fr.ts}   frontend/tests/{unit,e2e}   backend/tests/e2e_server.py (test API for e2e)
 data/registry/{persons,publishers}.yaml   data/{raw,seed,cache}/ (git-ignored)   scripts/ (setup, checks)
 docs/ (architecture, roadmap, adr/, ops/, legal/, schemas/ …)   docs/prompts/phase-0.md (session prompts)
+docs/methodology.md (PUBLIC text of the site's /methodologie page, rendered at build; French, plain words)
 evals/datasets/<version>/ (eval set, test.jsonl locked)   evals/annotation/{GUIDE.md,label_studio.xml}   data/annotation/ (git-ignored)
 evals/configs/*.yaml (one system each)   evals/results/ (dated JSON runs, LEADERBOARD.md generated)
 Later: data/registry/topics.yaml (S14), data/demo/ (S17)
@@ -111,6 +112,8 @@ entry of this format through `paroles import`; a source is an adapter that produ
 - A date known to the year or the month is stored with its precision. Never output `start_date` / `end_date` directly:
   use `start_display()` / `end_display()` (`domain/dates.py`), which return `2016`, `2016-04` or `2016-04-01`.
 - New ML engine = new adapter + contract test + eval run + ADR. Prompts live in `adapters/ml/prompts/*.md`, versioned.
+- A public history never sends a stored snapshot (`revision.data`): only the difference of the fields a reader sees,
+  and nothing about a version that was not public (`domain/revisions.py`, ADR-0024).
 - Frontend: every UI string lives in `src/i18n/fr.ts` (eslint `react/jsx-no-literals` refuses text in a component);
   the API is called only through `src/lib/paroles.ts`, typed by the generated schema.
 - Conventional Commits (`feat(search): …`). Small, atomic commits.

@@ -229,8 +229,19 @@ l'adresse `NEXT_PUBLIC_API_URL` : `make web` la fixe à `http://localhost:$(API_
   origine que les pages (production, derrière le proxy).
 
 Pages : `/recherche` (formulaire), `/recherche/<id>` (résultat ; l'adresse se partage, la page n'est pas indexable
-et son titre ne contient jamais l'hypothèse), `/methodologie`, `/signaler` (page d'attente jusqu'à S15). Tous les
+et son titre ne contient jamais l'hypothèse), `/parole/<id>` (une prise de parole : texte, contexte, source, copies
+archivées, vérification, historique ; S13), `/methodologie`, `/signaler` et `/droit-de-reponse` (pages d'attente
+jusqu'à S15). Tous les
 textes sont dans `frontend/src/i18n/fr.ts` : eslint refuse un texte écrit dans un composant.
+
+`/methodologie` affiche `docs/methodology.md` : le fichier est lu et rendu **à la construction** du site
+(`frontend/src/lib/methodology.ts`), pas à chaque requête. Avec `make web`, une modification du fichier se voit au
+rechargement de la page. Dans l'image `web`, il arrive par un contexte de construction nommé (`docs`, déclaré dans
+`docker-compose.yml`) : une modification demande de reconstruire l'image. Le document s'écrit avec des espaces
+ordinaires ; le rendu pose les espaces insécables de la ponctuation française. Un titre prend une ancre par
+`## Titre {#ancre}` ; l'ancre `conclusion` est celle du lien « Voir la formule » d'un résultat : un test la garde.
+L'encadré « Méthode en service » vient de `GET /v1/methodology` : il dit « non disponible » si l'API tourne sans les
+modèles de recherche.
 
 Tests :
 

@@ -959,10 +959,10 @@ Tests (written first): the four tests of roadmap step R16, plus head -> base -> 
     - parcours E2E : 7 tests Playwright, tâche `e2e` de la CI ;
     - Lighthouse accessibilité : 100 sur le formulaire et sur une page de résultat, mobile et bureau (Lighthouse 13.7.0, lancé à la main) ; axe : aucune violation WCAG 2.2 A ou AA.
   - **Suites** :
-    - **S13** : `/methodologie` complète et `/parole/[id]` ; la carte de passage y renverra ;
+    - **S13** : ~~`/methodologie` complète et `/parole/[id]` ; la carte de passage y renverra~~ (fait) ;
     - **S15** : formulaire de signalement à la place de `/signaler` ; limite de retours par compte ;
     - **avant la clé Mistral** : un flux dont tous les passages sont classés mais dont la synthèse a échoué (`invalid`, `error`) redemande la synthèse à chaque ouverture de la page, sans que R07 compte ces ouvertures : borner les nouvelles tentatives ;
-    - les bornes de l'hypothèse (3 à 300) et du commentaire (500) sont écrites dans l'API et dans le frontend : les servir par l'API (`/v1/methodology`, S13) ou les lire dans le contrat ;
+    - les bornes de l'hypothèse (3 à 300) et du commentaire (500) sont écrites dans l'API et dans le frontend : les servir par l'API (`/v1/methodology`, qui existe depuis S13 mais ne les sert pas) ou les lire dans le contrat ;
     - **S17** : test de fumée contre la pile Docker quand l'image a les modèles ; proxy et `NEXT_PUBLIC_API_URL` vide.
 
 **Prompt Claude Code :**
@@ -987,6 +987,28 @@ with the fake classifier and summary writer.
 - **Tâches** : `/parole/[id]` : texte, contexte, source, archives (lien Wayback), niveau de vérification expliqué, **historique des versions** (diff), contributeur (robot ou humain), bouton de droit de réponse ; `/methodologie` générée depuis `docs/methodology.md` plus les métriques et versions servies par `/v1/methodology`.
 - **Critères d'acceptation** : depuis n'importe quel passage, on remonte en 2 clics au minimum à la source d'origine **et** à l'archive ; l'historique affiche chaque révision avec son motif.
 - **Durée** : 6 h.
+- **Code fait (9 décembre 2026)** (ADR-0024, proposé) :
+  - **Constats au départ** (base de développement : 2 436 prises de parole, 430 sources) : aucune archive (`source_archive` vide, l'archivage Wayback est à S21) ; une seule version par prise de parole, au motif `import by bot:an (an-syceron 6)` ; aucune mesure publiée ; `docs/methodology.md` n'existait pas.
+  - **Décisions validées par le mainteneur** :
+    - la page montre les copies archivées enregistrées, sinon « Aucune copie archivée pour l'instant » ; pas de lien construit vers la Wayback Machine ;
+    - les mesures de qualité ne sont pas servies avant le premier résultat (S08b) ;
+    - l'historique est calculé par le serveur : numéro, date, motif tel qu'enregistré, auteur (robot ou personne), différence des champs visibles (texte par mots avec `difflib`, date des propos, niveau de vérification, langue) ; un autre changement est « technique », sans détail ; aucun instantané ni identifiant interne ne sort ;
+    - `marked` rend `docs/methodology.md` sur le serveur, à la construction du site ;
+    - « Droit de réponse » mène à une page d'attente jusqu'à S15 ;
+    - la page d'une prise de parole est un composant client, au titre fixe.
+  - **Ajouté après la relecture du schéma** : une version écrite quand la prise de parole n'était pas publique ne dit rien de ce qui a changé (`withheld`, principe n° 4) ; un instantané plus ancien qu'un champ ne montre pas de faux changement.
+  - **Backend** : `domain/revisions.py` ; `GetStatementHistory` ; `GET /v1/statements/{id}/revisions` ; `GET /v1/methodology` (méthode en service et son empreinte) ; `contributor_kind` sur la page d'une prise de parole. Aucune migration.
+  - **Frontend** : `/parole/[id]` (texte dans sa langue, une ancre par passage, contexte, source, copies archivées, vérification expliquée, contributeur, historique, liens « Droit de réponse » et « Signaler ») ; la carte de passage y mène ; `/methodologie` (document et encadré « Méthode en service ») ; `/droit-de-reponse` (page d'attente) ; `docs/methodology.md`, première version.
+  - **Critères** :
+    - source et archive en deux clics : `passage-card.test.tsx`, `statement-view.test.tsx` et le test Playwright « from a passage, the source and the archive are two clicks away », **sur une source fictive archivée** ; sur les données réelles, la source seulement, jusqu'à S21 ;
+    - chaque révision avec son motif : `test_api_statement_history.py`, `revision-history.test.tsx` et « the history shows each version with its reason and what changed ».
+  - **Suites** :
+    - **S08b** : mesures publiées dans `/v1/methodology` et dans le document ;
+    - **S15** : caviardage d'une version, formulaires de signalement et de droit de réponse ;
+    - **S18** : `docs/methodology.md` finalisée (le texte actuel est à relire par le mainteneur) ;
+    - **S21** : archives réelles, puis revoir le critère de S13 sur de vraies sources ;
+    - **V2, avant les comptes** : une seule règle pour montrer ou non un pseudonyme (profil non public, compte supprimé) ; les motifs de correction sont publics ;
+    - `make up-full` : sur le poste du mainteneur, l'API en conteneur est refusée par la base (`paroles_app`, mot de passe `POSTGRES_APP_PASSWORD` de `.env`) ; l'image `web` seule a été vérifiée.
 
 **Prompt Claude Code :**
 ```
@@ -1317,7 +1339,7 @@ Goal: bridging-based validation of contributions.
 - [x] S00 · [x] S01 · [x] S02 · [x] S03 · [x] S04 · [x] S06
 - [x] S07 · [x] S08a (outillage) · [x] S09 (code ; mesures à S08b) · [x] S10 (code ; cassette à la clé Mistral, mesures à S08b) · [x] S11 (code ; latence à mesurer à S17 avec la clé)
 - Revue du backend, avant S12 : [x] R01 · [x] R02 · [x] R03 · [x] R04 · [x] R05 · [ ] R06 (reporté par le mainteneur le 2026-12-09 : la partie sans appel payant est faite, le reste attend, `docs/ops/eval-stance.md` §5 ; S12 avance sans lui)
-- [x] S12 (code ; `EventSource` et shadcn/ui écartés, ADR-0023) · [ ] S13 · [x] R16 · [ ] S14
+- [x] S12 (code ; `EventSource` et shadcn/ui écartés, ADR-0023) · [x] S13 (code ; le critère « archive en deux clics » n'est prouvé que sur des données fictives : aucune source réelle n'a d'archive avant S21 ; mesures de la méthodologie à S08b ; ADR-0024) · [x] R16 · [ ] S14
 - Revue du backend, avant S08b : [x] R09 (base reconstruite le 2026-12-09 : 2 436 prises de parole, 5 083 passages, `docs/ops/dev.md`) · [x] R11 · [x] R12 (22 hypothèses sur 78 sans résultat plein texte au lieu de 60, inchangé après R09 ; le critère se compte sur les 64 attendues dans le corpus : 12, décision du mainteneur du 2026-12-09, ADR-0022) · [x] R13 (pool à 20 : 1 729 candidats au lieu de 936 sur la base reconstruite après R09 ; révision d'ADR-0016)
 - Revue du backend, sous condition : [ ] R08 (si les mesures de R06 montrent une cible de latence manquée) · [ ] R10 (si l'adaptateur change après l'annotation)
 - [ ] S15 · [x] R07 · [x] R14 · [x] R15 (`docs/legal/retention.md` à jour le 2026-12-09 ; reste la purge quotidienne en production, S17) · [ ] S16 · [ ] S17 · [ ] S08b (annotation, puis mesures de S09, S10, S14) · [ ] S18 → **Démo MVP**
