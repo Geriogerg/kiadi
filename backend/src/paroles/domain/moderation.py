@@ -1,25 +1,36 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Notices of content to review (roadmap S15, docs/08-legal-checklist.md).
+"""Notices of content to review, and the decisions taken on them (roadmap S15,
+docs/08-legal-checklist.md).
 
 A reader names a statement or a passage, a category and an explanation. What a reader writes
 (explanation, name, e-mail address) is personal data: an error names the rule that refused it,
 never the value.
+
+A moderator hides, restores or removes a statement, always with the facts and the ground of the
+decision: they are kept with it, and never public.
 """
 
 from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
-from paroles.domain.enums import ReportCategory, ReportStatus, ReportTargetType
+from paroles.domain.enums import (
+    ModerationActionKind,
+    ReportCategory,
+    ReportStatus,
+    ReportTargetType,
+)
 from paroles.domain.errors import InvariantViolationError
 from paroles.domain.hypothesis import has_hidden_characters
-from paroles.domain.ids import ReportId
+from paroles.domain.ids import ModerationActionId, ReportId, StatementId, UserId
 
 # The explanation of a notice, in characters once trimmed: enough to say what is wrong.
 EXPLANATION_MIN_CHARS = 20
 EXPLANATION_MAX_CHARS = 5000
 NAME_MAX_CHARS = 200
 EMAIL_MAX_CHARS = 254
+# The facts and the ground of a decision, each, in characters.
+REASON_MAX_CHARS = 5000
 _DOMAIN_MIN_LABELS = 2  # "example.org": a dot inside the domain
 # Besides letters and digits, what the part before the "@" may hold. None of the characters
 # that give a mail header its structure (, ; : < > ( ) [ ] \ "): an address that held one
@@ -161,3 +172,37 @@ def _explanation(explanation: str) -> str:
             f"{EXPLANATION_MAX_CHARS} characters."
         )
     return trimmed
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ModerationAction:
+    """A decision about a statement, with its reasons: what was found (the facts and
+    circumstances) and the rule or the law it rests on (the ground). A person takes it and is
+    named; no decision is automated.
+
+    The reasons are kept with the decision and never public: the history of the statement
+    tells only that it was moderated.
+    """
+
+    id: ModerationActionId
+    statement_id: StatementId
+    action: ModerationActionKind
+    facts_and_circumstances: str
+    legal_or_policy_ground: str
+    decided_by: UserId
+    report_id: ReportId | None = None
+    automated: bool = False
+    created_at: datetime | None = None  # set by the database
+
+    def __post_init__(self) -> None:
+        for name in ("facts_and_circumstances", "legal_or_policy_ground"):
+            reason: str = getattr(self, name)
+            if not reason.strip():
+                raise InvariantViolationError(f"A moderation action needs its {name}.")
+            if len(reason) > REASON_MAX_CHARS:
+                raise InvariantViolationError(
+                    f"The {name} of a moderation action must hold at most {REASON_MAX_CHARS}"
+                    " characters."
+                )
+        if self.automated:
+            raise InvariantViolationError("No moderation action is automated: a person decides.")

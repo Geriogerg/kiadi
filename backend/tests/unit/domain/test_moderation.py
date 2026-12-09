@@ -5,12 +5,15 @@ from typing import Any
 
 import pytest
 
-from paroles.domain.enums import ReportCategory
+from paroles.domain.enums import ModerationActionKind, ReportCategory
 from paroles.domain.errors import InvariantViolationError
+from paroles.domain.ids import ModerationActionId, StatementId, UserId, uuid7
 from paroles.domain.moderation import (
     EXPLANATION_MAX_CHARS,
     EXPLANATION_MIN_CHARS,
     IDENTITY_REQUIRED,
+    REASON_MAX_CHARS,
+    ModerationAction,
     Notice,
     clean_notice,
 )
@@ -146,3 +149,42 @@ def test_a_notice_needs_the_good_faith_declaration(category: ReportCategory) -> 
 
     with pytest.raises(InvariantViolationError, match="good faith"):
         notice(**identity, good_faith=False)
+
+
+FACTS = "Le compte rendu officiel attribue cette phrase à une autre personne."
+GROUND = "Principe 1 du projet : uniquement les mots de la personne, avec leur source."
+
+
+def action(**changes: Any) -> ModerationAction:
+    """A decision to hide a statement, with ``changes``."""
+    fields: dict[str, Any] = {
+        "id": ModerationActionId(uuid7()),
+        "statement_id": StatementId(uuid7()),
+        "action": ModerationActionKind.HIDE,
+        "facts_and_circumstances": FACTS,
+        "legal_or_policy_ground": GROUND,
+        "decided_by": UserId(uuid7()),
+    }
+    return ModerationAction(**(fields | changes))
+
+
+# S15-B1
+@pytest.mark.parametrize("reason", ["facts_and_circumstances", "legal_or_policy_ground"])
+def test_a_moderation_action_needs_its_facts_and_its_ground(reason: str) -> None:
+    decided = action()
+    assert (decided.facts_and_circumstances, decided.legal_or_policy_ground) == (FACTS, GROUND)
+    assert decided.automated is False  # a person decides, and is named
+    assert REASON_MAX_CHARS == 5000
+    assert getattr(action(**{reason: "x" * REASON_MAX_CHARS}), reason) == "x" * REASON_MAX_CHARS
+
+    for refused in ("", "   ", "\n\t", "Motif temoin. " + "y" * REASON_MAX_CHARS):
+        with pytest.raises(InvariantViolationError) as error:
+            action(**{reason: refused})
+        # The message names the rule and the field, never what was written.
+        assert reason in str(error.value)
+        assert "temoin" not in str(error.value)
+
+
+def test_a_moderation_action_is_never_automated() -> None:
+    with pytest.raises(InvariantViolationError, match="automated"):
+        action(automated=True)
