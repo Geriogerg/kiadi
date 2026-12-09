@@ -32,7 +32,8 @@ class ReportQueue:
 @dataclass(frozen=True, slots=True)
 class ReportRead:
     """A report as its moderator reads it: with the address of its sender in clear, and the
-    statement to decide about (None if it is no longer known)."""
+    statement to decide about (None if it is not known: a notice recorded before its
+    statement was kept, about a passage cut again since)."""
 
     report: Report
     reporter_email: str | None

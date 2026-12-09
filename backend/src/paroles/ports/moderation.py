@@ -56,8 +56,10 @@ class ReportRepository(Protocol):
 
     async def target_statement(self, report: Report) -> StatementId | None:
         """The statement a report is about, or that holds the passage it is about, whatever
-        its visibility. None if it is not known: a passage cut again since (a new cut
-        replaces the passages of a statement), or an ID that names nothing."""
+        its visibility: the one recorded when the notice was received, which stays when the
+        passage is cut again (a new cut replaces the passages of a statement). Without it (a
+        notice recorded before the statement was kept), looked up from what the notice names:
+        None if that names nothing any more."""
         ...
 
 

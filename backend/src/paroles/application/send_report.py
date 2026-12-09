@@ -7,7 +7,7 @@ address the sender gave, and the report is marked once the mail server took the 
 
 import math
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
@@ -101,6 +101,8 @@ class SendReport:
             statement_id = await _public_statement(uow, target_type, target_id)
             if statement_id is None:
                 raise NotFoundError(f"no public {target_type.value} {target_id}")
+            # Kept with the notice: a passage is replaced when its source corrects its words.
+            report = replace(report, statement_id=statement_id)
             await uow.reports.add(report)
             # Category and target only: nothing the sender wrote, nothing about the sender.
             await uow.audit.record(

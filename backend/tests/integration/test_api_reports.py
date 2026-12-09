@@ -398,7 +398,7 @@ async def test_a_report_names_public_content_only(
     assert str(public_passage) not in mail.body
 
 
-async def test_a_late_acknowledgment_of_a_passage_leads_to_its_statement_if_it_still_exists(
+async def test_a_late_acknowledgment_of_a_passage_leads_to_its_statement_even_cut_again_since(
     api: Client,
     sitting: Any,
     mailer: Any,
@@ -409,15 +409,20 @@ async def test_a_late_acknowledgment_of_a_passage_leads_to_its_statement_if_it_s
     [lost_passage, *_] = await passages_of(session_factory, cut_again)
     mailer.failing = True
     async with api() as client:
-        for passage in (kept_passage, lost_passage):
+        for passage in (kept_passage, lost_passage, lost_passage):
             response = await client.post(
                 "/v1/reports", json=report_body(passage, target_type="passage")
             )
             assert response.status_code == 201, response.text
+    *_, before = await reports(session_factory)
     # Hidden since, and cut again since (a new cut replaces the passages of a statement).
     await change_statement(session_factory, kept, visibility=Visibility.HIDDEN_MODERATED)
     async with session_factory() as session, session.begin():
         await session.execute(text("DELETE FROM passage WHERE id = :id"), {"id": lost_passage})
+        # As a notice recorded before its statement was kept with it (migration 0024).
+        await session.execute(
+            text("UPDATE report SET statement_id = NULL WHERE id = :id"), {"id": before.id}
+        )
     mailer.failing = False
 
     outcome = await AcknowledgePending(
@@ -427,11 +432,13 @@ async def test_a_late_acknowledgment_of_a_passage_leads_to_its_statement_if_it_s
         site_url="https://paroles.example",
     ).run()
 
-    assert (outcome.sent, outcome.failed) == (2, 0)
-    first, second = mailer.sent
+    assert (outcome.sent, outcome.failed) == (3, 0)
+    first, second, third = mailer.sent
     assert f"https://paroles.example/parole/{kept}\n" in first.body
-    assert "/parole/" not in second.body  # its statement is no longer known: no link
-    assert "https://paroles.example/contact-dsa\n" in second.body
+    # The notice kept its statement: the passage it named is gone, the link is not.
+    assert f"https://paroles.example/parole/{cut_again}\n" in second.body
+    assert "/parole/" not in third.body  # its statement is not known: no link
+    assert "https://paroles.example/contact-dsa\n" in third.body
 
 
 async def test_an_address_this_server_cannot_read_does_not_hold_back_the_later_acknowledgments(

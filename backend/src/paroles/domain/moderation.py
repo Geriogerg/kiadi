@@ -83,11 +83,16 @@ class Report:
     Built from a cleaned ``Notice``: the good-faith declaration was made. The address of the
     sender is held encrypted only; ``client_fingerprint_hash`` is a keyed hash of the network
     address, all that is kept of it.
+
+    ``target_type`` and ``target_id`` are what the reader named; ``statement_id`` is the
+    statement it belonged to when the notice was received. A passage is replaced when its
+    source corrects its words: the statement stays.
     """
 
     id: ReportId
     target_type: ReportTargetType
     target_id: UUID
+    statement_id: StatementId | None = None
     category: ReportCategory
     explanation: str
     reporter_name: str | None = None

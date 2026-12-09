@@ -20,6 +20,9 @@ from typer.testing import CliRunner
 
 from paroles.adapters.crypto import FernetCipher
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
+from paroles.adapters.sources.an_syceron import SyceronAdapter
+from paroles.application.import_statements import ImportStatements
+from paroles.application.send_report import SendReport
 from paroles.cli import moderation
 from paroles.cli.main import app as cli
 from paroles.domain.entities import AppUser
@@ -28,7 +31,7 @@ from paroles.domain.ids import ReportId, UserId, uuid7
 from paroles.domain.moderation import Report
 from paroles.settings import get_settings
 
-from .conftest import load_an_sitting
+from .conftest import AN_NOW, AN_PUBLISHERS, AN_SITTING, load_an_sitting
 
 pytestmark = pytest.mark.integration
 
@@ -512,3 +515,82 @@ async def test_acknowledge_pending_reaches_a_report_already_opened_or_decided(
     assert {event.target_id for event in events} == {opened.id, decided.id}
     assert again.exit_code == 0, again.output
     assert "0 acknowledgments sent" in again.stdout
+
+
+async def corrected_at_the_source(
+    session_factory: async_sessionmaker[AsyncSession], record_id: str
+) -> None:
+    """Import the sitting again, with other words for one of its statements."""
+    async with SqlUnitOfWork(session_factory) as uow:
+        speakers = await uow.persons.by_actor_ref()
+    entries = [
+        entry.model_copy(update={"text": f"Correction temoin. {entry.text}"})
+        if entry.provenance.source_record_id == record_id
+        else entry
+        for entry in SyceronAdapter(speakers, retrieved_at=AN_NOW).sitting(AN_SITTING.read_bytes())
+    ]
+    importer = ImportStatements(
+        lambda: SqlUnitOfWork(session_factory),
+        publishers=AN_PUBLISHERS,
+        now=lambda: AN_NOW,
+        engine_version="test",
+    )
+    outcome = await importer.run(list(enumerate(entries, start=1)), contributor_handle="bot:an")
+    assert outcome.revised == 1
+
+
+# Repair of S15-B (review): the link of every result card reports a passage, and a passage is
+# replaced when its source corrects its words. The notice keeps the statement it was received
+# about: the moderator still reads which one, and decides about it.
+async def test_a_notice_about_a_passage_cut_again_since_still_names_its_statement(
+    sitting: Any,
+    session_factory: async_sessionmaker[AsyncSession],
+    commands_use_test_database: pytest.MonkeyPatch,
+    recording_mailer: Any,
+) -> None:
+    statement_id, other = sitting["9000006"], sitting["9000012"]
+    [passage] = await rows(
+        session_factory,
+        "SELECT id FROM passage WHERE statement_id = :id ORDER BY ordinal LIMIT 1",
+        id=statement_id,
+    )
+    send = SendReport(
+        lambda: SqlUnitOfWork(session_factory),
+        FernetCipher(KEY),
+        recording_mailer(),
+        site_url="https://paroles.example",
+        rate_limit=5,
+        rate_window_s=3600,
+    )
+    receipt = await send.run(
+        target_type=ReportTargetType.PASSAGE,
+        target_id=passage.id,
+        category=ReportCategory.WRONG_ATTRIBUTION,
+        explanation="Explication temoin : cette phrase est attribuee a tort.",
+        reporter_name=None,
+        reporter_email=None,
+        good_faith=True,
+        fingerprint="empreinte-temoin",
+    )
+    await corrected_at_the_source(session_factory, "9000006")
+    assert await rows(session_factory, "SELECT 1 FROM passage WHERE id = :id", id=passage.id) == []
+    use_key(commands_use_test_database, KEY)
+    who = ("--as", MODERATOR)
+
+    shown = await invoke("moderation", "show", receipt.reference, *who)
+    elsewhere = await invoke(
+        "moderation", "hide", other, *who, *REASONS, "--report", receipt.reference
+    )
+    hidden = await invoke(
+        "moderation", "hide", statement_id, *who, *REASONS, "--report", receipt.reference
+    )
+
+    assert shown.exit_code == 0, shown.output
+    assert f"About: passage {passage.id}" in shown.stdout  # what the reader named
+    assert f"Statement: {statement_id}" in shown.stdout  # the one to decide about
+    assert "another statement" in refused(elsewhere)
+    assert hidden.exit_code == 0, hidden.output
+    visibility, [action], _, _ = await decisions(session_factory)
+    assert visibility == {statement_id: "hidden_moderated"}
+    assert str(action.report_id) == receipt.reference
+    assert await statuses(session_factory) == {action.report_id: "actioned"}

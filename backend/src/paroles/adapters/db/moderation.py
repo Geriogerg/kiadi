@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Stored notices and decisions of moderators (roadmap S15, migrations 0022 and 0023)."""
+"""Stored notices and decisions of moderators (roadmap S15, migrations 0022 to 0024)."""
 
 from collections.abc import Sequence
 from datetime import datetime
@@ -29,6 +29,7 @@ def _report(row: ReportRow) -> Report:
         id=ReportId(row.id),
         target_type=row.target_type,
         target_id=row.target_id,
+        statement_id=None if row.statement_id is None else StatementId(row.statement_id),
         category=row.category,
         explanation=row.explanation,
         reporter_name=row.reporter_name,
@@ -51,6 +52,7 @@ class SqlReportRepository:
                 id=report.id,
                 target_type=report.target_type,
                 target_id=report.target_id,
+                statement_id=report.statement_id,
                 category=report.category,
                 explanation=report.explanation,
                 reporter_name=report.reporter_name,
@@ -138,6 +140,8 @@ class SqlReportRepository:
         return [_report(row) for row in rows]
 
     async def target_statement(self, report: Report) -> StatementId | None:
+        if report.statement_id is not None:
+            return report.statement_id
         if report.target_type is ReportTargetType.PASSAGE:
             query = select(PassageRow.statement_id).where(PassageRow.id == report.target_id)
         else:

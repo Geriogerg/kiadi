@@ -912,6 +912,9 @@ class ReportRow(Base):
     id: Mapped[UuidPk]
     target_type: Mapped[ReportTargetType]
     target_id: Mapped[UUID]
+    # The statement the notice was received about (migration 0024): a passage may be cut
+    # again since, and its ID then names nothing.
+    statement_id: Mapped[UUID | None] = mapped_column(ForeignKey("statement.id"), index=True)
     category: Mapped[ReportCategory]
     explanation: Mapped[str]
     reporter_name: Mapped[str | None]
