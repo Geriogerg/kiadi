@@ -206,6 +206,13 @@ class ReportCategory(StrEnum):
     OTHER = "other"
 
 
+class ReportTargetType(StrEnum):
+    """What a notice names: a whole statement, or one of its passages."""
+
+    STATEMENT = "statement"
+    PASSAGE = "passage"
+
+
 class ReportStatus(StrEnum):
     RECEIVED = "received"
     ACKNOWLEDGED = "acknowledged"

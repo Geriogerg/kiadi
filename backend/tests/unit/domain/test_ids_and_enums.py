@@ -155,6 +155,7 @@ EXPECTED_VALUES = {
         "other_illegal",
         "other",
     },
+    enums.ReportTargetType: {"statement", "passage"},
     enums.ReportStatus: {"received", "acknowledged", "in_review", "actioned", "rejected"},
     enums.ModerationActionKind: {
         "hide",

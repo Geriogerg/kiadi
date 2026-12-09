@@ -68,6 +68,7 @@ from paroles.domain.enums import (
     ReplyStatus,
     ReportCategory,
     ReportStatus,
+    ReportTargetType,
     SourceKind,
     SpeakerRole,
     StanceFlag,
@@ -891,11 +892,25 @@ class ReputationRow(Base):
 
 
 class ReportRow(Base):
+    """A notice of content to review (S15). Its explanation and the name of its sender are
+    personal data, the address is stored encrypted (``PAROLES_PII_KEY``): never public, never
+    logged. All that is kept of the sender's network address is a keyed hash."""
+
     __tablename__ = "report"
-    __table_args__ = (Index("ix_report_target_type_target_id", "target_type", "target_id"),)
+    __table_args__ = (
+        Index("ix_report_target_type_target_id", "target_type", "target_id"),
+        # The rate limit counts a client's recent notices (migration 0022).
+        Index(
+            "ix_report_client_fingerprint_hash_created_at",
+            "client_fingerprint_hash",
+            "created_at",
+        ),
+        *_not_empty("explanation"),
+        CheckConstraint("good_faith_declared", name="good_faith_declared"),
+    )
 
     id: Mapped[UuidPk]
-    target_type: Mapped[str]
+    target_type: Mapped[ReportTargetType]
     target_id: Mapped[UUID]
     category: Mapped[ReportCategory]
     explanation: Mapped[str]
@@ -903,6 +918,7 @@ class ReportRow(Base):
     reporter_email_encrypted: Mapped[bytes | None]
     good_faith_declared: Mapped[bool] = mapped_column(server_default=false())
     status: Mapped[ReportStatus] = mapped_column(index=True)
+    client_fingerprint_hash: Mapped[str | None]
     created_at: Mapped[CreatedAt]
     acknowledged_at: Mapped[datetime | None]
     decided_at: Mapped[datetime | None]

@@ -818,6 +818,35 @@ def test_other_domain_invariants_are_enforced_by_the_database(
         connection.execute(text(statement))
 
 
+# S15-A6: a notice is a legal record. The database refuses one without its explanation, its
+# good-faith declaration or a known kind of target, whatever wrote it. Synthetic text.
+_REPORT = (
+    "INSERT INTO report (target_type, target_id, category, explanation, good_faith_declared,"
+    " status) VALUES ('{target}', uuidv7(), 'not_a_quote', '{explanation}', {good_faith},"
+    " 'received')"
+)
+_A_REPORT = {"target": "statement", "explanation": "Une explication.", "good_faith": "true"}
+
+
+@pytest.mark.parametrize(
+    ("statement", "constraint"),
+    [
+        (_REPORT.format(**_A_REPORT | {"explanation": "   "}), "ck_report_explanation_not_empty"),
+        (_REPORT.format(**_A_REPORT | {"target": "person"}), "ck_report_target_type_enum"),
+        (_REPORT.format(**_A_REPORT | {"good_faith": "false"}), "ck_report_good_faith_declared"),
+    ],
+    ids=["report-blank-explanation", "report-unknown-target-type", "report-without-good-faith"],
+)
+def test_a_report_or_an_action_without_its_required_text_is_refused_by_the_database(
+    engine: Engine, statement: str, constraint: str
+) -> None:
+    with engine.begin() as connection:
+        connection.execute(text(_REPORT.format(**_A_REPORT)))  # a complete one is taken
+
+    with pytest.raises(IntegrityError, match=constraint), engine.begin() as connection:
+        connection.execute(text(statement))
+
+
 def test_database_and_models_have_the_same_check_constraints(engine: Engine) -> None:
     """Alembic's comparison ignores CHECK constraints, so compare their names here."""
     expected = set()
