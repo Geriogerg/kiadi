@@ -34,3 +34,19 @@ def test_the_acknowledgment_names_every_category_in_french(category: ReportCateg
     assert "https://paroles.example/contact-dsa\n" in mail.body
     assert "camille" not in mail.body
     assert len(set(CATEGORY_LABELS.values())) == len(ReportCategory)
+
+
+def test_an_acknowledgment_without_a_known_statement_has_no_link_to_it() -> None:
+    mail = acknowledgment(
+        "camille@example.org",
+        reference=REFERENCE,
+        category=ReportCategory.OTHER,
+        statement_id=None,
+        received_at=datetime(2026, 12, 2, 8, 0, tzinfo=UTC),
+        site_url="https://paroles.example/",
+    )
+
+    assert "/parole/" not in mail.body
+    assert "Prise de parole" not in mail.body
+    assert "Motif : Autre problème\n\nVotre signalement" in mail.body
+    assert "https://paroles.example/contact-dsa\n" in mail.body

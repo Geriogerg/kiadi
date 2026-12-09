@@ -17,7 +17,7 @@ from paroles.api.deps import get_send_report, no_index
 from paroles.api.errors import problem_responses
 from paroles.application.send_report import SendReport
 from paroles.domain.enums import ReportCategory, ReportTargetType
-from paroles.domain.errors import InvariantViolationError
+from paroles.domain.errors import InvariantViolationError, NotFoundError
 from paroles.domain.moderation import EMAIL_MAX_CHARS, EXPLANATION_MAX_CHARS, NAME_MAX_CHARS
 
 # The longest texts accepted before they are trimmed: bounds the work of reading them.
@@ -54,7 +54,9 @@ class ReportReceiptOut(BaseModel):
 @router.post(
     "",
     status_code=HTTPStatus.CREATED,
-    responses=problem_responses(HTTPStatus.UNPROCESSABLE_ENTITY, HTTPStatus.SERVICE_UNAVAILABLE),
+    responses=problem_responses(
+        HTTPStatus.NOT_FOUND, HTTPStatus.UNPROCESSABLE_ENTITY, HTTPStatus.SERVICE_UNAVAILABLE
+    ),
 )
 async def send_report(
     body: ReportIn, reports: Annotated[SendReport, Depends(get_send_report)]
@@ -73,6 +75,11 @@ async def send_report(
     except InvariantViolationError as refused:
         # The domain's message names the rule, never what was sent.
         raise HTTPException(HTTPStatus.UNPROCESSABLE_ENTITY, detail=str(refused)) from None
+    except NotFoundError:
+        # One answer for unknown and for hidden content: the form tells nothing about either.
+        raise HTTPException(
+            HTTPStatus.NOT_FOUND, detail="No such public statement or passage."
+        ) from None
     if not receipt.acknowledged and (body.reporter_email or "").strip():
         # The notice is recorded; `paroles moderation acknowledge-pending` sends the message
         # later. The reference only: never the address.

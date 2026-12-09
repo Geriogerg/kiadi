@@ -184,7 +184,7 @@ ERRORS = {
     "get_statement": {"404", "422"},
     "get_statement_revisions": {"404", "422"},
     "send_stance_feedback": {"404", "409", "422", "429"},
-    "send_report": {"422", "503"},
+    "send_report": {"404", "422", "503"},
 }
 
 

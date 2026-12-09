@@ -12,7 +12,8 @@ from uuid import UUID
 
 from paroles.application.acknowledge_reports import AUDIT_TARGET, ReportAcknowledger
 from paroles.domain.enums import ReportCategory, ReportTargetType
-from paroles.domain.ids import ReportId, uuid7
+from paroles.domain.errors import NotFoundError
+from paroles.domain.ids import PassageId, ReportId, StatementId, uuid7
 from paroles.domain.moderation import Report, clean_notice
 from paroles.ports.crypto import PiiCipher
 from paroles.ports.mail import Mailer
@@ -62,6 +63,8 @@ class SendReport:
         Raises:
             InvariantViolationError: If the notice breaks a rule (explanation, identity, good
                 faith). The message never holds what was sent.
+            NotFoundError: If the target is not content a reader can see: unknown, hidden, of
+                a person who is not shown, or a passage of such a statement.
         """
         notice = clean_notice(
             category=category,
@@ -82,6 +85,9 @@ class SendReport:
             reporter_email_encrypted=None if email is None else self._cipher.encrypt(email),
         )
         async with self._uow_factory() as uow:
+            statement_id = await _public_statement(uow, target_type, target_id)
+            if statement_id is None:
+                raise NotFoundError(f"no public {target_type.value} {target_id}")
             await uow.reports.add(report)
             # Category and target only: nothing the sender wrote, nothing about the sender.
             await uow.audit.record(
@@ -97,5 +103,23 @@ class SendReport:
             await uow.commit()
         if email is None:
             return ReportReceipt(reference=str(report.id), acknowledged=False)
-        sent = await self._acknowledger.send(report, email, received_at=received_at)
+        sent = await self._acknowledger.send(
+            report, email, statement_id=statement_id, received_at=received_at
+        )
         return ReportReceipt(reference=str(report.id), acknowledged=sent)
+
+
+async def _public_statement(
+    uow: UnitOfWork, target_type: ReportTargetType, target_id: UUID
+) -> StatementId | None:
+    """The statement a notice is about (or that holds the passage it is about), if a reader
+    can see it: public, of an active person."""
+    if target_type is ReportTargetType.PASSAGE:
+        passage = (await uow.passages.get_many([PassageId(target_id)])).get(PassageId(target_id))
+        if passage is None:
+            return None
+        statement_id = passage.statement_id
+    else:
+        statement_id = StatementId(target_id)
+    statement = await uow.statements.get_public(statement_id)
+    return None if statement is None else statement.id

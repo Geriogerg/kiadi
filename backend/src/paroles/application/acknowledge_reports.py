@@ -38,17 +38,24 @@ class ReportAcknowledger:
         self._site_url = site_url
         self._clock = clock
 
-    async def send(self, report: Report, email: str, *, received_at: datetime) -> bool:
+    async def send(
+        self,
+        report: Report,
+        email: str,
+        *,
+        statement_id: StatementId | None,
+        received_at: datetime,
+    ) -> bool:
         """Whether the acknowledgment left for ``email``; the report is then marked.
 
-        A mail server that refuses or cannot be reached is not an error here: the report
-        stays ``received``.
+        ``statement_id`` is the statement the message links to (None: no link). A mail server
+        that refuses or cannot be reached is not an error here: the report stays ``received``.
         """
         mail = acknowledgment(
             email,
             reference=str(report.id),
             category=report.category,
-            statement_id=StatementId(report.target_id),
+            statement_id=statement_id,
             received_at=received_at,
             site_url=self._site_url,
         )
@@ -98,14 +105,19 @@ class AcknowledgePending:
             PiiCipherError: If a stored address cannot be read with the key of this server.
         """
         async with self._uow_factory() as uow:
-            pending = await uow.reports.pending_acknowledgment()
+            pending = [
+                (report, await uow.reports.target_statement(report))
+                for report in await uow.reports.pending_acknowledgment()
+            ]
         sent = failed = 0
-        for report in pending:
+        for report, statement_id in pending:
             if report.reporter_email_encrypted is None:
                 continue
             email = self._cipher.decrypt(report.reporter_email_encrypted)
             received_at = report.created_at or self._clock()
-            if await self._acknowledger.send(report, email, received_at=received_at):
+            if await self._acknowledger.send(
+                report, email, statement_id=statement_id, received_at=received_at
+            ):
                 sent += 1
             else:
                 failed += 1

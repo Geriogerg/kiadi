@@ -59,11 +59,20 @@ def acknowledgment(
     *,
     reference: str,
     category: ReportCategory,
-    statement_id: StatementId,
+    statement_id: StatementId | None,
     received_at: datetime,
     site_url: str,
 ) -> Mail:
-    """The acknowledgment of a notice, for the address its sender gave."""
+    """The acknowledgment of a notice, for the address its sender gave.
+
+    ``statement_id`` is the statement the notice is about, or holds the passage it is about;
+    None when it is no longer known (a late acknowledgment of a passage cut again since).
+    """
+    about = (
+        ""
+        if statement_id is None
+        else f"Prise de parole concernée :\n{statement_url(site_url, statement_id)}\n"
+    )
     body = f"""Bonjour,
 
 Nous avons bien reçu votre signalement.
@@ -71,9 +80,7 @@ Nous avons bien reçu votre signalement.
 Référence : {reference}
 Signalement reçu le {french_moment(received_at)}
 Motif : {CATEGORY_LABELS[category]}
-Prise de parole concernée :
-{statement_url(site_url, statement_id)}
-
+{about}
 Votre signalement sera examiné par une personne. Conservez cette référence : elle permet de
 retrouver votre signalement.
 

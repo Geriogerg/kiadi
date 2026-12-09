@@ -9,6 +9,7 @@ mailer that records what it is asked to send; a key generated here. The reporter
 import re
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from typing import Any
 
 import httpx
@@ -21,7 +22,10 @@ from paroles.adapters.crypto import FernetCipher
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.api.app import create_app
 from paroles.application.acknowledge_reports import AcknowledgePending
+from paroles.domain.enums import PersonStatus, Visibility
+from paroles.domain.ids import uuid7
 from paroles.logging import configure_logging
+from paroles.ports.repositories import ChangeContext
 from paroles.settings import Settings
 
 from .conftest import load_an_sitting
@@ -299,3 +303,127 @@ async def test_a_failed_acknowledgment_keeps_the_report_and_can_be_sent_again(
     again = await pending.run()
     assert (again.sent, again.failed) == (0, 0)
     assert len(mailer.sent) == 2
+
+
+async def passages_of(
+    session_factory: async_sessionmaker[AsyncSession], statement_id: Any
+) -> list[Any]:
+    async with session_factory() as session:
+        found = await session.scalars(
+            text("SELECT id FROM passage WHERE statement_id = :id ORDER BY ordinal"),
+            {"id": statement_id},
+        )
+        return list(found)
+
+
+async def change_statement(
+    session_factory: async_sessionmaker[AsyncSession], statement_id: Any, **changes: Any
+) -> None:
+    async with SqlUnitOfWork(session_factory) as uow:
+        bot = await uow.users.get_by_handle("bot:an")
+        statement = await uow.statements.get(statement_id)
+        assert bot is not None
+        assert statement is not None
+        await uow.statements.update(
+            replace(statement, **changes), ChangeContext(author_id=bot.id, reason="test")
+        )
+        await uow.commit()
+
+
+# S15-A11: a notice is about what a reader can see. Anything else answers as if it did not
+# exist: the form tells nothing about hidden content.
+async def test_a_report_names_public_content_only(
+    api: Client,
+    sitting: Any,
+    mailer: Any,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    public, hidden, removed, of_rejected = (
+        sitting[record] for record in ("9000006", "9000012", "9000017", "9000013")
+    )
+    [public_passage, *_] = await passages_of(session_factory, public)
+    [hidden_passage, *_] = await passages_of(session_factory, hidden)
+    await change_statement(session_factory, hidden, visibility=Visibility.HIDDEN_MODERATED)
+    await change_statement(session_factory, removed, visibility=Visibility.REMOVED_LEGAL)
+    async with SqlUnitOfWork(session_factory) as uow:
+        denis = await uow.persons.get_by_wikidata_qid("Q100000003")
+        registry = await uow.users.get_by_handle("bot:registry")
+        assert denis is not None
+        assert registry is not None
+        await uow.persons.update(
+            replace(denis, status=PersonStatus.REJECTED),
+            ChangeContext(author_id=registry.id, reason="test"),
+        )
+        await uow.commit()
+    missing = [
+        ("statement", uuid7()),  # unknown
+        ("passage", uuid7()),
+        ("statement", hidden),
+        ("passage", hidden_passage),  # a passage of a hidden statement
+        ("statement", removed),
+        ("statement", of_rejected),  # of a person who is not shown
+        ("statement", public_passage),  # a passage is not a statement
+        ("passage", public),
+    ]
+
+    async with api(public_site_url="https://paroles.example") as client:
+        refused = [
+            await client.post("/v1/reports", json=report_body(target_id, target_type=target_type))
+            for target_type, target_id in missing
+        ]
+        of_passage = await client.post(
+            "/v1/reports", json=report_body(public_passage, target_type="passage")
+        )
+
+    for response in refused:
+        assert response.status_code == 404, response.text
+        assert response.headers["content-type"] == "application/problem+json"
+        # One answer for all: nothing tells a hidden statement from one that never existed.
+        assert response.json()["detail"] == "No such public statement or passage."
+    assert of_passage.status_code == 201, of_passage.text
+    [report] = await reports(session_factory)  # nothing was recorded for the others
+    assert (report.target_type, report.target_id) == ("passage", public_passage)
+    assert [event.action for event in await audit(session_factory)] == [
+        "report.received",
+        "report.acknowledged",
+    ]
+    # The acknowledgment of a passage leads to the page of its statement.
+    [mail] = mailer.sent
+    assert f"https://paroles.example/parole/{public}\n" in mail.body
+    assert str(public_passage) not in mail.body
+
+
+async def test_a_late_acknowledgment_of_a_passage_leads_to_its_statement_if_it_still_exists(
+    api: Client,
+    sitting: Any,
+    mailer: Any,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    kept, cut_again = sitting["9000006"], sitting["9000012"]
+    [kept_passage, *_] = await passages_of(session_factory, kept)
+    [lost_passage, *_] = await passages_of(session_factory, cut_again)
+    mailer.failing = True
+    async with api() as client:
+        for passage in (kept_passage, lost_passage):
+            response = await client.post(
+                "/v1/reports", json=report_body(passage, target_type="passage")
+            )
+            assert response.status_code == 201, response.text
+    # Hidden since, and cut again since (a new cut replaces the passages of a statement).
+    await change_statement(session_factory, kept, visibility=Visibility.HIDDEN_MODERATED)
+    async with session_factory() as session, session.begin():
+        await session.execute(text("DELETE FROM passage WHERE id = :id"), {"id": lost_passage})
+    mailer.failing = False
+
+    outcome = await AcknowledgePending(
+        lambda: SqlUnitOfWork(session_factory),
+        FernetCipher(KEY),
+        mailer,
+        site_url="https://paroles.example",
+    ).run()
+
+    assert (outcome.sent, outcome.failed) == (2, 0)
+    first, second = mailer.sent
+    assert f"https://paroles.example/parole/{kept}\n" in first.body
+    assert "/parole/" not in second.body  # its statement is no longer known: no link
+    assert "https://paroles.example/contact-dsa\n" in second.body

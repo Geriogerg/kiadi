@@ -8,9 +8,9 @@ from sqlalchemy import select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from paroles.adapters.db.models import ReportRow
-from paroles.domain.enums import ReportStatus
-from paroles.domain.ids import ReportId
+from paroles.adapters.db.models import PassageRow, ReportRow, StatementRow
+from paroles.domain.enums import ReportStatus, ReportTargetType
+from paroles.domain.ids import ReportId, StatementId
 from paroles.domain.moderation import Report
 
 
@@ -71,3 +71,11 @@ class SqlReportRepository:
             .order_by(ReportRow.created_at, ReportRow.id)
         )
         return [_report(row) for row in rows]
+
+    async def target_statement(self, report: Report) -> StatementId | None:
+        if report.target_type is ReportTargetType.PASSAGE:
+            query = select(PassageRow.statement_id).where(PassageRow.id == report.target_id)
+        else:
+            query = select(StatementRow.id).where(StatementRow.id == report.target_id)
+        found = await self._session.scalar(query)
+        return None if found is None else StatementId(found)

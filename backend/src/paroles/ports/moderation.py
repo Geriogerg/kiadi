@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import Protocol
 
-from paroles.domain.ids import ReportId
+from paroles.domain.ids import ReportId, StatementId
 from paroles.domain.moderation import Report
 
 
@@ -23,4 +23,10 @@ class ReportRepository(Protocol):
     async def pending_acknowledgment(self) -> Sequence[Report]:
         """The ``received`` reports that hold an address, oldest first: their acknowledgment
         did not leave yet."""
+        ...
+
+    async def target_statement(self, report: Report) -> StatementId | None:
+        """The statement a report is about, or that holds the passage it is about, whatever
+        its visibility. None if it is not known: a passage cut again since (a new cut
+        replaces the passages of a statement), or an ID that names nothing."""
         ...
