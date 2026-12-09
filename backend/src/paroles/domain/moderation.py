@@ -8,6 +8,10 @@ never the value.
 
 A moderator hides, restores or removes a statement, always with the facts and the ground of the
 decision: they are kept with it, and never public.
+
+The person a statement is attributed to, or someone who acts for them, may ask for a right of
+reply: a text shown next to the statement once a moderator checked who asks. What is sent is
+personal data too, until the reply is published.
 """
 
 from collections.abc import Mapping
@@ -19,6 +23,7 @@ from uuid import UUID
 
 from paroles.domain.enums import (
     ModerationActionKind,
+    ReplyCapacity,
     ReportCategory,
     ReportStatus,
     ReportTargetType,
@@ -189,6 +194,64 @@ def _explanation(explanation: str) -> str:
         raise InvariantViolationError(
             f"The explanation must hold between {EXPLANATION_MIN_CHARS} and "
             f"{EXPLANATION_MAX_CHARS} characters."
+        )
+    return trimmed
+
+
+@dataclass(frozen=True, slots=True)
+class ReplyRequest:
+    """A request for a right of reply as stored: cleaned, with who asks."""
+
+    requester_name: str
+    requester_capacity: ReplyCapacity
+    requester_email: str
+    text: str
+
+
+def clean_reply_request(
+    *,
+    requester_name: str | None,
+    requester_capacity: ReplyCapacity,
+    requester_email: str | None,
+    text: str,
+    max_chars: int,
+) -> ReplyRequest:
+    """The request as stored. ``max_chars`` is the longest text a reply may hold, once
+    trimmed: the caller's bound (a setting).
+
+    Raises:
+        InvariantViolationError: If a rule is broken. The message never holds what was sent.
+    """
+    name, email = clean_name(requester_name), clean_email(requester_email)
+    if name is None:
+        raise InvariantViolationError("A request for a right of reply needs the name of who asks.")
+    if email is None:
+        raise InvariantViolationError("A request for a right of reply needs an e-mail address.")
+    if not isinstance(requester_capacity, ReplyCapacity):
+        raise InvariantViolationError(
+            "A request for a right of reply needs the capacity of who asks: "
+            + " or ".join(capacity.value for capacity in ReplyCapacity)
+            + "."
+        )
+    return ReplyRequest(
+        requester_name=name,
+        requester_capacity=requester_capacity,
+        requester_email=email,
+        text=_reply_text(text, max_chars),
+    )
+
+
+def _reply_text(text: str, max_chars: int) -> str:
+    if not text.strip():
+        raise InvariantViolationError("A request for a right of reply needs its text.")
+    if has_hidden_characters(text):
+        raise InvariantViolationError(
+            "The text of a reply holds invisible or unassigned characters."
+        )
+    trimmed = text.strip()
+    if len(trimmed) > max_chars:
+        raise InvariantViolationError(
+            f"The text of a reply must hold at most {max_chars} characters."
         )
     return trimmed
 

@@ -5,7 +5,13 @@ from typing import Any
 
 import pytest
 
-from paroles.domain.enums import ModerationActionKind, ReportCategory, ReportStatus, Visibility
+from paroles.domain.enums import (
+    ModerationActionKind,
+    ReplyCapacity,
+    ReportCategory,
+    ReportStatus,
+    Visibility,
+)
 from paroles.domain.errors import InvalidTransition, InvariantViolationError
 from paroles.domain.ids import ModerationActionId, StatementId, UserId, uuid7
 from paroles.domain.moderation import (
@@ -15,8 +21,10 @@ from paroles.domain.moderation import (
     REASON_MAX_CHARS,
     ModerationAction,
     Notice,
+    ReplyRequest,
     ReportEvent,
     clean_notice,
+    clean_reply_request,
     report_transition,
     visibility_after,
 )
@@ -252,3 +260,74 @@ def test_each_action_gives_the_visibility_it_allows() -> None:
                 visibility_after(action_kind, current)
             assert (error.value.status, error.value.event) == (current, action_kind)
     assert len(allowed) == 4
+
+
+REPLY = "Je conteste cette présentation : la phrase citée répondait à une autre question."
+
+
+def reply_request(**changes: Any) -> ReplyRequest:
+    """A request for a right of reply by the person, bounded to 5 000 characters, with
+    ``changes``."""
+    fields: dict[str, Any] = {
+        "requester_name": NAME,
+        "requester_capacity": ReplyCapacity.PERSON,
+        "requester_email": EMAIL,
+        "text": REPLY,
+        "max_chars": 5000,
+    }
+    return clean_reply_request(**(fields | changes))
+
+
+def refused_reply(rule: str, **changes: Any) -> str:
+    """The message of the refusal of a request with ``changes``: it names ``rule``."""
+    with pytest.raises(InvariantViolationError, match=rule) as error:
+        reply_request(**changes)
+    message = str(error.value)
+    # The message names the rule, never what was sent.
+    for written in ("conteste", "Camille", "camille", "example.org"):
+        assert written not in message
+    return message
+
+
+# S15-C1
+def test_a_reply_request_needs_a_name_a_capacity_an_email_and_a_bounded_text() -> None:
+    cleaned = reply_request(
+        requester_name=f"  {NAME} ", requester_email=f" {EMAIL}\n", text=f"\n {REPLY}  "
+    )
+    assert cleaned == ReplyRequest(
+        requester_name=NAME,
+        requester_capacity=ReplyCapacity.PERSON,
+        requester_email=EMAIL,
+        text=REPLY,
+    )
+    # The lines of a reply are kept: only its ends are trimmed.
+    assert reply_request(text="Premier point.\n\nSecond point.").text.count("\n") == 2
+
+    # Who asks is named, and can be answered.
+    for name in ("", "   ", None):
+        refused_reply("name", requester_name=name)
+    refused_reply("name", requester_name="N" * 201)
+    refused_reply("name", requester_name="Camille\u202e Exemple")
+    assert reply_request(requester_name="N" * 200).requester_name == "N" * 200
+    for email in ("", "  ", None):
+        refused_reply("e-mail", requester_email=email)
+    # The address follows the rule of the notices: nothing a mail header reads as several.
+    for email in ("camille@example", "root,camille@example.org", "<camille@example.org>"):
+        refused_reply("e-mail", requester_email=email)
+
+    # The person the statement is attributed to, or someone who acts for them: nothing else.
+    for capacity in ReplyCapacity:
+        assert reply_request(requester_capacity=capacity).requester_capacity is capacity
+    for capacity in (None, "", "journalist"):
+        refused_reply("capacity", requester_capacity=capacity)
+
+    for text in ("", "  \n "):
+        refused_reply("text", text=text)
+    refused_reply("text", text="Je conteste\u200b cette présentation.")
+    refused_reply("text", text="Je conteste\u202e cette présentation.")
+    # The bound is the caller's (a setting: the legal one is to be confirmed).
+    assert reply_request(text=f"  {'x' * 5000}  ").text == "x" * 5000
+    assert "5000" in refused_reply("text", text="x" * 5001)
+    assert reply_request(text="x" * 12, max_chars=12).text == "x" * 12
+    assert "12" in refused_reply("text", text="x" * 13, max_chars=12)
+    assert reply_request(text="x", max_chars=1).text == "x"
