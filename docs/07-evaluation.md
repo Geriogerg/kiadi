@@ -96,7 +96,7 @@ Le schéma est dans `backend/src/paroles/domain/eval_set.py`. Un champ inconnu e
 |---|---|---|
 | `turns_v1` | 30 entretiens vie-publique | Segmentation des tours (S31, après le MVP) |
 | `speakers_v1` | 20 épisodes | Attribution des locuteurs (S05, après le MVP) |
-| `topics_v1` | 200 passages | Thèmes (S14) |
+| `topics_v1` | 200 passages, 100 `dev` et 100 `test` (verrouillée) | Thèmes : outils faits à S14, annotation à S08b (`docs/ops/eval-topics.md`, `evals/datasets/topics_v1/DATASHEET.md`) |
 | `verification_v1` | 100 cas texte + 40 cas audio | Vérification (V2) |
 | `quotes_v1` | 50 articles (+ FRACAS si accès) | Extraction des citations (V2) |
 
@@ -150,6 +150,8 @@ Conventions (ADR-0017, harnais `paroles eval stance`, procédure `docs/ops/eval-
 | Position | (a) classe majoritaire ; (b) NLI zéro-shot multilingue ; (c) LLM petit zéro-shot (Ministral ou Mistral Small) ; (d) LLM petit *few-shot* + drapeaux ; (e) LLM plus grand (Mistral Medium ou Large) pour mesurer le plafond ; (f) option recherche : modèle ouvert fine-tuné sur X-Stance (CC BY-NC, **évaluation seulement**) |
 | Segmentation des tours (après le MVP) | Règles v1 vs règles + LLM pour les cas ambigus |
 | Thèmes | Similarité aux centroïdes seule vs centroïdes + arbitrage LLM |
+
+Thèmes (S14, ADR-0025) : `evals/configs/topics/centroid.yaml` et `centroid-arbiter.yaml` (payant). `paroles eval topics` donne le F1 micro (borne ≥ 0,75 dans `evals/thresholds.yaml`) et macro avec leur intervalle, et les chiffres par thème ; un thème jamais annoté n'a pas de mesure. Aucune mesure avant l'annotation (S08b) : le seuil de 0,55 vient de la lecture des scores, pas d'un F1.
 
 Position (S10, ADR-0017) : une configuration par système dans `evals/configs/stance/` : (a) `majority.yaml`, (b) `nli.yaml` (mDeBERTa-v3 XNLI, révision épinglée), (c) `mistral-small-zero.yaml`, (d) `mistral-small-fewshot.yaml` (la production, Mistral Small 4 `mistral-small-2603`), (e) `mistral-large.yaml` (Mistral Large 4 `mistral-large-4-0`, qui raisonne toujours). L'option (f) n'est pas construite.
 

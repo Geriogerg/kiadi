@@ -112,11 +112,34 @@ quand elle existe, une copie archivée de cette source. Elle montre aussi son hi
 son auteur (un robot d’import ou une personne), son motif et ce qui a changé dans le texte. Rien n’est corrigé en
 silence. Une version écrite quand la prise de parole n’était pas publiée est listée sans son détail.
 
+## La page d’une personne et ses thèmes {#themes}
+
+La page d’une personne montre qui elle est (son nom, ses partis et ses fonctions avec leurs dates, repris de
+Wikidata), combien de ses prises de parole sont dans notre corpus et sur quelle période, les thèmes qu’elle a
+abordés et la liste de ses prises de parole, de la plus récente à la plus ancienne. Cette page ne montre que ce que
+contient le corpus, pas tout ce que la personne a dit.
+
+Les thèmes viennent d’une liste fixe, écrite à la main : chaque thème a un nom, une définition et quelques phrases
+d’exemple rédigées pour la liste (ce ne sont les propos de personne). Un programme compare chaque passage à ces
+définitions et à ces exemples, et lui donne les thèmes dont il est assez proche. Un passage peut avoir plusieurs
+thèmes, ou aucun.
+
+- **L’attribution est automatique et peut se tromper** : un passage peut recevoir un thème qui ne lui correspond
+  pas, ou manquer d’un thème dont il parle.
+- Le nombre affiché à côté d’un thème compte des passages, pas des prises de parole.
+- Un thème sert à retrouver des prises de parole. Il ne dit rien de la position de la personne sur ce sujet.
+- Chaque attribution garde la version de la liste et des réglages qui l’ont produite. Quand la liste change, tous
+  les passages sont comparés de nouveau.
+
+Dans la liste des prises de parole, l’extrait affiché est toujours un morceau exact du texte. Le signe « […] »
+indique que la prise de parole continue avant ou après l’extrait ; le lien « Lire la prise de parole » en donne le
+texte complet.
+
 ## Mesures de qualité {#mesures}
 
-La qualité de la recherche et du classement se mesure sur un jeu d’exemples annotés à la main. Ces mesures ne sont
-pas encore publiées : l’annotation est en cours. Elles figureront ici, avec leur date, avant l’ouverture du site au
-public.
+La qualité de la recherche, du classement et de l’attribution des thèmes se mesure sur des jeux d’exemples annotés à
+la main. Ces mesures ne sont pas encore publiées : l’annotation est en cours. Elles figureront ici, avec leur date,
+avant l’ouverture du site au public.
 
 ## Signaler une erreur {#erreurs}
 

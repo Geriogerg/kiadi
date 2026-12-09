@@ -67,12 +67,13 @@ backend/src/paroles/{domain,ports,application,adapters/{db,ml,sources},api,cli}
   (planned, not created yet: adapters/{archive,queue}, pipelines, worker, community; docs/03-architecture.md §3.2)
 backend/tests/{unit,integration,contract,fixtures,live,ml}   backend/migrations/
 frontend/src/{app,components,lib/api (GENERATED),i18n/fr.ts}   frontend/tests/{unit,e2e}   backend/tests/e2e_server.py (test API for e2e)
-data/registry/{persons,publishers}.yaml   data/{raw,seed,cache}/ (git-ignored)   scripts/ (setup, checks)
+data/registry/{persons,publishers,topics}.yaml   data/{raw,seed,cache}/ (git-ignored)   scripts/ (setup, checks)
+notebooks/ (exploration only, never imported by src, committed without outputs)
 docs/ (architecture, roadmap, adr/, ops/, legal/, schemas/ …)   docs/prompts/phase-0.md (session prompts)
 docs/methodology.md (PUBLIC text of the site's /methodologie page, rendered at build; French, plain words)
 evals/datasets/<version>/ (eval set, test.jsonl locked)   evals/annotation/{GUIDE.md,label_studio.xml}   data/annotation/ (git-ignored)
-evals/configs/*.yaml (one system each)   evals/results/ (dated JSON runs, LEADERBOARD.md generated)
-Later: data/registry/topics.yaml (S14), data/demo/ (S17)
+evals/configs/{*.yaml,stance/,topics/} (one system each)   evals/results/ (dated JSON runs, LEADERBOARD.md generated)
+Later: data/demo/ (S17)
 Makefile   docker-compose.yml (db by default; api/worker under profile "full")   backend/Dockerfile
 ```
 Details: `docs/03-architecture.md` (data model §3.4, API §3.5), `docs/04-quality.md`.
@@ -84,16 +85,16 @@ entry of this format through `paroles import`; a source is an adapter that produ
 | Task | Command |
 |---|---|
 | Install | `cd backend && uv sync --all-groups` · `cd frontend && pnpm install` |
-| Run stack | `make db`, `make migrate` and `make seed` (first time and after a new migration), then `make api` (:8000, `API_PORT=` to change) and `make web` (open http://localhost:3000, the origin CORS allows; the browser calls the API at `NEXT_PUBLIC_API_URL`, set by `make web`) in separate terminals · `make up-full` (all in Docker, instead of `make api`) · `make down` · `make help` · `make demo` (later) |
+| Run stack | `make db`, `make migrate` and `make seed` (first time and after a new migration), then `make api` (:8000, `API_PORT=` to change) and `make web` (open http://localhost:3000, the origin CORS allows; the browser calls the API at `NEXT_PUBLIC_API_URL`, set by `make web`; the Next server, for the pages it renders itself, at `API_INTERNAL_URL` if set) in separate terminals · `make up-full` (all in Docker, instead of `make api`) · `make down` · `make help` · `make demo` (later) |
 | Tests (fast) | `make test` (= `uv run pytest -m "not slow and not integration and not ml and not live"`) |
 | Tests (all CI) | `make test-int` (= all except `ml`/`live`, starts Postgres via testcontainers) · frontend `pnpm test` · e2e `make e2e` (= `cd frontend && pnpm e2e`: Playwright builds the web app and starts it with a test API on testcontainers and fake models; needs Docker, and once `pnpm exec playwright install chromium`) |
 | Lint/type | `make lint` (ruff check, ruff format --check, mypy --strict, lint-imports, eslint, tsc) · `make fmt` |
 | DB | `make migrate` (migrations, then enables the `paroles_app` role with the password of `PAROLES_APP_DATABASE_URL`; both as the owner) · `make seed` (bot accounts, as the owner) · new migration: `cd backend && uv run alembic revision --autogenerate -m "..." --rev-id 000N` (always review the diff; a test fails if models and migrations drift) |
 | API client | `make gen-api` (export the OpenAPI document to `docs/schemas/openapi.json`, then regenerate `frontend/src/lib/api`; commit both with the API change: a backend test and the CI compare them) |
 | Eval set (S08) | `make annotate` (Label Studio, local) · `uv run paroles eval build-pool \| export-ls \| import-ls \| gold \| agreement \| split --dataset ../evals/datasets/v1` (`docs/ops/annotation.md`) |
-| Eval | Retrieval (S09): `uv run paroles eval retrieval --config ../evals/configs/<x>.yaml --dataset ../evals/datasets/v1 [--split dev]` → `evals/results/` + `LEADERBOARD.md` (`docs/ops/eval-retrieval.md`) · `uv run paroles eval leaderboard --results ../evals/results` · Stance (S10): `uv run paroles eval stance --config ../evals/configs/stance/<x>.yaml (--dataset ../evals/datasets/v1 [--split dev] \| --cases tests/fixtures/stance/smoke.jsonl [--cassette F [--record]])` (`docs/ops/eval-stance.md`; Mistral runs are paid, NLI needs `--extra ml`) |
+| Eval | Retrieval (S09): `uv run paroles eval retrieval --config ../evals/configs/<x>.yaml --dataset ../evals/datasets/v1 [--split dev]` → `evals/results/` + `LEADERBOARD.md` (`docs/ops/eval-retrieval.md`) · `uv run paroles eval leaderboard --results ../evals/results` · Stance (S10): `uv run paroles eval stance --config ../evals/configs/stance/<x>.yaml (--dataset ../evals/datasets/v1 [--split dev] \| --cases tests/fixtures/stance/smoke.jsonl [--cassette F [--record]])` (`docs/ops/eval-stance.md`; Mistral runs are paid, NLI needs `--extra ml`) · Themes (S14): `uv run paroles eval topics-sample \| topics-import \| topics --dataset ../evals/datasets/topics_v1` (`docs/ops/eval-topics.md`) |
 | Registry | `cd backend && uv run paroles registry validate` (checks `data/registry/*.yaml`) · `uv run paroles registry sync [--dry-run] [--refresh]` (persons.yaml + Wikidata → database; needs `make migrate` and `make seed`) |
-| Vectors, search | `uv sync --all-groups --extra ml` (torch, transformers; not in CI) · `uv run paroles index embed [--model] [--device auto] [--replace]` · GPU machine: `index export-texts` → `index embed-file` → `index import-vectors` (`docs/ops/gpu-batch.md`) · `uv run paroles search Q… "hypothesis"` · `uv run pytest -m ml` (real models, local) · `uv run python ../scripts/explain_search.py` |
+| Vectors, search | `uv sync --all-groups --extra ml` (torch, transformers; not in CI) · `uv run paroles index embed [--model] [--device auto] [--replace]` · GPU machine: `index export-texts` → `index embed-file` → `index import-vectors` (`docs/ops/gpu-batch.md`) · `uv run paroles search Q… "hypothesis"` · `uv run pytest -m ml` (real models, local) · `uv run python ../scripts/explain_search.py` · themes: `uv run paroles topics assign [--threshold] [--arbitrate --budget-eur N]` (after each import; labels the passages from their stored vectors; `--arbitrate` is paid) |
 | Import | `uv run paroles import FILE --as bot:an [--dry-run]` (maintainer only; validates the whole file, then the persons) · `uv run paroles export --out FILE` · `uv run paroles data schema` (JSON Schema of the format) · from S04: `uv run paroles adapt an --zip PATH --out ../data/seed/an-17.jsonl` · `uv run paroles segment` (cuts into passages the statements that lack current ones; the import cuts those it writes) |
 
 ## Code conventions

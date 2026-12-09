@@ -251,7 +251,23 @@ sequenceDiagram
 
 ### 3.3.6 Classification des thèmes
 
-Tâche nocturne et incrémentale : similarité entre l'embedding du passage et les centroïdes des thèmes (définitions rédigées, plus 10 à 30 exemples annotés par thème). Les cas proches du seuil sont arbitrés par le LLM (étiquette uniquement). Résultat : `passage_topic(passage_id, topic_id, score, method_version)`.
+Fait à S14 (ADR-0025, procédure : `docs/ops/eval-topics.md`).
+
+- **Liste** : `data/registry/topics.yaml`, 28 thèmes (identifiant, libellé, définition, 3 à 5 phrases d'exemple inventées). Sa version est l'empreinte de son contenu (`Taxonomy.version`).
+- **Calcul** (`adapters/ml/centroid_topics.py`, `CentroidTopicAssigner`) : le centroïde d'un thème est la direction moyenne des vecteurs de sa définition et de ses exemples, calculés par le modèle de l'index ; un passage reçoit chaque thème dont le cosinus avec son vecteur **déjà en base** atteint le seuil (`PAROLES_TOPIC_THRESHOLD`, 0,55, provisoire). Plusieurs thèmes ou aucun. En Python, sans dépendance nouvelle.
+- **Arbitre facultatif** (`ports/topics.py`, `TopicArbiter` ; adaptateur `adapters/ml/mistral_topics.py`, prompt `topics_v1.md`) : éteint par défaut. Avec `--arbitrate`, les thèmes à moins de la marge du seuil (`PAROLES_TOPIC_MARGIN`, 0,05) lui sont soumis ; il ne répond que par des identifiants parmi ceux proposés ; une réponse illisible ou qui en contient un autre est refusée en entier, et la similarité seule décide. Chaque appel est inscrit dans `llm_usage` (motif `topics`) et la commande s'arrête au budget donné.
+- **Méthode enregistrée** : `TopicMethod` (version de la liste, modèle, seuil, marge, arbitre) ; sa version `centroid-<12 caractères>` est l'empreinte de ces paramètres, écrite une fois dans `topic_method` et portée par chaque étiquette.
+- **Commande** : `paroles topics assign` (`application/assign_topics.py`), incrémentale par lots : elle examine les passages publics d'une personne active que la méthode courante n'a pas examinés (`passage.topics_examined_by`), remplace leurs étiquettes et marque le passage dans la même transaction. Lancée à la main après un import ; planification à S17.
+- **Mesure** : `paroles eval topics-sample | topics-import | topics` sur `evals/datasets/topics_v1` (F1 micro et macro) ; l'annotation et la mesure sont à S08b.
+
+### 3.3.7 Profil d'une personne
+
+Lecture seule (`application/person_profile.py`, `ports/profile.py`, `adapters/db/profile.py`). Tout ce que le profil compte ou montre suit la règle d'une liste par défaut : prise de parole publique, non `unverifiable`, d'une personne active.
+
+- **Couverture** : nombre de prises de parole et de passages, première et dernière date avec leur précision (`2024`, `2024-03`, `2024-03-10`).
+- **Thèmes** : nombre de passages par thème, du plus présent au moins présent.
+- **Chronologie** : une entrée par prise de parole, de la plus récente à la plus ancienne, celles sans date à la fin. Pagination par curseur opaque sur `(spoken_at DESC NULLS LAST, id DESC)`, l'ordre de `ix_statement_person_id_spoken_at` : aucun tri (un test lit le plan). Filtres : thème, période (jours UTC, bornes incluses ; une prise de parole sans date sort de tout filtre de période), type de source. L'extrait est une tranche exacte du texte (280 caractères au plus, `cut_before` / `cut_after` disent s'il est coupé) : le début de la prise de parole, ou, avec un filtre de thème, le premier passage qui porte ce thème.
+- **Page** `/personne/<id>` : rendue entièrement par le serveur Next (`export const instant = false`), qui appelle l'API à l'adresse `API_INTERNAL_URL` (lue à l'exécution ; à défaut, l'adresse publique). Filtres et pagination sont dans l'adresse (`theme`, `du`, `au`, `curseur`), en liens et en formulaire `GET` : la page fonctionne sans JavaScript. `noindex` ; le titre porte le nom de la personne, jamais ses paroles. Une personne inconnue reçoit le message de la page elle-même, avec un statut 200 : le « introuvable » du cadre ne s'affiche qu'avec JavaScript (ADR-0026).
 
 ## 3.4 Modèle de données
 
@@ -422,8 +438,17 @@ embedding_index (                         -- l'index de vecteurs des passages (S
   created_at timestamptz
 )
 topic (id uuid PK, slug text UNIQUE, label_fr text, definition_fr text, parent_id uuid NULL, taxonomy_version text)
-passage_topic (passage_id FK ON DELETE CASCADE, topic_id FK, score real, method_version text, PRIMARY KEY (passage_id, topic_id))
+passage_topic (passage_id FK ON DELETE CASCADE, topic_id FK, score real,
+               method_version text FK → topic_method,   -- la méthode qui a donné l'étiquette (migration 0021)
+               arbitrated bool,                          -- vrai si l'arbitre a tranché
+               PRIMARY KEY (passage_id, topic_id))
                                           -- l'étiquette part avec son passage (migration 0019)
+topic_method (version text PK,            -- `centroid-<empreinte des paramètres>`, écrite une fois (migration 0021)
+              taxonomy_version text, embedding_model text, threshold real, margin real,
+              arbiter_engine text NULL, arbiter_engine_version text NULL, arbiter_prompt_version text NULL,
+              created_at timestamptz)
+-- passage.topics_examined_by text NULL FK → topic_method : la dernière méthode qui a examiné le passage,
+--   qu'il ait reçu un thème ou non (reprise de `paroles topics assign`)
 ```
 
 ### 3.4.4 Recherche et classification (cache, traçabilité)
@@ -575,9 +600,9 @@ pipeline_step (id uuid PK, entity_type text, entity_id uuid, step text, status t
 | Méthode et chemin | Rôle | Phase |
 |---|---|---|
 | `GET /v1/persons?q=` | Recherche de personnes actives (`application/find_persons.py`) : `q` de 2 à 100 caractères une fois les espaces réduits, sans caractère invisible (sinon 422) ; cherché sans accents ni casse dans `display_name` et `search_aliases` ; d'abord les personnes dont un mot du nom commence par `q`, puis celles dont un mot d'un alias commence par `q`, puis les autres ; 20 au plus. Rend `{persons: [{id, display_name, wikidata_qid, party}]}`, où `party` est le parti actuel (`{label, wikidata_qid, role, start, end}`, dates par `start_display()` / `end_display()`) ou `null`. Un alias sert à trouver la personne et n'est jamais rendu. Filtres `kind` et `party` : plus tard | MVP (fait, R04) |
-| `GET /v1/persons/{id}` | Fiche : la carte de la recherche et toutes les affiliations datées (partis et fonctions, passées comprises) ; 404 pour une personne inconnue, proposée ou rejetée. Statistiques de couverture : plus tard (S14) | MVP (fait, R04) |
-| `GET /v1/persons/{id}/topics` | Thèmes et nombre de passages par thème | MVP |
-| `GET /v1/persons/{id}/timeline?topic=&from=&to=&cursor=` | Frise des prises de parole | MVP |
+| `GET /v1/persons/{id}` | Fiche : la carte de la recherche et toutes les affiliations datées (partis et fonctions, passées comprises) et `coverage` `{statements, passages, first_date, last_date}` (ce qu'une liste par défaut montre ; dates avec leur précision ; S14) ; 404 pour une personne inconnue, proposée ou rejetée | MVP (fait, R04 et S14) |
+| `GET /v1/persons/{id}/topics` | `{topics: [{slug, label, definition, passages}]}`, du thème le plus présent au moins présent ; 404 comme la fiche | MVP (fait, S14) |
+| `GET /v1/persons/{id}/timeline?topic=&from=&to=&source_kind=&cursor=&limit=` | Chronologie des prises de parole (§3.3.7) : `{items: [{statement_id, spoken_date, excerpt{text, cut_before, cut_after}, verification_level, layer, contributor, source{…}, topics[{slug, label}]}], next_cursor}` ; `limit` de 1 à 50 (20 par défaut) ; 422 pour un curseur illisible, une période à l'envers ou un thème inconnu ; 404 comme la fiche | MVP (fait, S14) |
 | `POST /v1/claims/search` | `{person_id, hypothesis, filters{include_unverifiable, spoken_from, spoken_to, source_kinds, topic_ids}}` → `202 {query_id, stream_url, result_url, method_version}` et `Location` ; 404 (personne inconnue ou inactive), 422 (hypothèse de moins de 3 ou de plus de 300 caractères, ou qui contient un caractère invisible ; jamais renvoyée), 429 + `Retry-After` (et `retry_after_s` dans le corps), 503 (modèles absents, index vide) | MVP (fait, S11) |
 | `GET /v1/claims/{query_id}/stream` | SSE : `passage_classified` (lots de 5), `progress`, `conclusion` (ou `null`), `summary`, `done` (statistiques, méthode) ou `error`, qui termine le flux (`classifier_refused` : le fournisseur refuse toute requête ; `internal` : toute autre panne, sans son texte) ; 404 ou 409 (méthode changée) avant le flux. Chaque événement est typé dans le contrat (`ClaimStreamEvent`, R05) ; une carte de passage porte la licence de sa source (`source.license`) | MVP (fait, S11 ; contrat, R05) |
 | `GET /v1/claims/{query_id}` | Résultat stocké, sous la méthode de la recherche, sans rien classer (pour un partage par lien opaque) | MVP (fait, S11) |

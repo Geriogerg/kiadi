@@ -230,9 +230,14 @@ l'adresse `NEXT_PUBLIC_API_URL` : `make web` la fixe à `http://localhost:$(API_
 
 Pages : `/recherche` (formulaire), `/recherche/<id>` (résultat ; l'adresse se partage, la page n'est pas indexable
 et son titre ne contient jamais l'hypothèse), `/parole/<id>` (une prise de parole : texte, contexte, source, copies
-archivées, vérification, historique ; S13), `/methodologie`, `/signaler` et `/droit-de-reponse` (pages d'attente
+archivées, vérification, historique ; S13), `/personne/<id>` (profil : identité, thèmes, chronologie ; S14), `/methodologie`, `/signaler` et `/droit-de-reponse` (pages d'attente
 jusqu'à S15). Tous les
 textes sont dans `frontend/src/i18n/fr.ts` : eslint refuse un texte écrit dans un composant.
+
+`/personne/<id>` est rendue **par le serveur** du site, qui appelle lui-même l'API : à l'adresse `API_INTERNAL_URL`
+si elle est définie (lue à l'exécution : `http://api:8000` dans `docker-compose.yml`), sinon à l'adresse publique
+(`make web` n'a rien à régler). Les thèmes n'apparaissent qu'après `cd backend && uv run paroles topics assign`, à
+relancer après chaque import (`docs/ops/eval-topics.md`).
 
 `/methodologie` affiche `docs/methodology.md` : le fichier est lu et rendu **à la construction** du site
 (`frontend/src/lib/methodology.ts`), pas à chaque requête. Avec `make web`, une modification du fichier se voit au

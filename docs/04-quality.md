@@ -45,7 +45,7 @@ paroles/
 │   ├── registry/
 │   │   ├── persons.yaml           # 29 personnalités, QID
 │   │   ├── publishers.yaml        # éditeurs + trust_tier + liste blanche AV
-│   │   └── topics.yaml            # taxonomie contrôlée versionnée (S14)
+│   │   └── topics.yaml            # 28 thèmes : définitions et exemples inventés (S14, ADR-0025)
 │   ├── raw/                       # archives brutes téléchargées (AN) — ignoré par git
 │   ├── seed/                      # jeu de départ converti (an-17.jsonl) — ignoré par git
 │   ├── annotation/                # tâches et exports de Label Studio (S08) — ignoré par git
@@ -57,7 +57,7 @@ paroles/
 │   ├── annotation/{GUIDE.md,label_studio.xml}
 │   ├── configs/*.yaml             # une config par système évalué
 │   └── results/                   # JSON horodatés + LEADERBOARD.md généré
-├── notebooks/                     # exploration uniquement (BERTopic…), jamais importés par le code (à venir, S14)
+├── notebooks/                     # exploration uniquement (BERTopic…), jamais importés par le code (un test le vérifie ; S14)
 └── docs/
     ├── 01-hypotheses.md … 10-licensing.md   # ce dossier de cadrage
     ├── 11-format-entree.md        # contrat du format d'entrée paroles.statement/1 (ADR-0011)
@@ -209,7 +209,7 @@ Pas de code de production sans un test en échec qui le demande. Une correction 
 | Intégration | testcontainers (pgvector/pg18), httpx `AsyncClient` | Migrations aller-retour, dépôts, recherche hybride sur un mini-corpus, API de bout en bout avec un LLM factice | CI |
 | Régression ML | `paroles eval` sur `evals/datasets/*/dev` + **cassettes** | Les métriques ne descendent pas sous les seuils de `evals/thresholds.yaml`, qui ne fixe que ceux de `stance` (`macro_f1 ≥ 0.70`, `critical_flip_rate ≤ 0.03`) ; pas encore vérifiés : la cassette et son test attendent une clé Mistral (étape R06) | CI (sous-ensemble *smoke* avec cassettes, déterministe) ; complet en déclenchement manuel ou hebdomadaire |
 | Frontend | Vitest + Testing Library | Composants (colonnes « Pour » / « Contre » toujours rendues, carte de passage, conclusion, renvois de la synthèse, liste des personnes, formulaire, page d'une prise de parole, historique des versions, méthode en service), lecture du flux, état de la page de résultat, rendu Markdown et document `docs/methodology.md` réel (un titre, ancres, liens, aucun HTML brut), types du client généré | `pnpm test` ; CI |
-| Bout en bout | Playwright + axe (`@axe-core/playwright`) | Le site construit, dans Chromium, contre une API entière : PostgreSQL en conteneur, toutes les migrations, la séance fictive des fixtures et des modèles factices (`backend/tests/e2e_server.py`, ADR-0023). Parcours de recherche, colonnes de même largeur même vides, renvoi de la synthèse vers son passage, lien de partage (sans flux, `noindex`, titre sans l'hypothèse), contexte et retour, clavier seul ; depuis un passage, la page de la prise de parole avec sa source et sa copie archivée, l'historique avec ses motifs et sa différence, la méthodologie et la méthode en service (S13) ; aucune violation WCAG 2.2 A ou AA sur chaque page. Lighthouse reste un contrôle manuel (`docs/ops/dev.md`) | `make e2e` (Docker lancé) ; CI |
+| Bout en bout | Playwright + axe (`@axe-core/playwright`) | Le site construit, dans Chromium, contre une API entière : PostgreSQL en conteneur, toutes les migrations, la séance fictive des fixtures et des modèles factices (`backend/tests/e2e_server.py`, ADR-0023). Parcours de recherche, colonnes de même largeur même vides, renvoi de la synthèse vers son passage, lien de partage (sans flux, `noindex`, titre sans l'hypothèse), contexte et retour, clavier seul ; depuis un passage, la page de la prise de parole avec sa source et sa copie archivée, l'historique avec ses motifs et sa différence, la méthodologie et la méthode en service (S13) ; le profil d'une personne : identité, thèmes, chronologie filtrée par thème et par période, pages suivantes jusqu'aux prises de parole sans date, lien vers la recherche avec la personne choisie, la même page sans JavaScript, réponse du serveur en moins d'une seconde (S14) ; aucune violation WCAG 2.2 A ou AA sur chaque page. Lighthouse reste un contrôle manuel (`docs/ops/dev.md`) | `make e2e` (Docker lancé) ; CI |
 
 **Règle d'or** : les tests unitaires et la CI n'appellent **jamais** une API externe réelle (marqueur `live`). Les LLM et l'ASR sont remplacés par des faux en mémoire ou des cassettes.
 

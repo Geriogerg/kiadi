@@ -17,6 +17,14 @@ describe("the methodology document", () => {
     expect(html.querySelectorAll("h2").length).toBeGreaterThan(3);
   });
 
+  // The list of themes of a profile links here ("Comment les thèmes sont attribués").
+  it("has the section about themes that a profile links to", () => {
+    const section = page().querySelector("#themes");
+
+    expect(section?.tagName).toBe("H2");
+    expect(section?.textContent).toContain("thèmes");
+  });
+
   it("links only to sections it holds, to pages of the site or to other sites", () => {
     const html = page();
     const pages = ["/recherche", "/signaler", "/droit-de-reponse"];

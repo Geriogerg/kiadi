@@ -26,3 +26,5 @@
 | 0022 | [Plein texte : ni le nom de la personne ni les verbes de position dans la requête](0022-plein-texte-sans-le-nom-de-la-personne-ni-les-verbes-de-position.md) | accepted | 2026-12-09 |
 | 0023 | [Page de recherche : retours sur un classement, flux lu par `fetch`, composants maison, tests de bout en bout (S12)](0023-page-de-recherche-retours-flux-composants-et-tests-de-bout-en-bout.md) | proposed | 2026-12-09 |
 | 0024 | [Pages de traçabilité : historique public d'une prise de parole, méthodologie rendue depuis `docs/methodology.md` (S13)](0024-pages-de-tracabilite-historique-public-et-methodologie.md) | proposed | 2026-12-09 |
+| 0025 | [Thèmes des passages : similarité aux centroïdes d'une taxonomie contrôlée, arbitrage LLM facultatif (S14)](0025-themes-des-passages-similarite-aux-centroides-arbitrage-llm-facultatif.md) | proposed | 2026-12-09 |
+| 0026 | [Page de profil : rendue en entier par le serveur, filtres et pagination dans l'adresse (S14)](0026-page-de-profil-rendue-par-le-serveur-filtres-dans-l-adresse.md) | proposed | 2026-12-09 |
