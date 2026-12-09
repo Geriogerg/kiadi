@@ -41,6 +41,8 @@ PASSAGE_UPDATES = {
     "embedding_model",
     "topics_examined_by",  # the method that last examined the passage for themes (0021)
 }
+# All that changes on a decision of a moderator once written (migration 0023).
+MODERATION_ACTION_UPDATES = {"notified_at"}
 
 
 @pytest.fixture
@@ -276,6 +278,9 @@ def test_app_role_privileges_are_exactly_the_intended_ones(engine: Engine) -> No
     expected["passage_topic"] = ordinary | {"DELETE"}
     # What a method of theme labels means: written once, never changed.
     expected["topic_method"] = {"SELECT", "INSERT"}
+    # A decision of a moderator is written once with its reasons; only the time its author was
+    # told may be set later (MODERATION_ACTION_UPDATES, migration 0023).
+    expected["moderation_action"] = {"SELECT", "INSERT"}
     expected["alembic_version"] = {"SELECT"}
 
     with engine.connect() as connection:
@@ -302,7 +307,9 @@ def test_app_role_privileges_are_exactly_the_intended_ones(engine: Engine) -> No
     }
 
     assert actual == expected
-    assert narrow == {("passage", column) for column in PASSAGE_UPDATES}
+    assert narrow == {("passage", column) for column in PASSAGE_UPDATES} | {
+        ("moderation_action", column) for column in MODERATION_ACTION_UPDATES
+    }
 
 
 async def test_repositories_work_as_the_application_role(

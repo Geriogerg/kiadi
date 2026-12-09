@@ -818,14 +818,20 @@ def test_other_domain_invariants_are_enforced_by_the_database(
         connection.execute(text(statement))
 
 
-# S15-A6: a notice is a legal record. The database refuses one without its explanation, its
-# good-faith declaration or a known kind of target, whatever wrote it. Synthetic text.
+# S15-A6: a notice and a decision are legal records. The database refuses a notice without its
+# explanation, its good-faith declaration or a known kind of target, and a decision without
+# its facts, its ground, or about anything but a statement, whatever wrote them. Synthetic text.
 _REPORT = (
     "INSERT INTO report (target_type, target_id, category, explanation, good_faith_declared,"
     " status) VALUES ('{target}', uuidv7(), 'not_a_quote', '{explanation}', {good_faith},"
     " 'received')"
 )
 _A_REPORT = {"target": "statement", "explanation": "Une explication.", "good_faith": "true"}
+_ACTION = (
+    "INSERT INTO moderation_action (target_type, target_id, action, facts_and_circumstances,"
+    " legal_or_policy_ground) VALUES ('{target}', uuidv7(), 'hide', '{facts}', '{ground}')"
+)
+_AN_ACTION = {"target": "statement", "facts": "Des faits.", "ground": "Un fondement."}
 
 
 @pytest.mark.parametrize(
@@ -834,14 +840,34 @@ _A_REPORT = {"target": "statement", "explanation": "Une explication.", "good_fai
         (_REPORT.format(**_A_REPORT | {"explanation": "   "}), "ck_report_explanation_not_empty"),
         (_REPORT.format(**_A_REPORT | {"target": "person"}), "ck_report_target_type_enum"),
         (_REPORT.format(**_A_REPORT | {"good_faith": "false"}), "ck_report_good_faith_declared"),
+        (
+            _ACTION.format(**_AN_ACTION | {"facts": " "}),
+            "ck_moderation_action_facts_and_circumstances_not_empty",
+        ),
+        (
+            _ACTION.format(**_AN_ACTION | {"ground": ""}),
+            "ck_moderation_action_legal_or_policy_ground_not_empty",
+        ),
+        (
+            _ACTION.format(**_AN_ACTION | {"target": "passage"}),
+            "ck_moderation_action_target_is_statement",
+        ),
     ],
-    ids=["report-blank-explanation", "report-unknown-target-type", "report-without-good-faith"],
+    ids=[
+        "report-blank-explanation",
+        "report-unknown-target-type",
+        "report-without-good-faith",
+        "action-blank-facts",
+        "action-blank-ground",
+        "action-not-on-a-statement",
+    ],
 )
 def test_a_report_or_an_action_without_its_required_text_is_refused_by_the_database(
     engine: Engine, statement: str, constraint: str
 ) -> None:
-    with engine.begin() as connection:
-        connection.execute(text(_REPORT.format(**_A_REPORT)))  # a complete one is taken
+    with engine.begin() as connection:  # complete ones are taken
+        connection.execute(text(_REPORT.format(**_A_REPORT)))
+        connection.execute(text(_ACTION.format(**_AN_ACTION)))
 
     with pytest.raises(IntegrityError, match=constraint), engine.begin() as connection:
         connection.execute(text(statement))

@@ -925,9 +925,16 @@ class ReportRow(Base):
 
 
 class ModerationActionRow(Base):
+    """A decision of a moderator about a statement, with its reasons (S15): a legal record,
+    never public. The application role adds decisions and rewrites none: it may only set
+    ``notified_at`` (migration 0023)."""
+
     __tablename__ = "moderation_action"
     __table_args__ = (
         Index("ix_moderation_action_target_type_target_id", "target_type", "target_id"),
+        *_not_empty("facts_and_circumstances", "legal_or_policy_ground"),
+        # A decision is about a whole statement: its passages follow it.
+        CheckConstraint("target_type = 'statement'", name="target_is_statement"),
     )
 
     id: Mapped[UuidPk]

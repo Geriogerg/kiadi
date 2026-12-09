@@ -13,6 +13,7 @@ from typing import Any
 import httpx
 import pytest
 from sqlalchemy import text
+from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
@@ -583,3 +584,45 @@ async def test_restoring_brings_the_statement_back_and_its_history_tells_nothing
     for public in (page.text, history.text):
         assert "temoin" not in public.casefold()
         assert "hidden_moderated" not in public
+
+
+REWRITES = [
+    "UPDATE moderation_action SET facts_and_circumstances = 'Autres faits.'",
+    "UPDATE moderation_action SET legal_or_policy_ground = 'Autre fondement.'",
+    "UPDATE moderation_action SET action = 'restore'",
+    "UPDATE moderation_action SET target_id = uuidv7()",
+    "UPDATE moderation_action SET decided_by = NULL",
+    "UPDATE moderation_action SET report_id = NULL",
+    "UPDATE moderation_action SET created_at = now()",
+    "UPDATE moderation_action SET notified_at = now(), facts_and_circumstances = 'Autres faits.'",
+    "DELETE FROM moderation_action",
+    "TRUNCATE moderation_action",
+]
+
+
+# S15-B9: a decision and its reasons are a legal record: the application adds decisions, and
+# rewrites or deletes none.
+async def test_the_app_role_cannot_rewrite_a_moderation_action(
+    sitting: Any,
+    uow_factory: Any,
+    moderator: AppUser,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    statement_id = await a_statement(session_factory, sitting.persons["A"])
+    decided = await hide(uow_factory, statement_id)
+
+    for rewrite in REWRITES:
+        async with session_factory() as session:
+            with pytest.raises(ProgrammingError, match="permission denied"):
+                await session.execute(text(rewrite))
+    # All that may change: when the author of the content was told of the decision.
+    async with session_factory() as session, session.begin():
+        await session.execute(
+            text("UPDATE moderation_action SET notified_at = now() WHERE id = :id"),
+            {"id": decided.id},
+        )
+
+    [action] = (await written(session_factory, statement_id))[2]
+    assert (action.facts_and_circumstances, action.legal_or_policy_ground) == (FACTS, GROUND)
+    assert (action.action, action.decided_by) == ("hide", moderator.id)
+    assert action.notified_at is not None
