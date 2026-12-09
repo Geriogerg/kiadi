@@ -3,6 +3,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import * as resultPage from "@/app/recherche/[id]/page";
 import SearchPage, * as searchPage from "@/app/recherche/page";
 import ReportPage, * as reportPage from "@/app/signaler/page";
+import TermsPage, * as termsPage from "@/app/cgu/page";
+import PrivacyPage, * as privacyPage from "@/app/confidentialite/page";
+import ContactPage, * as contactPage from "@/app/contact-dsa/page";
+import LegalNoticePage, * as legalNoticePage from "@/app/mentions-legales/page";
 import MethodologyPage, * as methodologyPage from "@/app/methodologie/page";
 import * as statementPage from "@/app/parole/[id]/page";
 import ProfilePage, * as profilePage from "@/app/personne/[id]/page";
@@ -27,6 +31,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   window.history.replaceState(null, "", "/");
 });
 
@@ -110,6 +115,38 @@ describe("the report page", () => {
     expect(reportPage.metadata.title).toBe(fr.report.title);
     expect("generateMetadata" in reportPage).toBe(false);
   });
+});
+
+describe("the legal pages", () => {
+  const DRAFT = "Projet de texte, à relire par un juriste avant la mise en ligne.";
+
+  it.each([
+    ["mentions-legales", LegalNoticePage, legalNoticePage],
+    ["confidentialite", PrivacyPage, privacyPage],
+    ["cgu", TermsPage, termsPage],
+    ["contact-dsa", ContactPage, contactPage],
+  ] as const)(
+    "each legal page shows its draft notice and the publisher from the configuration (%s)",
+    (name, Page, module) => {
+      const blank = render(<Page />);
+
+      expect(
+        screen.getAllByRole("heading", { level: 1 }).map((title) => title.textContent),
+      ).toEqual([fr.legal.titles[name]]);
+      expect(module.metadata.title).toBe(fr.legal.titles[name]);
+      expect(screen.getByText(DRAFT)).toBeDefined();
+      // Who publishes the site is not written in the repository: unset, the page says so.
+      expect(blank.container.textContent).toContain(fr.legal.missing);
+      expect(screen.getByRole("link", { name: fr.legal.backHome }).getAttribute("href")).toBe("/");
+
+      cleanup();
+      vi.stubEnv("SITE_PUBLISHER", "Association Exemple");
+      const configured = render(<Page />);
+
+      expect(configured.container.textContent).toContain("Association Exemple");
+      expect(screen.getByText(DRAFT)).toBeDefined();
+    },
+  );
 });
 
 describe("the profile page", () => {

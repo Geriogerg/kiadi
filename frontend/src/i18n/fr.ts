@@ -473,6 +473,14 @@ export const fr = {
     },
   },
   legal: {
+    // The title of each page, which is also the title of its document (docs/legal/pages).
+    titles: {
+      "mentions-legales": "Mentions légales",
+      confidentialite: "Confidentialité",
+      cgu: "Conditions d’utilisation",
+      "contact-dsa": "Signalements et point de contact",
+    },
+    backHome: "Retour à l’accueil",
     // In a legal page, what the configuration of the site does not give yet.
     missing: "[à compléter]",
   },

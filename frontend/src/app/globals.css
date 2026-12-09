@@ -103,7 +103,7 @@ q {
   quotes: "«\00a0" "\00a0»" "“" "”";
 }
 
-/* The methodology document, rendered from Markdown. */
+/* Our documents (the methodology, the legal pages), rendered from Markdown. */
 .prose {
   display: flex;
   flex-direction: column;
@@ -129,6 +129,21 @@ q {
   gap: 0.25rem;
   padding-left: 1.25rem;
   list-style: disc;
+}
+
+.prose ol {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding-left: 1.5rem;
+  list-style: decimal;
+}
+
+/* A notice under the title of a document ("Projet de texte, à relire…"). */
+.prose blockquote {
+  border-left: 4px solid var(--border);
+  background: var(--surface);
+  padding: 0.75rem 1rem;
 }
 
 .prose a {

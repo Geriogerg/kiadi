@@ -14,6 +14,18 @@ COPY . .
 # build context: it comes from the named context `docs`, which docker compose sets; by hand:
 #   docker build --build-context docs=docs frontend
 COPY --from=docs methodology.md /docs/methodology.md
+# The legal pages are rendered the same way (src/lib/legal.ts reads ../docs/legal/pages).
+COPY --from=docs legal/pages /docs/legal/pages
+# Who publishes and hosts the site, written into the legal pages when they are rendered. Never
+# committed: given when the image is built. Unset: the pages read "[à compléter]".
+ARG SITE_PUBLISHER=
+ARG SITE_PUBLICATION_DIRECTOR=
+ARG SITE_HOST=
+ARG SITE_CONTACT_EMAIL=
+ENV SITE_PUBLISHER=$SITE_PUBLISHER \
+    SITE_PUBLICATION_DIRECTOR=$SITE_PUBLICATION_DIRECTOR \
+    SITE_HOST=$SITE_HOST \
+    SITE_CONTACT_EMAIL=$SITE_CONTACT_EMAIL
 # Where the browser reaches the API. Fixed at build time: Next.js inlines NEXT_PUBLIC_ variables
 # into the pages. Empty: the same origin as the pages (production, behind the reverse proxy).
 ARG NEXT_PUBLIC_API_URL=http://127.0.0.1:8000

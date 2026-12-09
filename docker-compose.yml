@@ -61,9 +61,16 @@ services:
     build:
       context: ./frontend
       additional_contexts:
-        # docs/methodology.md, rendered into the methodology page when the image is built.
+        # docs/methodology.md and docs/legal/pages, rendered into the methodology page and
+        # the legal pages when the image is built.
         docs: ./docs
       args:
+        # Who publishes and hosts the site, written into its legal pages (.env, never
+        # committed). Unset: the pages read "[à compléter]".
+        SITE_PUBLISHER: ${SITE_PUBLISHER:-}
+        SITE_PUBLICATION_DIRECTOR: ${SITE_PUBLICATION_DIRECTOR:-}
+        SITE_HOST: ${SITE_HOST:-}
+        SITE_CONTACT_EMAIL: ${SITE_CONTACT_EMAIL:-}
         # The API as the browser reaches it, fixed when the image is built. The origin of the
         # pages (http://localhost:${WEB_PORT}) must be in PAROLES_API_CORS_ORIGINS.
         NEXT_PUBLIC_API_URL: http://localhost:${API_PORT:-8000}
