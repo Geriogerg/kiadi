@@ -147,6 +147,8 @@ class Settings(BaseSettings):
     # The sender of every message: an address of the site, never committed.
     mail_from: str | None = None
     mail_timeout_s: float = Field(default=10.0, gt=0)
+    # Where the site is served: the links of the messages it sends lead there.
+    public_site_url: str = Field(default="http://localhost:3000", pattern=r"^https?://\S+$")
 
     @model_validator(mode="after")
     def _production_needs_its_keys(self) -> Self:

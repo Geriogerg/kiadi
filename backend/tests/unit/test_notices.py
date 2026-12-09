@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""The messages the site sends about a notice (roadmap S15). Fictional address."""
+
+from datetime import UTC, datetime
+from uuid import UUID
+
+import pytest
+
+from paroles.application.notices import CATEGORY_LABELS, acknowledgment
+from paroles.domain.enums import ReportCategory
+from paroles.domain.ids import StatementId
+
+STATEMENT = StatementId(UUID("018f0000-0000-7000-8000-000000000001"))
+REFERENCE = "018f0000-0000-7000-8000-0000000000aa"
+
+
+@pytest.mark.parametrize("category", list(ReportCategory), ids=str)
+def test_the_acknowledgment_names_every_category_in_french(category: ReportCategory) -> None:
+    mail = acknowledgment(
+        "camille@example.org",
+        reference=REFERENCE,
+        category=category,
+        statement_id=STATEMENT,
+        received_at=datetime(2026, 12, 1, 23, 5, tzinfo=UTC),
+        site_url="https://paroles.example",
+    )
+
+    assert mail.to == "camille@example.org"
+    assert CATEGORY_LABELS[category] in mail.body
+    assert category.value not in mail.body  # never the internal code
+    assert REFERENCE in mail.body
+    assert "reçu le 1er décembre 2026 à 23 h 05 (UTC)" in mail.body
+    assert f"https://paroles.example/parole/{STATEMENT}\n" in mail.body
+    assert "https://paroles.example/contact-dsa\n" in mail.body
+    assert "camille" not in mail.body
+    assert len(set(CATEGORY_LABELS.values())) == len(ReportCategory)

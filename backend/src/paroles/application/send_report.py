@@ -12,7 +12,7 @@ from uuid import UUID
 
 from paroles.application.notices import acknowledgment
 from paroles.domain.enums import ReportCategory, ReportTargetType
-from paroles.domain.ids import ReportId, uuid7
+from paroles.domain.ids import ReportId, StatementId, uuid7
 from paroles.domain.moderation import Report, clean_notice
 from paroles.ports.crypto import PiiCipher
 from paroles.ports.mail import Mailer
@@ -37,11 +37,13 @@ class SendReport:
         cipher: PiiCipher,
         mailer: Mailer,
         *,
+        site_url: str,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self._uow_factory = uow_factory
         self._cipher = cipher
         self._mailer = mailer
+        self._site_url = site_url
         self._clock = clock
 
     async def run(
@@ -69,6 +71,8 @@ class SendReport:
             good_faith=good_faith,
         )
         email = notice.reporter_email
+        received_at = self._clock()
+        statement_id = StatementId(target_id)
         report = Report(
             id=ReportId(uuid7()),
             target_type=target_type,
@@ -94,7 +98,16 @@ class SendReport:
             await uow.commit()
         if email is None:
             return ReportReceipt(reference=str(report.id), acknowledged=False)
-        await self._mailer.send(acknowledgment(email, report.id))
+        await self._mailer.send(
+            acknowledgment(
+                email,
+                reference=str(report.id),
+                category=report.category,
+                statement_id=statement_id,
+                received_at=received_at,
+                site_url=self._site_url,
+            )
+        )
         async with self._uow_factory() as uow:
             if await uow.reports.mark_acknowledged(report.id, at=self._clock()):
                 await uow.audit.record(

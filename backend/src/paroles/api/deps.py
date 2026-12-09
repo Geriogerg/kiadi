@@ -156,6 +156,7 @@ def build_send_report(engine: AsyncEngine, settings: Settings, mailer: Mailer) -
         lambda: SqlUnitOfWork(session_factory),
         FernetCipher(settings.pii_key.get_secret_value()),
         mailer,
+        site_url=settings.public_site_url,
     )
 
 

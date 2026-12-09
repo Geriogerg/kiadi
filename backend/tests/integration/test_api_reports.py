@@ -6,6 +6,7 @@ mailer that records what it is asked to send; a key generated here. The reporter
 (example.org) and what is written is synthetic.
 """
 
+import re
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from typing import Any
@@ -174,3 +175,27 @@ async def test_reports_are_refused_on_a_server_without_its_key(
         assert response.json()["detail"] == "Reports are not available on this server."
     assert await reports(session_factory) == []
     assert mailer.sent == []
+
+
+# S15-A8: the form must not be a way to make the site write to someone: the message says that
+# a notice was received, about what, and where to follow up, in the site's own words only.
+async def test_the_acknowledgment_holds_nothing_the_reporter_wrote(
+    api: Client, sitting: Any, mailer: Any
+) -> None:
+    statement_id = sitting["9000006"]
+    async with api(public_site_url="https://paroles.example/") as client:
+        response = await client.post(
+            "/v1/reports", json=report_body(statement_id, category="out_of_context")
+        )
+
+    assert response.status_code == 201, response.text
+    [mail] = mailer.sent
+    assert mail.to == EMAIL
+    assert response.json()["reference"] in mail.body
+    assert "Propos sorti de son contexte" in mail.body  # the category, in the site's words
+    assert f"https://paroles.example/parole/{statement_id}\n" in mail.body
+    assert "https://paroles.example/contact-dsa\n" in mail.body
+    assert re.search(r"reçu le \d{1,2}(er)? [a-zéû]+ 20\d\d", mail.body)
+    message = f"{mail.subject}\n{mail.body}".casefold()
+    for written in (EXPLANATION, "explication temoin", NAME, "camille", "exemple", "example.org"):
+        assert written.casefold() not in message
