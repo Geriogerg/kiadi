@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""A whole API for the end-to-end tests of the web app (roadmap S12).
+"""A whole API for the end-to-end tests of the web app (roadmap S12, S13).
 
 A real PostgreSQL in a container with every migration, the fictional sitting of
 ``tests/fixtures/search`` (speakers "Personne A" and "Personne B", synthetic text), and fakes in
@@ -14,7 +14,11 @@ What the script decides, so that the pages have something of each kind to show:
 
 - the passages of "Personne A" get, in turn, "pour", "pour", "contre", "nuancé" and "hors
   sujet", with their first sentence as the evidence;
-- every passage of "Personne B" is "pour": a search about them leaves the "Contre" column empty.
+- every passage of "Personne B" is "pour": a search about them leaves the "Contre" column empty;
+- the first statement of the sitting was corrected once (one word), so that its page shows a
+  history of two versions with a difference;
+- the source of the sitting has an archived copy (an address of the Wayback Machine that no
+  test follows).
 """
 
 import argparse
@@ -22,6 +26,8 @@ import asyncio
 import importlib.util
 import sys
 from collections.abc import Sequence
+from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -29,15 +35,19 @@ from typing import Any
 import uvicorn
 from alembic import command
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from testcontainers.community.postgres import PostgresContainer
 
+from paroles.adapters.db.models import SourceArchiveRow
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.api.app import create_app
 from paroles.api.deps import ClaimModels
 from paroles.application.embed_passages import EmbedPassages
-from paroles.domain.enums import StanceLabel
+from paroles.domain.enums import ArchiveProvider, ArchiveStatus, StanceLabel
+from paroles.domain.ids import StatementId
+from paroles.domain.segmentation import segment_statement
 from paroles.domain.summary import Summary, SummaryPassage, SummarySentence
+from paroles.ports.repositories import ChangeContext
 from paroles.settings import Settings
 
 TESTS = Path(__file__).resolve().parent
@@ -56,6 +66,10 @@ SENTENCES = {
     StanceLabel.NUANCED: "Un passage nuance l'hypothèse.",
 }
 SUMMARY_SENTENCES = 3
+# The correction of the first statement: one word, far from the passages about pensions.
+CORRECTION = ("dans les quinze prochaines années", "dans les vingt prochaines années")
+CORRECTION_REASON = "nombre corrigé d'après le compte rendu (jeu de test)"
+ARCHIVED_AT = datetime(2026, 12, 7, 9, 0, tzinfo=UTC)
 
 
 def _load(name: str, path: Path) -> ModuleType:
@@ -87,17 +101,53 @@ def summarize(passages: Sequence[SummaryPassage]) -> Summary:
     )
 
 
+async def correct_and_archive(session_factory: async_sessionmaker[AsyncSession]) -> None:
+    """Correct the first statement of the sitting, cut it again, and archive its source."""
+    async with session_factory() as session:
+        first = await session.scalar(text("SELECT id FROM statement ORDER BY start_ms LIMIT 1"))
+    async with SqlUnitOfWork(session_factory) as uow:
+        statement = await uow.statements.get(StatementId(first))
+        bot = await uow.users.get_by_handle("bot:exemple")
+        assert statement is not None
+        assert bot is not None
+        old, new = CORRECTION
+        assert old in statement.text
+        corrected = await uow.statements.update(
+            replace(statement, text=statement.text.replace(old, new)),
+            ChangeContext(author_id=bot.id, reason=CORRECTION_REASON),
+        )
+        await uow.passages.replace_for_statement(corrected.id, segment_statement(corrected))
+        await uow.commit()
+    async with session_factory() as session, session.begin():
+        source = await session.scalar(text("SELECT id FROM source LIMIT 1"))
+        url = await session.scalar(text("SELECT canonical_url FROM source LIMIT 1"))
+        session.add(
+            SourceArchiveRow(
+                source_id=source,
+                provider=ArchiveProvider.WAYBACK,
+                archive_url=f"https://web.archive.org/web/{ARCHIVED_AT:%Y%m%d%H%M%S}/{url}",
+                captured_at=ARCHIVED_AT,
+                status=ArchiveStatus.OK,
+            )
+        )
+
+
 async def prepare(app_url: str) -> ClaimModels:
     """Load the sitting, fill the vector index, and script a label for each passage."""
     engine = create_async_engine(app_url)
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
     try:
         persons = await database.load_sitting(SqlUnitOfWork(session_factory))
+        await correct_and_archive(session_factory)
         embedder = fakes.HashingEmbedder()
         await EmbedPassages(lambda: SqlUnitOfWork(session_factory), embedder).run()
         async with session_factory() as session:
             rows = await session.execute(
-                text("SELECT person_id, text FROM passage ORDER BY spoken_at, id")
+                text(
+                    # The order of the sitting, which cutting a statement again does not change.
+                    "SELECT p.person_id, p.text FROM passage p"
+                    " JOIN statement s ON s.id = p.statement_id ORDER BY s.start_ms, p.ordinal"
+                )
             )
             script: dict[str, Any] = {}
             turn = 0

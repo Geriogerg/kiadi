@@ -1,36 +1,9 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { fr } from "../../src/i18n/fr";
+import { column, HYPOTHESIS, onPage, search, WCAG } from "./support";
 
-// The journey of a search, in a real browser, against the API of backend/tests/e2e_server.py:
-// the fictional sitting of backend/tests/fixtures/search, a scripted classifier and summary.
-// "Personne A" has passages of every label; every passage of "Personne B" is "pour".
-const HYPOTHESIS = "Il faut repousser l'âge de départ à la retraite";
-const WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
-
-/** Text as the page shows it: a non-breaking space reads as a space. */
-function onPage(text: string): RegExp {
-  const escaped = text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
-  return new RegExp(escaped);
-}
-
-async function search(page: Page, person: string, hypothesis = HYPOTHESIS): Promise<void> {
-  await page.goto("/recherche");
-  const field = page.getByRole("combobox", { name: fr.search.personLabel });
-  await field.fill("personne");
-  await page.getByRole("option", { name: person }).click();
-  await expect(field).toHaveValue(person);
-  await page.getByRole("textbox", { name: fr.search.hypothesisLabel }).fill(hypothesis);
-  await page.getByRole("button", { name: fr.search.submit }).click();
-  await page.waitForURL(/\/recherche\/[0-9a-f-]{36}$/);
-  // The stream ran to its end.
-  await expect(page.getByRole("heading", { name: fr.stats.title })).toBeVisible();
-  await expect(page.getByText(fr.stats.examined(20), { exact: true })).toBeVisible();
-}
-
-function column(page: Page, name: string) {
-  return page.getByRole("region", { name, exact: true });
-}
+// The journey of a search (roadmap S12). The API and its fictional data: see ./support.
 
 test("a search fills both columns and concludes", async ({ page }) => {
   await search(page, "Personne A");
