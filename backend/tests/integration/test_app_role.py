@@ -39,6 +39,7 @@ PASSAGE_UPDATES = {
     "segmenter_version",
     "embedding",
     "embedding_model",
+    "topics_examined_by",  # the method that last examined the passage for themes (0021)
 }
 
 
@@ -271,6 +272,10 @@ def test_app_role_privileges_are_exactly_the_intended_ones(engine: Engine) -> No
     expected["passage"] = {"SELECT", "INSERT", "DELETE"}
     # A stance label of a passage kept by a new cut: read with neighbours that may have changed.
     expected["stance_judgment"] = ordinary | {"DELETE"}
+    # A passage is labelled again when the method of themes changes (0021).
+    expected["passage_topic"] = ordinary | {"DELETE"}
+    # What a method of theme labels means: written once, never changed.
+    expected["topic_method"] = {"SELECT", "INSERT"}
     expected["alembic_version"] = {"SELECT"}
 
     with engine.connect() as connection:

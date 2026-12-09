@@ -45,6 +45,7 @@ from paroles.ports.stance import (
     StanceJudgmentRepository,
 )
 from paroles.ports.summary import ClaimSummaryRepository
+from paroles.ports.topics import TopicRepository
 
 
 @dataclass(frozen=True, slots=True)
@@ -291,6 +292,7 @@ class UnitOfWork(Protocol):
     llm_usage: LlmUsageRepository
     claim_queries: ClaimQueryRepository
     claim_summaries: ClaimSummaryRepository
+    topics: TopicRepository
 
     async def __aenter__(self) -> Self: ...
     async def __aexit__(

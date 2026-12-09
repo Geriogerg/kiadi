@@ -579,6 +579,11 @@ class PassageRow(Base):
     embedding_model: Mapped[str | None] = mapped_column(
         ForeignKey("embedding_index.model_id"), index=True
     )
+    # The method that last examined the passage for themes, with or without a label (S14):
+    # NULL until then, and on the passages a new cut creates.
+    topics_examined_by: Mapped[str | None] = mapped_column(
+        ForeignKey("topic_method.version"), index=True
+    )
     person_id: Mapped[UUID] = mapped_column(ForeignKey("person.id"))
     layer: Mapped[DataLayer]
     verification_level: Mapped[VerificationLevel]
@@ -615,6 +620,36 @@ class TopicRow(Base):
     taxonomy_version: Mapped[str]
 
 
+class TopicMethodRow(Base):
+    """What a ``method_version`` of theme labels means (S14): everything that shapes a label.
+
+    Written once per method, never changed: the labels and the passages examined refer to it.
+    The arbiter's three columns are set together, with a margin, or not at all.
+    """
+
+    __tablename__ = "topic_method"
+    __table_args__ = (
+        *_not_empty("version", "taxonomy_version", "embedding_model"),
+        CheckConstraint("threshold BETWEEN -1 AND 1 AND margin BETWEEN 0 AND 1", name="bounds"),
+        CheckConstraint(
+            "(margin > 0) = (arbiter_engine IS NOT NULL)"
+            " AND (arbiter_engine IS NULL) = (arbiter_engine_version IS NULL)"
+            " AND (arbiter_engine IS NULL) = (arbiter_prompt_version IS NULL)",
+            name="arbiter_with_margin",
+        ),
+    )
+
+    version: Mapped[str] = mapped_column(primary_key=True)
+    taxonomy_version: Mapped[str]
+    embedding_model: Mapped[str]
+    threshold: Mapped[float]
+    margin: Mapped[float]
+    arbiter_engine: Mapped[str | None]
+    arbiter_engine_version: Mapped[str | None]
+    arbiter_prompt_version: Mapped[str | None]
+    created_at: Mapped[CreatedAt]
+
+
 class PassageTopicRow(Base):
     __tablename__ = "passage_topic"
     __table_args__ = (
@@ -626,7 +661,9 @@ class PassageTopicRow(Base):
     passage_id: Mapped[UUID] = mapped_column(ForeignKey("passage.id", ondelete="CASCADE"))
     topic_id: Mapped[UUID] = mapped_column(ForeignKey("topic.id"))
     score: Mapped[float]
-    method_version: Mapped[str]
+    method_version: Mapped[str] = mapped_column(ForeignKey("topic_method.version"), index=True)
+    # Whether an arbiter (an LLM) decided the label, or similarity alone (S14).
+    arbitrated: Mapped[bool] = mapped_column(server_default=sql("false"))
 
 
 # --- Search and stance labels ------------------------------------------------------------------

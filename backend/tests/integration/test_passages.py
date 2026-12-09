@@ -605,6 +605,12 @@ async def test_a_tagged_passage_can_be_cut_again(
         )
         await session.execute(
             text(
+                "INSERT INTO topic_method (version, taxonomy_version, embedding_model,"
+                " threshold, margin) VALUES ('m@1', 't@1', 'test/hashing@1', 0.5, 0)"
+            )
+        )
+        await session.execute(
+            text(
                 "INSERT INTO passage_topic (passage_id, topic_id, score, method_version) "
                 "VALUES (:passage, :topic, 0.9, 'm@1')"
             ),

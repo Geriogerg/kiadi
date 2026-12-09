@@ -1,13 +1,14 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Topic ports (roadmap S14, docs/02-tech-study.md §2.6): who gives a passage its themes."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
+from paroles.domain.ids import PassageId, TopicId
 from paroles.domain.registry import RegistryTopic
 from paroles.domain.stance import LlmUsage
-from paroles.domain.topics import Decision, Taxonomy, Vector
+from paroles.domain.topics import Decision, Taxonomy, TopicLabel, TopicMethod, Vector
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,3 +81,48 @@ class TopicArbiter(Protocol):
         ...
 
     async def aclose(self) -> None: ...
+
+
+@dataclass(frozen=True, slots=True)
+class UnlabelledPassage:
+    """A passage a method has not examined yet: its words and its stored vector."""
+
+    passage_id: PassageId
+    text: str
+    vector: Vector
+
+
+class TopicRepository(Protocol):
+    """The taxonomy, the methods and the theme labels of passages (``topic``,
+    ``topic_method``, ``passage_topic``). Labels are derived data: replaced, never revised."""
+
+    async def sync(self, taxonomy: Taxonomy) -> Mapping[str, TopicId]:
+        """Write the themes of the taxonomy; return their ids by slug.
+
+        A known slug keeps its id (stored labels and stored search filters name it) and takes
+        the new label, definition and taxonomy version. A theme left out stays as it was.
+        """
+        ...
+
+    async def record_method(self, method: TopicMethod) -> None:
+        """Keep what the method's version means; a version already recorded is left as is."""
+        ...
+
+    async def unlabelled(
+        self, method_version: str, embedding_model: str, *, after: PassageId | None, limit: int
+    ) -> Sequence[UnlabelledPassage]:
+        """Public passages of active persons, with a vector of ``embedding_model``, that
+        ``method_version`` has not examined, by ID."""
+        ...
+
+    async def store(
+        self, method_version: str, labels: Mapping[PassageId, Sequence[TopicLabel]]
+    ) -> int:
+        """Make ``labels`` the themes of these passages and mark them as examined by the
+        method, labelled or not; return how many passages were marked. A passage that no
+        longer exists (cut again meanwhile) is skipped.
+
+        Raises:
+            ConflictError: For a method that was not recorded, or a slug the taxonomy lacks.
+        """
+        ...

@@ -136,6 +136,7 @@ class LlmPurpose(StrEnum):
 
     STANCE = "stance"
     SUMMARY = "summary"
+    TOPICS = "topics"
 
 
 class LlmOutcome(StrEnum):

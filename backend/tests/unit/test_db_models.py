@@ -29,6 +29,7 @@ DOCUMENTED_TABLES = {
     "passage",
     "embedding_index",
     "topic",
+    "topic_method",
     "passage_topic",
     "claim_query",
     "claim_stream_opening",

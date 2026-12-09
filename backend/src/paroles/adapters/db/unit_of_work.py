@@ -25,6 +25,7 @@ from paroles.adapters.db.stance import (
     SqlStanceFeedbackRepository,
     SqlStanceJudgmentRepository,
 )
+from paroles.adapters.db.topics import SqlTopicRepository
 from paroles.ports.claims import ClaimQueryRepository
 from paroles.ports.repositories import (
     AuditLog,
@@ -45,6 +46,7 @@ from paroles.ports.stance import (
     StanceJudgmentRepository,
 )
 from paroles.ports.summary import ClaimSummaryRepository
+from paroles.ports.topics import TopicRepository
 
 
 class SqlUnitOfWork:
@@ -67,6 +69,7 @@ class SqlUnitOfWork:
     llm_usage: LlmUsageRepository
     claim_queries: ClaimQueryRepository
     claim_summaries: ClaimSummaryRepository
+    topics: TopicRepository
 
     def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
         self._session_factory = session_factory
@@ -94,6 +97,7 @@ class SqlUnitOfWork:
         self.llm_usage = SqlLlmUsageRepository(session)
         self.claim_queries = SqlClaimQueryRepository(session)
         self.claim_summaries = SqlClaimSummaryRepository(session)
+        self.topics = SqlTopicRepository(session)
         return self
 
     async def __aexit__(
