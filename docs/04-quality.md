@@ -39,7 +39,8 @@ paroles/
 │   ├── src/app/                   # routes App Router
 │   ├── src/components/
 │   ├── src/lib/api/               # client généré (openapi-typescript) — NE PAS ÉDITER
-│   └── tests/unit/                # tests/e2e/ (Playwright) à venir, S12
+│   ├── tests/unit/                # Vitest + Testing Library
+│   └── tests/e2e/                 # Playwright + axe, contre l'API de test `backend/tests/e2e_server.py` (S12)
 ├── data/
 │   ├── registry/
 │   │   ├── persons.yaml           # 29 personnalités, QID
@@ -207,7 +208,8 @@ Pas de code de production sans un test en échec qui le demande. Une correction 
 | Modèles réels (`ml`) | pytest, extra `ml` | `tests/ml/` : scores des fiches de modèle reproduits, requête vectorisée en moins de 400 ms sur CPU ; `tests/integration/test_search_quality.py` : les 18 hypothèses du corpus synthétique trouvent leur passage dans les 5 premiers | Local, à chaque changement d'embedder ou de recherche : `uv run pytest -m ml` (télécharge les modèles la première fois, environ 3,5 Go dans `~/.cache/huggingface`) |
 | Intégration | testcontainers (pgvector/pg18), httpx `AsyncClient` | Migrations aller-retour, dépôts, recherche hybride sur un mini-corpus, API de bout en bout avec un LLM factice | CI |
 | Régression ML | `paroles eval` sur `evals/datasets/*/dev` + **cassettes** | Les métriques ne descendent pas sous les seuils de `evals/thresholds.yaml`, qui ne fixe que ceux de `stance` (`macro_f1 ≥ 0.70`, `critical_flip_rate ≤ 0.03`) ; pas encore vérifiés : la cassette et son test attendent une clé Mistral (étape R06) | CI (sous-ensemble *smoke* avec cassettes, déterministe) ; complet en déclenchement manuel ou hebdomadaire |
-| Frontend | Vitest + Testing Library ; Playwright | Composants (colonnes « Pour » / « Contre », conclusion, renvois de la synthèse) ; parcours E2E recherche → prise de parole → source | CI |
+| Frontend | Vitest + Testing Library | Composants (colonnes « Pour » / « Contre » toujours rendues, carte de passage, conclusion, renvois de la synthèse, liste des personnes, formulaire), lecture du flux, état de la page de résultat, types du client généré | `pnpm test` ; CI |
+| Bout en bout | Playwright + axe (`@axe-core/playwright`) | Le site construit, dans Chromium, contre une API entière : PostgreSQL en conteneur, toutes les migrations, la séance fictive des fixtures et des modèles factices (`backend/tests/e2e_server.py`, ADR-0023). Parcours de recherche, colonnes de même largeur même vides, renvoi de la synthèse vers son passage, lien de partage (sans flux, `noindex`, titre sans l'hypothèse), contexte et retour, clavier seul, aucune violation WCAG 2.2 A ou AA. Lighthouse reste un contrôle manuel (`docs/ops/dev.md`) | `make e2e` (Docker lancé) ; CI |
 
 **Règle d'or** : les tests unitaires et la CI n'appellent **jamais** une API externe réelle (marqueur `live`). Les LLM et l'ASR sont remplacés par des faux en mémoire ou des cassettes.
 
@@ -224,13 +226,14 @@ Pas de code de production sans un test en échec qui le demande. Une correction 
 
 Les hooks locaux appellent `uv run --directory backend …` directement ; pnpm part de `frontend/` (`sh -c 'cd frontend && pnpm …'`), comme `make lint` : depuis la racine, corepack lancerait son pnpm par défaut, qui refuse la version épinglée dans `package.json`. Installation : `cd backend && uv run pre-commit install`. Mise à jour des versions : `uv run pre-commit autoupdate`.
 
-`.github/workflows/ci.yml` : voir le fichier (il fait foi). Trois tâches, sur chaque `push` et chaque *pull request*, avec annulation des exécutions devenues obsolètes :
+`.github/workflows/ci.yml` : voir le fichier (il fait foi). Quatre tâches, sur chaque `push` et chaque *pull request*, avec annulation des exécutions devenues obsolètes :
 
 - **backend** : `uv sync --locked`, ruff, mypy, import-linter, puis `pytest -m "not ml and not live"` avec couverture (les tests d'intégration démarrent Postgres via testcontainers) ;
 - **frontend** : `pnpm install --frozen-lockfile`, client API régénéré depuis `docs/schemas/openapi.json` et comparé à celui du dépôt (R05), eslint, tsc (dont les tests de types du client), prettier, tests, build ;
+- **e2e** (S12) : `uv sync --locked`, `pnpm install --frozen-lockfile`, Chromium installé par Playwright, puis `pnpm e2e` (construit le site, démarre l'API de test et le site, lance les tests) ;
 - **gitleaks** : recherche de secrets sur tout l'historique.
 
-À ajouter aux étapes correspondantes de la feuille de route : la régression ML (`paroles eval smoke --cassettes`) et la tâche e2e (Playwright).
+À ajouter à l'étape correspondante de la feuille de route : la régression ML (`paroles eval smoke --cassettes`).
 
 `deploy.yml` : déclenché sur un tag `v*` → construit les images `api`, `worker` et `web` (multi-étapes, utilisateur non root), les pousse sur GHCR, puis se connecte en SSH au VPS : `docker compose pull && docker compose run --rm migrate && docker compose up -d`, et vérifie que `/healthz` répond.
 

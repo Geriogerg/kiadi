@@ -464,7 +464,8 @@ claim_summary (                          -- synthèse d'une recherche (ADR-0010)
 )                                         -- paroles_app : SELECT, INSERT seulement
 stance_feedback (                         -- « Ce classement me semble faux »
   id uuid PK, stance_judgment_id FK, suggested_label stance_label, comment text, created_at, user_id NULL
-)
+)                                         -- created_at indexée (purge après 12 mois, migration 0020) ;
+                                          -- paroles_app : SELECT, INSERT seulement
 llm_usage (                               -- une ligne par appel payé à un LLM (S10, migration 0014)
   id uuid PK, purpose text,               -- stance | summary (S11)
   engine text, engine_version text, prompt_version text,
@@ -582,7 +583,7 @@ pipeline_step (id uuid PK, entity_type text, entity_id uuid, step text, status t
 | `GET /v1/statements/{id}` | Prise de parole, ses passages, personne, source et éditeur, archives publiques (copie Wayback seulement), contributeur, niveau de vérification, contexte (2 passages avant et après, §3.3.3). Une prise de parole masquée, ou d'une personne inactive, renvoie 404 ; une non vérifiable s'affiche avec son étiquette (ADR-0009) | MVP (fait, S06) |
 | `GET /v1/statements/{id}/revisions` | Historique des versions | MVP |
 | `GET /v1/sources/{id}` | Métadonnées de la source, archives, prises de parole liées | MVP |
-| `POST /v1/stance-feedback` | Signaler un classement erroné | MVP |
+| `POST /v1/stance-feedback` | « Ce classement me semble faux » (`application/send_stance_feedback.py`) : `{query_id, passage_id, suggested_label, comment?}` → `204` sans corps. Le serveur retrouve le classement du passage sous la méthode de la recherche : aucun identifiant de classement n'est exposé. 404 (recherche inconnue, ou passage hors de la recherche), 409 (passage sans classement), 422 (étiquette inconnue ; commentaire de plus de 500 caractères ou avec un caractère invisible, jamais renvoyé ni journalisé), 429 sans `Retry-After` (50 retours déjà reçus pour ce classement, `PAROLES_FEEDBACK_PER_LABEL_LIMIT`). Aucune donnée du client n'est stockée (ADR-0023) | MVP (fait, S12) |
 | `POST /v1/reports` | Notification DSA (formulaire structuré) | MVP |
 | `POST /v1/replies` | Demande de droit de réponse | MVP (traitement manuel) |
 | `GET /v1/methodology` | Versions des modèles et prompts, métriques publiées, formule de la conclusion | MVP |
@@ -596,7 +597,7 @@ Conventions : pagination par curseur ; limitation de débit par IP sur `POST /v1
 
 **Contrat (R05, ADR-0020).** Le document OpenAPI est versionné dans `docs/schemas/openapi.json` ; `make gen-api` l'exporte (`python -m paroles.api.contract`), puis génère les types du frontend (`frontend/src/lib/api/schema.d.ts`, openapi-typescript). Deux contrôles : un test compare le document au code (`test_the_openapi_document_matches_its_snapshot`), la CI régénère le client et refuse toute différence. Dans le document :
 - chaque route `/v1` déclare ses erreurs (404, 409, 422, 429, 503 selon la route) en `application/problem+json` vers `Problem`, et ses en-têtes (`Location`, `X-Method-Version`, `Retry-After`) ;
-- les identifiants d'opération sont les noms des fonctions (`search_claim`, `stream_claim`, `get_claim`, `search_persons`, `get_person`, `get_statement`, `healthz`) ;
+- les identifiants d'opération sont les noms des fonctions (`search_claim`, `stream_claim`, `get_claim`, `search_persons`, `get_person`, `get_statement`, `send_stance_feedback`, `healthz`) ;
 - les codes de raison sont des listes fermées : `unclassified` (`budget`, `error`, `unavailable`, `pending`), `summary.reason` (`no_passages`, `budget`, `invalid`, `error`, `outdated`, `unavailable`), `error.code` (`classifier_refused`, `internal`) ;
 - les événements du flux forment une union discriminée par `event`, `ClaimStreamEvent`, déclarée dans l'`itemSchema` de la réponse SSE (mot-clé d'OpenAPI 3.2, que FastAPI écrit déjà) : chaque variante porte le nom de l'événement (ligne `event:`) et le modèle de ses données (JSON de la ligne `data:`). openapi-typescript ne lit pas `itemSchema` : le frontend type ses événements par `components["schemas"]["ClaimStreamEvent"]`. Le flux construit chaque événement à partir de cette union : ce qui part est ce qui est déclaré.
 

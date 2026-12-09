@@ -417,7 +417,7 @@ Tests: metric functions on hand-computed examples; reranker contract.
     - clé disponible : désactiver l'usage des données pour l'entraînement dans la console Mistral, vérifier les prix, enregistrer la cassette et ajouter le test de CI (`docs/ops/eval-stance.md` §4, test fourni) ;
     - S08b : les cinq mesures sur dev ; l'étiquette de la classe majoritaire, les seuils NLI et le plancher de confiance réglés sur dev ; la borne d'inversion sur la valeur ou sur la borne haute de son intervalle ; les exemples du prompt remplacés par des cas de dev (retirés de la mesure) ; la mesure finale sur test et la révision d'ADR-0005 avec les 10 pires erreurs ;
     - S11 : le flux SSE appelle `ClassifyStance` et réutilise `normalize_hypothesis` ;
-    - S12 : ~~`stance_feedback.stance_judgment_id` n'est pas en cascade : un jugement qui a reçu un retour bloquera la resegmentation de sa prise de parole~~ (cascade depuis R16, migration 0019) ; avant que le bouton « Ce classement me semble faux » n'écrive un retour, ajouter à la fonction de purge la suppression des retours de plus de 12 mois (`docs/legal/retention.md`) ;
+    - S12 : ~~`stance_feedback.stance_judgment_id` n'est pas en cascade : un jugement qui a reçu un retour bloquera la resegmentation de sa prise de parole~~ (cascade depuis R16, migration 0019) ; ~~avant que le bouton « Ce classement me semble faux » n'écrive un retour, ajouter à la fonction de purge la suppression des retours de plus de 12 mois (`docs/legal/retention.md`)~~ (fait en S12, migration 0020) ;
     - S16 : Langfuse pour chaque appel LLM ; tableau de bord et alerte à 80 % sur `llm_usage`.
 - **Tests** : validation du JSON (sortie invalide → nouvelle tentative, puis `error`) ; span hors du passage → rejet ; cassettes pour le *smoke eval* de la CI.
 - **Risques** : surapprentissage du prompt sur dev ; dérive du modèle d'API (version datée épinglée, réévaluation à chaque changement).
@@ -941,6 +941,29 @@ Tests (written first): the four tests of roadmap step R16, plus head -> base -> 
 - **Critères d'acceptation** : les deux colonnes sont toujours rendues, même vides (« Aucun passage trouvé dans les sources couvertes »), avec la même largeur ; chaque renvoi de la synthèse mène au passage cité ; test E2E Playwright du parcours ; Lighthouse accessibilité ≥ 95.
 - **Tests** : composants (colonnes vides, ordre stable, conclusion, renvois de la synthèse), E2E.
 - **Durée** : 10 h.
+- **Code fait (9 décembre 2026)** (ADR-0023, proposé) :
+  - **Décisions validées par le mainteneur** :
+    - un retour envoie `{query_id, passage_id, suggested_label, comment?}` ; le serveur retrouve le classement ; aucune donnée du client n'est stockée ; 50 retours au plus par classement ; commentaire de 500 caractères au plus, jamais renvoyé ni journalisé ;
+    - le flux est lu par `fetch` et un analyseur écrit à la main, pas par `EventSource` (qui ne lit pas un refus et rouvre le flux tout seul) ;
+    - Tailwind seul, liste des personnes écrite à la main (modèle WAI-ARIA) ; shadcn/ui attend une page qui en a besoin ;
+    - la page de résultat lit d'abord le résultat stocké et n'ouvre le flux que s'il reste un passage à classer ou si la synthèse manque ;
+    - le navigateur appelle l'API directement (`NEXT_PUBLIC_API_URL`) ;
+    - « Signaler » mène à une page d'attente jusqu'à S15 ; le lien vers la source n'a pas d'horodatage (comptes rendus écrits seulement) ;
+    - le test de bout en bout tourne contre une API de test (`backend/tests/e2e_server.py`), pas contre la pile Docker, dont l'image n'a pas les modèles avant S17 ;
+    - axe bloque la CI ; Lighthouse se lance à la main.
+  - **Backend** : migration `0020` (purge des retours de plus de 12 mois, index sur `created_at`, `paroles_app` ne peut plus modifier un retour) ; `domain/feedback.py` ; `SendStanceFeedback` ; `POST /v1/stance-feedback` (204 ; 404, 409, 422, 429) ; `PAROLES_FEEDBACK_PER_LABEL_LIMIT`.
+  - **Frontend** : `src/lib` (`paroles.ts` : appels typés par le contrat ; `sse.ts` ; `claim-state.ts` : l'état de la page, une fonction pure ; `evidence.ts`, `format.ts`, `context.ts`) ; composants (colonnes, carte de passage, contexte, retour, conclusion, synthèse, bandeau de méthode, liste des personnes, formulaire, résultat) ; pages `/recherche`, `/recherche/[id]`, `/methodologie` (formule de la conclusion), `/signaler` ; tous les textes dans `src/i18n/fr.ts` (règle eslint).
+  - **Critères** :
+    - colonnes toujours rendues et de même largeur : `stance-columns.test.tsx` et le test Playwright « the two columns have the same width, even when one is empty » ;
+    - chaque renvoi mène au passage cité : `summary-block.test.tsx` et « a summary reference leads to the cited passage » ;
+    - parcours E2E : 7 tests Playwright, tâche `e2e` de la CI ;
+    - Lighthouse accessibilité : 100 sur le formulaire et sur une page de résultat, mobile et bureau (Lighthouse 13.7.0, lancé à la main) ; axe : aucune violation WCAG 2.2 A ou AA.
+  - **Suites** :
+    - **S13** : `/methodologie` complète et `/parole/[id]` ; la carte de passage y renverra ;
+    - **S15** : formulaire de signalement à la place de `/signaler` ; limite de retours par compte ;
+    - **avant la clé Mistral** : un flux dont tous les passages sont classés mais dont la synthèse a échoué (`invalid`, `error`) redemande la synthèse à chaque ouverture de la page, sans que R07 compte ces ouvertures : borner les nouvelles tentatives ;
+    - les bornes de l'hypothèse (3 à 300) et du commentaire (500) sont écrites dans l'API et dans le frontend : les servir par l'API (`/v1/methodology`, S13) ou les lire dans le contrat ;
+    - **S17** : test de fumée contre la pile Docker quand l'image a les modèles ; proxy et `NEXT_PUBLIC_API_URL` vide.
 
 **Prompt Claude Code :**
 ```
@@ -1294,7 +1317,7 @@ Goal: bridging-based validation of contributions.
 - [x] S00 · [x] S01 · [x] S02 · [x] S03 · [x] S04 · [x] S06
 - [x] S07 · [x] S08a (outillage) · [x] S09 (code ; mesures à S08b) · [x] S10 (code ; cassette à la clé Mistral, mesures à S08b) · [x] S11 (code ; latence à mesurer à S17 avec la clé)
 - Revue du backend, avant S12 : [x] R01 · [x] R02 · [x] R03 · [x] R04 · [x] R05 · [ ] R06 (reporté par le mainteneur le 2026-12-09 : la partie sans appel payant est faite, le reste attend, `docs/ops/eval-stance.md` §5 ; S12 avance sans lui)
-- [ ] S12 · [ ] S13 · [x] R16 · [ ] S14
+- [x] S12 (code ; `EventSource` et shadcn/ui écartés, ADR-0023) · [ ] S13 · [x] R16 · [ ] S14
 - Revue du backend, avant S08b : [x] R09 (base reconstruite le 2026-12-09 : 2 436 prises de parole, 5 083 passages, `docs/ops/dev.md`) · [x] R11 · [x] R12 (22 hypothèses sur 78 sans résultat plein texte au lieu de 60, inchangé après R09 ; le critère se compte sur les 64 attendues dans le corpus : 12, décision du mainteneur du 2026-12-09, ADR-0022) · [x] R13 (pool à 20 : 1 729 candidats au lieu de 936 sur la base reconstruite après R09 ; révision d'ADR-0016)
 - Revue du backend, sous condition : [ ] R08 (si les mesures de R06 montrent une cible de latence manquée) · [ ] R10 (si l'adaptateur change après l'annotation)
 - [ ] S15 · [x] R07 · [x] R14 · [x] R15 (`docs/legal/retention.md` à jour le 2026-12-09 ; reste la purge quotidienne en production, S17) · [ ] S16 · [ ] S17 · [ ] S08b (annotation, puis mesures de S09, S10, S14) · [ ] S18 → **Démo MVP**

@@ -123,11 +123,11 @@ POSTGRES_APP_PASSWORD=<le même mot de passe>
 
 ```bash
 cd backend && uv run paroles ops purge --dry-run   # compte ce qui partirait, ne change rien
-cd backend && uv run paroles ops purge             # empreintes > 30 jours effacées, recherches > 12 mois supprimées
+cd backend && uv run paroles ops purge             # empreintes > 30 jours effacées, recherches et retours > 12 mois supprimés
 ```
 
 La commande tourne avec `paroles_app` et appelle la fonction `purge_expired_client_data()` du propriétaire
-(migration 0018) : les durées de `docs/legal/retention.md` et l'horloge sont celles de la base, la commande ne choisit
+(migrations 0018 et 0020) : les durées de `docs/legal/retention.md` et l'horloge sont celles de la base, la commande ne choisit
 rien. En production, la lancer chaque jour (S17). Tout se fait dans une transaction : une première purge sur une base
 qui a déjà des mois de recherches en supprime beaucoup d'un coup et verrouille ces lignes jusqu'à la fin ; la lancer
 en heure creuse, puis `VACUUM ANALYZE claim_query`.
@@ -215,6 +215,47 @@ curl -s 127.0.0.1:8000/v1/claims/<query_id>              # le résultat stocké 
   refusée : ni hypothèse ni empreinte dans les journaux.
 - Le journal `claim_streamed` donne, pour chaque flux, `first_result_ms` et `total_ms` (la latence à mesurer à S17).
 
+## Site web (S12, ADR-0023)
+
+`make web` lance le site en natif sur http://localhost:3000. Les pages appellent l'API **depuis le navigateur**, à
+l'adresse `NEXT_PUBLIC_API_URL` : `make web` la fixe à `http://localhost:$(API_PORT)` (8000 par défaut ;
+`make web API_PORT=8001` si l'API tourne ailleurs). Deux conséquences :
+
+- ouvrir le site à **http://localhost:3000**, pas à `http://127.0.0.1:3000` : l'API n'accepte que les origines de
+  `PAROLES_API_CORS_ORIGINS` (`["http://localhost:3000"]` dans `.env.example`). Avec une autre origine, la liste des
+  personnes reste vide et la console du navigateur affiche une erreur CORS ;
+- dans une image (`make up-full`), l'adresse est fixée **à la construction** (argument `NEXT_PUBLIC_API_URL` de
+  `frontend/Dockerfile`) : changer `API_PORT` demande de reconstruire l'image `web`. Vide, elle désigne la même
+  origine que les pages (production, derrière le proxy).
+
+Pages : `/recherche` (formulaire), `/recherche/<id>` (résultat ; l'adresse se partage, la page n'est pas indexable
+et son titre ne contient jamais l'hypothèse), `/methodologie`, `/signaler` (page d'attente jusqu'à S15). Tous les
+textes sont dans `frontend/src/i18n/fr.ts` : eslint refuse un texte écrit dans un composant.
+
+Tests :
+
+```bash
+cd frontend && pnpm test                             # composants et bibliothèques (Vitest, jsdom)
+cd frontend && pnpm exec playwright install chromium # une fois : le navigateur des tests de bout en bout
+make e2e                                             # Docker lancé ; construit le site, démarre tout, lance les tests
+```
+
+`make e2e` n'utilise ni la base de développement ni `.env` : Playwright démarre `backend/tests/e2e_server.py`
+(PostgreSQL en conteneur, migrations, séance fictive, modèles factices, port 8010) et le site construit (port 3010),
+puis les arrête. Le rapport d'un échec est dans `frontend/test-results/`. Pour regarder ce site de test à la main,
+lancer les deux commandes `webServer` de `frontend/playwright.config.ts`.
+
+Lighthouse (critère de S12 : accessibilité ≥ 95) se lance à la main, sur le site de test, avec le Chromium de
+Playwright ; il n'est pas une dépendance du projet :
+
+```bash
+cd frontend
+CHROME_PATH="$(node -e "console.log(require('@playwright/test').chromium.executablePath())")" \
+  pnpm dlx lighthouse http://127.0.0.1:3010/recherche --only-categories=accessibility --chrome-flags="--headless=new"
+```
+
+Mesure du 9 décembre 2026 (Lighthouse 13.7.0) : 100 sur le formulaire et sur une page de résultat, mobile et bureau.
+
 ## Pièges connus
 
 ### `127.0.0.1`, pas `localhost`, dans `PAROLES_DATABASE_URL`
@@ -228,7 +269,8 @@ Un autre PostgreSQL occupe parfois le port 5432 ; d'autres logiciels occupent pa
 - Base : mettre `POSTGRES_PORT=55432` dans `.env` et le même port dans `PAROLES_DATABASE_URL`.
 - API en natif : `make api API_PORT=8001`.
 - API dans Docker (`make up-full`) : mettre `API_PORT=8001` dans `.env`.
-- Site web : `make web WEB_PORT=3001` en natif ; `WEB_PORT=3001` dans `.env` pour `make up-full`.
+- Site web : `make web WEB_PORT=3001` en natif ; `WEB_PORT=3001` dans `.env` pour `make up-full`. Ajouter alors
+  `http://localhost:3001` à `PAROLES_API_CORS_ORIGINS`.
 
 ### Tests d'intégration (testcontainers)
 `make test-int` démarre un vrai Postgres (`pgvector/pgvector:pg18`) via Docker. Aucune variable d'environnement

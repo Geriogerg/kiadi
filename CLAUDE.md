@@ -56,7 +56,8 @@ seed dataset), `data/cache/` (Wikidata responses).
 - ML (behind ports): Qwen3-Embedding-0.6B / BGE-M3, bge-reranker-v2-m3, Mistral Small (stance and summary, structured
   output), NLI baseline; after the MVP: Voxtral (ASR + diarization, Mistral API) for audio sources (ADR-0011)
 - Data sources: MVP = Assemblée nationale plenary records only (17th legislature, ADR-0011); vie-publique and audio after the MVP
-- Frontend: Next.js 16 (App Router), React 19, TypeScript strict, Tailwind, shadcn/ui, client generated from OpenAPI
+- Frontend: Next.js 16 (App Router), React 19, TypeScript strict, Tailwind (shadcn/ui planned, not installed: ADR-0023),
+  types generated from OpenAPI; Vitest + Testing Library, Playwright + axe
 - Ops: Docker Compose, GitHub Actions (CI only, `ci.yml`); planned (S16–S17): Caddy, GHCR, EU VPS, Langfuse (EU), GlitchTip
 
 ## Repository map
@@ -65,7 +66,7 @@ seed dataset), `data/cache/` (Wikidata responses).
 backend/src/paroles/{domain,ports,application,adapters/{db,ml,sources},api,cli}
   (planned, not created yet: adapters/{archive,queue}, pipelines, worker, community; docs/03-architecture.md §3.2)
 backend/tests/{unit,integration,contract,fixtures,live,ml}   backend/migrations/
-frontend/src/{app,components,lib/api (GENERATED),i18n/fr.ts}
+frontend/src/{app,components,lib/api (GENERATED),i18n/fr.ts}   frontend/tests/{unit,e2e}   backend/tests/e2e_server.py (test API for e2e)
 data/registry/{persons,publishers}.yaml   data/{raw,seed,cache}/ (git-ignored)   scripts/ (setup, checks)
 docs/ (architecture, roadmap, adr/, ops/, legal/, schemas/ …)   docs/prompts/phase-0.md (session prompts)
 evals/datasets/<version>/ (eval set, test.jsonl locked)   evals/annotation/{GUIDE.md,label_studio.xml}   data/annotation/ (git-ignored)
@@ -82,9 +83,9 @@ entry of this format through `paroles import`; a source is an adapter that produ
 | Task | Command |
 |---|---|
 | Install | `cd backend && uv sync --all-groups` · `cd frontend && pnpm install` |
-| Run stack | `make db`, `make migrate` and `make seed` (first time and after a new migration), then `make api` (:8000, `API_PORT=` to change) and `make web` (:3000) in separate terminals · `make up-full` (all in Docker, instead of `make api`) · `make down` · `make help` · `make demo` (later) |
+| Run stack | `make db`, `make migrate` and `make seed` (first time and after a new migration), then `make api` (:8000, `API_PORT=` to change) and `make web` (open http://localhost:3000, the origin CORS allows; the browser calls the API at `NEXT_PUBLIC_API_URL`, set by `make web`) in separate terminals · `make up-full` (all in Docker, instead of `make api`) · `make down` · `make help` · `make demo` (later) |
 | Tests (fast) | `make test` (= `uv run pytest -m "not slow and not integration and not ml and not live"`) |
-| Tests (all CI) | `make test-int` (= all except `ml`/`live`, starts Postgres via testcontainers) · frontend `pnpm test` · e2e `pnpm e2e` (no such script yet; comes with S12) |
+| Tests (all CI) | `make test-int` (= all except `ml`/`live`, starts Postgres via testcontainers) · frontend `pnpm test` · e2e `make e2e` (= `cd frontend && pnpm e2e`: Playwright builds the web app and starts it with a test API on testcontainers and fake models; needs Docker, and once `pnpm exec playwright install chromium`) |
 | Lint/type | `make lint` (ruff check, ruff format --check, mypy --strict, lint-imports, eslint, tsc) · `make fmt` |
 | DB | `make migrate` (migrations, then enables the `paroles_app` role with the password of `PAROLES_APP_DATABASE_URL`; both as the owner) · `make seed` (bot accounts, as the owner) · new migration: `cd backend && uv run alembic revision --autogenerate -m "..." --rev-id 000N` (always review the diff; a test fails if models and migrations drift) |
 | API client | `make gen-api` (export the OpenAPI document to `docs/schemas/openapi.json`, then regenerate `frontend/src/lib/api`; commit both with the API change: a backend test and the CI compare them) |
@@ -110,6 +111,8 @@ entry of this format through `paroles import`; a source is an adapter that produ
 - A date known to the year or the month is stored with its precision. Never output `start_date` / `end_date` directly:
   use `start_display()` / `end_display()` (`domain/dates.py`), which return `2016`, `2016-04` or `2016-04-01`.
 - New ML engine = new adapter + contract test + eval run + ADR. Prompts live in `adapters/ml/prompts/*.md`, versioned.
+- Frontend: every UI string lives in `src/i18n/fr.ts` (eslint `react/jsx-no-literals` refuses text in a component);
+  the API is called only through `src/lib/paroles.ts`, typed by the generated schema.
 - Conventional Commits (`feat(search): …`). Small, atomic commits.
 - **Main only** (since 2026-12-04): one developer, so no feature branches and no PRs. Commit on `main`; push when asked.
 
