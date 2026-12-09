@@ -346,21 +346,29 @@ async def test_a_dry_run_purge_counts_and_changes_nothing(
     search(engine, person, "13 months", summary=True)
     search(engine, person, "31 days")
     feedback(engine, "13 months")
+    waiting = report(engine, "31 days")
+    asked = reply(engine, person, "31 days")
+    report(engine, "4 years", status="rejected", closed="37 months")
 
     dry = await asyncio.to_thread(CliRunner().invoke, cli, ["ops", "purge", "--dry-run"])
     assert dry.exit_code == 0, dry.output
     assert (
         "1 searches deleted, 1 fingerprints erased, 1 stream openings deleted,"
-        " 1 feedback deleted" in dry.output
+        " 1 feedback deleted, 2 fingerprints of reports and reply requests erased,"
+        " 1 closed reports deleted" in dry.output
     )
     assert "dry run" in dry.output
     assert count(engine, "claim_query") == 2
     assert count(engine, "stance_feedback") == 1
+    assert count(engine, "report") == 2
+    assert kept_fingerprints(engine, "right_of_reply") == {asked: FINGERPRINT}
 
     done = await asyncio.to_thread(CliRunner().invoke, cli, ["ops", "purge"])
     assert done.exit_code == 0, done.output
     assert count(engine, "claim_query") == 1
     assert count(engine, "stance_feedback") == 0
+    assert kept_fingerprints(engine, "report") == {waiting: None}
+    assert kept_fingerprints(engine, "right_of_reply") == {asked: None}
 
 
 def test_only_the_application_role_may_run_the_purge(engine: Engine) -> None:

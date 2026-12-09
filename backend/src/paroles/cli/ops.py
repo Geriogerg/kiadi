@@ -37,9 +37,10 @@ def purge(
         bool, typer.Option("--dry-run", help="Count what would go, and change nothing.")
     ] = False,
 ) -> None:
-    """Apply the retention periods (docs/legal/retention.md): client fingerprints after 30 days,
-    searches, their summaries and the feedback on stance labels after 12 months. Runs as the
-    application role; run it daily."""
+    """Apply the retention periods (docs/legal/retention.md): client fingerprints after 30 days
+    (of searches, reports and reply requests), searches, their summaries and the feedback on
+    stance labels after 12 months, closed reports 3 years after their decision (the decision
+    stays). Runs as the application role; run it daily."""
     settings = get_settings()
     configure_logging(settings.log_level)
     try:
@@ -54,10 +55,14 @@ def purge(
         fingerprints_erased=counts.fingerprints_erased,
         openings_deleted=counts.openings_deleted,
         feedback_deleted=counts.feedback_deleted,
+        moderation_fingerprints_erased=counts.moderation_fingerprints_erased,
+        reports_deleted=counts.reports_deleted,
     )
     typer.echo(
         f"{counts.searches_deleted} searches deleted, {counts.fingerprints_erased} fingerprints"
         f" erased, {counts.openings_deleted} stream openings deleted,"
-        f" {counts.feedback_deleted} feedback deleted"
+        f" {counts.feedback_deleted} feedback deleted,"
+        f" {counts.moderation_fingerprints_erased} fingerprints of reports and reply requests"
+        f" erased, {counts.reports_deleted} closed reports deleted"
         + (" (dry run: nothing changed)" if dry_run else "")
     )
