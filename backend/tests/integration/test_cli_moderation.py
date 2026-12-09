@@ -698,3 +698,153 @@ async def test_the_queue_flags_a_reply_waiting_for_more_than_two_days(
     # What was written, and by whom, is never listed.
     for written in ("camille", "exemple", "example.org", "temoin", "reponse"):
         assert written not in queue.output.casefold()
+
+
+MEANS = "Verification temoin : rappel au secretariat du groupe, numero de l'annuaire officiel."
+REFUSAL = "Motif temoin : la demande ne vient ni de la personne citee ni de son representant."
+
+
+async def reply_states(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> dict[Any, tuple[Any, ...]]:
+    """What became of each request: its status, the means of the check of who asks, whether
+    it holds a publication time, and the reason of its refusal."""
+    found = await rows(
+        session_factory,
+        "SELECT id, status, identity_check, published_at, refusal_reason FROM right_of_reply",
+    )
+    return {
+        row.id: (
+            row.status,
+            row.identity_check.get("means"),
+            row.published_at is not None,
+            row.refusal_reason,
+        )
+        for row in found
+    }
+
+
+async def reply_events(session_factory: async_sessionmaker[AsyncSession]) -> list[Any]:
+    """What the moderators did to the requests, oldest first, with who did it."""
+    found = await rows(
+        session_factory,
+        "SELECT e.action, e.target_id, u.handle, e.target_type FROM audit_event e"
+        " JOIN app_user u ON u.id = e.actor_id WHERE e.action LIKE 'reply.%'"
+        " ORDER BY e.created_at",
+    )
+    return [tuple(row) for row in found]
+
+
+# S15-C5, the commands: a moderator reads one request with who sent it, records how who asks
+# was checked, then publishes the reply; or refuses it with a reason. Each step is one
+# command, and is recorded with who took it.
+async def test_a_reply_is_verified_then_published_from_the_command_line(  # noqa: PLR0915 (one journey)
+    sitting: Any,
+    session_factory: async_sessionmaker[AsyncSession],
+    commands_use_test_database: pytest.MonkeyPatch,
+) -> None:
+    statement_id = sitting["9000006"]
+    reply = await requested(session_factory, statement_id)
+    unfounded = await requested(
+        session_factory, statement_id, requester_capacity=ReplyCapacity.REPRESENTATIVE
+    )
+    untouched = {
+        reply.id: ("received", None, False, None),
+        unfounded.id: ("received", None, False, None),
+    }
+    who = ("--as", MODERATOR)
+    command = ("moderation", "reply")
+    use_key(commands_use_test_database, KEY)
+
+    # Refused: one line, and nothing changes. Publishing needs the check of who asks, the
+    # check its means, a refusal its reason, and each a moderator.
+    unchecked = await invoke(*command, "publish", reply.id, *who)
+    without_means = await invoke(*command, "verify", reply.id, *who)
+    blank_means = await invoke(*command, "verify", reply.id, *who, "--means", "  ")
+    as_a_bot = await invoke(*command, "verify", reply.id, "--as", "bot:an", "--means", MEANS)
+    of_nothing = await invoke(*command, "verify", uuid4(), *who, "--means", MEANS)
+    without_reason = await invoke(*command, "refuse", unfounded.id, *who)
+    read_by_a_bot = await invoke(*command, "show", reply.id, "--as", "bot:an")
+    read_of_nothing = await invoke(*command, "show", uuid4(), *who)
+    use_key(commands_use_test_database, None)
+    read_without_key = await invoke(*command, "show", reply.id, *who)
+    use_key(commands_use_test_database, Fernet.generate_key().decode("ascii"))
+    read_with_another_key = await invoke(*command, "show", reply.id, *who)
+
+    assert "'publish' is not allowed in status 'received'" in refused(unchecked)
+    assert "means" in refused(without_means)
+    assert "means" in refused(blank_means)
+    assert "bot:an is not a moderator account" in refused(as_a_bot)
+    assert "no request for a right of reply" in refused(of_nothing)
+    assert "reason" in refused(without_reason)
+    assert "bot:an is not a moderator account" in refused(read_by_a_bot)
+    assert "no request for a right of reply" in refused(read_of_nothing)
+    assert "PAROLES_PII_KEY" in refused(read_without_key)
+    assert "cannot be read" in refused(read_with_another_key)
+    assert await reply_states(session_factory) == untouched
+    assert await reply_events(session_factory) == []
+
+    # The decisions need no key: only reading who asks does.
+    use_key(commands_use_test_database, None)
+    verified = await invoke(*command, "verify", reply.id, *who, "--means", f" {MEANS} ")
+    use_key(commands_use_test_database, KEY)
+    shown = await invoke(*command, "show", reply.id, *who)
+    use_key(commands_use_test_database, None)
+    published = await invoke(*command, "publish", reply.id, *who)
+    turned_down = await invoke(*command, "refuse", unfounded.id, *who, "--reason", REFUSAL)
+    twice = await invoke(*command, "publish", reply.id, *who)
+    too_late = await invoke(*command, "refuse", reply.id, *who, "--reason", REFUSAL)
+    use_key(commands_use_test_database, KEY)
+    closed = await invoke(*command, "show", unfounded.id, *who)
+
+    for done, said in (
+        (verified, f"Reply request {reply.id} is verified"),
+        (published, f"Reply request {reply.id} is published"),
+        (turned_down, f"Reply request {unfounded.id} is refused"),
+    ):
+        assert done.exit_code == 0, done.output
+        assert said in done.stdout
+        # A decision prints neither what was sent, nor who asks, nor the words of the moderator.
+        for written in ("temoin", "camille", "exemple.", "example.org", "reponse"):
+            assert written not in done.output.casefold()
+    assert f"statement {statement_id}" in published.stdout  # where the reply is now shown
+    assert "'publish' is not allowed in status 'published'" in refused(twice)
+    assert "'refuse' is not allowed in status 'published'" in refused(too_late)
+
+    # One request at a time, a moderator reads what was sent, by whom, and what was decided.
+    assert shown.exit_code == 0, shown.output
+    for printed in (
+        f"Reply request {reply.id}",
+        "Status: verified",
+        f"Statement: {statement_id}",
+        f"Sender: {NAME} <{EMAIL}> (person)",
+        f"Identity check: {MEANS}",
+        REPLY,
+    ):
+        assert printed in shown.stdout
+    assert closed.exit_code == 0, closed.output
+    for printed in ("Status: refused", "(representative)", f"Refusal reason: {REFUSAL}"):
+        assert printed in closed.stdout
+
+    assert await reply_states(session_factory) == {
+        reply.id: ("published", MEANS, True, None),
+        unfounded.id: ("refused", None, False, REFUSAL),
+    }
+    async with SqlUnitOfWork(session_factory) as uow:
+        [public] = await uow.replies.published_for(statement_id)
+    assert (public.text, public.capacity) == (REPLY, ReplyCapacity.PERSON)
+    # Every step is recorded with who took it, the readings too; reading moves nothing.
+    assert await reply_events(session_factory) == [
+        ("reply.verified", reply.id, MODERATOR, "right_of_reply"),
+        ("reply.identity_read", reply.id, MODERATOR, "right_of_reply"),
+        ("reply.published", reply.id, MODERATOR, "right_of_reply"),
+        ("reply.refused", unfounded.id, MODERATOR, "right_of_reply"),
+        ("reply.identity_read", unfounded.id, MODERATOR, "right_of_reply"),
+    ]
+    details = await rows(
+        session_factory, "SELECT details FROM audit_event WHERE action LIKE 'reply.%'"
+    )
+    assert "temoin" not in str(details).casefold()
+    assert "example.org" not in str(details)
+    # A published or refused request left the queue.
+    assert reply_lines(await invoke("moderation", "queue")) == {}

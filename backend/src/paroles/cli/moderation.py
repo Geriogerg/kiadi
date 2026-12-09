@@ -3,7 +3,9 @@
 
 Moderation is administered from this command line: there is no HTTP interface for it. The
 commands run as the application role. A decision always carries its reasons (``--facts`` and
-``--ground``) and the account that takes it (``--as``). A refused command exits with one line
+``--ground``) and the account that takes it (``--as``). A request for a right of reply is read,
+verified, then published or refused with ``paroles moderation reply …``; its text, the name and
+the address of who asks are printed by ``reply show`` only. A refused command exits with one line
 on the error stream and changes nothing. A list never prints what the sender of a notice or of
 a request for a right of reply wrote, nor who it is.
 """
@@ -20,20 +22,25 @@ from paroles.adapters.db.session import create_engine, create_session_factory
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.adapters.mail.build import build_mailer
 from paroles.application.acknowledge_reports import AcknowledgePending, PendingOutcome
+from paroles.application.handle_reply import HandleReply
 from paroles.application.moderate_statement import ModerateStatement
 from paroles.application.reject_report import RejectReport
-from paroles.application.review_replies import ReplyQueue, WaitingReply
+from paroles.application.review_replies import ReadReply, ReplyQueue, ReplyRead, WaitingReply
 from paroles.application.review_reports import ReadReport, ReportQueue, ReportRead
 from paroles.domain.enums import ModerationActionKind, ReportCategory, ReportStatus
 from paroles.domain.errors import ConfigurationError, DomainError
-from paroles.domain.ids import ReportId, StatementId
-from paroles.domain.moderation import PRIORITY_CATEGORIES, Report
+from paroles.domain.ids import ReplyId, ReportId, StatementId
+from paroles.domain.moderation import PRIORITY_CATEGORIES, Reply, Report
 from paroles.logging import configure_logging
 from paroles.ports.crypto import PiiCipher
 from paroles.ports.repositories import UnitOfWork
 from paroles.settings import get_settings
 
 moderation_app = typer.Typer(no_args_is_help=True, help="Notices and moderation decisions (S15).")
+reply_app = typer.Typer(
+    no_args_is_help=True, help="Requests for a right of reply: read, verify, publish, refuse."
+)
+moderation_app.add_typer(reply_app, name="reply")
 
 UowFactory = Callable[[], UnitOfWork]
 StatementArg = Annotated[UUID, typer.Argument(help="ID of the statement.")]
@@ -50,6 +57,7 @@ ReportOpt = Annotated[
     UUID | None,
     typer.Option("--report", help="The notice this decision answers: it is closed with it."),
 ]
+ReplyArg = Annotated[UUID, typer.Argument(help="ID of the request for a right of reply.")]
 # In the queue, a request for a right of reply received more than two days ago.
 LATE_FLAG = "J+2"
 
@@ -318,3 +326,96 @@ def acknowledge_pending() -> None:
         )
         raise typer.Exit(code=1)
     typer.echo(summary)
+
+
+def _print_reply(read: ReplyRead) -> None:
+    reply = read.reply
+    received = "" if reply.received_at is None else f"{reply.received_at:%Y-%m-%d %H:%M %Z}"
+    address = "" if read.requester_email is None else f" <{read.requester_email}>"
+    check = reply.identity_check
+    typer.echo(f"Reply request {reply.id}")
+    typer.echo(f"Received: {received}")
+    typer.echo(f"Status: {reply.status.value}")
+    typer.echo(f"Statement: {reply.statement_id}")
+    typer.echo(f"Person: {reply.person_id}")
+    typer.echo(f"Sender: {reply.requester_name}{address} ({reply.requester_capacity.value})")
+    if check is None:
+        typer.echo("Identity check: not done")
+    else:
+        typer.echo(f"Identity check: {check.means}")
+        typer.echo(f"Checked: {check.verified_at:%Y-%m-%d %H:%M %Z} by account {check.verified_by}")
+    if reply.published_at is not None:
+        typer.echo(f"Published: {reply.published_at:%Y-%m-%d %H:%M %Z}")
+    if reply.refusal_reason is not None:
+        typer.echo(f"Refusal reason: {reply.refusal_reason}")
+    typer.echo("Text:")
+    typer.echo(reply.text)
+
+
+@reply_app.command("show")
+def reply_show(reply_id: ReplyArg, *, moderator: ModeratorOpt) -> None:
+    """Print one request with its text, the name and the address of who asks, and what was
+    decided. The reading is recorded in the audit log."""
+
+    async def read(uow_factory: UowFactory) -> ReplyRead:
+        return await ReadReply(uow_factory, _cipher()).run(
+            ReplyId(reply_id), moderator_handle=moderator
+        )
+
+    _print_reply(_run(read))
+
+
+def _decided(reply: Reply, where: str = "") -> None:
+    """Tell what became of a request: nothing that was sent, nothing the moderator wrote."""
+    typer.echo(f"Reply request {reply.id} is {reply.status.value}{where}")
+
+
+@reply_app.command("verify")
+def reply_verify(
+    reply_id: ReplyArg,
+    *,
+    moderator: ModeratorOpt,
+    means: Annotated[
+        str,
+        typer.Option("--means", help="How who asks was checked (required); kept, never public."),
+    ] = "",
+) -> None:
+    """Record that who asks was checked, and how: a reply is published only after."""
+    _decided(
+        _run(
+            lambda uow_factory: HandleReply(uow_factory).verify(
+                ReplyId(reply_id), means=means, moderator_handle=moderator
+            )
+        )
+    )
+
+
+@reply_app.command("publish")
+def reply_publish(reply_id: ReplyArg, *, moderator: ModeratorOpt) -> None:
+    """Publish a verified reply: it is shown next to its statement from now on."""
+    reply = _run(
+        lambda uow_factory: HandleReply(uow_factory).publish(
+            ReplyId(reply_id), moderator_handle=moderator
+        )
+    )
+    _decided(reply, f": shown next to statement {reply.statement_id}")
+
+
+@reply_app.command("refuse")
+def reply_refuse(
+    reply_id: ReplyArg,
+    *,
+    moderator: ModeratorOpt,
+    reason: Annotated[
+        str,
+        typer.Option("--reason", help="Why the reply is refused (required); kept, never public."),
+    ] = "",
+) -> None:
+    """Refuse a reply, with the reason: it is never shown."""
+    _decided(
+        _run(
+            lambda uow_factory: HandleReply(uow_factory).refuse(
+                ReplyId(reply_id), reason=reason, moderator_handle=moderator
+            )
+        )
+    )
