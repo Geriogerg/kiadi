@@ -8,6 +8,7 @@ feedback. Synthetic data, fictional names.
 """
 
 import asyncio
+import json
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -372,6 +373,32 @@ async def test_a_dry_run_purge_counts_and_changes_nothing(
     assert count(engine, "stance_feedback") == 0
     assert kept_fingerprints(engine, "report") == {waiting: None}
     assert kept_fingerprints(engine, "right_of_reply") == {asked: None}
+
+
+# S15-D: the daily run is followed from its log: the event holds every count the command prints,
+# those of the notices and the reply requests too.
+async def test_the_purge_logs_every_count_it_prints(
+    engine: Engine, person: UUID, commands_use_test_database: pytest.MonkeyPatch
+) -> None:
+    search(engine, person, "31 days")
+    report(engine, "31 days")
+    reply(engine, person, "31 days")
+    report(engine, "4 years", status="rejected", closed="37 months")
+
+    done = await asyncio.to_thread(CliRunner().invoke, cli, ["ops", "purge"])
+
+    assert done.exit_code == 0, done.output
+    event = next(json.loads(line) for line in done.output.splitlines() if line.startswith("{"))
+    assert {name: event[name] for name in event.keys() - {"timestamp", "level"}} == {
+        "event": "retention_purged",
+        "dry_run": False,
+        "searches_deleted": 0,
+        "fingerprints_erased": 1,
+        "openings_deleted": 1,
+        "feedback_deleted": 0,
+        "moderation_fingerprints_erased": 2,
+        "reports_deleted": 1,
+    }
 
 
 def test_only_the_application_role_may_run_the_purge(engine: Engine) -> None:
