@@ -185,7 +185,10 @@ uv run paroles search Q… "Il faut repousser l'âge de départ à la retraite" 
 - **sans `PAROLES_MISTRAL_API_KEY`** : la recherche marche, mais les passages sortent « non classés » (raison
   `unavailable`), sans conclusion ni synthèse (événement `claim_search_without_llm`) ;
 - **avec la clé** : chaque recherche classe ses passages et écrit sa synthèse, dans le budget mensuel
-  (`PAROLES_LLM_MONTHLY_BUDGET_EUR`).
+  (`PAROLES_LLM_MONTHLY_BUDGET_EUR`) ;
+- **avec la clé, sans dépense** : `PAROLES_LLM_MONTHLY_BUDGET_EUR=0 make api` (la variable passe avant `.env`) ; les
+  passages sortent « non classés » (raison `budget`), sans synthèse. Ne pas faire d'appel avant l'étape 1 de R06
+  (`docs/ops/eval-stance.md` §5 : pas d'usage des données pour l'entraînement dans la console Mistral).
 
 Essai à la main (identifiant d'une personne active dans `person`) :
 

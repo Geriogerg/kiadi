@@ -1293,7 +1293,7 @@ Goal: bridging-based validation of contributions.
 
 - [x] S00 · [x] S01 · [x] S02 · [x] S03 · [x] S04 · [x] S06
 - [x] S07 · [x] S08a (outillage) · [x] S09 (code ; mesures à S08b) · [x] S10 (code ; cassette à la clé Mistral, mesures à S08b) · [x] S11 (code ; latence à mesurer à S17 avec la clé)
-- Revue du backend, avant S12 : [x] R01 · [x] R02 · [x] R03 · [x] R04 · [x] R05 · [ ] R06 (dès la clé Mistral)
+- Revue du backend, avant S12 : [x] R01 · [x] R02 · [x] R03 · [x] R04 · [x] R05 · [ ] R06 (reporté par le mainteneur le 2026-12-09 : la partie sans appel payant est faite, le reste attend, `docs/ops/eval-stance.md` §5 ; S12 avance sans lui)
 - [ ] S12 · [ ] S13 · [x] R16 · [ ] S14
 - Revue du backend, avant S08b : [x] R09 (base reconstruite le 2026-12-09 : 2 436 prises de parole, 5 083 passages, `docs/ops/dev.md`) · [x] R11 · [ ] R12 (code fait le 2026-12-09 : 22 hypothèses sur 78 sans résultat plein texte au lieu de 60, dont 10 écrites pour ne pas être dans le corpus, inchangé après R09 ; le critère « moins de 20 » est à trancher, ADR-0022) · [x] R13 (pool à 20 : 1 729 candidats au lieu de 936 sur la base reconstruite après R09 ; révision d'ADR-0016)
 - Revue du backend, sous condition : [ ] R08 (si les mesures de R06 montrent une cible de latence manquée) · [ ] R10 (si l'adaptateur change après l'annotation)
