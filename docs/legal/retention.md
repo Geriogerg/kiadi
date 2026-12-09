@@ -12,13 +12,14 @@ Règle du projet : aucun nouveau champ contenant une donnée personnelle n'est a
 
 | Donnée | Où | Durée proposée | Mécanisme | État |
 |---|---|---|---|---|
-| Empreinte IP hachée (anti-abus) | `claim_query.client_fingerprint_hash` : HMAC-SHA256 de l'adresse avec une clé de configuration (`PAROLES_FINGERPRINT_SALT`) ; l'adresse elle-même n'est jamais écrite | 30 jours | Tâche `purge_fingerprints` quotidienne (met l'empreinte à NULL ; droit `UPDATE` sur cette seule colonne à accorder) | Écrite depuis S11 ; purge à construire (S16) |
-| Empreinte IP hachée des ouvertures de flux (anti-abus, R07) | `claim_stream_opening.client_fingerprint_hash` : la même empreinte, notée à chaque ouverture du flux d'une recherche qui a encore des passages à classer | 30 jours | La purge des empreintes doit supprimer ces lignes au-delà de 30 jours (droit `DELETE` sur cette table à accorder, ou purge par le propriétaire) ; elles partent aussi avec leur recherche (`ON DELETE CASCADE`, migration 0016) | Écrite depuis R07 ; purge à construire (R15) |
-| Hypothèses saisies | `claim_query` (hypothèse, filtres, passages trouvés, méthode) | 12 mois, puis agrégation anonyme | Tâche mensuelle ; aucun lien vers un utilisateur au MVP | Écrites depuis S11 ; purge à construire (S16) |
+| Empreinte IP hachée (anti-abus) | `claim_query.client_fingerprint_hash` : HMAC-SHA256 de l'adresse (pour une adresse IPv6, de son préfixe /64) avec une clé de configuration (`PAROLES_FINGERPRINT_SALT`, exigée en production) ; l'adresse elle-même n'est jamais écrite, ni dans la base ni dans les journaux | 30 jours | La purge (section suivante) met l'empreinte à NULL après 30 jours | Purge construite (R15) ; lancement quotidien en production à planifier (S17) |
+| Empreinte IP hachée des ouvertures de flux (anti-abus, R07) | `claim_stream_opening.client_fingerprint_hash` : la même empreinte, notée à chaque ouverture du flux d'une recherche qui a encore des passages à classer | 30 jours | La purge supprime les ouvertures de plus de 30 jours ; elles partent aussi avec leur recherche (`ON DELETE CASCADE`, migration 0016) | Purge construite (R15) ; lancement quotidien en production à planifier (S17) |
+| Hypothèses saisies | `claim_query` (hypothèse, filtres, passages trouvés, méthode) | 12 mois, puis suppression ; rien n'en est gardé, pas même sous forme agrégée | La purge supprime les recherches de plus de 12 mois, avec leur synthèse et leurs ouvertures de flux ; l'application ne peut ni modifier ni supprimer une recherche elle-même ; aucun lien vers un utilisateur au MVP | Purge construite (R15) ; lancement quotidien en production à planifier (S17) |
 | Contributions importées et leurs vérifications | `contribution.payload` (l'entrée `paroles.statement/1` telle que reçue : propos publics d'une personnalité, source, provenance de l'adaptateur), `verification_check` | Tant que la prise de parole existe (traçabilité, ADR-0011) ; aucune donnée personnelle de contributeur au MVP (contributeur = compte robot) | Conservées avec la prise de parole ; les contributions refusées ou restées en attente : durée à fixer avec la modération (V2) ⚠️ | En place (S03) ; purge des refusées à construire (V2) |
 | Historique des versions | `revision.data` (instantané complet de chaque version d'une personne, d'une source ou d'une prise de parole) | Tant que l'entité existe ; jamais modifié ni supprimé par l'application | Droits du rôle `paroles_app` (pas de `UPDATE`/`DELETE`) | En place |
-| Synthèses générées pour une recherche | `claim_summary` (texte généré qui porte sur une personne et répond à l'hypothèse d'un tiers) | Comme la recherche : 12 mois | Supprimée avec sa `claim_query` (`ON DELETE CASCADE`, migration 0015) ; jamais agrégée | En place (S11) ; la purge des recherches est à construire (S16) |
-| Journaux applicatifs | sortie des conteneurs | 90 jours | Rotation Docker / Loki | À construire (S16-S17) |
+| Synthèses générées pour une recherche | `claim_summary` (texte généré qui porte sur une personne et répond à l'hypothèse d'un tiers) | Comme la recherche : 12 mois | Supprimée avec sa `claim_query` (`ON DELETE CASCADE`, migration 0015), donc par la purge des recherches ; jamais agrégée | Purge construite (R15) ; lancement quotidien en production à planifier (S17) |
+| Retours sur un classement | `stance_feedback` : étiquette proposée, commentaire libre (`comment`, peut contenir des données personnelles), compte de l'auteur (`user_id`, vide tant qu'il n'y a pas de comptes) | 12 mois ⚠️ ; plus tôt si le classement disparaît | Supprimé avec son classement (`ON DELETE CASCADE`, migration 0019) : un nouveau découpage de la prise de parole supprime les classements de ses passages, et leurs retours avec eux ; purge après 12 mois à ajouter à la fonction de purge avant que S12 n'écrive ces retours ; jamais public | Table prête ; rien ne l'écrit encore (S12) |
+| Journaux applicatifs | sortie des conteneurs | 90 jours | Aucune adresse IP, aucune hypothèse, aucune ligne de la base : journal d'accès d'uvicorn coupé, paramètres SQL masqués, détail des erreurs SQL retiré, erreurs d'uvicorn passées par structlog (R14) ; rotation Docker / Loki | Contenu en place (R14 : `test_a_failing_insert_does_not_log_the_hypothesis`, `test_a_refused_row_is_not_quoted_in_the_logs`, `test_the_server_commands_disable_the_access_log`) ; rotation à construire (S16-S17) |
 | Signalements et décisions de modération | `report`, `moderation_action` | 3 ans après clôture (prescription, preuve) ⚠️ | Archivage puis purge | À construire (S15) |
 | Comptes supprimés | `app_user` | Anonymisation immédiate ; contributions conservées sous pseudonyme | Procédure `delete_account` | À construire (V2, S19) |
 | Adresse e-mail des contributeurs | `app_user.email_encrypted`, `app_user.email_hash` | Durée de vie du compte ⚠️ | Chiffrée au repos ; effacée à la suppression du compte | À construire (V2, S19) |
@@ -29,9 +30,24 @@ Règle du projet : aucun nouveau champ contenant une donnée personnelle n'est a
 
 ⚠️ : durée particulièrement incertaine, à trancher en priorité avec le juriste.
 
-Les lignes sur l'e-mail des contributeurs, l'identité de l'auteur d'un signalement et le texte libre d'un
-signalement ne figurent pas dans le tableau de `docs/08-legal-checklist.md` : elles couvrent des champs déjà
-présents dans le schéma, avec une durée déduite de la ligne voisine.
+Les lignes sur l'e-mail des contributeurs, l'identité de l'auteur d'un signalement, le texte libre d'un
+signalement et les retours sur un classement ne figurent pas dans le tableau de `docs/08-legal-checklist.md` :
+elles couvrent des champs déjà présents dans le schéma, avec une durée déduite d'une ligne voisine.
+
+## La purge (R15)
+
+`paroles ops purge` appelle la fonction `purge_expired_client_data()` (migration 0018) et affiche ce qu'elle a fait ;
+`--dry-run` compte sans rien changer (`docs/ops/dev.md`). La fonction appartient au propriétaire de la base
+(`SECURITY DEFINER`) : le rôle de l'application peut seulement l'exécuter. En une transaction, elle :
+- met à NULL l'empreinte des recherches de plus de 30 jours ;
+- supprime les ouvertures de flux de plus de 30 jours ;
+- supprime les recherches de plus de 12 mois, avec leur synthèse et leurs ouvertures de flux.
+
+Relancée, elle ne refait rien. Tests : `tests/integration/test_retention_purge.py`
+(`test_fingerprints_older_than_30_days_are_erased`, `test_searches_older_than_12_months_are_deleted_with_their_summary`,
+`test_a_recent_search_is_kept`, `test_the_app_role_purges_without_deleting_searches_itself`,
+`test_a_dry_run_purge_counts_and_changes_nothing`, `test_only_the_application_role_may_run_the_purge`).
+En production, elle doit tourner chaque jour : la planification est à mettre en place au déploiement (S17).
 
 ## Ce qui n'a pas de durée limitée (et pourquoi)
 

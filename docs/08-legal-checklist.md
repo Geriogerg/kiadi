@@ -35,8 +35,8 @@ Légende : **[MVP]** à régler avant la mise en ligne publique ; **[Audio]** av
 | Donnée | Durée proposée | Mécanisme |
 |---|---|---|
 | Empreinte IP hachée (anti-abus) | 30 jours | `paroles ops purge`, quotidienne (R15 : empreintes à NULL après 30 jours, ouvertures de flux supprimées ; recherches et synthèses supprimées après 12 mois) ; planification à mettre en place au déploiement (S17) |
-| `claim_query` (hypothèses saisies) | 12 mois, puis agrégation anonyme | Tâche mensuelle ; aucun lien vers un utilisateur au MVP |
-| Journaux applicatifs | 90 jours | Rotation Docker / Loki |
+| `claim_query` (hypothèses saisies) | 12 mois, puis suppression (rien n'est gardé, pas même agrégé) | `paroles ops purge`, avec la synthèse (R15) ; aucun lien vers un utilisateur au MVP |
+| Journaux applicatifs | 90 jours | Sans adresse ni hypothèse (R14) ; rotation Docker / Loki |
 | Signalements et décisions de modération | 3 ans après clôture (prescription, preuve) ⚠️ | Archivage puis purge |
 | Comptes supprimés | Anonymisation immédiate ; contributions conservées sous pseudonyme | Procédure `delete_account` |
 | Instantanés internes de sources (V2) | À fixer avec le juriste | Purge planifiée |
