@@ -65,6 +65,11 @@ class FeedbackLimitError(DomainError):
     """A stance label already holds as much feedback as it may (roadmap S12)."""
 
 
+class MailError(DomainError):
+    """A message could not be handed to the mail server. The message of the error never holds
+    the address it was for (roadmap S15)."""
+
+
 class PiiCipherError(DomainError):
     """A stored personal value cannot be read: wrong key, or altered. The message holds neither
     the value nor what was stored (roadmap S15)."""
