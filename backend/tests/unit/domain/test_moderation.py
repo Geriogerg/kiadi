@@ -25,6 +25,7 @@ from paroles.domain.moderation import (
     ReplyEvent,
     ReplyRequest,
     ReportEvent,
+    clean_means,
     clean_notice,
     clean_refusal_reason,
     clean_reply_request,
@@ -394,4 +395,16 @@ def test_reply_status_follows_its_lifecycle() -> None:
     for blank_or_long in ("", "  \n", "Motif temoin. " + "y" * REASON_MAX_CHARS):
         with pytest.raises(InvariantViolationError, match="reason") as refusal:
             clean_refusal_reason(blank_or_long)
+        assert "temoin" not in str(refusal.value)
+
+
+def test_the_means_of_an_identity_check_are_given_and_bounded() -> None:
+    means = "Moyen temoin : rappel au numero du secretariat de la personne citee."
+
+    assert clean_means(f"  {means}\n") == means
+    assert clean_means("x" * REASON_MAX_CHARS) == "x" * REASON_MAX_CHARS
+    for blank_or_long in ("", "  \n", "Moyen temoin. " + "y" * REASON_MAX_CHARS):
+        with pytest.raises(InvariantViolationError, match="means") as refusal:
+            clean_means(blank_or_long)
+        # The message names the rule, never what the moderator wrote.
         assert "temoin" not in str(refusal.value)
