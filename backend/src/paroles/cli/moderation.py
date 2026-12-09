@@ -265,8 +265,8 @@ def reject(
 
 @moderation_app.command("acknowledge-pending")
 def acknowledge_pending() -> None:
-    """Send the acknowledgments that did not leave: those of the notices still ``received``
-    that hold an address, oldest first. Run it again after a mail server was down."""
+    """Send the acknowledgments that did not leave: those of the notices that hold an address,
+    oldest first, opened and decided ones included. Run it again after a mail server was down."""
     settings = get_settings()
     configure_logging(settings.log_level)
 

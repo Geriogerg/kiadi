@@ -112,18 +112,25 @@ class SqlReportRepository:
         return int(count), oldest
 
     async def mark_acknowledged(self, report_id: ReportId, *, at: datetime) -> bool:
-        result = await self._session.execute(
+        marked = await self._session.execute(
+            update(ReportRow)
+            .where(ReportRow.id == report_id, ReportRow.acknowledged_at.is_(None))
+            .values(acknowledged_at=at)
+        )
+        # The status follows the review: only a report nobody opened yet becomes acknowledged.
+        await self._session.execute(
             update(ReportRow)
             .where(ReportRow.id == report_id, ReportRow.status == ReportStatus.RECEIVED)
-            .values(status=ReportStatus.ACKNOWLEDGED, acknowledged_at=at)
+            .values(status=ReportStatus.ACKNOWLEDGED)
         )
-        return isinstance(result, CursorResult) and result.rowcount == 1
+        return isinstance(marked, CursorResult) and marked.rowcount == 1
 
     async def pending_acknowledgment(self) -> Sequence[Report]:
         rows = await self._session.scalars(
             select(ReportRow)
             .where(
-                ReportRow.status == ReportStatus.RECEIVED,
+                ReportRow.acknowledged_at.is_(None),
+                ReportRow.status != ReportStatus.ACKNOWLEDGED,
                 ReportRow.reporter_email_encrypted.is_not(None),
             )
             .order_by(ReportRow.created_at, ReportRow.id)

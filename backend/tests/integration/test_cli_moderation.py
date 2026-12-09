@@ -463,3 +463,52 @@ async def test_acknowledge_pending_sends_what_was_not_sent(
     for result in (without_key, down, sent, again, unreadable):
         assert "example.org" not in result.output
         assert "camille" not in result.output.casefold()
+
+
+# Repair of S15-B (review): whether an acknowledgment left is told by its time, not by the
+# status of the report, which follows its review. A notice a moderator opened or decided while
+# the mail server was down is still owed its acknowledgment.
+async def test_acknowledge_pending_reaches_a_report_already_opened_or_decided(
+    sitting: Any,
+    session_factory: async_sessionmaker[AsyncSession],
+    commands_use_test_database: pytest.MonkeyPatch,
+    recording_mailer: Any,
+) -> None:
+    mailer = recording_mailer()
+    commands_use_test_database.setattr(moderation, "build_mailer", lambda _settings: mailer)
+    use_key(commands_use_test_database, KEY)
+    statement_id = sitting["9000006"]
+    sender = {"reporter_name": NAME, "reporter_email_encrypted": FernetCipher(KEY).encrypt(EMAIL)}
+    opened = await reported(session_factory, statement_id, ReportCategory.DEFAMATION, **sender)
+    decided = await reported(session_factory, statement_id, ReportCategory.DEFAMATION, **sender)
+    who = ("--as", MODERATOR)
+    shown = await invoke("moderation", "show", opened.id, *who)
+    hidden = await invoke(
+        "moderation", "hide", statement_id, *who, *REASONS, "--report", decided.id
+    )
+    assert (shown.exit_code, hidden.exit_code) == (0, 0), shown.output + hidden.output
+
+    sent = await invoke("moderation", "acknowledge-pending")
+    again = await invoke("moderation", "acknowledge-pending")
+
+    assert sent.exit_code == 0, sent.output
+    assert "2 acknowledgments sent" in sent.stdout
+    assert [mail.to for mail in mailer.sent] == [EMAIL, EMAIL]  # once each
+    assert [
+        str(report.id) in mail.body
+        for report, mail in zip((opened, decided), mailer.sent, strict=True)
+    ] == [True, True]
+    # The acknowledgment is recorded with its time; the review of the report is not undone.
+    states = await rows(
+        session_factory, "SELECT id, status, acknowledged_at IS NOT NULL FROM report"
+    )
+    assert {tuple(row) for row in states} == {
+        (opened.id, "in_review", True),
+        (decided.id, "actioned", True),
+    }
+    events = await rows(
+        session_factory, "SELECT target_id FROM audit_event WHERE action = 'report.acknowledged'"
+    )
+    assert {event.target_id for event in events} == {opened.id, decided.id}
+    assert again.exit_code == 0, again.output
+    assert "0 acknowledgments sent" in again.stdout

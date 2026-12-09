@@ -41,15 +41,17 @@ class ReportRepository(Protocol):
         ...
 
     async def mark_acknowledged(self, report_id: ReportId, *, at: datetime) -> bool:
-        """Record that the acknowledgment of a ``received`` report was sent at ``at``.
+        """Record that the acknowledgment of a report was sent at ``at``. A ``received``
+        report becomes ``acknowledged``; one a moderator already opened or decided keeps its
+        status: the time alone tells that its acknowledgment left.
 
-        False, and nothing written, if the report is not ``received`` (any more).
+        False, and nothing written, if its acknowledgment was already recorded.
         """
         ...
 
     async def pending_acknowledgment(self) -> Sequence[Report]:
-        """The ``received`` reports that hold an address, oldest first: their acknowledgment
-        did not leave yet."""
+        """The reports that hold an address and whose acknowledgment did not leave yet,
+        oldest first, whatever their review became since (opened, decided)."""
         ...
 
     async def target_statement(self, report: Report) -> StatementId | None:

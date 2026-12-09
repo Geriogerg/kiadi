@@ -4,7 +4,9 @@
 A report is ``received`` until the mail server took its acknowledgment; then it is
 ``acknowledged``, with the time, in a transaction of its own. A notice without an address is
 never acknowledged. A message that could not be sent leaves the report as it is:
-``AcknowledgePending`` sends it later.
+``AcknowledgePending`` sends it later, even if a moderator opened or decided the report in
+between. The time (``acknowledged_at``) tells whether the acknowledgment left; the status then
+follows the review.
 """
 
 from collections.abc import Callable
@@ -49,7 +51,7 @@ class ReportAcknowledger:
         """Whether the acknowledgment left for ``email``; the report is then marked.
 
         ``statement_id`` is the statement the message links to (None: no link). A mail server
-        that refuses or cannot be reached is not an error here: the report stays ``received``.
+        that refuses or cannot be reached is not an error here: the report stays as it is.
         """
         mail = acknowledgment(
             email,
@@ -83,8 +85,8 @@ class PendingOutcome:
 
 
 class AcknowledgePending:
-    """Sends the acknowledgment of every ``received`` report that holds an address, oldest
-    first: those a mail server that was down did not take."""
+    """Sends the acknowledgment of every report that holds an address and did not get one,
+    oldest first: those a mail server that was down did not take."""
 
     def __init__(
         self,
