@@ -925,7 +925,8 @@ class ReportRow(Base):
     client_fingerprint_hash: Mapped[str | None]
     created_at: Mapped[CreatedAt]
     acknowledged_at: Mapped[datetime | None]
-    decided_at: Mapped[datetime | None]
+    # When a decision closed it: the retention purge deletes it 3 years later (migration 0026).
+    decided_at: Mapped[datetime | None] = mapped_column(index=True)
 
 
 class ModerationActionRow(Base):
@@ -942,7 +943,10 @@ class ModerationActionRow(Base):
     )
 
     id: Mapped[UuidPk]
-    report_id: Mapped[UUID | None] = mapped_column(ForeignKey("report.id"), index=True)
+    # The notice it answered, until the retention purge deletes that notice: the decision stays.
+    report_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("report.id", ondelete="SET NULL"), index=True
+    )
     target_type: Mapped[str]
     target_id: Mapped[UUID]
     action: Mapped[ModerationActionKind]

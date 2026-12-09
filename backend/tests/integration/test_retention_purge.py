@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """The retention purge (roadmap R15, docs/legal/retention.md), as the application role.
 
-Client fingerprints are kept 30 days, searches 12 months with their summary, feedback on a
-stance label 12 months. The application role purges through a function of the owner: it holds
-no DELETE on the searches nor on the feedback. Synthetic data.
+Client fingerprints are kept 30 days (of searches, notices and requests for a right of reply),
+searches 12 months with their summary, feedback on a stance label 12 months. The application
+role purges through a function of the owner: it holds no DELETE on the searches nor on the
+feedback. Synthetic data, fictional names.
 """
 
 import asyncio
@@ -92,6 +93,44 @@ def feedback(engine: Engine, age: str, *, comment: str = "Avis synthétique.") -
     return found
 
 
+def report(engine: Engine, age: str) -> UUID:
+    """A notice received ``age`` ago (a PostgreSQL interval), still open."""
+    with engine.begin() as connection:
+        found: UUID = connection.execute(
+            text(
+                "INSERT INTO report (target_type, target_id, category, explanation,"
+                " good_faith_declared, status, client_fingerprint_hash, created_at)"
+                " VALUES ('statement', uuidv7(), 'not_a_quote', 'Une explication synthétique.',"
+                " true, 'received', :client, now() - CAST(:age AS interval)) RETURNING id"
+            ),
+            {"client": FINGERPRINT, "age": age},
+        ).scalar_one()
+    return found
+
+
+def reply(engine: Engine, person: UUID, age: str) -> UUID:
+    """A request for a right of reply received ``age`` ago, not handled yet."""
+    with engine.begin() as connection:
+        found: UUID = connection.execute(
+            text(
+                "INSERT INTO right_of_reply (person_id, target_type, target_id, requester_name,"
+                " requester_capacity, text, status, client_fingerprint_hash, received_at)"
+                " VALUES (:person, 'statement', uuidv7(), 'Camille Exemple', 'person',"
+                " 'Une réponse synthétique.', 'received', :client,"
+                " now() - CAST(:age AS interval)) RETURNING id"
+            ),
+            {"person": person, "client": FINGERPRINT, "age": age},
+        ).scalar_one()
+    return found
+
+
+def kept_fingerprints(engine: Engine, table: str) -> dict[UUID, str | None]:
+    """The client fingerprint of each row of ``table`` (a notice or a reply request)."""
+    with engine.connect() as connection:
+        rows = connection.execute(text(f"SELECT id, client_fingerprint_hash FROM {table}"))  # noqa: S608 (a constant)
+        return {row.id: row.client_fingerprint_hash for row in rows}
+
+
 def feedback_ids(engine: Engine) -> set[UUID]:
     with engine.connect() as connection:
         return set(connection.execute(text("SELECT id FROM stance_feedback")).scalars())
@@ -173,6 +212,27 @@ async def test_feedback_older_than_12_months_is_deleted(
     assert counts.feedback_deleted == 1
     assert count(engine, "stance_judgment") == 2  # the labels stay: only the feedback is purged
     assert (await purge(session_factory)).feedback_deleted == 0
+
+
+# S15-D1: all that is kept of the network address of who sends a notice or asks for a right of
+# reply is a keyed hash, and it serves the rate limit only: it goes after 30 days, like a search's.
+async def test_report_and_reply_fingerprints_older_than_30_days_are_erased(
+    engine: Engine, person: UUID, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    old_report, recent_report = report(engine, "31 days"), report(engine, "29 days")
+    old_reply, recent_reply = reply(engine, person, "31 days"), reply(engine, person, "29 days")
+
+    counts = await purge(session_factory)
+
+    # The notices and the requests themselves stay: only the fingerprint goes.
+    assert kept_fingerprints(engine, "report") == {old_report: None, recent_report: FINGERPRINT}
+    assert kept_fingerprints(engine, "right_of_reply") == {
+        old_reply: None,
+        recent_reply: FINGERPRINT,
+    }
+    assert counts.moderation_fingerprints_erased == 2
+    assert counts.fingerprints_erased == 0  # the searches are counted apart
+    assert (await purge(session_factory)).moderation_fingerprints_erased == 0
 
 
 # S12-B2: feedback is written once; only the purge (or the end of its label) removes it.

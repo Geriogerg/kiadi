@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""The retention purge of client data (roadmap R15 and S12, docs/legal/retention.md).
+"""The retention purge of client data (roadmap R15, S12 and S15, docs/legal/retention.md).
 
 The application role runs the owner's function ``purge_expired_client_data()`` (migrations
-0018 and 0020): it holds no DELETE on the searches nor on the feedback, and chooses neither the
-durations nor the clock.
+0018, 0020 and 0026): it holds no DELETE on the searches, the feedback nor the notices, and
+chooses neither the durations nor the clock.
 """
 
 from dataclasses import dataclass
@@ -20,6 +20,8 @@ class PurgeCounts:
     fingerprints_erased: int  # of the searches older than 30 days
     openings_deleted: int  # stream openings older than 30 days
     feedback_deleted: int  # feedback on a stance label older than 12 months
+    # Of the notices and the requests for a right of reply older than 30 days.
+    moderation_fingerprints_erased: int
 
 
 async def purge_expired(session: AsyncSession) -> PurgeCounts:
@@ -31,4 +33,5 @@ async def purge_expired(session: AsyncSession) -> PurgeCounts:
         fingerprints_erased=int(row.fingerprints_erased),
         openings_deleted=int(row.openings_deleted),
         feedback_deleted=int(row.feedback_deleted),
+        moderation_fingerprints_erased=int(row.moderation_fingerprints_erased),
     )
