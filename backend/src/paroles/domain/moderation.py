@@ -231,6 +231,7 @@ PUBLIC_REASONS: Mapping[ModerationActionKind, str] = MappingProxyType(
     {
         ModerationActionKind.HIDE: "moderation: hidden pending review",
         ModerationActionKind.RESTORE: "moderation: restored",
+        ModerationActionKind.REMOVE_LEGAL: "moderation: removed for a legal reason",
     }
 )
 

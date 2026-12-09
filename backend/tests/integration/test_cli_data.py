@@ -103,7 +103,10 @@ def test_import_then_export(
     assert refused.exit_code == 1
     assert "line 1, field person.wikidata_qid" in refused.output
     assert first.exit_code == 0, first.output
-    assert "2 entries: 2 created, 0 unchanged, 0 revised, 0 held for review" in first.output
+    assert first.output == (
+        "2 entries: 2 created, 0 unchanged, 0 revised, 0 held for review, 0 rejected,"
+        " 0 withheld (removed for a legal reason)\n"
+    )
     assert "2 entries: 0 created, 2 unchanged" in second.output
     assert exported.exit_code == 0, exported.output
     assert "2 statements exported" in exported.output

@@ -118,7 +118,7 @@ def import_entries(
     typer.echo(
         f"{report.entries} entries: {report.created} created, {report.unchanged} unchanged, "
         f"{report.revised} revised, {report.held_for_review} held for review, "
-        f"{report.rejected} rejected"
+        f"{report.rejected} rejected, {report.withheld} withheld (removed for a legal reason)"
     )
 
 

@@ -21,18 +21,21 @@ from paroles.adapters.db.models import (
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.application.export_statements import ExportStatements
 from paroles.application.import_statements import ImportStatements
+from paroles.application.moderate_statement import ModerateStatement
 from paroles.application.seed import seed_bot_users
-from paroles.domain.entities import Person
+from paroles.domain.entities import AppUser, Person
 from paroles.domain.entry_format import FORMAT_V1, EntryV1
 from paroles.domain.enums import (
     ContributionKind,
     ContributionStatus,
     DataLayer,
     DatePrecision,
+    ModerationActionKind,
     PersonKind,
     PersonStatus,
     PublisherKind,
     TrustTier,
+    UserKind,
     VerificationLevel,
     Visibility,
 )
@@ -310,6 +313,91 @@ async def test_a_changed_entry_revises_its_statement_and_never_duplicates_it(
         row for row in contributions if row.kind is ContributionKind.CORRECT_STATEMENT
     )
     assert correction.target_id == statement.id
+
+
+# S15-B10: a source that corrects its text does not undo a decision of moderation.
+async def test_a_reimport_does_not_lift_a_moderation_decision(
+    importer: ImportStatements, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    hidden_text, removed_text = entry().text, "Autre texte d'exemple, inventé lui aussi."
+    removed_record = {"source_record_id": "4239900"}
+    await importer.run(
+        numbered(entry(), entry(text=removed_text, provenance=removed_record)),
+        contributor_handle="bot:an",
+    )
+    async with SqlUnitOfWork(session_factory) as uow:
+        await uow.users.add(
+            AppUser(
+                id=uuid7(),
+                kind=UserKind.ADMIN,
+                handle="moderatrice-exemple",
+                created_at=NOW,
+                roles=("moderator",),
+            )
+        )
+        await uow.commit()
+    moderate = ModerateStatement(lambda: SqlUnitOfWork(session_factory))
+    reasons = {
+        "facts": "Faits inventés pour le test.",
+        "ground": "Fondement inventé pour le test.",
+        "moderator_handle": "moderatrice-exemple",
+    }
+
+    async def stored() -> tuple[StatementRow, StatementRow]:
+        by_text = {row.source_record_id: row for row in await _rows(session_factory, StatementRow)}
+        return by_text["4239899"], by_text["4239900"]
+
+    hidden, removed = await stored()
+    await moderate.run(hidden.id, ModerationActionKind.HIDE, **reasons)
+    await moderate.run(removed.id, ModerationActionKind.REMOVE_LEGAL, **reasons)
+    passages_of_removed = {
+        row.id for row in await _rows(session_factory, PassageRow) if row.statement_id == removed.id
+    }
+    contributions = await _count(session_factory, "contribution")
+    corrected = numbered(
+        entry(text="Texte corrigé à la source."),
+        entry(text="Autre texte, corrigé à la source lui aussi.", provenance=removed_record),
+    )
+
+    report = await importer.run(corrected, contributor_handle="bot:an")
+
+    assert (report.entries, report.revised, report.withheld) == (2, 1, 1)
+    assert (report.created, report.unchanged, report.held_for_review, report.rejected) == (
+        0,
+        0,
+        0,
+        0,
+    )
+    hidden, removed = await stored()
+    # The correction of the source is applied, and the statement stays hidden, its passages too.
+    assert hidden.text == "Texte corrigé à la source." != hidden_text
+    assert (hidden.visibility, hidden.current_revision) == (Visibility.HIDDEN_MODERATED, 3)
+    passages = await _rows(session_factory, PassageRow)
+    assert {
+        (row.visibility, row.is_searchable) for row in passages if row.statement_id == hidden.id
+    } == {(Visibility.HIDDEN_MODERATED, False)}
+    # Nothing at all happens to a statement removed for a legal reason: no correction, no
+    # contribution, no new cut.
+    assert removed.text == removed_text
+    assert (removed.visibility, removed.current_revision) == (Visibility.REMOVED_LEGAL, 2)
+    assert {row.id for row in passages if row.statement_id == removed.id} == passages_of_removed
+    assert await _count(session_factory, "contribution") == contributions + 1
+    corrections = [
+        row.target_id for row in await _rows(session_factory, ContributionRow) if row.target_id
+    ]
+    assert corrections == [hidden.id]
+
+    # Importing the same file again: the removed statement is withheld again, nothing is written.
+    again = await importer.run(corrected, contributor_handle="bot:an")
+    assert (again.entries, again.unchanged, again.withheld, again.revised) == (2, 1, 1, 0)
+    assert await _count(session_factory, "contribution") == contributions + 1
+    assert await _export(session_factory) == []  # neither is public
+
+    # Restored, the statement shows the corrected words.
+    await moderate.run(hidden.id, ModerationActionKind.RESTORE, **reasons)
+    assert [item["text"] for item in await _export(session_factory)] == [
+        "Texte corrigé à la source."
+    ]
 
 
 async def test_an_entry_without_record_id_is_found_again_by_its_text(

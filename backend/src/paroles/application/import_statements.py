@@ -7,6 +7,10 @@ validated line by line (all or nothing); ``preflight`` then checks what the form
 through a bot contribution, its automatic checks and the publication decision. Re-importing the
 same entries changes nothing; a changed entry revises its statement, never duplicates it.
 A created or revised statement is cut into passages in the same transaction (S06).
+
+An import never lifts a decision of moderation (S15): a statement hidden by a moderator takes
+the correction of its source and stays hidden; a statement removed for a legal reason is not
+touched at all, and its entry is counted as withheld.
 """
 
 import hashlib
@@ -37,6 +41,7 @@ from paroles.domain.enums import (
     PersonStatus,
     TrustTier,
     UserKind,
+    Visibility,
 )
 from paroles.domain.errors import ImportRefusedError
 from paroles.domain.ids import (
@@ -61,6 +66,7 @@ class Outcome(StrEnum):
     REVISED = "revised"
     HELD_FOR_REVIEW = "held_for_review"
     REJECTED = "rejected"
+    WITHHELD = "withheld"  # the entry of a statement removed for a legal reason: left alone
 
 
 @dataclass(slots=True)
@@ -71,6 +77,7 @@ class ImportReport:
     revised: int = 0
     held_for_review: int = 0
     rejected: int = 0
+    withheld: int = 0
 
     def count(self, outcome: Outcome) -> None:
         self.entries += 1
@@ -195,12 +202,12 @@ class ImportStatements:
             source_record_id=entry.provenance.source_record_id,
             text_sha256=_sha256(entry.text),
         )
-        if existing is not None and _described(existing, entry, person, source) == existing:
-            return Outcome.UNCHANGED
-        if existing is not None and await uow.contributions.pending_correction(
-            existing.id, entry.to_json_dict()
-        ):
-            return Outcome.HELD_FOR_REVIEW  # already in the review queue: not queued twice
+        if existing is not None:
+            settled = await self._nothing_to_write(
+                uow, existing, _described(existing, entry, person, source), entry
+            )
+            if settled is not None:
+                return settled
 
         contribution, checks = self._contribution(entry, bot, existing, publisher_id)
         decision = decide_publication(
@@ -240,14 +247,29 @@ class ImportStatements:
             return Outcome.CREATED if published else Outcome.HELD_FOR_REVIEW
         if not published:
             return Outcome.HELD_FOR_REVIEW  # the correction waits; the statement is unchanged
+        moderated = existing.visibility is Visibility.HIDDEN_MODERATED
         corrected = replace(
             _described(existing, entry, person, source),
             verification_level=decision.verification_level,
-            visibility=decision.visibility,
+            # Only a moderator restores what a moderator hid.
+            visibility=existing.visibility if moderated else decision.visibility,
         )
         stored = await uow.statements.update(corrected, written)
         await uow.passages.replace_for_statement(stored.id, segment_statement(stored))
         return Outcome.REVISED
+
+    @staticmethod
+    async def _nothing_to_write(
+        uow: UnitOfWork, existing: Statement, described: Statement, entry: EntryV1
+    ) -> Outcome | None:
+        """The outcome of an entry that changes nothing of its statement; None if it does."""
+        if existing.visibility is Visibility.REMOVED_LEGAL:
+            return Outcome.WITHHELD  # whatever the entry says now
+        if described == existing:
+            return Outcome.UNCHANGED
+        if await uow.contributions.pending_correction(existing.id, entry.to_json_dict()):
+            return Outcome.HELD_FOR_REVIEW  # already in the review queue: not queued twice
+        return None
 
     def _contribution(
         self,
