@@ -19,7 +19,7 @@ Trois choses sont évaluées séparément, parce qu'elles échouent séparément
 
 ### Candidats (pooling)
 
-Pour éviter de favoriser un système : **pool = union des top 10** de BM25, du dense et de l'hybride (et du reranker quand il existe), dédupliquée et mélangée ; l'annotateur ne voit pas quel système a proposé quoi. Les passages jamais remontés sont supposés non pertinents (limite connue et documentée).
+Pour éviter de favoriser un système : **pool = union des top 20** de BM25, du dense et de l'hybride (et du reranker quand il existe), dédupliquée et mélangée ; 20 est la profondeur de la métrique principale (Recall@20, §7.2), si bien que chaque passage qu'elle compte a été jugé (R13, ADR-0016) ; l'annotateur ne voit pas quel système a proposé quoi. Les passages jamais remontés sont supposés non pertinents (limite connue et documentée).
 
 `paroles eval build-pool` (S08) construit ce pool :
 
@@ -28,6 +28,7 @@ Pour éviter de favoriser un système : **pool = union des top 10** de BM25, du 
 - **Origines** : quel système a proposé quoi, et à quel rang, va dans `origins.jsonl`, jamais montré à l'annotateur ; l'identifiant d'item est un hachage de (hypothèse, passage).
 - **Croissance** : le pool ne fait que grandir. Relancée avec un autre modèle ou un reranker (S09), la commande n'ajoute que les candidats nouveaux.
 - **Instantané** : chaque item garde ce que l'annotateur a vu (le passage, un passage de contexte de chaque côté, nommé d'après son orateur s'il vient d'un autre énoncé). Il garde aussi l'énoncé, la position et la version du segmenteur, pour retrouver le passage si la segmentation change.
+- **Identifiants stables** : quand une intervention est redécoupée (texte corrigé, nouvelles règles), chaque passage dont le texte n'a pas changé garde son identifiant, et donc ses jugements *gold* et son vecteur ; seuls les passages touchés en reçoivent un nouveau. Corriger un mot dans une intervention de cinq passages garde quatre identifiants. Les étiquettes de position mises en cache sont, elles, effacées pour toute l'intervention : elles avaient été produites avec des voisins qui ont pu changer (R13).
 
 ### Étiquettes
 
@@ -86,7 +87,7 @@ Le schéma est dans `backend/src/paroles/domain/eval_set.py`. Un champ inconnu e
   - un hook pre-commit refuse de le modifier, de le supprimer ou de le renommer.
 - **Répartition** : les hypothèses sont réparties une à une, de la plus grande à la plus petite, dans le split qui garde chaque strate au plus près de 40/60. Les strates : étiquette × type de source, hypothèses sensibles, hors corpus.
 - Stratification par étiquette et par type de source. **Pas de fuite** : une même hypothèse ne se trouve que dans un seul split.
-- Les exemples *few-shot* des prompts viennent **exclusivement** de `dev`.
+- Les exemples *few-shot* des prompts viennent **exclusivement** de `dev`, et jamais d'une intervention dont un passage est dans `test` : `paroles eval stance` refuse de mesurer un prompt dont les exemples citent (8 mots de suite, casse ignorée) un passage d'une intervention du split de test. Seuls les passages des fichiers du jeu (`items.jsonl`, `dev.jsonl`, `test.jsonl`) sont comparés (R13).
 - `DATASHEET.md` : motivation, composition, processus de collecte, annotateurs (profil, sans identité), limites, licence (CC BY-SA 4.0 pour les annotations ; les textes sont des extraits sous leur licence d'origine).
 
 ### Jeux auxiliaires
@@ -102,7 +103,7 @@ Le schéma est dans `backend/src/paroles/domain/eval_set.py`. Un champ inconnu e
 ## 7.2 Métriques
 
 **Recherche** (par hypothèse, moyennées, avec IC à 95 % par bootstrap) :
-- **Recall@20** (métrique principale : ce que le classifieur verra ; un passage pertinent manqué est invisible pour l'utilisateur) ; le pool d'annotation ne va aujourd'hui que jusqu'au rang 10 (`build-pool --k 10` par défaut) : les rangs 11 à 20 ne sont pas jugés (étape R13) ;
+- **Recall@20** (métrique principale : ce que le classifieur verra ; un passage pertinent manqué est invisible pour l'utilisateur) ; le pool d'annotation va jusqu'au rang 20 de chaque système (`build-pool --k 20` par défaut, R13) ;
 - nDCG@10, P@5, MRR ;
 - taux de « rien trouvé » correct sur les hypothèses hors corpus ;
 - latence p50/p95.
@@ -110,7 +111,7 @@ Le schéma est dans `backend/src/paroles/domain/eval_set.py`. Un champ inconnu e
 Conventions (ADR-0016, harnais `paroles eval retrieval`, procédure `docs/ops/eval-retrieval.md`) :
 - les jugements viennent des étiquettes *gold* du fichier du split (`dev.jsonl` ou `test.jsonl`), jamais de `qrels.jsonl`, que le verrou ne couvre pas ;
 - un passage est pertinent à partir du grade 1 (périphérique) ; seuil réglable par configuration (`min_relevance`) ;
-- un passage non jugé compte comme non pertinent ; **judged@10** (part des 10 premiers passages qui ont été jugés) signale les trous du *pool* ;
+- un passage non jugé compte comme non pertinent ; **judged@10** et **judged@20** (part des 10, des 20 premiers passages qui ont été jugés) signalent les trous du *pool* ; judged@20 sous 1 pour un système qui a contribué au pool veut dire que le jeu a changé depuis (redécoupage, nouveau corpus) ;
 - nDCG : le grade comme gain, `log2(rang + 1)` comme remise (comme trec_eval) ; classement idéal construit sur tous les passages jugés de l'hypothèse ;
 - Recall@{5, 10, 20, 50}, P@{5, 10}, nDCG@10 et MRR sont moyennés sur les hypothèses qui ont au moins un passage pertinent ; les autres sont comptées à part ;
 - latence : toute la recherche (embedding de la requête, base, reranker), mesurée après une recherche d'échauffement, p50 et p95 sur toutes les hypothèses ;

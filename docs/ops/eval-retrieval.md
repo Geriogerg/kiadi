@@ -5,7 +5,7 @@ Procédure pour comparer les six systèmes de `docs/07-evaluation.md` §7.3 sur 
 ## 0. Avant de commencer
 
 - Le jeu v1 a ses splits (`paroles eval split`) : `evals/datasets/v1/dev.jsonl` porte les étiquettes *gold* ; les qrels en sont tirés (jamais de `qrels.jsonl`).
-- Le *pool* couvre tous les systèmes mesurés (`docs/ops/annotation.md` §2) ; sinon judged@10 baisse et les systèmes absents du *pool* sont sous-estimés.
+- Le *pool* couvre tous les systèmes mesurés (`docs/ops/annotation.md` §2) ; sinon judged@10 et judged@20 baissent et les systèmes absents du *pool* sont sous-estimés.
 - L'extra `ml` est installé (`uv sync --all-groups --extra ml`) et les modèles sont téléchargés (épinglés dans `paroles.settings`).
 - La base de développement contient le jeu de départ complet, avec l'index d'un seul modèle (ADR-0013).
 - Les fichiers suivis par git sont commités : sinon la révision du résultat finit en `-dirty`. `evals/results/` ne compte pas : chaque run y réécrit `LEADERBOARD.md`.

@@ -29,17 +29,17 @@ Fait pour la v1 (7 décembre 2026, 78 hypothèses, ADR-0015) : ne plus les modif
 ## 2. Construire le *pool*
 
 ```sh
-uv run paroles eval build-pool --dataset ../evals/datasets/v1 --k 10
+uv run paroles eval build-pool --dataset ../evals/datasets/v1
 ```
 
-- La commande ajoute à `items.jsonl` les 10 premiers passages de chaque système, pour chaque hypothèse : plein texte, vecteurs et hybride. Quel système a proposé quoi va dans `origins.jsonl`.
+- La commande ajoute à `items.jsonl` les 20 premiers passages de chaque système, pour chaque hypothèse : plein texte, vecteurs et hybride. 20 est la profondeur de la métrique principale (Recall@20) : chaque passage qu'elle compte est jugé (`--k 20` par défaut, R13). Quel système a proposé quoi va dans `origins.jsonl`.
 - Elle s'arrête si une hypothèse nomme une personne absente de la base.
 - Relancée (plus d'hypothèses, un autre modèle avec `PAROLES_EMBEDDER`, un `--k` plus grand), elle n'ajoute que les candidats nouveaux.
 - **Étendre le *pool* à tous les systèmes évalués en S09** (`docs/ops/eval-retrieval.md`), pour que chacun soit mesuré sur des passages jugés :
-  1. avec l'index Qwen3 : `uv run paroles eval build-pool --dataset ../evals/datasets/v1 --k 10 --reranker bge-reranker-v2-m3`, puis la même commande avec `--reranker qwen3-reranker-0.6b` ;
+  1. avec l'index Qwen3 : `uv run paroles eval build-pool --dataset ../evals/datasets/v1 --reranker bge-reranker-v2-m3`, puis la même commande avec `--reranker qwen3-reranker-0.6b` ;
   2. reconstruire l'index avec BGE-M3 (`uv run paroles index embed --model bge-m3 --replace` ; le chemin GPU de `docs/ops/gpu-batch.md` ne convient pas : `export-texts` n'exporte que les passages sans vecteur) et relancer `build-pool` avec `PAROLES_EMBEDDER=bge-m3`, sans puis avec chacun des deux `--reranker` : on ne sait qu'après l'annotation quel embedder l'emporte ;
   3. revenir à l'index Qwen3 avant de mesurer.
-- Comptez 15 à 25 candidats par hypothèse.
+- Comptez une vingtaine de candidats par hypothèse, jusqu'à 40 : sur la base de développement (9 décembre 2026, index Qwen3, avant la reconstruction de R09), le *pool* des 78 hypothèses v1 compte 1 707 candidats au rang 20 (21,9 par hypothèse, médiane 20), contre 924 au rang 10 (11,8 ; médiane 10) : le volume à annoter est multiplié par 1,85. Le plein texte en apporte peu (320 des 1 707, contre 1 542 pour les vecteurs). Chaque reranker ou embedder ajouté au *pool* (ci-dessus) en ajoute encore.
 
 ## 3. Lancer Label Studio
 
