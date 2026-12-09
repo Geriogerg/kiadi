@@ -13,8 +13,9 @@ characters.
 
 import math
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import replace
+from difflib import SequenceMatcher
 
 from paroles.domain.entities import Passage, Statement
 from paroles.domain.ids import PassageId, uuid7
@@ -73,6 +74,35 @@ def segment_statement(
             next_passage_id=passages[index + 1].id if index + 1 < len(passages) else None,
         )
         for index, passage in enumerate(passages)
+    ]
+
+
+def carry_ids(old: Sequence[Passage], new: Sequence[Passage]) -> list[Passage]:
+    """The new cut of a statement, where each passage whose text the old cut holds takes its ID.
+
+    What refers to a passage (the gold labels of the evaluation set, its vector) thus outlives a
+    correction elsewhere in the statement (roadmap R13). Texts are matched in order, as the
+    longest common runs of the two cuts: a text the old cut holds twice gives its ID once. The
+    links between passages follow the IDs.
+    """
+    matcher = SequenceMatcher(a=[p.text for p in old], b=[p.text for p in new], autojunk=False)
+    ids = {
+        new[block.b + offset].id: old[block.a + offset].id
+        for block in matcher.get_matching_blocks()
+        for offset in range(block.size)
+    }
+
+    def carried(passage_id: PassageId | None) -> PassageId | None:
+        return None if passage_id is None else ids.get(passage_id, passage_id)
+
+    return [
+        replace(
+            passage,
+            id=ids.get(passage.id, passage.id),
+            prev_passage_id=carried(passage.prev_passage_id),
+            next_passage_id=carried(passage.next_passage_id),
+        )
+        for passage in new
     ]
 
 

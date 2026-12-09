@@ -3,6 +3,7 @@
 
 import json
 import statistics
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -18,6 +19,7 @@ from paroles.domain.segmentation import (
     MAX_WORDS,
     MIN_WORDS,
     SEGMENTER_VERSION,
+    carry_ids,
     passage_spans,
     segment_statement,
     word_count,
@@ -196,6 +198,32 @@ def test_passages_are_chained_by_ordinal() -> None:
     assert [passage.prev_passage_id for passage in result] == [None, result[0].id, result[1].id]
     assert [passage.next_passage_id for passage in result] == [result[1].id, result[2].id, None]
     assert len({passage.id for passage in result}) == 3
+
+
+# R13: the gold labels of the evaluation set and the vectors refer to the IDs of passages.
+def test_a_new_cut_takes_the_ids_of_the_passages_whose_text_it_keeps() -> None:
+    said = statement(" ".join(f"Phrase {n} " + sentence(38) for n in range(1, 13)))
+    old = segment_statement(said)
+    corrected = replace(said, text=said.text.replace("Phrase 6 Mot", "Phrase 6 Mots"))
+    new = segment_statement(corrected)
+
+    carried = carry_ids(old, new)
+
+    assert [p.id for p in carried] == [old[0].id, new[1].id, old[2].id]
+    assert [p.prev_passage_id for p in carried] == [None, old[0].id, new[1].id]
+    assert [p.next_passage_id for p in carried] == [new[1].id, old[2].id, None]
+    assert [(p.text, p.char_start, p.char_end) for p in carried] == [
+        (p.text, p.char_start, p.char_end) for p in new
+    ]
+    assert carried[2].char_start != old[2].char_start
+
+
+def test_a_text_repeated_in_the_old_cut_gives_its_id_once() -> None:
+    old = segment_statement(statement(" ".join(sentence(40) for _ in range(8))))
+    new = segment_statement(statement(" ".join(sentence(40) for _ in range(4))))
+
+    assert [p.text for p in old] == [new[0].text] * 2
+    assert [p.id for p in carry_ids(old, new)] == [old[0].id]
 
 
 SEED = Path(__file__).resolve().parents[4] / "data" / "seed" / "an-17.jsonl"

@@ -241,6 +241,8 @@ def test_app_role_privileges_are_exactly_the_intended_ones(engine: Engine) -> No
     expected["person_affiliation"] = ordinary | {"DELETE"}
     # Derived from the statement's text, replaced when the text or the segmentation rules change.
     expected["passage"] = ordinary | {"DELETE"}
+    # A stance label of a passage kept by a new cut: read with neighbours that may have changed.
+    expected["stance_judgment"] = ordinary | {"DELETE"}
     expected["alembic_version"] = {"SELECT"}
 
     with engine.connect() as connection:

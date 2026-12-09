@@ -12,6 +12,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
+from paroles.application.embed_passages import EmbedPassages
 from paroles.application.segment_statements import SegmentStatements
 from paroles.domain.entities import AppUser, Contribution, Person, Source, Statement
 from paroles.domain.enums import (
@@ -37,6 +38,13 @@ NOW = datetime(2026, 12, 5, 9, 0, tzinfo=UTC)
 
 def sentences(count: int, words: int = 40) -> str:
     return " ".join(" ".join(["Mot", *["mot"] * (words - 1)]) + "." for _ in range(count))
+
+
+def numbered(count: int, words: int = 40) -> str:
+    """Sentences that differ from each other: ``Phrase 1 mot mot…``."""
+    return " ".join(
+        " ".join(["Phrase", str(n), *["mot"] * (words - 2)]) + "." for n in range(1, count + 1)
+    )
 
 
 @pytest.fixture
@@ -168,6 +176,46 @@ async def test_replacing_after_a_text_change_writes_the_new_chain(
     assert changed is True
     assert list(stored) == new
     assert await _count(session_factory) == len(new) == 1
+
+
+# R13: a corrected word changes one passage; the others keep their IDs, which the gold labels of
+# the evaluation set refer to.
+async def test_unchanged_passages_keep_their_ids_when_a_statement_is_cut_again(
+    uow: SqlUnitOfWork, author: AppUser, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    statement = await stored_statement(uow, author, text=numbered(20))
+    first = segment_statement(statement)
+    async with uow:
+        await uow.passages.replace_for_statement(statement.id, first)
+        await uow.commit()
+    corrected = statement.text.replace("Phrase 7 mot", "Phrase 7 mots")
+    async with uow:
+        revised = await uow.statements.update(
+            replace(statement, text=corrected), ChangeContext(author.id, "corrected word")
+        )
+        await uow.commit()
+
+    new = segment_statement(revised)
+    async with uow:
+        changed = await uow.passages.replace_for_statement(statement.id, new)
+        await uow.commit()
+    async with uow:
+        stored = list(await uow.passages.list_for_statement(statement.id))
+
+    before = {passage.text: passage for passage in first}
+    kept = [passage for passage in stored if passage.text in before]
+    assert changed is True
+    assert len(first) == len(stored) == 5
+    assert [(p.ordinal, p.text, p.char_start, p.char_end) for p in stored] == [
+        (p.ordinal, p.text, p.char_start, p.char_end) for p in new
+    ]
+    assert len(kept) == 4  # only the passage with the corrected word is new
+    assert [p.id for p in kept] == [before[p.text].id for p in kept]
+    assert any(p.char_start != before[p.text].char_start for p in kept)  # moved by the correction
+    ids = [p.id for p in stored]
+    assert [p.prev_passage_id for p in stored] == [None, *ids[:-1]]
+    assert [p.next_passage_id for p in stored] == [*ids[1:], None]
+    assert await _count(session_factory) == len(stored)
 
 
 # E4
@@ -423,3 +471,99 @@ async def test_resegmenting_drops_the_stance_judgments_of_old_passages(
         await uow.commit()
 
     assert await _judgments(session_factory) == 0
+
+
+# R13: a kept passage was judged with its neighbours, which a new cut may have changed; its labels
+# go too. Only the ID stays.
+async def test_a_new_cut_drops_the_stance_labels_of_the_passages_it_keeps(
+    uow: SqlUnitOfWork, author: AppUser, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    statement = await stored_statement(uow, author, text=numbered(15))
+    async with uow:
+        await uow.passages.replace_for_statement(statement.id, segment_statement(statement))
+        await uow.commit()
+    async with uow:
+        first = (await uow.passages.list_for_statement(statement.id))[0]
+    async with session_factory() as session:
+        await session.execute(
+            text(
+                "INSERT INTO stance_judgment (passage_id, hypothesis_hash, label, engine,"
+                " engine_version, prompt_version) VALUES (:passage, :hash, 'supports', 'test',"
+                " 'scripted@1', 'script@1')"
+            ),
+            {"passage": first.id, "hash": "0" * 64},
+        )
+        await session.commit()
+    corrected = statement.text.replace("Phrase 7 mot", "Phrase 7 mots")
+    async with uow:
+        revised = await uow.statements.update(
+            replace(statement, text=corrected), ChangeContext(author.id, "corrected word")
+        )
+        await uow.commit()
+
+    async with uow:
+        await uow.passages.replace_for_statement(statement.id, segment_statement(revised))
+        await uow.commit()
+    async with uow:
+        stored = await uow.passages.list_for_statement(statement.id)
+
+    assert stored[0].id == first.id
+    assert await _judgments(session_factory) == 0
+
+
+# R13: a kept passage keeps its vector; only the passage with the correction needs one.
+async def test_a_passage_kept_by_a_new_cut_keeps_its_vector(
+    uow: SqlUnitOfWork,
+    author: AppUser,
+    session_factory: async_sessionmaker[AsyncSession],
+    hashing_embedder: Any,
+) -> None:
+    statement = await stored_statement(uow, author, text=numbered(15))
+    async with uow:
+        await uow.passages.replace_for_statement(statement.id, segment_statement(statement))
+        await uow.commit()
+    await EmbedPassages(lambda: SqlUnitOfWork(session_factory), hashing_embedder()).run()
+    corrected = statement.text.replace("Phrase 7 mot", "Phrase 7 mots")
+    async with uow:
+        revised = await uow.statements.update(
+            replace(statement, text=corrected), ChangeContext(author.id, "corrected word")
+        )
+        await uow.commit()
+
+    async with uow:
+        await uow.passages.replace_for_statement(statement.id, segment_statement(revised))
+        await uow.commit()
+
+    async with session_factory() as session:
+        without = await session.scalar(text("SELECT count(*) FROM passage WHERE embedding IS NULL"))
+        total = await session.scalar(text("SELECT count(*) FROM passage"))
+    assert (without, total) == (1, len(segment_statement(revised)))
+
+
+# R13 review: what the same unit of work reads after a new cut is the new cut, not stale rows.
+async def test_the_new_cut_is_read_back_in_the_same_unit_of_work(
+    uow: SqlUnitOfWork, author: AppUser
+) -> None:
+    statement = await stored_statement(uow, author, text=numbered(20))
+    async with uow:
+        await uow.passages.replace_for_statement(statement.id, segment_statement(statement))
+        await uow.commit()
+    corrected = statement.text.replace("Phrase 7 mot", "Phrase 7 mots")
+    async with uow:
+        revised = await uow.statements.update(
+            replace(statement, text=corrected), ChangeContext(author.id, "corrected word")
+        )
+        await uow.commit()
+    new = segment_statement(revised)
+
+    async with uow:
+        await uow.passages.replace_for_statement(statement.id, new)
+        read = list(await uow.passages.list_for_statement(statement.id))
+        await uow.commit()
+    async with uow:
+        stored = list(await uow.passages.list_for_statement(statement.id))
+
+    assert read == stored
+    assert [(p.ordinal, p.char_start, p.char_end) for p in read] == [
+        (p.ordinal, p.char_start, p.char_end) for p in new
+    ]

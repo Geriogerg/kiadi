@@ -64,7 +64,7 @@ rm ../data/cache/a-vectoriser.jsonl ../data/cache/vecteurs.jsonl
 - Le fichier entier est vérifié avant toute écriture : une ligne malformée arrête l'import, avec son numéro, et rien
   n'est écrit.
 - Sont **ignorés**, et comptés : les passages inconnus (une prise de parole révisée depuis l'export a été redécoupée,
-  et ses passages ont changé d'identifiant), ceux qui ne sont plus publics, et ceux qui ont déjà un vecteur.
+  et ses passages dont le texte a changé ont un nouvel identifiant), ceux qui ne sont plus publics, et ceux qui ont déjà un vecteur.
 - L'index ne contient les vecteurs que d'un seul modèle (ADR-0013). Si le fichier est d'un autre modèle que celui de
   l'index, l'import est refusé. `--replace` efface d'abord **tous** les vecteurs, change le modèle de l'index et
   l'inscrit dans l'audit (`vector_index.model_replaced`). Jusqu'à la fin de l'import, la recherche vectorielle ne

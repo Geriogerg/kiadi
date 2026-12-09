@@ -40,6 +40,7 @@ from paroles.adapters.db.models import (
     SourceArchiveRow,
     SourceRow,
     SpeakerAttributionRow,
+    StanceJudgmentRow,
     StatementRow,
     VerificationCheckRow,
 )
@@ -81,6 +82,7 @@ from paroles.domain.ids import (
     StatementId,
     UserId,
 )
+from paroles.domain.segmentation import carry_ids
 from paroles.ports.repositories import ChangeContext
 
 MAX_PAGE_SIZE = 200
@@ -443,6 +445,23 @@ def _cut(passage: Passage) -> tuple[object, ...]:
     )
 
 
+def _moved(passage: Passage) -> dict[str, object]:
+    """The columns of a kept passage that a new cut may change (its text is the same)."""
+    return {
+        "id": passage.id,
+        "ordinal": passage.ordinal,
+        "language": passage.language,
+        "char_start": passage.char_start,
+        "char_end": passage.char_end,
+        "start_ms": passage.start_ms,
+        "end_ms": passage.end_ms,
+        "spoken_at": passage.spoken_at,
+        "prev_passage_id": passage.prev_passage_id,
+        "next_passage_id": passage.next_passage_id,
+        "segmenter_version": passage.segmenter_version,
+    }
+
+
 class SqlPassageRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
@@ -531,10 +550,31 @@ class SqlPassageRepository:
                 ],
             )
             return True
+        # A new cut: a passage whose text is unchanged keeps its ID (R13), the others go.
+        passages = carry_ids(stored, passages)
+        kept = {passage.id for passage in stored} & {passage.id for passage in passages}
         await self._session.execute(
-            delete(PassageRow).where(PassageRow.statement_id == statement_id)
+            delete(PassageRow).where(
+                PassageRow.statement_id == statement_id, PassageRow.id.not_in(kept)
+            )
         )
-        self._session.add_all(mappers.passage_to_row(passage) for passage in passages)
+        if kept:
+            # A kept passage was judged with its neighbours, which may have changed (R13).
+            await self._session.execute(
+                delete(StanceJudgmentRow).where(StanceJudgmentRow.passage_id.in_(kept))
+            )
+            # Out of the way of the new ordinals first: (statement_id, ordinal) is unique.
+            await self._session.execute(
+                update(PassageRow)
+                .where(PassageRow.id.in_(kept))
+                .values(ordinal=PassageRow.ordinal + len(stored) + len(passages))
+            )
+            await self._session.execute(
+                update(PassageRow), [_moved(p) for p in passages if p.id in kept]
+            )
+        self._session.add_all(
+            mappers.passage_to_row(passage) for passage in passages if passage.id not in kept
+        )
         await _flush(self._session)
         return True
 
