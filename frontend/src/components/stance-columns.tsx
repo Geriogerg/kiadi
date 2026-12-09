@@ -26,10 +26,8 @@ function Column({
         <h2 id={headingId} className="text-xl font-semibold">
           {fr.columns[name]}
         </h2>
-        <p className={muted}>
-          {passages.length > 0 && <span>{fr.columns.count(passages.length)}</span>}{" "}
-          {fr.columns.help[name]}
-        </p>
+        <p className={muted}>{fr.columns.help[name]}</p>
+        {passages.length > 0 && <p className={muted}>{fr.columns.count(passages.length)}</p>}
       </div>
       {passages.length === 0 ? (
         <p className="rounded-lg border border-dashed border-control p-4">{fr.columns.empty}</p>

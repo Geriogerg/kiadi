@@ -8,10 +8,10 @@ CI_TESTS := not ml and not live
 API_PORT ?= 8000
 WEB_PORT ?= 3000
 
-.PHONY: help db db-down migrate seed api web worker up-full down logs psql test test-int lint fmt typecheck gen-api annotate annotate-down
+.PHONY: help db db-down migrate seed api web worker up-full down logs psql test test-int e2e lint fmt typecheck gen-api annotate annotate-down
 
 help: ## Show this help
-	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  %-10s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  %-10s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 db: ## Start Postgres in Docker and wait until it is healthy
 	$(COMPOSE) up -d --wait db
@@ -28,8 +28,8 @@ seed: ## Create the import bot accounts as the owner (safe to run again)
 api: ## Run the API natively with reload (http://localhost:8000, or API_PORT=...)
 	cd backend && uv run uvicorn paroles.asgi:create_app --factory --reload --no-access-log --port $(API_PORT)
 
-web: ## Run the web app natively with reload (http://localhost:3000, or WEB_PORT=...)
-	cd frontend && NEXT_TELEMETRY_DISABLED=1 pnpm dev --port $(WEB_PORT)
+web: ## Run the web app natively with reload (http://localhost:3000, or WEB_PORT=...); it calls the API on API_PORT
+	cd frontend && NEXT_TELEMETRY_DISABLED=1 NEXT_PUBLIC_API_URL=http://localhost:$(API_PORT) pnpm dev --port $(WEB_PORT)
 
 worker: ## Run the placeholder worker natively
 	cd backend && uv run paroles worker-placeholder
@@ -57,6 +57,9 @@ test: ## Fast tests (no Docker, no network)
 
 test-int: ## All CI tests, including integration (needs Docker running)
 	cd backend && uv run pytest -m "$(CI_TESTS)"
+
+e2e: ## End-to-end tests of the web app in a browser (needs Docker; first: pnpm exec playwright install chromium)
+	cd frontend && pnpm e2e
 
 lint: ## Backend: ruff, mypy --strict, import-linter. Frontend: eslint, tsc, prettier --check
 	cd backend && uv run ruff check . && uv run ruff format --check . && uv run mypy src && uv run lint-imports

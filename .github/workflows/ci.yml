@@ -58,6 +58,35 @@ jobs:
       - run: pnpm test
       - run: pnpm build
 
+  # The web app in a real browser against a whole API: PostgreSQL in a container
+  # (testcontainers), every migration, a fictional corpus and fake models
+  # (backend/tests/e2e_server.py, started by frontend/playwright.config.ts).
+  e2e:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0 # this action publishes no floating major tag
+        with:
+          enable-cache: true
+      - run: uv sync --locked --all-groups
+        working-directory: backend
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: frontend/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm e2e
+
   gitleaks:
     runs-on: ubuntu-latest
     steps:

@@ -60,6 +60,10 @@ services:
   web:
     build:
       context: ./frontend
+      args:
+        # The API as the browser reaches it, fixed when the image is built. The origin of the
+        # pages (http://localhost:${WEB_PORT}) must be in PAROLES_API_CORS_ORIGINS.
+        NEXT_PUBLIC_API_URL: http://localhost:${API_PORT:-8000}
     profiles: ["full"]
     ports:
       - "127.0.0.1:${WEB_PORT:-3000}:3000"

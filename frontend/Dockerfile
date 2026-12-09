@@ -9,6 +9,10 @@ WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY . .
+# Where the browser reaches the API. Fixed at build time: Next.js inlines NEXT_PUBLIC_ variables
+# into the pages. Empty: the same origin as the pages (production, behind the reverse proxy).
+ARG NEXT_PUBLIC_API_URL=http://127.0.0.1:8000
+ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
 RUN pnpm build
 
 FROM node:24-slim
