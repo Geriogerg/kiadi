@@ -187,4 +187,23 @@ describe("ReportForm", () => {
       .filter(Boolean);
     expect([...offered].sort()).toEqual([...ILLEGAL, ...OTHERS].sort());
   });
+
+  it("refuses to send without the good-faith declaration", async () => {
+    const sent = stubFetch(received(false));
+    show(`?passage=${passageId(4)}`);
+
+    fill("out_of_context");
+    send();
+
+    expect(screen.getByRole("alert").textContent).toBe(fr.report.errors.goodFaith);
+    expect(sent).toEqual([]);
+    const declaration = screen.getByRole("checkbox", { name: fr.report.goodFaith });
+    expect(declaration.getAttribute("aria-invalid")).toBe("true");
+    expect((declaration as HTMLInputElement).required).toBe(true);
+
+    declareGoodFaith();
+    send();
+
+    expect((await screen.findByRole("status")).textContent).toContain(REFERENCE);
+  });
 });

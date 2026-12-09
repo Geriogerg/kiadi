@@ -466,6 +466,7 @@ export const fr = {
       "L’accusé de réception n’a pas pu être envoyé pour le moment ; il le sera plus tard. Conservez cette référence.",
     errors: {
       identity: "Pour ce motif, indiquez votre nom et votre adresse électronique.",
+      goodFaith: "Cochez la déclaration de bonne foi pour envoyer le signalement.",
     },
     placeholder:
       "Le formulaire de signalement n’est pas encore en ligne. Il sera disponible avant l’ouverture du site au public.",

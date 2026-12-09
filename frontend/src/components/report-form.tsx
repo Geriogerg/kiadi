@@ -26,7 +26,7 @@ const IDENTITY_REQUIRED: ReadonlySet<ReportCategory> = new Set([
 const ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 type Target = Pick<Report, "target_type" | "target_id">;
-type Field = "name" | "email" | null;
+type Field = "name" | "email" | "goodFaith" | null;
 
 /** What the address names: `?passage=<id>` (a search result) or `?parole=<id>` (a statement). */
 function readTarget(search: string): Target | null {
@@ -99,6 +99,10 @@ export function ReportForm() {
       });
       return;
     }
+    if (!goodFaith) {
+      setError({ field: "goodFaith", message: fr.report.errors.goodFaith });
+      return;
+    }
     setSending(true);
     setError(null);
     try {
@@ -109,7 +113,7 @@ export function ReportForm() {
           explanation: explanation.trim(),
           reporter_name: name,
           reporter_email: email,
-          good_faith: goodFaith,
+          good_faith: true,
         }),
       );
     } finally {
@@ -211,6 +215,9 @@ export function ReportForm() {
         <input
           type="checkbox"
           className="mt-1"
+          required
+          aria-describedby={error?.field === "goodFaith" ? errorId : undefined}
+          aria-invalid={error?.field === "goodFaith" || undefined}
           checked={goodFaith}
           onChange={(event) => setGoodFaith(event.target.checked)}
         />
