@@ -417,7 +417,7 @@ Tests: metric functions on hand-computed examples; reranker contract.
     - clé disponible : désactiver l'usage des données pour l'entraînement dans la console Mistral, vérifier les prix, enregistrer la cassette et ajouter le test de CI (`docs/ops/eval-stance.md` §4, test fourni) ;
     - S08b : les cinq mesures sur dev ; l'étiquette de la classe majoritaire, les seuils NLI et le plancher de confiance réglés sur dev ; la borne d'inversion sur la valeur ou sur la borne haute de son intervalle ; les exemples du prompt remplacés par des cas de dev (retirés de la mesure) ; la mesure finale sur test et la révision d'ADR-0005 avec les 10 pires erreurs ;
     - S11 : le flux SSE appelle `ClassifyStance` et réutilise `normalize_hypothesis` ;
-    - S12 : `stance_feedback.stance_judgment_id` n'est pas en cascade : un jugement qui a reçu un retour bloquera la resegmentation de sa prise de parole ; à trancher avec le bouton « Ce classement me semble faux » ;
+    - S12 : ~~`stance_feedback.stance_judgment_id` n'est pas en cascade : un jugement qui a reçu un retour bloquera la resegmentation de sa prise de parole~~ (cascade depuis R16, migration 0019) ; avant que le bouton « Ce classement me semble faux » n'écrive un retour, ajouter à la fonction de purge la suppression des retours de plus de 12 mois (`docs/legal/retention.md`) ;
     - S16 : Langfuse pour chaque appel LLM ; tableau de bord et alerte à 80 % sur `llm_usage`.
 - **Tests** : validation du JSON (sortie invalide → nouvelle tentative, puis `error`) ; span hors du passage → rejet ; cassettes pour le *smoke eval* de la CI.
 - **Risques** : surapprentissage du prompt sur dev ; dérive du modèle d'API (version datée épinglée, réévaluation à chaque changement).
@@ -937,7 +937,7 @@ Tests (written first): the four tests of roadmap step R16, plus head -> base -> 
 
 - **Objectif** : choisir une personne, saisir une hypothèse, voir les colonnes **« Pour » | « Contre »** côte à côte, plus « Nuancé » en dessous, la **synthèse** et la **conclusion chiffrée** (ADR-0010).
 - **Prérequis** : S11.
-- **Tâches** : client API généré ; mise en page, accessibilité (RGAA/WCAG AA) ; sélecteur de personne (autocomplétion) ; formulaire de saisie de l'hypothèse ; consommation du SSE ; carte de passage (extrait, span surligné, date, média, niveau de confiance, lien source horodaté, « voir le contexte ») ; bloc conclusion (pourcentage, nombre de passages par colonne, lien vers la formule) ; bloc synthèse (chaque phrase avec ses renvois aux passages) ; bandeau méthodologique permanent ; boutons « Ce classement me semble faux » et « Signaler ».
+- **Tâches** : client API généré ; mise en page, accessibilité (RGAA/WCAG AA) ; sélecteur de personne (autocomplétion) ; formulaire de saisie de l'hypothèse ; consommation du SSE ; carte de passage (extrait, span surligné, date, média, niveau de confiance, lien source horodaté, « voir le contexte ») ; bloc conclusion (pourcentage, nombre de passages par colonne, lien vers la formule) ; bloc synthèse (chaque phrase avec ses renvois aux passages) ; bandeau méthodologique permanent ; boutons « Ce classement me semble faux » (son retour a une durée de conservation : la purge doit le supprimer après 12 mois, `docs/legal/retention.md`) et « Signaler ».
 - **Critères d'acceptation** : les deux colonnes sont toujours rendues, même vides (« Aucun passage trouvé dans les sources couvertes »), avec la même largeur ; chaque renvoi de la synthèse mène au passage cité ; test E2E Playwright du parcours ; Lighthouse accessibilité ≥ 95.
 - **Tests** : composants (colonnes vides, ordre stable, conclusion, renvois de la synthèse), E2E.
 - **Durée** : 10 h.
@@ -1297,7 +1297,7 @@ Goal: bridging-based validation of contributions.
 - [ ] S12 · [ ] S13 · [x] R16 · [ ] S14
 - Revue du backend, avant S08b : [x] R09 (base reconstruite le 2026-12-09 : 2 436 prises de parole, 5 083 passages, `docs/ops/dev.md`) · [x] R11 · [x] R12 (22 hypothèses sur 78 sans résultat plein texte au lieu de 60, inchangé après R09 ; le critère se compte sur les 64 attendues dans le corpus : 12, décision du mainteneur du 2026-12-09, ADR-0022) · [x] R13 (pool à 20 : 1 729 candidats au lieu de 936 sur la base reconstruite après R09 ; révision d'ADR-0016)
 - Revue du backend, sous condition : [ ] R08 (si les mesures de R06 montrent une cible de latence manquée) · [ ] R10 (si l'adaptateur change après l'annotation)
-- [ ] S15 · [x] R07 · [x] R14 · [x] R15 (reste `docs/legal/retention.md`, par le mainteneur, et la purge quotidienne en production, S17) · [ ] S16 · [ ] S17 · [ ] S08b (annotation, puis mesures de S09, S10, S14) · [ ] S18 → **Démo MVP**
+- [ ] S15 · [x] R07 · [x] R14 · [x] R15 (`docs/legal/retention.md` à jour le 2026-12-09 ; reste la purge quotidienne en production, S17) · [ ] S16 · [ ] S17 · [ ] S08b (annotation, puis mesures de S09, S10, S14) · [ ] S18 → **Démo MVP**
 - [ ] S19 … S25 → **V2**
 - [ ] S26 … S29 → **V3**
 - [ ] S30 → **international**
