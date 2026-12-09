@@ -87,6 +87,10 @@ class ReplyRepository(ClientLog, Protocol):
         time, the reason of a refusal. What was sent never changes."""
         ...
 
+    async def queue(self) -> Sequence[Reply]:
+        """The requests to examine: those neither published nor refused, oldest first."""
+        ...
+
     async def published_for(self, statement_id: StatementId) -> Sequence[PublishedReply]:
         """The published replies to a statement, oldest first: the one public read."""
         ...

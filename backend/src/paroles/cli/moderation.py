@@ -4,12 +4,12 @@
 Moderation is administered from this command line: there is no HTTP interface for it. The
 commands run as the application role. A decision always carries its reasons (``--facts`` and
 ``--ground``) and the account that takes it (``--as``). A refused command exits with one line
-on the error stream and changes nothing. A list never prints what the sender of a notice wrote,
-nor who it is.
+on the error stream and changes nothing. A list never prints what the sender of a notice or of
+a request for a right of reply wrote, nor who it is.
 """
 
 import asyncio
-from collections.abc import Callable, Coroutine
+from collections.abc import Callable, Coroutine, Sequence
 from typing import Annotated, Any
 from uuid import UUID
 
@@ -22,6 +22,7 @@ from paroles.adapters.mail.build import build_mailer
 from paroles.application.acknowledge_reports import AcknowledgePending, PendingOutcome
 from paroles.application.moderate_statement import ModerateStatement
 from paroles.application.reject_report import RejectReport
+from paroles.application.review_replies import ReplyQueue, WaitingReply
 from paroles.application.review_reports import ReadReport, ReportQueue, ReportRead
 from paroles.domain.enums import ModerationActionKind, ReportCategory, ReportStatus
 from paroles.domain.errors import ConfigurationError, DomainError
@@ -49,6 +50,8 @@ ReportOpt = Annotated[
     UUID | None,
     typer.Option("--report", help="The notice this decision answers: it is closed with it."),
 ]
+# In the queue, a request for a right of reply received more than two days ago.
+LATE_FLAG = "J+2"
 
 
 @moderation_app.callback()
@@ -85,6 +88,17 @@ def _queue_line(report: Report) -> str:
     )
 
 
+def _reply_line(waiting: WaitingReply) -> str:
+    """One request of the queue: nothing that was sent, nothing about who asks."""
+    reply = waiting.reply
+    received = "" if reply.received_at is None else f"{reply.received_at:%Y-%m-%d %H:%M}"
+    flag = LATE_FLAG if waiting.late else "-"
+    return (
+        f"{reply.id}  {received}  {reply.status.value:<12}  {flag:<{len(LATE_FLAG)}}  "
+        f"statement {reply.statement_id}"
+    )
+
+
 @moderation_app.command()
 def queue(
     *,
@@ -96,16 +110,33 @@ def queue(
         ReportCategory | None, typer.Option("--category", help="Only this category.")
     ] = None,
 ) -> None:
-    """List the reports to examine: priority categories first, then oldest first."""
-    reports = _run(
-        lambda uow_factory: ReportQueue(uow_factory).run(status=status, category=category)
-    )
-    if not reports:
+    """List the reports to examine: priority categories first, then oldest first. Then,
+    unless a filter asks for reports only, the requests for a right of reply that wait, oldest
+    first: J+2 flags one received more than two days ago."""
+    reports_only = status is not None or category is not None
+
+    async def read(uow_factory: UowFactory) -> tuple[Sequence[Report], Sequence[WaitingReply]]:
+        reports = await ReportQueue(uow_factory).run(status=status, category=category)
+        return reports, [] if reports_only else await ReplyQueue(uow_factory).run()
+
+    reports, replies = _run(read)
+    if reports:
+        typer.echo(f"Reports: {len(reports)} (priority categories first, then oldest first)")
+        for report in reports:
+            typer.echo(_queue_line(report))
+    else:
         typer.echo("No report to examine.")
+    if reports_only:
         return
-    typer.echo(f"Reports: {len(reports)} (priority categories first, then oldest first)")
-    for report in reports:
-        typer.echo(_queue_line(report))
+    if not replies:
+        typer.echo("No reply request to examine.")
+        return
+    typer.echo(
+        f"Reply requests: {len(replies)} "
+        f"(oldest first; {LATE_FLAG}: received more than two days ago)"
+    )
+    for waiting in replies:
+        typer.echo(_reply_line(waiting))
 
 
 def _cipher() -> PiiCipher:

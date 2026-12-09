@@ -24,6 +24,7 @@ from paroles.domain.ids import PersonId, ReplyId, ReportId, StatementId, UserId
 from paroles.domain.moderation import (
     OPEN_STATUSES,
     PRIORITY_CATEGORIES,
+    REPLY_OPEN_STATUSES,
     IdentityCheck,
     ModerationAction,
     PublishedReply,
@@ -275,6 +276,14 @@ class SqlReplyRepository(_SqlClientLog):
                 refusal_reason=reply.refusal_reason,
             )
         )
+
+    async def queue(self) -> Sequence[Reply]:
+        rows = await self._session.scalars(
+            select(RightOfReplyRow)
+            .where(RightOfReplyRow.status.in_(REPLY_OPEN_STATUSES))
+            .order_by(RightOfReplyRow.received_at, RightOfReplyRow.id)
+        )
+        return [_reply(row) for row in rows]
 
     async def published_for(self, statement_id: StatementId) -> Sequence[PublishedReply]:
         rows = await self._session.execute(

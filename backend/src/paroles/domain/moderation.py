@@ -16,7 +16,7 @@ personal data too, until the reply is published.
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import StrEnum
 from types import MappingProxyType
 from uuid import UUID
@@ -346,6 +346,21 @@ REPLY_TRANSITIONS: Mapping[tuple[ReplyStatus, ReplyEvent], ReplyStatus] = Mappin
         **{(status, ReplyEvent.REFUSE): ReplyStatus.REFUSED for status in REPLY_OPEN_STATUSES},
     }
 )
+
+
+# A reply is owed quickly once it is asked for: a request still open this long after it was
+# received is flagged in the queue of the moderators ("J+2").
+REPLY_LATE_AFTER = timedelta(days=2)
+
+
+def reply_is_late(reply: Reply, *, now: datetime) -> bool:
+    """Whether an open request waits for more than two days, checked or not: it is still not
+    answered. A published or refused one waits for nothing."""
+    return (
+        reply.status in REPLY_OPEN_STATUSES
+        and reply.received_at is not None
+        and now - reply.received_at > REPLY_LATE_AFTER
+    )
 
 
 def reply_transition(status: ReplyStatus, event: ReplyEvent) -> ReplyStatus:

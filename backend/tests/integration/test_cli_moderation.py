@@ -21,14 +21,21 @@ from typer.testing import CliRunner
 from paroles.adapters.crypto import FernetCipher
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.adapters.sources.an_syceron import SyceronAdapter
+from paroles.application.handle_reply import HandleReply
 from paroles.application.import_statements import ImportStatements
 from paroles.application.send_report import SendReport
 from paroles.cli import moderation
 from paroles.cli.main import app as cli
 from paroles.domain.entities import AppUser
-from paroles.domain.enums import ReportCategory, ReportStatus, ReportTargetType, UserKind
-from paroles.domain.ids import ReportId, UserId, uuid7
-from paroles.domain.moderation import Report
+from paroles.domain.enums import (
+    ReplyCapacity,
+    ReportCategory,
+    ReportStatus,
+    ReportTargetType,
+    UserKind,
+)
+from paroles.domain.ids import ReplyId, ReportId, UserId, uuid7
+from paroles.domain.moderation import Reply, Report
 from paroles.settings import get_settings
 
 from .conftest import AN_NOW, AN_PUBLISHERS, AN_SITTING, load_an_sitting
@@ -594,3 +601,100 @@ async def test_a_notice_about_a_passage_cut_again_since_still_names_its_statemen
     assert visibility == {statement_id: "hidden_moderated"}
     assert str(action.report_id) == receipt.reference
     assert await statuses(session_factory) == {action.report_id: "actioned"}
+
+
+REPLY = "Reponse temoin : cette phrase repondait a une autre question."
+
+
+async def requested(
+    session_factory: async_sessionmaker[AsyncSession],
+    statement_id: Any,
+    *,
+    age: str = "0 hours",
+    **fields: Any,
+) -> Reply:
+    """A request for a right of reply to a statement, as the intake records it, received
+    ``age`` ago."""
+    async with SqlUnitOfWork(session_factory) as uow:
+        statement = await uow.statements.get(statement_id)
+        assert statement is not None
+        values: dict[str, Any] = {
+            "id": ReplyId(uuid7()),
+            "statement_id": statement.id,
+            "person_id": statement.person_id,
+            "requester_name": NAME,
+            "requester_capacity": ReplyCapacity.PERSON,
+            "requester_email_encrypted": FernetCipher(KEY).encrypt(EMAIL),
+            "text": REPLY,
+        }
+        reply = Reply(**(values | fields))
+        await uow.replies.add(reply)
+        await uow.commit()
+    async with session_factory() as session, session.begin():
+        await session.execute(
+            text(
+                "UPDATE right_of_reply SET received_at = now() - CAST(:age AS interval)"
+                " WHERE id = :id"
+            ),
+            {"age": age, "id": reply.id},
+        )
+    return reply
+
+
+def reply_lines(result: Result) -> dict[str, str]:
+    """The lines of the reply requests a queue lists, by the ID each starts with, in order."""
+    assert result.exit_code == 0, result.output
+    _, _, section = result.stdout.partition("Reply requests")
+    return {line.split()[0]: line for line in section.splitlines()[1:] if line[:1].isdigit()}
+
+
+# S15-C5: a reply is owed quickly once it is asked for. The queue lists the requests that
+# wait, oldest first, and flags those received more than two days ago.
+async def test_the_queue_flags_a_reply_waiting_for_more_than_two_days(
+    sitting: Any, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    statement_id, other = sitting["9000006"], sitting["9000012"]
+    empty = await invoke("moderation", "queue")
+    assert "No reply request to examine." in empty.stdout
+    assert reply_lines(empty) == {}
+
+    recent = await requested(session_factory, statement_id, age="47 hours")
+    late = await requested(session_factory, other, age="49 hours")
+    oldest = await requested(session_factory, statement_id, age="6 days")
+    checked = await requested(session_factory, statement_id, age="3 days")
+    published = await requested(session_factory, statement_id, age="9 days")
+    turned_down = await requested(session_factory, statement_id, age="8 days")
+    handle = HandleReply(lambda: SqlUnitOfWork(session_factory))
+    who = {"moderator_handle": MODERATOR}
+    await handle.verify(checked.id, means="Verification temoin.", **who)
+    await handle.verify(published.id, means="Verification temoin.", **who)
+    await handle.publish(published.id, **who)
+    await handle.refuse(turned_down.id, reason="Motif temoin.", **who)
+    report = await reported(session_factory, statement_id, ReportCategory.WRONG_ATTRIBUTION)
+
+    queue = await invoke("moderation", "queue")
+    filtered = await invoke("moderation", "queue", "--category", "wrong_attribution")
+
+    lines = reply_lines(queue)
+    # The requests that wait, oldest first; a published or a refused one is closed.
+    assert list(lines) == [str(reply.id) for reply in (oldest, checked, late, recent)]
+    assert "Reply requests: 4" in queue.stdout
+    # Flagged from two days after it was received, checked or not: it is still not answered.
+    assert [" J+2 " in lines[str(reply.id)] for reply in (oldest, checked, late, recent)] == [
+        True,
+        True,
+        True,
+        False,
+    ]
+    assert "J+2" not in queue.stdout.partition("Reply requests")[0]  # never a report
+    for reply, status in ((oldest, "received"), (checked, "verified"), (late, "received")):
+        assert f" {status} " in lines[str(reply.id)]
+    assert f"statement {other}" in lines[str(late.id)]
+    assert f"statement {statement_id}" in lines[str(recent.id)]
+    # The reports come first, as before.
+    assert queue.stdout.index(str(report.id)) < queue.stdout.index("Reply requests")
+    assert listed(filtered) == [str(report.id)]  # a filter asks for reports only
+    assert "Reply requests" not in filtered.stdout
+    # What was written, and by whom, is never listed.
+    for written in ("camille", "exemple", "example.org", "temoin", "reponse"):
+        assert written not in queue.output.casefold()
