@@ -452,6 +452,7 @@ REFUSED = {
     "unknown kind of target": {"target_type": "person"},
     "target that is not an ID": {"target_id": EMAIL},
     "unknown field": {"comment": EXPLANATION},
+    "unknown field named by what the sender wrote": {EMAIL: True, "Exemple temoin": 1},
 }
 
 

@@ -4,6 +4,7 @@ from collections.abc import AsyncIterator
 import httpx
 import pytest
 from fastapi import FastAPI
+from pydantic import BaseModel, ConfigDict
 
 from paroles.api.app import create_app
 from paroles.api.deps import get_database_check
@@ -11,6 +12,12 @@ from paroles.api.errors import PROBLEM_JSON
 from paroles.settings import Settings
 
 ORIGIN = "http://localhost:3000"
+
+
+class _Note(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    text: str
 
 
 def _database_check(*, up: bool):
@@ -39,6 +46,10 @@ def app() -> FastAPI:
     @app.get("/_items/{item_id}")
     async def item(item_id: int) -> dict[str, int]:
         return {"item_id": item_id}
+
+    @app.post("/_notes")
+    async def note(note: _Note) -> dict[str, int]:
+        return {"length": len(note.text)}
 
     return app
 
@@ -113,6 +124,28 @@ async def test_validation_error_is_problem_json_without_echoing_input(
     assert body["errors"][0]["loc"] == ["path", "item_id"]
     assert "input" not in body["errors"][0]
     assert "not-a-number" not in str(body["errors"])
+
+
+async def test_validation_error_never_echoes_the_name_of_an_unknown_field(
+    client: httpx.AsyncClient,
+) -> None:
+    # The name of a field the route does not know is written by the sender, like a value.
+    sent = {"text": "x", "camille@example.org": "y", "mot de passe temoin": "z"}
+
+    response = await client.post("/_notes", json=sent)
+
+    body = response.json()
+    assert response.status_code == 422
+    assert response.headers["content-type"] == PROBLEM_JSON
+    assert [(error["loc"], error["type"]) for error in body["errors"]] == [
+        (["body"], "extra_forbidden"),
+        (["body"], "extra_forbidden"),
+    ]
+    assert "camille" not in response.text
+    assert "temoin" not in response.text
+    # A field the route knows is still named: the route wrote that name, not the sender.
+    missing = await client.post("/_notes", json={})
+    assert missing.json()["errors"][0]["loc"] == ["body", "text"]
 
 
 async def test_unhandled_error_is_problem_json_without_internal_detail(

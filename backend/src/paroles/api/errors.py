@@ -124,12 +124,19 @@ async def _http_exception_handler(request: Request, exc: Exception) -> JSONRespo
     )
 
 
+def _location(error: dict[str, Any]) -> list[str | int]:
+    """Where a request failed, in names the route wrote. The name of a field the route does
+    not know was written by the sender, like a value: it is left out."""
+    location = list(error["loc"])
+    return location[:-1] if error["type"] == "extra_forbidden" else location
+
+
 async def _validation_exception_handler(request: Request, exc: Exception) -> JSONResponse:
     if not isinstance(exc, RequestValidationError):
         raise TypeError(exc)
     # Only location, message and type: never echo the submitted input back.
     errors = [
-        ValidationIssue(loc=list(error["loc"]), msg=error["msg"], type=error["type"])
+        ValidationIssue(loc=_location(error), msg=error["msg"], type=error["type"])
         for error in exc.errors()
     ]
     return problem_response(
