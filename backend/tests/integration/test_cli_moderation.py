@@ -20,7 +20,7 @@ from typer.testing import CliRunner
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.cli.main import app as cli
 from paroles.domain.entities import AppUser
-from paroles.domain.enums import ReportCategory, ReportTargetType, UserKind
+from paroles.domain.enums import ReportCategory, ReportStatus, ReportTargetType, UserKind
 from paroles.domain.ids import ReportId, UserId, uuid7
 from paroles.domain.moderation import Report
 
@@ -33,6 +33,8 @@ MODERATOR = "moderatrice-exemple"
 FACTS = "Faits temoins : le compte rendu attribue cette phrase a une autre personne."
 GROUND = "Fondement temoin : principe 1 du projet, uniquement les mots de la personne."
 REASONS = ("--facts", FACTS, "--ground", GROUND)
+NAME = "Camille Exemple"
+EMAIL = "camille.temoin@example.org"
 
 
 async def invoke(*args: Any) -> Result:
@@ -205,3 +207,78 @@ async def test_a_decision_from_the_command_line_closes_the_report_it_answers(
         (second.id, "actioned", True),
         (elsewhere.id, "rejected", True),
     }
+
+
+def listed(result: Result) -> list[str]:
+    """The IDs of the reports a queue lists, in its order: each line starts with one."""
+    assert result.exit_code == 0, result.output
+    return [line.split()[0] for line in result.stdout.splitlines() if line[:1].isdigit()]
+
+
+# S15-B12
+async def test_the_queue_lists_open_reports_priority_categories_first(
+    sitting: Any, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    statement_id = sitting["9000006"]
+    # In the order they were received; the priority categories are those of the legal
+    # checklist (wrong attribution, out of context, private person, fake).
+    received = {
+        "other": await reported(
+            session_factory,
+            statement_id,
+            ReportCategory.OTHER,
+            reporter_name=NAME,
+            reporter_email_encrypted=EMAIL.encode(),  # stands for the encrypted address
+        ),
+        "defamation": await reported(session_factory, statement_id, ReportCategory.DEFAMATION),
+        "wrong": await reported(session_factory, statement_id, ReportCategory.WRONG_ATTRIBUTION),
+        "fake": await reported(
+            session_factory,
+            statement_id,
+            ReportCategory.FAKE_OR_DEEPFAKE,
+            status=ReportStatus.ACKNOWLEDGED,
+        ),
+        "context": await reported(session_factory, statement_id, ReportCategory.OUT_OF_CONTEXT),
+        "private": await reported(session_factory, statement_id, ReportCategory.PRIVATE_PERSON),
+    }
+    ids = {name: str(report.id) for name, report in received.items()}
+    async with session_factory() as session, session.begin():
+        for age, report in enumerate(reversed(received.values())):
+            await session.execute(
+                text(
+                    "UPDATE report SET created_at = now() - make_interval(days => :age)"
+                    " WHERE id = :id"
+                ),
+                {"age": age, "id": report.id},
+            )
+    closed = await invoke("moderation", "reject", ids["private"], "--as", MODERATOR, *REASONS)
+    assert closed.exit_code == 0, closed.output
+
+    queue = await invoke("moderation", "queue")
+    of_category = await invoke("moderation", "queue", "--category", "defamation")
+    of_status = await invoke("moderation", "queue", "--status", "acknowledged")
+    both = await invoke(
+        "moderation", "queue", "--status", "acknowledged", "--category", "fake_or_deepfake"
+    )
+    decided = await invoke("moderation", "queue", "--status", "rejected")
+    none = await invoke("moderation", "queue", "--category", "copyright")
+    unknown = await invoke("moderation", "queue", "--category", "spam")
+
+    # The open ones: priority categories first, then the others, oldest first in each.
+    assert listed(queue) == [
+        ids[name] for name in ("wrong", "fake", "context", "other", "defamation")
+    ]
+    assert listed(of_category) == [ids["defamation"]]
+    assert listed(of_status) == [ids["fake"]]
+    assert listed(both) == [ids["fake"]]
+    assert listed(decided) == [ids["private"]]  # a closed report is listed only when asked
+    assert listed(none) == []
+    assert "No report" in none.stdout
+    assert unknown.exit_code != 0
+    line = next(line for line in queue.stdout.splitlines() if line.startswith(ids["wrong"]))
+    for shown in ("received", "wrong_attribution", "priority", f"statement {statement_id}"):
+        assert shown in line
+    # What a reporter wrote, and who it is, is never listed.
+    for result in (queue, of_category, of_status, decided):
+        for written in ("camille", "exemple", "example.org", "temoin", "explication"):
+            assert written not in result.output.casefold()

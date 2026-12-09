@@ -4,7 +4,7 @@
 from collections.abc import Sequence
 from datetime import datetime
 
-from sqlalchemy import func, select, text, update
+from sqlalchemy import case, func, select, text, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,9 +14,14 @@ from paroles.adapters.db.models import (
     ReportRow,
     StatementRow,
 )
-from paroles.domain.enums import ReportStatus, ReportTargetType
+from paroles.domain.enums import ReportCategory, ReportStatus, ReportTargetType
 from paroles.domain.ids import ReportId, StatementId
-from paroles.domain.moderation import ModerationAction, Report
+from paroles.domain.moderation import (
+    OPEN_STATUSES,
+    PRIORITY_CATEGORIES,
+    ModerationAction,
+    Report,
+)
 
 
 def _report(row: ReportRow) -> Report:
@@ -73,6 +78,19 @@ class SqlReportRepository:
         await self._session.execute(
             update(ReportRow).where(ReportRow.id == report_id).values(**values)
         )
+
+    async def queue(
+        self, *, status: ReportStatus | None = None, category: ReportCategory | None = None
+    ) -> Sequence[Report]:
+        statuses = OPEN_STATUSES if status is None else (status,)
+        query = select(ReportRow).where(ReportRow.status.in_(statuses))
+        if category is not None:
+            query = query.where(ReportRow.category == category)
+        priority = case((ReportRow.category.in_(PRIORITY_CATEGORIES), 0), else_=1)
+        rows = await self._session.scalars(
+            query.order_by(priority, ReportRow.created_at, ReportRow.id)
+        )
+        return [_report(row) for row in rows]
 
     async def lock_client(self, fingerprint: str) -> None:
         # A transaction-level advisory lock, as the one of searches (adapters/db/claims.py)

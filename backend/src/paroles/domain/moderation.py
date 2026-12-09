@@ -54,6 +54,16 @@ IDENTITY_REQUIRED = frozenset(
         ReportCategory.OTHER_ILLEGAL,
     }
 )
+# Examined first (docs/08-legal-checklist.md items 4, 20 and 21): a wrong attribution or a
+# cut that changes the meaning, a private person, fabricated content.
+PRIORITY_CATEGORIES = frozenset(
+    {
+        ReportCategory.WRONG_ATTRIBUTION,
+        ReportCategory.OUT_OF_CONTEXT,
+        ReportCategory.PRIVATE_PERSON,
+        ReportCategory.FAKE_OR_DEEPFAKE,
+    }
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -189,14 +199,14 @@ class ReportEvent(StrEnum):
 
 
 # A report is open until a decision closes it (actioned, rejected); then it never moves.
-_OPEN = (ReportStatus.RECEIVED, ReportStatus.ACKNOWLEDGED, ReportStatus.IN_REVIEW)
+OPEN_STATUSES = (ReportStatus.RECEIVED, ReportStatus.ACKNOWLEDGED, ReportStatus.IN_REVIEW)
 REPORT_TRANSITIONS: Mapping[tuple[ReportStatus, ReportEvent], ReportStatus] = MappingProxyType(
     {
         (ReportStatus.RECEIVED, ReportEvent.ACKNOWLEDGE): ReportStatus.ACKNOWLEDGED,
         (ReportStatus.RECEIVED, ReportEvent.REVIEW): ReportStatus.IN_REVIEW,
         (ReportStatus.ACKNOWLEDGED, ReportEvent.REVIEW): ReportStatus.IN_REVIEW,
-        **{(status, ReportEvent.ACTION): ReportStatus.ACTIONED for status in _OPEN},
-        **{(status, ReportEvent.REJECT): ReportStatus.REJECTED for status in _OPEN},
+        **{(status, ReportEvent.ACTION): ReportStatus.ACTIONED for status in OPEN_STATUSES},
+        **{(status, ReportEvent.REJECT): ReportStatus.REJECTED for status in OPEN_STATUSES},
     }
 )
 

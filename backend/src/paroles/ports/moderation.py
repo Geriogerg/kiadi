@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import Protocol
 
-from paroles.domain.enums import ReportStatus
+from paroles.domain.enums import ReportCategory, ReportStatus
 from paroles.domain.ids import ReportId, StatementId
 from paroles.domain.moderation import ModerationAction, Report
 
@@ -22,6 +22,13 @@ class ReportRepository(Protocol):
         self, report_id: ReportId, status: ReportStatus, *, decided_at: datetime | None = None
     ) -> None:
         """Move the report to ``status``; ``decided_at`` is when a decision closed it."""
+        ...
+
+    async def queue(
+        self, *, status: ReportStatus | None = None, category: ReportCategory | None = None
+    ) -> Sequence[Report]:
+        """The reports to examine: the open ones (or those in ``status``), of ``category`` if
+        given; priority categories first, then oldest first."""
         ...
 
     async def lock_client(self, fingerprint: str) -> None:

@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""`paroles moderation …`: the decisions of a moderator (roadmap S15).
+"""`paroles moderation …`: the queue of notices and the decisions of a moderator (roadmap S15).
 
 Moderation is administered from this command line: there is no HTTP interface for it. The
 commands run as the application role. A decision always carries its reasons (``--facts`` and
 ``--ground``) and the account that takes it (``--as``). A refused command exits with one line
-on the error stream and changes nothing.
+on the error stream and changes nothing. A list never prints what the sender of a notice wrote,
+nor who it is.
 """
 
 import asyncio
@@ -18,13 +19,15 @@ from paroles.adapters.db.session import create_engine, create_session_factory
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.application.moderate_statement import ModerateStatement
 from paroles.application.reject_report import RejectReport
-from paroles.domain.enums import ModerationActionKind
+from paroles.application.review_reports import ReportQueue
+from paroles.domain.enums import ModerationActionKind, ReportCategory, ReportStatus
 from paroles.domain.errors import DomainError
 from paroles.domain.ids import ReportId, StatementId
+from paroles.domain.moderation import PRIORITY_CATEGORIES, Report
 from paroles.ports.repositories import UnitOfWork
 from paroles.settings import get_settings
 
-moderation_app = typer.Typer(no_args_is_help=True, help="Moderation decisions (S15).")
+moderation_app = typer.Typer(no_args_is_help=True, help="Notices and moderation decisions (S15).")
 
 UowFactory = Callable[[], UnitOfWork]
 StatementArg = Annotated[UUID, typer.Argument(help="ID of the statement.")]
@@ -45,7 +48,7 @@ ReportOpt = Annotated[
 
 @moderation_app.callback()
 def main() -> None:
-    """Moderation decisions (S15)."""
+    """Notices and moderation decisions (S15)."""
 
 
 def _run[T](work: Callable[[UowFactory], Coroutine[Any, Any, T]]) -> T:
@@ -65,6 +68,39 @@ def _run[T](work: Callable[[UowFactory], Coroutine[Any, Any, T]]) -> T:
     except DomainError as exc:
         typer.echo(f"Refused: {exc}", err=True)
         raise typer.Exit(code=1) from None
+
+
+def _queue_line(report: Report) -> str:
+    """One report of the queue: nothing its sender wrote, nothing about the sender."""
+    received = "" if report.created_at is None else f"{report.created_at:%Y-%m-%d %H:%M}"
+    priority = "priority" if report.category in PRIORITY_CATEGORIES else "-"
+    return (
+        f"{report.id}  {received}  {report.status.value:<12}  {priority:<8}  "
+        f"{report.category.value}  {report.target_type.value} {report.target_id}"
+    )
+
+
+@moderation_app.command()
+def queue(
+    *,
+    status: Annotated[
+        ReportStatus | None,
+        typer.Option("--status", help="Only the reports in this status (default: the open ones)."),
+    ] = None,
+    category: Annotated[
+        ReportCategory | None, typer.Option("--category", help="Only this category.")
+    ] = None,
+) -> None:
+    """List the reports to examine: priority categories first, then oldest first."""
+    reports = _run(
+        lambda uow_factory: ReportQueue(uow_factory).run(status=status, category=category)
+    )
+    if not reports:
+        typer.echo("No report to examine.")
+        return
+    typer.echo(f"Reports: {len(reports)} (priority categories first, then oldest first)")
+    for report in reports:
+        typer.echo(_queue_line(report))
 
 
 def _decide(
