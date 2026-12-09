@@ -22,6 +22,8 @@ export const fr = {
     "décembre",
   ],
   firstDay: "1er",
+  colon: "\u00a0: ",
+  separator: " · ",
   home: {
     searchLink: "Tester une hypothèse",
     methodologyLink: "Méthodologie",
@@ -82,7 +84,7 @@ export const fr = {
     hypothesisLabel: "Hypothèse testée",
     personLabel: "Personne",
     personUnknown: "Personne inconnue",
-    hypothesisQuoted: (hypothesis: string) => `« ${hypothesis} »`,
+    hypothesisQuoted: (hypothesis: string) => `«\u00a0${hypothesis}\u00a0»`,
     loading: "Chargement de la recherche…",
     newSearch: "Nouvelle recherche",
     progress: (classified: number, total: number) => `${classified} passages classés sur ${total}…`,
@@ -113,18 +115,16 @@ export const fr = {
     unclassified: "Non classés",
     empty: "Aucun passage trouvé dans les sources couvertes",
     count: (count: number) => (count === 1 ? "1 passage" : `${count} passages`),
-    supportsHelp: "Passages qui vont dans le sens de l’hypothèse.",
-    contradictsHelp: "Passages qui vont à l’encontre de l’hypothèse.",
-    nuancedHelp:
-      "Passages qui portent sur l’hypothèse sans la soutenir ni la contredire nettement.",
-    unclassifiedHelp: "Passages trouvés, mais sans classement.",
+    help: {
+      supports: "Passages qui vont dans le sens de l’hypothèse.",
+      contradicts: "Passages qui vont à l’encontre de l’hypothèse.",
+      nuanced: "Passages qui portent sur l’hypothèse sans la soutenir ni la contredire nettement.",
+      unclassified: "Passages trouvés, mais sans classement.",
+    },
   },
   passage: {
-    heading: (rank: number) => `Passage n° ${rank}`,
+    heading: (rank: number) => `Passage n°\u00a0${rank}`,
     dateUnknown: "date inconnue",
-    spoken: (date: string) => `Propos du ${date}`,
-    spokenVague: (date: string) => `Propos de ${date}`,
-    spokenUnknown: "Propos de date inconnue",
     evidenceLabel: "Extrait retenu pour le classement",
     source: "Source",
     sourceLicense: (license: string) => `licence ${license}`,
@@ -164,12 +164,12 @@ export const fr = {
       pending: "En attente de classement…",
     },
     report: "Signaler",
-    reportLabel: (rank: number) => `Signaler le passage n° ${rank}`,
+    reportLabel: (rank: number) => `Signaler le passage n°\u00a0${rank}`,
   },
   context: {
     show: "Voir le contexte",
     hide: "Masquer le contexte",
-    showLabel: (rank: number) => `Voir le contexte du passage n° ${rank}`,
+    showLabel: (rank: number) => `Voir le contexte du passage n°\u00a0${rank}`,
     loading: "Chargement du contexte…",
     error: "Le contexte n’a pas pu être chargé.",
     before: "Juste avant",
@@ -179,7 +179,7 @@ export const fr = {
   },
   feedback: {
     open: "Ce classement me semble faux",
-    openLabel: (rank: number) => `Ce classement me semble faux (passage n° ${rank})`,
+    openLabel: (rank: number) => `Ce classement me semble faux (passage n°\u00a0${rank})`,
     legend: "Selon vous, ce passage est plutôt :",
     labels: {
       supports: "Pour l’hypothèse",
@@ -223,8 +223,8 @@ export const fr = {
     generated:
       "Rédigée automatiquement à partir des seuls passages affichés ; chaque phrase renvoie aux passages sur lesquels elle repose.",
     pending: "La synthèse s’affichera après le classement des passages.",
-    reference: (rank: number) => `Passage n° ${rank}`,
-    referencesLabel: "Passages cités",
+    reference: (rank: number) => `Passage n°\u00a0${rank}`,
+    referenceMark: (rank: number) => `[${rank}]`,
     reasons: {
       no_passages: "Pas de synthèse : aucun passage ne porte sur l’hypothèse.",
       budget: "Pas de synthèse : le budget mensuel est atteint.",

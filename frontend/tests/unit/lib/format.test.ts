@@ -20,11 +20,11 @@ describe("formatSpoken", () => {
 
 describe("formatPercent", () => {
   it("writes a share as French does", () => {
-    expect(formatPercent(75)).toBe("75 %");
+    expect(formatPercent(75)).toBe("75\u00a0%");
   });
 
   it("writes a confidence between 0 and 1 as a whole percentage", () => {
-    expect(formatPercent(0.876, { ratio: true })).toBe("88 %");
+    expect(formatPercent(0.876, { ratio: true })).toBe("88\u00a0%");
   });
 });
 

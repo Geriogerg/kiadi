@@ -22,7 +22,7 @@ export function formatSpoken(spoken: string | null): string {
 
 /** A whole percentage with its non-breaking space; `ratio` reads a value between 0 and 1. */
 export function formatPercent(value: number, options: { ratio?: boolean } = {}): string {
-  return `${Math.round(options.ratio ? value * 100 : value)} %`;
+  return `${Math.round(options.ratio ? value * 100 : value)}\u00a0%`;
 }
 
 /** The site of a source, without `www.`; null for an address that cannot be read. */

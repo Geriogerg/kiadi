@@ -36,7 +36,7 @@ export function passage(
     },
     label,
     confidence: label === null ? null : 0.9,
-    evidence: label === null || label === "off_topic" ? null : { start: 13, end: 23 },
+    evidence: label === null || label === "off_topic" ? null : { start: 12, end: 23 },
     flags: [],
     cached: false,
     unclassified: label === null ? "pending" : null,
@@ -120,4 +120,62 @@ export function eventStream(events: Schemas["ClaimStreamEvent"][]): Response {
     .map((item) => `event: ${item.event}\ndata: ${JSON.stringify(item.data)}\n\n`)
     .join(": ping\n\n");
   return new Response(text, { status: 200, headers: { "content-type": "text/event-stream" } });
+}
+
+export const STATEMENT_ID = "33333333-3333-4333-8333-000000000003";
+
+/** A statement of three passages by "Personne A", between two other speakers. */
+export function statement(): Schemas["StatementOut"] {
+  const other = (name: string, text: string, n: number): Schemas["ContextPassageOut"] => ({
+    statement_id: `55555555-5555-4555-8555-${String(n).padStart(12, "0")}`,
+    passage_id: `66666666-6666-4666-8666-${String(n).padStart(12, "0")}`,
+    person: { id: `77777777-7777-4777-8777-${String(n).padStart(12, "0")}`, display_name: name },
+    text,
+    start_ms: null,
+  });
+  return {
+    id: STATEMENT_ID,
+    text: "Premier passage. Deuxième passage. Troisième passage.",
+    language: "fr",
+    spoken_date: "2026-11-26",
+    start_ms: null,
+    end_ms: null,
+    source_record_id: null,
+    verification_level: "official",
+    layer: "curated",
+    contributor: "bot:exemple",
+    person: { id: PERSON_ID, display_name: "Personne A" },
+    source: {
+      id: "88888888-8888-4888-8888-888888888888",
+      kind: "parliament_record",
+      url: "https://exemple.example/seance/1",
+      title: "Séance du 26 novembre 2026",
+      published_date: "2026-11-26",
+      publisher: "Assemblée fictive",
+      license: "etalab-2.0",
+    },
+    archives: [],
+    passages: [1, 2, 3].map((ordinal) => ({
+      id: passageId(ordinal),
+      ordinal,
+      text: ["Premier passage.", "Deuxième passage.", "Troisième passage."][ordinal - 1]!,
+      char_start: null,
+      char_end: null,
+    })),
+    context: {
+      before: [
+        other("Personne B", "Question posée avant.", 1),
+        other("Personne C", "Remarque juste avant.", 2),
+      ],
+      after: [other("Personne B", "Réponse donnée après.", 3)],
+    },
+  };
+}
+
+/**
+ * A string as Testing Library reads it on the page: it collapses every whitespace of the
+ * document, non-breaking spaces included, to plain spaces before it compares.
+ */
+export function onPage(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
 }

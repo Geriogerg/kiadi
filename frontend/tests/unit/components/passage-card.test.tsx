@@ -1,0 +1,99 @@
+import { cleanup, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import { PassageCard } from "@/components/passage-card";
+import { fr } from "@/i18n/fr";
+import { onPage, passage, passageId, QUERY_ID } from "../support/fixtures";
+
+afterEach(cleanup);
+
+describe("PassageCard", () => {
+  it("shows the excerpt, its evidence, date, publisher, verification, confidence and source", () => {
+    const item = passage(3, "supports");
+    const { container } = render(<PassageCard passage={item} queryId={QUERY_ID} />);
+
+    const card = screen.getByRole("article", { name: fr.passage.heading(3) });
+    expect(card.id).toBe(`passage-${passageId(3)}`);
+    expect(card.getAttribute("tabindex")).toBe("-1"); // a summary reference can move focus here
+    const quote = container.querySelector("blockquote");
+    expect(quote?.textContent).toBe(item.text);
+    expect(quote?.getAttribute("lang")).toBe("fr"); // the words stay in their own language
+    expect(quote?.getAttribute("cite")).toBe(item.source.url);
+    expect(container.querySelector("mark")?.textContent).toBe("je soutiens");
+    const time = container.querySelector("time");
+    expect(time?.textContent).toBe("26 novembre 2026");
+    expect(time?.getAttribute("datetime")).toBe("2026-11-26");
+    expect(within(card).getByText(fr.passage.verification.official)).toBeDefined();
+    expect(within(card).getByText(onPage(fr.passage.confidence("90\u00a0%")))).toBeDefined();
+    const source = within(card).getByRole("link", { name: /Séance du 26 novembre 2026/ });
+    expect(source.getAttribute("href")).toBe("https://exemple.example/seance/1");
+    expect(source.getAttribute("rel")).toContain("noopener");
+    expect(card.textContent).toContain("Assemblée fictive");
+    expect(card.textContent).toContain(fr.passage.sourceKinds.parliament_record);
+    expect(card.textContent).toContain(fr.passage.sourceLicense("etalab-2.0"));
+  });
+
+  it("shows a date with the precision the source stated, or says it is unknown", () => {
+    const { container, rerender } = render(
+      <PassageCard passage={passage(1, "supports", { spoken: "2026-11" })} queryId={QUERY_ID} />,
+    );
+    expect(container.querySelector("time")?.textContent).toBe("novembre 2026");
+
+    rerender(<PassageCard passage={passage(1, "supports", { spoken: null })} queryId={QUERY_ID} />);
+    expect(container.querySelector("time")).toBeNull();
+    expect(screen.getByText(fr.passage.dateUnknown)).toBeDefined();
+  });
+
+  it("names the source by its site when it has no title", () => {
+    const item = passage(1, "supports");
+    item.source = { ...item.source, title: null, publisher: null, license: null };
+    render(<PassageCard passage={item} queryId={QUERY_ID} />);
+
+    expect(screen.getByRole("link", { name: /exemple\.example/ })).toBeDefined();
+  });
+
+  it("a community passage shows its verification label and its contributor", () => {
+    const item = passage(1, "supports", {
+      layer: "community",
+      verification_level: "quote_found_unrated_source",
+      contributor: "zoe",
+    });
+    render(<PassageCard passage={item} queryId={QUERY_ID} />);
+
+    expect(screen.getByText(fr.passage.community("zoe"))).toBeDefined();
+    expect(screen.getByText(fr.passage.verification.quote_found_unrated_source)).toBeDefined();
+  });
+
+  it("a curated passage does not name its import bot", () => {
+    render(<PassageCard passage={passage(1, "supports")} queryId={QUERY_ID} />);
+
+    expect(screen.queryByText(/bot:exemple/)).toBeNull();
+  });
+
+  it("shows the flags of the label", () => {
+    const item = passage(1, "supports", { flags: ["reported_speech", "irony_suspected"] });
+    render(<PassageCard passage={item} queryId={QUERY_ID} />);
+
+    expect(screen.getByText(fr.passage.flags.reported_speech)).toBeDefined();
+    expect(screen.getByText(fr.passage.flags.irony_suspected)).toBeDefined();
+  });
+
+  it("offers the context, feedback on the label and a report", () => {
+    render(<PassageCard passage={passage(4, "contradicts")} queryId={QUERY_ID} />);
+
+    expect(screen.getByRole("button", { name: fr.context.showLabel(4) })).toBeDefined();
+    expect(screen.getByRole("button", { name: fr.feedback.openLabel(4) })).toBeDefined();
+    expect(screen.getByRole("link", { name: fr.passage.reportLabel(4) }).getAttribute("href")).toBe(
+      `/signaler?passage=${passageId(4)}`,
+    );
+  });
+
+  it("an unclassified passage says why and offers no feedback on a label it does not have", () => {
+    const item = passage(2, null, { unclassified: "unavailable" });
+    const { container } = render(<PassageCard passage={item} queryId={QUERY_ID} />);
+
+    expect(screen.getByText(fr.passage.unclassified.unavailable)).toBeDefined();
+    expect(screen.queryByRole("button", { name: fr.feedback.openLabel(2) })).toBeNull();
+    expect(container.querySelector("mark")).toBeNull();
+    expect(screen.getByRole("link", { name: fr.passage.reportLabel(2) })).toBeDefined();
+  });
+});

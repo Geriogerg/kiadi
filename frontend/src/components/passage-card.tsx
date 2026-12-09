@@ -1,0 +1,109 @@
+import Link from "next/link";
+import { useId } from "react";
+import { fr } from "@/i18n/fr";
+import { cutEvidence } from "@/lib/evidence";
+import { formatPercent, formatSpoken, sourceHost } from "@/lib/format";
+import type { ClaimPassage } from "@/lib/paroles";
+import { FeedbackForm } from "@/components/feedback-form";
+import { PassageContext } from "@/components/passage-context";
+import { link, muted, quietButton } from "@/components/styles";
+import { passageAnchor } from "@/components/summary-block";
+
+const badge = "rounded-full border border-border px-2 py-0.5 text-xs";
+
+function Source({ passage }: { passage: ClaimPassage }) {
+  const source = passage.source;
+  const name = source.title ?? source.publisher ?? sourceHost(source.url) ?? source.url;
+  const details = [
+    fr.passage.sourceKinds[source.kind],
+    source.title !== null ? source.publisher : null,
+    source.license !== null ? fr.passage.sourceLicense(source.license) : null,
+  ].filter((item) => item !== null);
+  return (
+    <p className={muted}>
+      {fr.passage.source}
+      {fr.colon}
+      <a href={source.url} rel="noopener noreferrer external" className={link}>
+        {name}
+      </a>
+      {details.map((detail) => (
+        <span key={detail}>
+          {fr.separator}
+          {detail}
+        </span>
+      ))}
+    </p>
+  );
+}
+
+/**
+ * One passage of a search: the person's own words, in their language, with the evidence of the
+ * label highlighted, where they come from and how far they were verified (ADR-0009, ADR-0010).
+ */
+export function PassageCard({ passage, queryId }: { passage: ClaimPassage; queryId: string }) {
+  const headingId = useId();
+  const { before, evidence, after } = cutEvidence(passage.text, passage.evidence);
+  return (
+    <article
+      id={passageAnchor(passage.passage_id)}
+      tabIndex={-1}
+      aria-labelledby={headingId}
+      className="passage flex flex-col gap-3 rounded-lg border border-border p-4"
+    >
+      <header className="flex flex-wrap items-baseline justify-between gap-x-3">
+        <h3 id={headingId} className="font-semibold">
+          {fr.passage.heading(passage.rank)}
+        </h3>
+        <p className={muted}>
+          {passage.spoken === null ? (
+            fr.passage.dateUnknown
+          ) : (
+            <time dateTime={passage.spoken}>{formatSpoken(passage.spoken)}</time>
+          )}
+        </p>
+      </header>
+      <blockquote
+        lang={passage.language}
+        cite={passage.source.url}
+        className="border-l-4 border-border pl-3 [overflow-wrap:anywhere]"
+      >
+        {before}
+        {evidence !== "" && <mark title={fr.passage.evidenceLabel}>{evidence}</mark>}
+        {after}
+      </blockquote>
+      {passage.unclassified !== null && <p>{fr.passage.unclassified[passage.unclassified]}</p>}
+      <ul className="flex list-none flex-wrap gap-2" aria-label={fr.passage.verificationLabel}>
+        <li className={badge}>{fr.passage.verification[passage.verification_level]}</li>
+        {passage.layer === "community" && (
+          <li className={badge}>{fr.passage.community(passage.contributor)}</li>
+        )}
+        {passage.confidence !== null && (
+          <li className={badge}>
+            {fr.passage.confidence(formatPercent(passage.confidence, { ratio: true }))}
+          </li>
+        )}
+        {passage.flags.map((flag) => (
+          <li key={flag} className={badge}>
+            {fr.passage.flags[flag]}
+          </li>
+        ))}
+      </ul>
+      <Source passage={passage} />
+      <div className="flex flex-wrap items-center gap-2">
+        <PassageContext
+          statementId={passage.statement_id}
+          passageId={passage.passage_id}
+          rank={passage.rank}
+        />
+        {passage.label !== null && <FeedbackForm queryId={queryId} passage={passage} />}
+        <Link
+          href={`/signaler?passage=${passage.passage_id}`}
+          className={quietButton}
+          aria-label={fr.passage.reportLabel(passage.rank)}
+        >
+          {fr.passage.report}
+        </Link>
+      </div>
+    </article>
+  );
+}
