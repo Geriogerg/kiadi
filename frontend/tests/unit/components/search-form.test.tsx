@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { Activity } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SearchForm } from "@/components/search-form";
 import { fr } from "@/i18n/fr";
@@ -98,6 +99,37 @@ describe("SearchForm", () => {
     await waitFor(() => expect(push).toHaveBeenCalledWith(`/recherche/${QUERY_ID}`));
     expect(searches(sent)).toHaveLength(1);
     expect(searches(sent)[0]?.body).toMatchObject({ person_id: PERSON_ID, hypothesis: HYPOTHESIS });
+  });
+
+  // Next keeps the page of the form, hidden, while the result is read (cacheComponents), and
+  // shows the same one again when the reader comes back to it.
+  it("is ready for another search when the reader comes back to it", async () => {
+    const sent = api();
+    const page = (mode: "visible" | "hidden") => (
+      <Activity mode={mode}>
+        <SearchForm />
+      </Activity>
+    );
+    const { rerender } = render(page("visible"));
+
+    await choosePerson();
+    typeHypothesis(HYPOTHESIS);
+    submit();
+    await waitFor(() => expect(push).toHaveBeenCalledTimes(1));
+    // Until the result page is there, the form stays busy: no second search by a second click.
+    expect(screen.getByRole("button", { name: fr.search.submitting })).toBeDefined();
+    rerender(page("hidden"));
+    rerender(page("visible"));
+
+    expect(
+      screen.getByRole("button", { name: fr.search.submit }).getAttribute("aria-disabled"),
+    ).toBe("false");
+    // What was typed is still there, and can be searched again.
+    const hypothesis = screen.getByRole("textbox", { name: fr.search.hypothesisLabel });
+    expect((hypothesis as HTMLTextAreaElement).value).toBe(HYPOTHESIS);
+    submit();
+    await waitFor(() => expect(push).toHaveBeenCalledTimes(2));
+    expect(searches(sent)).toHaveLength(2);
   });
 
   it("does not send a search twice while it is being recorded", async () => {

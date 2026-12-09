@@ -30,6 +30,22 @@ test("a search fills both columns and concludes", async ({ page }) => {
   await expect(page.getByRole("note", { name: fr.banner.label })).toBeVisible();
 });
 
+// The page of the form stays in the browser, hidden, while the result is read.
+test("after a search, the form of the header link is ready for another one", async ({ page }) => {
+  await search(page, "Personne A");
+
+  await page
+    .getByRole("navigation", { name: fr.nav.label })
+    .getByRole("link", { name: fr.nav.search })
+    .click();
+  await page.waitForURL(/\/recherche$/);
+
+  const submit = page.getByRole("button", { name: fr.search.submit });
+  await expect(submit).toBeVisible();
+  await expect(submit).toBeEnabled();
+  await expect(page.getByRole("button", { name: fr.search.submitting })).toHaveCount(0);
+});
+
 test("the two columns have the same width, even when one is empty", async ({ page }) => {
   await search(page, "Personne B", "Il faut baisser les frais bancaires");
 

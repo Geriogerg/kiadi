@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useState, type FormEvent } from "react";
 import { fr } from "@/i18n/fr";
 import { ApiError, getPerson, searchClaim, type PersonCard } from "@/lib/paroles";
 import { PersonCombobox } from "@/components/person-combobox";
@@ -49,6 +49,10 @@ export function SearchForm() {
     );
     return () => controller.abort();
   }, []);
+
+  // Next keeps this page, hidden, while the result is read, and shows it again as it was left:
+  // busy. Leaving it ends the sending, so the form is ready when the reader comes back.
+  useLayoutEffect(() => () => setSubmitting(false), []);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
