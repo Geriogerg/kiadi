@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { MethodBanner } from "@/components/method-banner";
+import { SiteFooter } from "@/components/site-footer";
 import { link } from "@/components/styles";
 import { fr } from "@/i18n/fr";
 import "./globals.css";
@@ -42,6 +43,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <div id="contenu" tabIndex={-1} className="flex flex-1 flex-col">
           {children}
         </div>
+        <SiteFooter />
       </body>
     </html>
   );

@@ -1,8 +1,45 @@
-import { describe, expect, it } from "vitest";
-import { metadata } from "@/app/layout";
+import { cleanup, render, screen, within } from "@testing-library/react";
+import { createElement, isValidElement, type ReactNode } from "react";
+import { afterEach, describe, expect, it } from "vitest";
+import RootLayout, { metadata } from "@/app/layout";
+import { SiteFooter } from "@/components/site-footer";
+import { fr } from "@/i18n/fr";
+
+afterEach(cleanup);
+
+/** Whether a tree of elements, not rendered, holds an element of this component. */
+function holds(node: ReactNode, component: unknown): boolean {
+  if (Array.isArray(node)) return node.some((child) => holds(child, component));
+  if (!isValidElement<{ children?: ReactNode }>(node)) return false;
+  return node.type === component || holds(node.props.children, component);
+}
 
 describe("root metadata", () => {
   it("keeps every page out of search engines by default", () => {
     expect(metadata.robots).toEqual({ index: false, follow: false });
+  });
+});
+
+describe("the site footer", () => {
+  it("the footer links to the legal pages and to the report contact", () => {
+    render(createElement(SiteFooter));
+
+    const footer = screen.getByRole("contentinfo");
+    const links = within(within(footer).getByRole("navigation", { name: fr.footer.label }))
+      .getAllByRole("link")
+      .map((link) => [link.textContent, link.getAttribute("href")]);
+    expect(links).toEqual([
+      [fr.footer.methodology, "/methodologie"],
+      [fr.legal.titles["mentions-legales"], "/mentions-legales"],
+      [fr.legal.titles.confidentialite, "/confidentialite"],
+      [fr.legal.titles.cgu, "/cgu"],
+      [fr.legal.titles["contact-dsa"], "/contact-dsa"],
+    ]);
+  });
+
+  it("is on every page: the layout holds it, after the content", () => {
+    const page = RootLayout({ children: null });
+
+    expect(holds(page, SiteFooter)).toBe(true);
   });
 });

@@ -29,6 +29,10 @@ export const fr = {
     search: "Tester une hypothèse",
     methodology: "Méthodologie",
   },
+  footer: {
+    label: "Informations sur le site",
+    methodology: "Méthodologie",
+  },
   home: {
     searchLink: "Tester une hypothèse",
     methodologyLink: "Méthodologie",
