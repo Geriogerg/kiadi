@@ -18,7 +18,8 @@ CountryCode = Annotated[str, StringConstraints(pattern=r"^[A-Z]{2}$")]
 _LABEL = r"[a-z0-9]([a-z0-9-]*[a-z0-9])?"
 DomainName = Annotated[str, StringConstraints(pattern=rf"^{_LABEL}(\.{_LABEL})+$")]
 # The name of a topic in addresses and files: lower-case ASCII words joined by single hyphens.
-TopicSlug = Annotated[str, StringConstraints(pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$", max_length=40)]
+TOPIC_SLUG_PATTERN = r"^[a-z0-9]+(-[a-z0-9]+)*$"
+TopicSlug = Annotated[str, StringConstraints(pattern=TOPIC_SLUG_PATTERN, max_length=40)]
 
 
 class _Entry(BaseModel):

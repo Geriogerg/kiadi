@@ -1,0 +1,193 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""The profile of a person read from PostgreSQL (roadmap S14)."""
+
+from collections import defaultdict
+from collections.abc import Sequence
+from datetime import UTC, datetime, time, timedelta
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy import Select, and_, exists, func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from paroles.adapters.db import mappers
+from paroles.adapters.db.models import (
+    AppUserRow,
+    PassageRow,
+    PassageTopicRow,
+    PublisherRow,
+    SourceRow,
+    StatementRow,
+    TopicRow,
+)
+from paroles.adapters.db.repositories import PUBLIC_STATEMENT
+from paroles.domain.enums import DatePrecision, VerificationLevel
+from paroles.domain.ids import PersonId
+from paroles.domain.profile import (
+    Coverage,
+    Excerpt,
+    SpokenDate,
+    TimelineCursor,
+    TimelineEntry,
+    TimelineFilters,
+    TopicCount,
+    TopicRef,
+    by_label,
+    excerpt_of,
+)
+
+# What a default list shows of a person (principle 4): the same rule as `passage.is_searchable`.
+_LISTED = (*PUBLIC_STATEMENT, StatementRow.verification_level != VerificationLevel.UNVERIFIABLE)
+
+
+def _carries(slug: str) -> Any:
+    """A searchable passage of the statement carries the theme."""
+    return exists().where(
+        PassageRow.statement_id == StatementRow.id,
+        PassageRow.is_searchable,
+        PassageTopicRow.passage_id == PassageRow.id,
+        PassageTopicRow.topic_id
+        == select(TopicRow.id).where(TopicRow.slug == slug).scalar_subquery(),
+    )
+
+
+def timeline_query(
+    person_id: PersonId, filters: TimelineFilters, *, after: TimelineCursor | None, limit: int
+) -> Select[StatementRow, SourceRow, str | None, str | None]:
+    """The statements of one page, in the order of ``ix_statement_person_id_spoken_at``."""
+    query = (
+        select(StatementRow, SourceRow, PublisherRow.name, AppUserRow.handle)
+        .join(SourceRow, SourceRow.id == StatementRow.source_id)
+        .outerjoin(PublisherRow, PublisherRow.id == SourceRow.publisher_id)
+        .outerjoin(AppUserRow, AppUserRow.id == StatementRow.contributor_id)
+        .where(StatementRow.person_id == person_id, *_LISTED)
+    )
+    if filters.topic is not None:
+        query = query.where(_carries(filters.topic))
+    # A comparison leaves out the statements without a date.
+    if filters.since is not None:
+        query = query.where(StatementRow.spoken_at >= datetime.combine(filters.since, time(), UTC))
+    if filters.until is not None:
+        day_after = datetime.combine(filters.until + timedelta(days=1), time(), UTC)
+        query = query.where(StatementRow.spoken_at < day_after)
+    if filters.source_kind is not None:
+        query = query.where(SourceRow.kind == filters.source_kind)
+    if after is not None and after.spoken_at is None:
+        query = query.where(StatementRow.spoken_at.is_(None), StatementRow.id < after.statement_id)
+    elif after is not None:
+        query = query.where(
+            or_(
+                StatementRow.spoken_at < after.spoken_at,
+                and_(
+                    StatementRow.spoken_at == after.spoken_at,
+                    StatementRow.id < after.statement_id,
+                ),
+                StatementRow.spoken_at.is_(None),
+            )
+        )
+    return query.order_by(StatementRow.spoken_at.desc().nulls_last(), StatementRow.id.desc()).limit(
+        limit
+    )
+
+
+class SqlProfileReader:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def coverage(self, person_id: PersonId) -> Coverage:
+        listed = (StatementRow.person_id == person_id, *_LISTED)
+        statements = await self._session.scalar(select(func.count()).where(*listed))
+        passages = await self._session.scalar(
+            select(func.count()).where(PassageRow.person_id == person_id, PassageRow.is_searchable)
+        )
+        dated = select(StatementRow.spoken_at, StatementRow.spoken_at_precision).where(
+            *listed, StatementRow.spoken_at.is_not(None)
+        )
+        return Coverage(
+            statements=statements or 0,
+            passages=passages or 0,
+            first=await self._spoken(dated.order_by(StatementRow.spoken_at)),
+            last=await self._spoken(dated.order_by(StatementRow.spoken_at.desc())),
+        )
+
+    async def _spoken(
+        self, ordered: Select[datetime | None, DatePrecision | None]
+    ) -> SpokenDate | None:
+        row = (await self._session.execute(ordered.limit(1))).first()
+        if row is None or row[0] is None or row[1] is None:
+            return None
+        return SpokenDate(row[0], row[1])
+
+    async def topic_counts(self, person_id: PersonId) -> Sequence[TopicCount]:
+        rows = await self._session.execute(
+            select(TopicRow.slug, TopicRow.label_fr, TopicRow.definition_fr, func.count())
+            .join(PassageTopicRow, PassageTopicRow.topic_id == TopicRow.id)
+            .join(PassageRow, PassageRow.id == PassageTopicRow.passage_id)
+            .where(PassageRow.person_id == person_id, PassageRow.is_searchable)
+            .group_by(TopicRow.id)
+        )
+        return [
+            TopicCount(slug=slug, label=label, definition=definition, passages=count)
+            for slug, label, definition, count in rows
+        ]
+
+    async def has_topic(self, slug: str) -> bool:
+        found = await self._session.scalar(select(TopicRow.id).where(TopicRow.slug == slug))
+        return found is not None
+
+    async def timeline(
+        self,
+        person_id: PersonId,
+        filters: TimelineFilters,
+        *,
+        after: TimelineCursor | None,
+        limit: int,
+    ) -> Sequence[TimelineEntry]:
+        rows = (
+            await self._session.execute(
+                timeline_query(person_id, filters, after=after, limit=limit)
+            )
+        ).all()
+        if not rows:
+            return []
+        labelled = await self._session.execute(
+            select(
+                PassageRow.statement_id,
+                PassageRow.char_start,
+                PassageRow.char_end,
+                TopicRow.slug,
+                TopicRow.label_fr,
+            )
+            .join(PassageTopicRow, PassageTopicRow.passage_id == PassageRow.id)
+            .join(TopicRow, TopicRow.id == PassageTopicRow.topic_id)
+            .where(
+                PassageRow.statement_id.in_([row[0].id for row in rows]), PassageRow.is_searchable
+            )
+            .order_by(PassageRow.statement_id, PassageRow.ordinal)
+        )
+        topics: dict[UUID, dict[str, TopicRef]] = defaultdict(dict)
+        # The first passage of each statement that carries the theme asked for.
+        carrying: dict[UUID, tuple[int | None, int | None]] = {}
+        for statement_id, char_start, char_end, slug, label in labelled:
+            topics[statement_id][slug] = TopicRef(slug, label)
+            if slug == filters.topic:
+                carrying.setdefault(statement_id, (char_start, char_end))
+        return [
+            TimelineEntry(
+                statement=mappers.statement_to_domain(statement),
+                source=mappers.source_to_domain(source),
+                excerpt=_excerpt(statement.text, carrying.get(statement.id)),
+                publisher=publisher,
+                contributor=handle,
+                topics=by_label(list(topics[statement.id].values())),
+            )
+            for statement, source, publisher, handle in rows
+        ]
+
+
+def _excerpt(text: str, span: tuple[int | None, int | None] | None) -> Excerpt:
+    """The passage at ``span``, else the start of the statement (a passage cut before character
+    positions were kept has none)."""
+    if span is None or span[0] is None or span[1] is None:
+        return excerpt_of(text)
+    return excerpt_of(text, start=span[0], end=span[1])

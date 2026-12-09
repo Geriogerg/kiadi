@@ -44,6 +44,14 @@ class MethodChangedError(ConflictError):
     classifying it again would mix two methods in one result. Its stored result stays."""
 
 
+class InvalidCursorError(DomainError):
+    """The cursor of a paged list is not one this server gave."""
+
+
+class UnknownTopicError(DomainError):
+    """A filter names a theme that the taxonomy does not hold."""
+
+
 class RateLimitedError(DomainError):
     """The client made too many searches in the window; it may search again in
     ``retry_after_s`` seconds."""

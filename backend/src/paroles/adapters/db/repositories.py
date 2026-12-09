@@ -95,7 +95,7 @@ from paroles.ports.repositories import ChangeContext
 MAX_PAGE_SIZE = 200
 
 # What the public may read: a public statement of an accepted person (not proposed or rejected).
-_PUBLIC_STATEMENT = (
+PUBLIC_STATEMENT = (
     StatementRow.visibility == Visibility.PUBLIC,
     exists().where(PersonRow.id == StatementRow.person_id, PersonRow.status == PersonStatus.ACTIVE),
 )
@@ -388,7 +388,7 @@ class SqlStatementRepository(_VersionedRepository[Statement, StatementRow]):
     async def get_public(self, statement_id: StatementId) -> Statement | None:
         # A direct link also shows unverifiable content, with its label: ADR-0009 hides it from
         # default search and lists, not from its own page.
-        return await self._one(StatementRow.id == statement_id, *_PUBLIC_STATEMENT)
+        return await self._one(StatementRow.id == statement_id, *PUBLIC_STATEMENT)
 
     async def revisions(self, statement_id: StatementId) -> Sequence[Revision]:
         return await list_revisions(self._session, self._entity_type, statement_id)
@@ -396,7 +396,7 @@ class SqlStatementRepository(_VersionedRepository[Statement, StatementRow]):
     async def list_public_for_person(
         self, person_id: PersonId, *, include_unverifiable: bool = False, limit: int = 50
     ) -> Sequence[Statement]:
-        query = select(StatementRow).where(StatementRow.person_id == person_id, *_PUBLIC_STATEMENT)
+        query = select(StatementRow).where(StatementRow.person_id == person_id, *PUBLIC_STATEMENT)
         if not include_unverifiable:
             query = query.where(StatementRow.verification_level != VerificationLevel.UNVERIFIABLE)
         # Same order as the index ix_statement_person_id_spoken_at.
@@ -407,7 +407,7 @@ class SqlStatementRepository(_VersionedRepository[Statement, StatementRow]):
         return [mappers.statement_to_domain(row) for row in rows]
 
     async def list_public(self, *, after: StatementId | None, limit: int) -> Sequence[Statement]:
-        query = select(StatementRow).where(*_PUBLIC_STATEMENT)
+        query = select(StatementRow).where(*PUBLIC_STATEMENT)
         if after is not None:
             query = query.where(StatementRow.id > after)
         query = query.order_by(StatementRow.id).limit(max(1, min(limit, MAX_PAGE_SIZE)))

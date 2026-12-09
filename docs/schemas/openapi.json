@@ -87,7 +87,7 @@
           "persons"
         ],
         "summary": "Get Person",
-        "description": "The card of an active person, with every dated affiliation.",
+        "description": "The card of an active person, with every dated affiliation and their coverage.",
         "operationId": "get_person",
         "parameters": [
           {
@@ -108,6 +108,211 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PersonDetailOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/persons/{person_id}/topics": {
+      "get": {
+        "tags": [
+          "persons"
+        ],
+        "summary": "Get Person Topics",
+        "description": "The themes an active person talked about, with how many of their passages carry each.",
+        "operationId": "get_person_topics",
+        "parameters": [
+          {
+            "name": "person_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Person Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonTopicsOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/persons/{person_id}/timeline": {
+      "get": {
+        "tags": [
+          "persons"
+        ],
+        "summary": "Get Person Timeline",
+        "description": "The statements of an active person, newest first, those without a date last.\n\n``topic`` keeps the statements with a passage carrying the theme (the excerpt is then that\npassage); ``from`` and ``to`` are days, both included, and leave out the statements\nwithout a date; ``cursor`` is the ``next_cursor`` of the page before, with the same filters.",
+        "operationId": "get_person_timeline",
+        "parameters": [
+          {
+            "name": "person_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Person Id"
+            }
+          },
+          {
+            "name": "topic",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 40,
+                  "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Topic"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            }
+          },
+          {
+            "name": "source_kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/SourceKind"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Kind"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimelineOut"
                 }
               }
             }
@@ -1163,6 +1368,49 @@
         ],
         "title": "CountsOut"
       },
+      "CoverageOut": {
+        "properties": {
+          "statements": {
+            "type": "integer",
+            "title": "Statements"
+          },
+          "passages": {
+            "type": "integer",
+            "title": "Passages"
+          },
+          "first_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Date"
+          },
+          "last_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Date"
+          }
+        },
+        "type": "object",
+        "required": [
+          "statements",
+          "passages",
+          "first_date",
+          "last_date"
+        ],
+        "title": "CoverageOut",
+        "description": "How much of the person the corpus holds: what a profile and a search rest on."
+      },
       "DataLayer": {
         "type": "string",
         "enum": [
@@ -1197,6 +1445,29 @@
           "text"
         ],
         "title": "DiffRunOut"
+      },
+      "ExcerptOut": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "cut_before": {
+            "type": "boolean",
+            "title": "Cut Before"
+          },
+          "cut_after": {
+            "type": "boolean",
+            "title": "Cut After"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text",
+          "cut_before",
+          "cut_after"
+        ],
+        "title": "ExcerptOut"
       },
       "FieldChangeOut": {
         "properties": {
@@ -1640,6 +1911,9 @@
             },
             "type": "array",
             "title": "Affiliations"
+          },
+          "coverage": {
+            "$ref": "#/components/schemas/CoverageOut"
           }
         },
         "type": "object",
@@ -1648,7 +1922,8 @@
           "display_name",
           "wikidata_qid",
           "party",
-          "affiliations"
+          "affiliations",
+          "coverage"
         ],
         "title": "PersonDetailOut"
       },
@@ -1686,6 +1961,57 @@
           "display_name"
         ],
         "title": "PersonOut"
+      },
+      "PersonTopicOut": {
+        "properties": {
+          "slug": {
+            "type": "string",
+            "title": "Slug"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "definition": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Definition"
+          },
+          "passages": {
+            "type": "integer",
+            "title": "Passages"
+          }
+        },
+        "type": "object",
+        "required": [
+          "slug",
+          "label",
+          "definition",
+          "passages"
+        ],
+        "title": "PersonTopicOut"
+      },
+      "PersonTopicsOut": {
+        "properties": {
+          "topics": {
+            "items": {
+              "$ref": "#/components/schemas/PersonTopicOut"
+            },
+            "type": "array",
+            "title": "Topics"
+          }
+        },
+        "type": "object",
+        "required": [
+          "topics"
+        ],
+        "title": "PersonTopicsOut"
       },
       "RevisionOut": {
         "properties": {
@@ -2179,6 +2505,155 @@
         ],
         "title": "SummaryOut",
         "description": "Every sentence cites its passages; ``reason`` says why there is no summary."
+      },
+      "TimelineItemOut": {
+        "properties": {
+          "statement_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Statement Id"
+          },
+          "spoken_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spoken Date"
+          },
+          "excerpt": {
+            "$ref": "#/components/schemas/ExcerptOut"
+          },
+          "verification_level": {
+            "$ref": "#/components/schemas/VerificationLevel"
+          },
+          "layer": {
+            "$ref": "#/components/schemas/DataLayer"
+          },
+          "contributor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contributor"
+          },
+          "source": {
+            "$ref": "#/components/schemas/TimelineSourceOut"
+          },
+          "topics": {
+            "items": {
+              "$ref": "#/components/schemas/TopicRefOut"
+            },
+            "type": "array",
+            "title": "Topics"
+          }
+        },
+        "type": "object",
+        "required": [
+          "statement_id",
+          "spoken_date",
+          "excerpt",
+          "verification_level",
+          "layer",
+          "contributor",
+          "source",
+          "topics"
+        ],
+        "title": "TimelineItemOut"
+      },
+      "TimelineOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TimelineItemOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "TimelineOut"
+      },
+      "TimelineSourceOut": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/SourceKind"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "publisher": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publisher"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "url",
+          "title",
+          "publisher"
+        ],
+        "title": "TimelineSourceOut"
+      },
+      "TopicRefOut": {
+        "properties": {
+          "slug": {
+            "type": "string",
+            "title": "Slug"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          }
+        },
+        "type": "object",
+        "required": [
+          "slug",
+          "label"
+        ],
+        "title": "TopicRefOut"
       },
       "VerificationLevel": {
         "type": "string",

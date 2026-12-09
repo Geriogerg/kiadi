@@ -53,9 +53,53 @@ export interface paths {
         };
         /**
          * Get Person
-         * @description The card of an active person, with every dated affiliation.
+         * @description The card of an active person, with every dated affiliation and their coverage.
          */
         get: operations["get_person"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/persons/{person_id}/topics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Person Topics
+         * @description The themes an active person talked about, with how many of their passages carry each.
+         */
+        get: operations["get_person_topics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/persons/{person_id}/timeline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Person Timeline
+         * @description The statements of an active person, newest first, those without a date last.
+         *
+         *     ``topic`` keeps the statements with a passage carrying the theme (the excerpt is then that
+         *     passage); ``from`` and ``to`` are days, both included, and leave out the statements
+         *     without a date; ``cursor`` is the ``next_cursor`` of the page before, with the same filters.
+         */
+        get: operations["get_person_timeline"];
         put?: never;
         post?: never;
         delete?: never;
@@ -407,6 +451,20 @@ export interface components {
             off_topic: number;
         };
         /**
+         * CoverageOut
+         * @description How much of the person the corpus holds: what a profile and a search rest on.
+         */
+        CoverageOut: {
+            /** Statements */
+            statements: number;
+            /** Passages */
+            passages: number;
+            /** First Date */
+            first_date: string | null;
+            /** Last Date */
+            last_date: string | null;
+        };
+        /**
          * DataLayer
          * @description Who brought the data in: the platform's bulk imports, or user contributions (ADR-0009).
          * @enum {string}
@@ -422,6 +480,15 @@ export interface components {
             op: components["schemas"]["DiffOp"];
             /** Text */
             text: string;
+        };
+        /** ExcerptOut */
+        ExcerptOut: {
+            /** Text */
+            text: string;
+            /** Cut Before */
+            cut_before: boolean;
+            /** Cut After */
+            cut_after: boolean;
         };
         /** FieldChangeOut */
         FieldChangeOut: {
@@ -567,6 +634,7 @@ export interface components {
             party: components["schemas"]["AffiliationOut"] | null;
             /** Affiliations */
             affiliations: components["schemas"]["AffiliationOut"][];
+            coverage: components["schemas"]["CoverageOut"];
         };
         /** PersonListOut */
         PersonListOut: {
@@ -582,6 +650,22 @@ export interface components {
             id: string;
             /** Display Name */
             display_name: string;
+        };
+        /** PersonTopicOut */
+        PersonTopicOut: {
+            /** Slug */
+            slug: string;
+            /** Label */
+            label: string;
+            /** Definition */
+            definition: string | null;
+            /** Passages */
+            passages: number;
+        };
+        /** PersonTopicsOut */
+        PersonTopicsOut: {
+            /** Topics */
+            topics: components["schemas"]["PersonTopicOut"][];
         };
         /** RevisionOut */
         RevisionOut: {
@@ -740,6 +824,48 @@ export interface components {
             reason: ("no_passages" | "budget" | "invalid" | "error" | "outdated" | "unavailable") | null;
             /** Cached */
             cached: boolean;
+        };
+        /** TimelineItemOut */
+        TimelineItemOut: {
+            /**
+             * Statement Id
+             * Format: uuid
+             */
+            statement_id: string;
+            /** Spoken Date */
+            spoken_date: string | null;
+            excerpt: components["schemas"]["ExcerptOut"];
+            verification_level: components["schemas"]["VerificationLevel"];
+            layer: components["schemas"]["DataLayer"];
+            /** Contributor */
+            contributor: string | null;
+            source: components["schemas"]["TimelineSourceOut"];
+            /** Topics */
+            topics: components["schemas"]["TopicRefOut"][];
+        };
+        /** TimelineOut */
+        TimelineOut: {
+            /** Items */
+            items: components["schemas"]["TimelineItemOut"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
+        /** TimelineSourceOut */
+        TimelineSourceOut: {
+            kind: components["schemas"]["SourceKind"];
+            /** Url */
+            url: string;
+            /** Title */
+            title: string | null;
+            /** Publisher */
+            publisher: string | null;
+        };
+        /** TopicRefOut */
+        TopicRefOut: {
+            /** Slug */
+            slug: string;
+            /** Label */
+            label: string;
         };
         /**
          * VerificationLevel
@@ -970,6 +1096,93 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PersonDetailOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    get_person_topics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                person_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonTopicsOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    get_person_timeline: {
+        parameters: {
+            query?: {
+                topic?: string | null;
+                from?: string | null;
+                to?: string | null;
+                source_kind?: components["schemas"]["SourceKind"] | null;
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                person_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimelineOut"];
                 };
             };
             /** @description Not Found */

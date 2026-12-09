@@ -76,6 +76,7 @@ export const PERSON: Schemas["PersonDetailOut"] = {
   wikidata_qid: "Q100000001",
   party: { label: "Parti fictif", wikidata_qid: null, role: "member", start: "2020", end: null },
   affiliations: [],
+  coverage: { statements: 12, passages: 30, first_date: "2024", last_date: "2026-03-10" },
 };
 
 export function conclusion(

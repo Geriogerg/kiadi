@@ -38,6 +38,7 @@ from paroles.domain.ids import (
 )
 from paroles.domain.revisions import Revision
 from paroles.ports.claims import ClaimQueryRepository
+from paroles.ports.profile import ProfileReader
 from paroles.ports.search import LexicalIndex, VectorIndex
 from paroles.ports.stance import (
     LlmUsageRepository,
@@ -293,6 +294,7 @@ class UnitOfWork(Protocol):
     claim_queries: ClaimQueryRepository
     claim_summaries: ClaimSummaryRepository
     topics: TopicRepository
+    profiles: ProfileReader
 
     async def __aenter__(self) -> Self: ...
     async def __aexit__(

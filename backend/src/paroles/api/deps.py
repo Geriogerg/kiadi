@@ -17,6 +17,7 @@ from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.application.classify_stance import ClassifyStance
 from paroles.application.find_persons import FindPersons
 from paroles.application.passage_context import PassageContexts
+from paroles.application.person_profile import GetPersonProfile
 from paroles.application.search_claim import SearchClaim
 from paroles.application.search_passages import SearchPassages
 from paroles.application.send_stance_feedback import SendStanceFeedback
@@ -55,6 +56,12 @@ def get_find_persons(request: Request) -> FindPersons:
     """Find persons and read their cards, on the application role's engine."""
     session_factory = create_session_factory(get_engine(request))
     return FindPersons(lambda: SqlUnitOfWork(session_factory))
+
+
+def get_person_profile(request: Request) -> GetPersonProfile:
+    """The profile of a person (card, themes, timeline), on the application role's engine."""
+    session_factory = create_session_factory(get_engine(request))
+    return GetPersonProfile(lambda: SqlUnitOfWork(session_factory))
 
 
 class StatementPageQuery(Protocol):

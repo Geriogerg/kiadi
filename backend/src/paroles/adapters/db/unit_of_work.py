@@ -7,6 +7,7 @@ from typing import Self
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from paroles.adapters.db.claims import SqlClaimQueryRepository, SqlClaimSummaryRepository
+from paroles.adapters.db.profile import SqlProfileReader
 from paroles.adapters.db.repositories import (
     SqlAuditLog,
     SqlContributionRepository,
@@ -27,6 +28,7 @@ from paroles.adapters.db.stance import (
 )
 from paroles.adapters.db.topics import SqlTopicRepository
 from paroles.ports.claims import ClaimQueryRepository
+from paroles.ports.profile import ProfileReader
 from paroles.ports.repositories import (
     AuditLog,
     ContributionRepository,
@@ -70,6 +72,7 @@ class SqlUnitOfWork:
     claim_queries: ClaimQueryRepository
     claim_summaries: ClaimSummaryRepository
     topics: TopicRepository
+    profiles: ProfileReader
 
     def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
         self._session_factory = session_factory
@@ -98,6 +101,7 @@ class SqlUnitOfWork:
         self.claim_queries = SqlClaimQueryRepository(session)
         self.claim_summaries = SqlClaimSummaryRepository(session)
         self.topics = SqlTopicRepository(session)
+        self.profiles = SqlProfileReader(session)
         return self
 
     async def __aexit__(
