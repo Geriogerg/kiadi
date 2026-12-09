@@ -481,6 +481,10 @@ export const fr = {
   },
   report: {
     title: "Signaler un contenu",
+    intro:
+      "Ce formulaire sert à signaler une prise de parole ou un passage qui pose problème : propos mal attribué, sorti de son contexte, contenu illicite… Chaque signalement est lu par une personne de l’équipe.",
+    procedure: "Ce qui se passe après un signalement",
+    privacy: "Ce que le site enregistre quand vous signalez un contenu",
     target: {
       passage: "Vous signalez un passage d’une prise de parole.",
       statement: "Vous signalez une prise de parole.",
@@ -538,8 +542,5 @@ export const fr = {
       unavailable: "Les signalements ne sont pas disponibles sur ce serveur pour le moment.",
       other: "Votre signalement n’a pas pu être envoyé. Vérifiez votre connexion, puis réessayez.",
     },
-    placeholder:
-      "Le formulaire de signalement n’est pas encore en ligne. Il sera disponible avant l’ouverture du site au public.",
-    back: "Retour à la recherche",
   },
 } as const;

@@ -2,7 +2,7 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as resultPage from "@/app/recherche/[id]/page";
 import SearchPage, * as searchPage from "@/app/recherche/page";
-import ReportPage from "@/app/signaler/page";
+import ReportPage, * as reportPage from "@/app/signaler/page";
 import MethodologyPage, * as methodologyPage from "@/app/methodologie/page";
 import * as statementPage from "@/app/parole/[id]/page";
 import ProfilePage, * as profilePage from "@/app/personne/[id]/page";
@@ -11,6 +11,7 @@ import { fr } from "@/i18n/fr";
 import {
   json,
   METHODOLOGY,
+  passageId,
   PERSON,
   PERSON_ID,
   problem,
@@ -25,6 +26,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  window.history.replaceState(null, "", "/");
 });
 
 describe("the search pages", () => {
@@ -82,11 +84,23 @@ describe("the right of reply page", () => {
 });
 
 describe("the report page", () => {
-  it("says the form is not online yet", () => {
+  it("shows the form for the content of the address, and where the procedure is told", () => {
+    window.history.replaceState(null, "", `/signaler?passage=${passageId(1)}`);
     render(<ReportPage />);
 
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(fr.report.title);
-    expect(screen.getByText(fr.report.placeholder)).toBeDefined();
+    expect(screen.getByText(fr.report.intro)).toBeDefined();
+    expect(screen.getByText(fr.report.target.passage)).toBeDefined();
+    expect(screen.getByRole("button", { name: fr.report.submit })).toBeDefined();
+    expect(screen.getByRole("link", { name: fr.report.procedure }).getAttribute("href")).toBe(
+      "/contact-dsa",
+    );
+    expect(screen.getByRole("link", { name: fr.report.privacy }).getAttribute("href")).toBe(
+      "/confidentialite#signalement",
+    );
+    // A fixed title: nothing of the content reported goes into it.
+    expect(reportPage.metadata.title).toBe(fr.report.title);
+    expect("generateMetadata" in reportPage).toBe(false);
   });
 });
 
