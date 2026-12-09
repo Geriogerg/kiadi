@@ -96,4 +96,15 @@ describe("PassageCard", () => {
     expect(container.querySelector("mark")).toBeNull();
     expect(screen.getByRole("link", { name: fr.passage.reportLabel(2) })).toBeDefined();
   });
+
+  it("links to the page of the statement, at the passage", () => {
+    const item = passage(3, "supports");
+    render(<PassageCard passage={item} queryId={QUERY_ID} />);
+
+    const link = screen.getByRole("link", { name: fr.passage.statementLinkLabel(3) });
+    expect(link.textContent).toBe(fr.passage.statementLink);
+    expect(link.getAttribute("href")).toBe(
+      `/parole/${item.statement_id}#passage-${item.passage_id}`,
+    );
+  });
 });

@@ -1,0 +1,141 @@
+# Méthodologie
+
+Cette page explique comment le site trouve des propos, comment il les classe et ce qu’il ne peut pas dire. C’est une
+version de travail : elle sera complétée avant l’ouverture du site au public, avec les mesures de qualité.
+
+## Ce que fait le site {#principe}
+
+Vous choisissez une personnalité publique et vous écrivez une hypothèse, par exemple « elle soutient telle mesure ».
+Le site cherche, dans les propos publics de cette personne, les passages qui portent sur cette hypothèse. Il les
+range en deux colonnes, « pour » et « contre », et montre à part les passages nuancés.
+
+Trois règles ne souffrent aucune exception :
+
+- **Des propos, mot pour mot.** Un passage est toujours ce que la personne a dit ou écrit elle-même. La reformulation
+  d’un journaliste n’est jamais présentée comme une citation.
+- **Toujours une source.** Chaque passage renvoie au document d’origine. Un propos sans source n’entre pas dans la base.
+- **La langue d’origine.** Un propos est montré dans la langue où il a été tenu.
+
+Le site ne dit pas ce qu’une personne pense. Il montre ce qu’elle a dit, où et quand.
+
+## D’où viennent les propos {#sources}
+
+Aujourd’hui, une seule source est couverte : les comptes rendus des séances publiques de l’Assemblée nationale
+(17ᵉ législature), publiés en données ouvertes par l’Assemblée. Seules les personnes inscrites à notre registre
+sont suivies.
+
+Dans un compte rendu, une prise de parole est la suite des paragraphes d’un même orateur sur un même point. Nous
+retirons les indications du compte rendu qui ne sont pas des paroles (applaudissements, mouvements de séance). Les
+interventions de la présidence de séance et les interruptions ne sont pas reprises.
+
+Une personne qui ne siège pas à l’Assemblée, ou qui s’exprime surtout ailleurs (presse, radio, réseaux sociaux),
+aura donc peu de passages, ou aucun. « Aucun passage trouvé » veut dire « rien dans les sources couvertes », pas
+« elle n’a rien dit ».
+
+## Comment les passages sont trouvés {#recherche}
+
+Chaque prise de parole est découpée en passages de quelques phrases. Pour une hypothèse, la recherche combine deux
+méthodes : les mots de l’hypothèse (recherche en texte intégral, en français) et le sens de l’hypothèse (comparaison
+de vecteurs calculés par un modèle). Les deux classements sont fusionnés.
+
+Les interventions très courtes sont écartées : une phrase isolée se lit mal sans ce qui l’entoure. Seuls les
+premiers passages trouvés sont examinés ; leur nombre et les modèles utilisés figurent dans l’encadré « Méthode en
+service » de cette page.
+
+## Comment un passage est classé {#classement}
+
+Un modèle de langue lit chaque passage, avec les propos qui l’entourent dans la source, et lui donne une étiquette :
+
+- **pour** : le passage va dans le sens de l’hypothèse ;
+- **contre** : il va à l’encontre de l’hypothèse ;
+- **nuancé** : il porte sur l’hypothèse sans la soutenir ni la contredire nettement ;
+- **hors sujet** : il ne porte pas sur l’hypothèse. Ces passages ne sont pas affichés, mais ils sont comptés.
+
+Le modèle désigne aussi l’extrait sur lequel il s’appuie, surligné dans le passage, et donne un niveau de confiance.
+Quand cette confiance est sous le seuil indiqué dans l’encadré, un passage « pour » ou « contre » est montré comme
+« nuancé » : nous préférons une étiquette prudente à une étiquette fausse.
+
+Certains passages portent une mention : propos rapportés, ironie possible, conditionnel, question, négation à lire
+avec attention. Elle signale un cas où le classement automatique se trompe plus souvent.
+
+**Ce classement est automatique et peut se tromper.** Lisez le passage et son contexte avant d’en tirer quoi que ce
+soit. Le bouton « Ce classement me semble faux » nous signale une erreur.
+
+## Comment la conclusion est calculée {#conclusion}
+
+La conclusion (par exemple « 75 % pour, 9 passages sur 12 ») est calculée par le code à partir des étiquettes des
+passages affichés. Elle n’est jamais rédigée par un modèle de langue.
+
+- Seuls les passages classés « pour » ou « contre » comptent. Les passages nuancés ne comptent pas.
+- Le côté majoritaire est celui qui a le plus de passages. Sa part est son nombre de passages divisé par le total
+  des passages « pour » et « contre », en pourcentage entier (une demie est arrondie vers le haut).
+- À égalité, la part est de 50 % et aucun côté n’est retenu.
+- En dessous de trois passages « pour » ou « contre », aucune conclusion n’est donnée.
+
+Ce pourcentage décrit les passages trouvés, pas la personne. Dix passages « pour » sur un même débat pèsent autant
+que dix passages répartis sur dix ans.
+
+## Comment la synthèse est rédigée {#synthese}
+
+La synthèse est rédigée par un modèle de langue, à partir des seuls passages affichés. Elle est contrôlée par le
+code avant d’être montrée :
+
+- chaque phrase renvoie aux passages sur lesquels elle repose ;
+- tout texte entre guillemets doit se trouver, mot pour mot, dans un passage cité par la même phrase ;
+- aucun chiffre n’est accepté hors d’une citation.
+
+Une synthèse qui ne passe pas ces contrôles n’est pas affichée. Les colonnes de passages restent, elles, toujours
+visibles.
+
+## Les niveaux de vérification {#verification}
+
+Chaque propos porte un niveau de vérification. C’est une information sur le contrôle de la source, pas un jugement
+sur le propos.
+
+- **Source officielle** : le propos vient du document officiel d’une institution (compte rendu d’une assemblée,
+  texte publié par une administration).
+- **Citation vérifiée automatiquement** : la citation a été retrouvée dans la source, la source est archivée et son
+  éditeur est connu.
+- **Citation retrouvée, source non évaluée** : la citation a été retrouvée dans la source, mais son éditeur n’est pas
+  évalué.
+- **Vérifiée par un relecteur** : une personne a comparé le propos à sa source.
+- **Non vérifiable** : la source n’a pas pu être lue automatiquement. Ces propos sont écartés de la recherche, sauf
+  demande explicite.
+
+Un propos que le contrôle automatique contredit (citation absente de sa source) n’est jamais publié. Aujourd’hui,
+tous les propos viennent de comptes rendus officiels.
+
+## L’historique d’une prise de parole {#historique}
+
+La page d’une prise de parole donne son texte complet, ce qui a été dit juste avant et juste après, sa source et,
+quand elle existe, une copie archivée de cette source. Elle montre aussi son historique : chaque version, sa date,
+son auteur (un robot d’import ou une personne), son motif et ce qui a changé dans le texte. Rien n’est corrigé en
+silence.
+
+## Mesures de qualité {#mesures}
+
+La qualité de la recherche et du classement se mesure sur un jeu d’exemples annotés à la main. Ces mesures ne sont
+pas encore publiées : l’annotation est en cours. Elles figureront ici, avec leur date, avant l’ouverture du site au
+public.
+
+## Signaler une erreur {#erreurs}
+
+- Un classement qui vous semble faux : le bouton « Ce classement me semble faux », sous chaque passage classé.
+- Un contenu à signaler : la page [Signaler](/signaler). Le formulaire n’est pas encore en ligne.
+- Vous êtes la personne citée : la page [Droit de réponse](/droit-de-reponse). Le formulaire n’est pas encore en
+  ligne.
+
+## Vos données {#donnees}
+
+Le site fonctionne sans compte. Une hypothèse saisie est conservée douze mois avec son résultat, puis supprimée.
+Votre adresse IP n’est jamais enregistrée : seule une empreinte chiffrée sert à limiter les abus, et elle est
+effacée après trente jours. Un retour sur un classement est conservé douze mois, sans aucune information sur son
+auteur.
+
+Le titre d’une page de résultat ne contient jamais l’hypothèse, et ces pages ne sont pas proposées aux moteurs de
+recherche.
+
+## Licences {#licences}
+
+Les comptes rendus de l’Assemblée nationale sont réutilisés sous la Licence Ouverte 2.0 (Etalab). Le code du site
+est publié sous licence AGPL-3.0, la base de données sous licence ODbL 1.0.

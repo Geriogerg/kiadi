@@ -95,6 +95,13 @@ export function PassageCard({ passage, queryId }: { passage: ClaimPassage; query
           passageId={passage.passage_id}
           rank={passage.rank}
         />
+        <Link
+          href={`/parole/${passage.statement_id}#${passageAnchor(passage.passage_id)}`}
+          className={quietButton}
+          aria-label={fr.passage.statementLinkLabel(passage.rank)}
+        >
+          {fr.passage.statementLink}
+        </Link>
         {passage.label !== null && <FeedbackForm queryId={queryId} passage={passage} />}
         <Link
           href={`/signaler?passage=${passage.passage_id}`}

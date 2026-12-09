@@ -1,0 +1,48 @@
+import { describe, expect, it } from "vitest";
+import { methodologyHtml } from "@/lib/methodology";
+
+// The real document (docs/methodology.md), as the site shows it.
+function page(): HTMLElement {
+  const container = document.createElement("div");
+  container.innerHTML = methodologyHtml();
+  return container;
+}
+
+describe("the methodology document", () => {
+  it("has one title and the section the conclusion of a search links to", () => {
+    const html = page();
+
+    expect(html.querySelectorAll("h1").length).toBe(1);
+    expect(html.querySelector("#conclusion")?.tagName).toBe("H2");
+    expect(html.querySelectorAll("h2").length).toBeGreaterThan(3);
+  });
+
+  it("links only to sections it holds, to pages of the site or to other sites", () => {
+    const html = page();
+    const pages = ["/recherche", "/signaler", "/droit-de-reponse"];
+
+    for (const link of html.querySelectorAll("a")) {
+      const href = link.getAttribute("href") ?? "";
+      if (href.startsWith("#")) {
+        expect(html.querySelector(`[id="${href.slice(1)}"]`), href).not.toBeNull();
+      } else if (href.startsWith("/")) {
+        expect(pages, href).toContain(href);
+      } else {
+        expect(link.getAttribute("rel"), href).toBe("noopener noreferrer external");
+      }
+    }
+  });
+
+  it("leaves no markup unrendered", () => {
+    const text = page().textContent ?? "";
+
+    expect(text).not.toMatch(/\{#|<\/?[a-z]|\*\*|\]\(/);
+  });
+
+  it("never breaks a line before French punctuation", () => {
+    const text = page().textContent ?? "";
+
+    expect(text).toContain("«\u00a0pour\u00a0»");
+    expect(text).not.toMatch(/ [:;?!%»]|« /);
+  });
+});

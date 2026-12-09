@@ -9,7 +9,8 @@ import { muted, quietButton } from "@/components/styles";
 type State =
   { kind: "idle" } | { kind: "loading" } | { kind: "loaded"; around: Around } | { kind: "error" };
 
-function Turns({ label, turns }: { label: string; turns: Turn[] }) {
+/** The words of each speaker, in order, under a label ("Juste avant", "Juste après"). */
+export function Turns({ label, turns }: { label: string; turns: Turn[] }) {
   if (turns.length === 0) return null;
   return (
     <div role="group" aria-label={label}>

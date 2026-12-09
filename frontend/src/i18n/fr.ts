@@ -40,15 +40,30 @@ export const fr = {
   },
   methodology: {
     title: "Méthodologie",
-    placeholder: "Cette page est en cours de rédaction.",
     backHome: "Retour à l’accueil",
-    conclusionTitle: "Comment la conclusion est calculée",
-    conclusionFormula: [
-      "La conclusion est calculée par le code à partir des étiquettes des passages affichés, jamais rédigée par un modèle de langage.",
-      "Seuls les passages classés « pour » ou « contre » comptent. Le côté majoritaire est celui qui a le plus de passages ; sa part est son nombre de passages divisé par le total des passages « pour » et « contre », en pourcentage entier (une demie est arrondie vers le haut).",
-      "À égalité, la part est de 50 % et aucun côté n’est retenu. En dessous de trois passages « pour » ou « contre », aucune conclusion n’est donnée.",
-      "Les passages « nuancés » sont comptés et affichés à part ; les passages jugés hors sujet ne sont pas affichés, mais leur nombre est indiqué.",
-    ],
+    live: {
+      title: "Méthode en service",
+      intro:
+        "Les modèles et les réglages utilisés en ce moment par la recherche. Chaque résultat garde la version de la méthode qui l’a produit.",
+      loading: "Chargement de la méthode en service…",
+      error: "La méthode en service n’a pas pu être chargée.",
+      unavailable: "La recherche par hypothèse n’est pas disponible sur ce serveur.",
+      version: "Version de la méthode",
+      retrieval: "Recherche des passages",
+      embedder: "Modèle de vecteurs",
+      reranker: "Reclassement des passages",
+      passages: "Passages examinés par recherche",
+      minWords: "Longueur minimale d’une prise de parole",
+      words: (count: number) => `${count} mots`,
+      stance: "Classement des passages",
+      minConfidence: "Seuil de confiance du classement",
+      conclusion: "Formule de la conclusion",
+      conclusionMinimum: "Passages « pour » ou « contre » requis pour conclure",
+      summary: "Rédaction de la synthèse",
+      system: (engine: string, version: string, prompt: string) =>
+        `${version} (${engine}), consigne ${prompt}`,
+      none: "aucun",
+    },
   },
   search: {
     title: "Tester une hypothèse",
@@ -169,6 +184,8 @@ export const fr = {
       unavailable: "Non classé : le classement automatique n’est pas disponible.",
       pending: "En attente de classement…",
     },
+    statementLink: "Voir la prise de parole",
+    statementLinkLabel: (rank: number) => `Voir la prise de parole du passage n°\u00a0${rank}`,
     report: "Signaler",
     reportLabel: (rank: number) => `Signaler le passage n°\u00a0${rank}`,
   },
@@ -258,6 +275,87 @@ export const fr = {
         : `${count} passages de cette recherche ne sont plus affichés (masqués ou redécoupés depuis)`,
     methodVersion: "Version de la méthode",
     methodLink: "Ce que cette version recouvre",
+  },
+  statement: {
+    title: "Prise de parole",
+    heading: (name: string) => `Prise de parole de ${name}`,
+    loading: "Chargement de la prise de parole…",
+    notFound: "Cette prise de parole n’existe pas ou n’est plus publique.",
+    error:
+      "La prise de parole n’a pas pu être chargée. Vérifiez votre connexion, puis rechargez la page.",
+    backToSearch: "Tester une hypothèse",
+    date: "Date des propos",
+    textTitle: "Propos",
+    contextTitle: "Contexte dans la source",
+    sourceTitle: "Source",
+    sourceLink: "Voir la source d’origine",
+    source: {
+      kind: "Type",
+      publisher: "Éditeur",
+      title: "Titre",
+      published: "Date de publication",
+      license: "Licence",
+      record: "Repère dans la source",
+    },
+    archivesTitle: "Copies archivées",
+    archive: (day: string | null) =>
+      day === null ? "Copie de la Wayback Machine" : `Copie de la Wayback Machine du ${day}`,
+    noArchive: "Aucune copie archivée pour l’instant.",
+    verificationTitle: "Vérification",
+    verificationHelp: {
+      official:
+        "Le propos vient du document officiel d’une institution (compte rendu d’une assemblée, texte publié par une administration).",
+      auto_verified:
+        "La citation a été retrouvée automatiquement dans la source ; la source est archivée et son éditeur est connu.",
+      quote_found_unrated_source:
+        "La citation a été retrouvée automatiquement dans la source, mais son éditeur n’est pas évalué.",
+      unverifiable:
+        "La source n’a pas pu être lue automatiquement. Ce propos est écarté de la recherche, sauf demande explicite.",
+      human_verified: "Une personne a comparé le propos à sa source.",
+      pending: "La vérification de ce propos n’est pas terminée.",
+      rejected: "Le contrôle de la source a rejeté ce propos.",
+    },
+    layer: {
+      curated: "Propos collecté par nos imports.",
+      community: "Propos ajouté par un contributeur.",
+    },
+    contributor: {
+      bot: (handle: string) => `Ajouté par le robot d’import ${handle}.`,
+      human: (handle: string) => `Ajouté par @${handle}.`,
+    },
+    historyTitle: "Historique des versions",
+    historyLoading: "Chargement de l’historique…",
+    historyError: "L’historique n’a pas pu être chargé.",
+    actionsLabel: "Demandes",
+    reply: "Droit de réponse",
+    report: "Signaler",
+  },
+  history: {
+    version: (number: number) => `Version n°\u00a0${number}`,
+    created: "Création",
+    changed: "Modification",
+    author: {
+      bot: (handle: string) => `par le robot d’import ${handle}`,
+      human: (handle: string) => `par @${handle}`,
+    },
+    reason: "Motif",
+    textChanged: "Texte modifié",
+    inserted: "ajouté",
+    deleted: "supprimé",
+    fields: {
+      spoken_date: "Date des propos",
+      verification_level: "Vérification",
+      language: "Langue",
+    },
+    arrow: " → ",
+    technical:
+      "Modification technique : ni le texte, ni la date, ni le niveau de vérification n’ont changé.",
+  },
+  reply: {
+    title: "Droit de réponse",
+    placeholder:
+      "Le formulaire de droit de réponse n’est pas encore en ligne. Il sera disponible avant l’ouverture du site au public.",
+    back: "Retour à la recherche",
   },
   report: {
     title: "Signaler un contenu",

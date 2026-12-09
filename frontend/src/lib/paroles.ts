@@ -17,6 +17,9 @@ export type Stats = Schemas["StatsOut"];
 export type StanceLabel = Schemas["StanceLabel"];
 export type Statement = Schemas["StatementOut"];
 export type StanceFeedback = Schemas["StanceFeedbackIn"];
+export type Revision = Schemas["RevisionOut"];
+export type Methodology = Schemas["MethodologyOut"];
+export type Method = Schemas["MethodOut"];
 export type Problem = Schemas["Problem"];
 
 /**
@@ -146,6 +149,23 @@ export async function* streamClaim(
 
 export function getStatement(statementId: string, signal?: AbortSignal): Promise<Statement> {
   return read(`/v1/statements/${encodeURIComponent(statementId)}`, signal);
+}
+
+/** The versions of a public statement, newest first: who wrote each, why, and what changed. */
+export async function getStatementRevisions(
+  statementId: string,
+  signal?: AbortSignal,
+): Promise<Revision[]> {
+  const history = await read<Schemas["StatementHistoryOut"]>(
+    `/v1/statements/${encodeURIComponent(statementId)}/revisions`,
+    signal,
+  );
+  return history.revisions;
+}
+
+/** The search method in use on the server; both fields null when it runs no claim search. */
+export function getMethodology(signal?: AbortSignal): Promise<Methodology> {
+  return read("/v1/methodology", signal);
 }
 
 /** Tell that the label of a passage of a search seems wrong. A blank comment is not sent. */

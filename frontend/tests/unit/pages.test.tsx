@@ -3,12 +3,19 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import * as resultPage from "@/app/recherche/[id]/page";
 import SearchPage, * as searchPage from "@/app/recherche/page";
 import ReportPage from "@/app/signaler/page";
-import MethodologyPage from "@/app/methodologie/page";
+import MethodologyPage, * as methodologyPage from "@/app/methodologie/page";
+import * as statementPage from "@/app/parole/[id]/page";
+import ReplyPage from "@/app/droit-de-reponse/page";
 import { fr } from "@/i18n/fr";
+import { json, METHODOLOGY } from "./support/fixtures";
+import { stubFetch } from "./support/fetch";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 describe("the search pages", () => {
   // A page title ends up in the history, in bookmarks and in shared previews.
@@ -29,12 +36,38 @@ describe("the search pages", () => {
 });
 
 describe("the methodology page", () => {
-  it("explains the formula of the conclusion where the result links to", () => {
+  it("shows the methodology document and the method in use", async () => {
+    stubFetch(() => json(METHODOLOGY));
     const { container } = render(<MethodologyPage />);
 
-    const section = container.querySelector("#conclusion");
-    expect(section?.textContent).toContain(fr.methodology.conclusionTitle);
-    expect(section?.textContent).toContain(fr.methodology.conclusionFormula[0]);
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(fr.methodology.title);
+    // The conclusion of a search links here ("Voir la formule").
+    expect(container.querySelector("h2#conclusion")).not.toBeNull();
+    expect(
+      screen.getByRole("heading", { level: 2, name: fr.methodology.live.title }),
+    ).toBeDefined();
+    expect(await screen.findByText("0123456789ab")).toBeDefined();
+    expect(methodologyPage.metadata.title).toBe(fr.methodology.title);
+  });
+});
+
+describe("the statement page", () => {
+  // The words of a person never go into a page title either.
+  it("has a fixed title", () => {
+    expect(statementPage.metadata.title).toBe(fr.statement.title);
+    expect("generateMetadata" in statementPage).toBe(false);
+  });
+});
+
+describe("the right of reply page", () => {
+  it("says the form is not online yet", () => {
+    render(<ReplyPage />);
+
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(fr.reply.title);
+    expect(screen.getByText(fr.reply.placeholder)).toBeDefined();
+    expect(screen.getByRole("link", { name: fr.reply.back }).getAttribute("href")).toBe(
+      "/recherche",
+    );
   });
 });
 

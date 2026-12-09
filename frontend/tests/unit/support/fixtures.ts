@@ -180,3 +180,37 @@ export function statement(): Schemas["StatementOut"] {
 export function onPage(text: string): string {
   return text.replace(/\s+/g, " ").trim();
 }
+
+/** One version of a statement, as its history lists it: the first one created it. */
+export function revision(
+  number: number,
+  changes: Partial<Schemas["RevisionOut"]> = {},
+): Schemas["RevisionOut"] {
+  return {
+    revision: number,
+    created_at: `2026-12-0${number}T09:30:00Z`,
+    reason: number === 1 ? "import by bot:exemple (adaptateur 1)" : "coquille corrigée",
+    author: { handle: "bot:exemple", kind: "bot" },
+    created: number === 1,
+    text_diff: null,
+    changes: [],
+    technical: false,
+    ...changes,
+  };
+}
+
+export const METHODOLOGY: Schemas["MethodologyOut"] = {
+  method_version: "0123456789ab",
+  method: {
+    retrieval: "hybrid-rrf@2",
+    embedder: "exemple/embedder@abc123",
+    reranker: null,
+    passages: 20,
+    stance: { engine: "exemple", engine_version: "modele-1", prompt_version: "stance_v2" },
+    min_confidence: 0.6,
+    conclusion: "conclusion@1",
+    conclusion_minimum: 3,
+    min_statement_words: 12,
+    summary: { engine: "exemple", engine_version: "modele-1", prompt_version: "summary_v1" },
+  },
+};

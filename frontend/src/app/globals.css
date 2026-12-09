@@ -12,6 +12,9 @@
   --accent: #1d4ed8;
   --mark: #fde68a;
   --mark-foreground: #171717;
+  --inserted: #dcfce7;
+  --deleted: #fee2e2;
+  --diff-foreground: #171717;
 }
 
 @theme inline {
@@ -35,6 +38,9 @@
     --accent: #93c5fd;
     --mark: #854d0e;
     --mark-foreground: #fefce8;
+    --inserted: #14532d;
+    --deleted: #7f1d1d;
+    --diff-foreground: #f5f5f5;
   }
 }
 
@@ -68,4 +74,72 @@ mark {
   background: var(--mark);
   color: var(--mark-foreground);
   padding: 0 0.1em;
+}
+
+/* The passage of a statement that a search result linked to. */
+.passage-part[aria-current="true"] {
+  background: var(--mark);
+  color: var(--mark-foreground);
+}
+
+/* Words added or removed between two versions: the underline and the strike-through say it
+   without colour; the background only helps to find them. */
+ins.diff,
+del.diff {
+  padding: 0 0.1em;
+  color: var(--diff-foreground);
+}
+
+ins.diff {
+  background: var(--inserted);
+}
+
+del.diff {
+  background: var(--deleted);
+}
+
+/* The methodology document, rendered from Markdown. */
+.prose {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  line-height: 1.6;
+}
+
+.prose h1 {
+  font-size: 1.875rem;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+}
+
+.prose h2 {
+  margin-top: 1rem;
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+
+.prose ul {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding-left: 1.25rem;
+  list-style: disc;
+}
+
+.prose a {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.prose a:hover {
+  text-decoration: none;
+}
+
+.prose strong {
+  font-weight: 600;
+}
+
+/* A section reached by its anchor ("Voir la formule") is not hidden under the page top. */
+.prose :target {
+  scroll-margin-top: 1rem;
 }

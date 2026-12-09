@@ -2,8 +2,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ApiError,
   getClaim,
+  getMethodology,
   getPerson,
   getStatement,
+  getStatementRevisions,
   searchClaim,
   searchPersons,
   sendStanceFeedback,
@@ -14,11 +16,13 @@ import {
   eventStream,
   HYPOTHESIS,
   json,
+  METHODOLOGY,
   passage,
   PERSON,
   PERSON_ID,
   problem,
   QUERY_ID,
+  revision,
   STATS,
 } from "../support/fixtures";
 
@@ -122,6 +126,18 @@ describe("the API calls", () => {
       `http://api.test/v1/persons/${PERSON_ID}`,
       `http://api.test/v1/claims/${QUERY_ID}`,
       "http://api.test/v1/statements/44444444-4444-4444-8444-444444444444",
+    ]);
+  });
+
+  it("reads the history of a statement and the method in use", async () => {
+    const revisions = [revision(1)];
+    const fetched = fetchAnswers(json({ revisions }), json(METHODOLOGY));
+
+    expect(await getStatementRevisions("44444444-4444-4444-8444-444444444444")).toEqual(revisions);
+    expect(await getMethodology()).toEqual(METHODOLOGY);
+    expect(fetched.mock.calls.map(([url]) => url)).toEqual([
+      "http://api.test/v1/statements/44444444-4444-4444-8444-444444444444/revisions",
+      "http://api.test/v1/methodology",
     ]);
   });
 

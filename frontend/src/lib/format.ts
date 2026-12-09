@@ -20,6 +20,13 @@ export function formatSpoken(spoken: string | null): string {
   return `${number === 1 ? fr.firstDay : number} ${name} ${year}`;
 }
 
+/** The day of an instant (`2026-12-01T09:30:00Z`), in UTC: when a version or a copy was made. */
+export function formatDay(instant: string): string {
+  const time = Date.parse(instant);
+  if (Number.isNaN(time)) return fr.passage.dateUnknown;
+  return formatSpoken(new Date(time).toISOString().slice(0, 10));
+}
+
 /** A whole percentage with its non-breaking space; `ratio` reads a value between 0 and 1. */
 export function formatPercent(value: number, options: { ratio?: boolean } = {}): string {
   return `${Math.round(options.ratio ? value * 100 : value)}\u00a0%`;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fr } from "@/i18n/fr";
-import { formatPercent, formatSpoken, sourceHost } from "@/lib/format";
+import { formatPercent, formatDay, formatSpoken, sourceHost } from "@/lib/format";
 
 describe("formatSpoken", () => {
   // Never a day or a month that the source did not state.
@@ -37,5 +37,12 @@ describe("sourceHost", () => {
 
   it("gives nothing for an address it cannot read", () => {
     expect(sourceHost("pas une adresse")).toBeNull();
+  });
+});
+
+describe("formatDay", () => {
+  it("writes the day of an instant, in UTC", () => {
+    expect(formatDay("2026-12-01T09:30:00Z")).toBe("1er décembre 2026");
+    expect(formatDay("2026-11-27T23:59:59.123456+00:00")).toBe("27 novembre 2026");
   });
 });
