@@ -324,17 +324,20 @@ async def test_the_app_role_cannot_change_or_delete_feedback(engine: Engine, sit
     assert feedback_ids(engine) == {sent}
 
 
-async def test_the_app_role_purges_without_deleting_searches_itself(
+async def test_the_app_role_purges_without_deleting_searches_or_reports_itself(
     engine: Engine, person: UUID
 ) -> None:
     search(engine, person, "13 months")
+    closed = report(engine, "4 years", status="rejected", closed="37 months")
 
     for statement in (
         "DELETE FROM claim_query",
         "UPDATE claim_query SET client_fingerprint_hash = NULL",
+        "DELETE FROM report",  # S15: a notice goes with the purge only, never by the application
     ):
         with engine.begin() as connection, pytest.raises(ProgrammingError, match="permission"):
             connection.execute(text(statement))
+    assert ids(engine, "report") == {closed}
 
 
 async def test_a_dry_run_purge_counts_and_changes_nothing(
