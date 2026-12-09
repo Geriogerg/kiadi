@@ -2,6 +2,7 @@
 """Persistence of notices (roadmap S15). A notice holds personal data: nothing here is a
 public read."""
 
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Protocol
 
@@ -17,4 +18,9 @@ class ReportRepository(Protocol):
 
         False, and nothing written, if the report is not ``received`` (any more).
         """
+        ...
+
+    async def pending_acknowledgment(self) -> Sequence[Report]:
+        """The ``received`` reports that hold an address, oldest first: their acknowledgment
+        did not leave yet."""
         ...

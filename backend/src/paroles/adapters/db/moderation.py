@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Stored notices (roadmap S15, migration 0022)."""
 
+from collections.abc import Sequence
 from datetime import datetime
 
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -11,6 +12,23 @@ from paroles.adapters.db.models import ReportRow
 from paroles.domain.enums import ReportStatus
 from paroles.domain.ids import ReportId
 from paroles.domain.moderation import Report
+
+
+def _report(row: ReportRow) -> Report:
+    return Report(
+        id=ReportId(row.id),
+        target_type=row.target_type,
+        target_id=row.target_id,
+        category=row.category,
+        explanation=row.explanation,
+        reporter_name=row.reporter_name,
+        reporter_email_encrypted=row.reporter_email_encrypted,
+        status=row.status,
+        client_fingerprint_hash=row.client_fingerprint_hash,
+        created_at=row.created_at,
+        acknowledged_at=row.acknowledged_at,
+        decided_at=row.decided_at,
+    )
 
 
 class SqlReportRepository:
@@ -42,3 +60,14 @@ class SqlReportRepository:
             .values(status=ReportStatus.ACKNOWLEDGED, acknowledged_at=at)
         )
         return isinstance(result, CursorResult) and result.rowcount == 1
+
+    async def pending_acknowledgment(self) -> Sequence[Report]:
+        rows = await self._session.scalars(
+            select(ReportRow)
+            .where(
+                ReportRow.status == ReportStatus.RECEIVED,
+                ReportRow.reporter_email_encrypted.is_not(None),
+            )
+            .order_by(ReportRow.created_at, ReportRow.id)
+        )
+        return [_report(row) for row in rows]

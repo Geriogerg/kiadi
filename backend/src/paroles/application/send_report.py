@@ -10,15 +10,13 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID
 
-from paroles.application.notices import acknowledgment
+from paroles.application.acknowledge_reports import AUDIT_TARGET, ReportAcknowledger
 from paroles.domain.enums import ReportCategory, ReportTargetType
-from paroles.domain.ids import ReportId, StatementId, uuid7
+from paroles.domain.ids import ReportId, uuid7
 from paroles.domain.moderation import Report, clean_notice
 from paroles.ports.crypto import PiiCipher
 from paroles.ports.mail import Mailer
 from paroles.ports.repositories import UnitOfWork
-
-AUDIT_TARGET = "report"
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,8 +40,7 @@ class SendReport:
     ) -> None:
         self._uow_factory = uow_factory
         self._cipher = cipher
-        self._mailer = mailer
-        self._site_url = site_url
+        self._acknowledger = ReportAcknowledger(uow_factory, mailer, site_url=site_url, clock=clock)
         self._clock = clock
 
     async def run(
@@ -59,6 +56,9 @@ class SendReport:
     ) -> ReportReceipt:
         """Record the notice; send its acknowledgment if an address was given.
 
+        A mail server that does not take the message is not an error: the notice is recorded,
+        and the receipt says that no acknowledgment left.
+
         Raises:
             InvariantViolationError: If the notice breaks a rule (explanation, identity, good
                 faith). The message never holds what was sent.
@@ -72,7 +72,6 @@ class SendReport:
         )
         email = notice.reporter_email
         received_at = self._clock()
-        statement_id = StatementId(target_id)
         report = Report(
             id=ReportId(uuid7()),
             target_type=target_type,
@@ -98,20 +97,5 @@ class SendReport:
             await uow.commit()
         if email is None:
             return ReportReceipt(reference=str(report.id), acknowledged=False)
-        await self._mailer.send(
-            acknowledgment(
-                email,
-                reference=str(report.id),
-                category=report.category,
-                statement_id=statement_id,
-                received_at=received_at,
-                site_url=self._site_url,
-            )
-        )
-        async with self._uow_factory() as uow:
-            if await uow.reports.mark_acknowledged(report.id, at=self._clock()):
-                await uow.audit.record(
-                    "report.acknowledged", target_type=AUDIT_TARGET, target_id=report.id
-                )
-            await uow.commit()
-        return ReportReceipt(reference=str(report.id), acknowledged=True)
+        sent = await self._acknowledger.send(report, email, received_at=received_at)
+        return ReportReceipt(reference=str(report.id), acknowledged=sent)

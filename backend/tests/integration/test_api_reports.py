@@ -18,7 +18,10 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from paroles.adapters.crypto import FernetCipher
+from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.api.app import create_app
+from paroles.application.acknowledge_reports import AcknowledgePending
+from paroles.logging import configure_logging
 from paroles.settings import Settings
 
 from .conftest import load_an_sitting
@@ -228,3 +231,71 @@ async def test_a_report_without_email_is_recorded_without_acknowledgment(
         assert (report.status, report.acknowledged_at) == ("received", None)
         assert (report.reporter_name, report.reporter_email_encrypted) == (None, None)
     assert [event.action for event in await audit(session_factory)] == ["report.received"] * 2
+
+
+# S15-A10: the notice is recorded before anything is sent, so a mail server that is down loses
+# nothing; `paroles moderation acknowledge-pending` (this use case) sends what was not sent.
+async def test_a_failed_acknowledgment_keeps_the_report_and_can_be_sent_again(
+    api: Client,
+    sitting: Any,
+    mailer: Any,
+    session_factory: async_sessionmaker[AsyncSession],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    other_email = "sacha.temoin@example.org"
+    anonymous = {"category": "other", "reporter_name": None, "reporter_email": None}
+    mailer.failing = True
+    configure_logging("INFO")
+    async with api() as client:
+        capsys.readouterr()
+        first = await client.post("/v1/reports", json=report_body(sitting["9000006"]))
+        unnamed = await client.post(
+            "/v1/reports", json=report_body(sitting["9000006"], **anonymous)
+        )
+        last = await client.post(
+            "/v1/reports", json=report_body(sitting["9000012"], reporter_email=other_email)
+        )
+    logged = capsys.readouterr().out
+
+    for response in (first, unnamed, last):
+        assert response.status_code == 201, response.text
+        assert response.json()["acknowledged"] is False
+    assert [report.status for report in await reports(session_factory)] == ["received"] * 3
+    assert [event.action for event in await audit(session_factory)] == ["report.received"] * 3
+    # The failure is logged with the reference of the notice, never with the address.
+    assert logged.count("report_acknowledgment_failed") == 2
+    assert first.json()["reference"] in logged
+    assert unnamed.json()["reference"] not in logged  # nothing was to be sent
+    assert "temoin@example.org" not in logged
+    assert "camille" not in logged.casefold()
+
+    pending = AcknowledgePending(
+        lambda: SqlUnitOfWork(session_factory),
+        FernetCipher(KEY),
+        mailer,
+        site_url="https://paroles.example",
+    )
+    still_down = await pending.run()
+    assert (still_down.sent, still_down.failed) == (0, 2)
+    assert [report.status for report in await reports(session_factory)] == ["received"] * 3
+
+    mailer.failing = False
+    outcome = await pending.run()
+
+    assert (outcome.sent, outcome.failed) == (2, 0)
+    assert [mail.to for mail in mailer.sent] == [EMAIL, other_email]  # oldest first
+    assert first.json()["reference"] in mailer.sent[0].body
+    assert f"https://paroles.example/parole/{sitting['9000012']}\n" in mailer.sent[1].body
+    stored = await reports(session_factory)
+    assert [report.status for report in stored] == ["acknowledged", "received", "acknowledged"]
+    assert [report.acknowledged_at is not None for report in stored] == [True, False, True]
+    acknowledged = [
+        event.target_id
+        for event in await audit(session_factory)
+        if event.action == "report.acknowledged"
+    ]
+    assert acknowledged == [stored[0].id, stored[2].id]
+    # Nothing is sent twice.
+    again = await pending.run()
+    assert (again.sent, again.failed) == (0, 0)
+    assert len(mailer.sent) == 2

@@ -9,6 +9,7 @@ from http import HTTPStatus
 from typing import Annotated
 from uuid import UUID
 
+import structlog
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
@@ -21,6 +22,8 @@ from paroles.domain.moderation import EMAIL_MAX_CHARS, EXPLANATION_MAX_CHARS, NA
 
 # The longest texts accepted before they are trimmed: bounds the work of reading them.
 _RAW = 4
+
+logger = structlog.get_logger(__name__)
 
 router = APIRouter(prefix="/v1/reports", tags=["reports"], dependencies=[Depends(no_index)])
 
@@ -70,4 +73,8 @@ async def send_report(
     except InvariantViolationError as refused:
         # The domain's message names the rule, never what was sent.
         raise HTTPException(HTTPStatus.UNPROCESSABLE_ENTITY, detail=str(refused)) from None
+    if not receipt.acknowledged and (body.reporter_email or "").strip():
+        # The notice is recorded; `paroles moderation acknowledge-pending` sends the message
+        # later. The reference only: never the address.
+        logger.warning("report_acknowledgment_failed", reference=receipt.reference)
     return ReportReceiptOut(reference=receipt.reference, acknowledged=receipt.acknowledged)
