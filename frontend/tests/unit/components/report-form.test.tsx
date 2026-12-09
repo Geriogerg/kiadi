@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { Activity } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ReportForm } from "@/components/report-form";
 import { fr } from "@/i18n/fr";
@@ -50,6 +51,16 @@ function send(): void {
 }
 
 describe("ReportForm", () => {
+  // The form is made in the browser, from the address: what the server sends holds none, and
+  // a browser that runs no script would show nothing in its place.
+  it("says that it needs JavaScript in what the server sends", () => {
+    const page = document.createElement("div");
+    page.innerHTML = renderToStaticMarkup(<ReportForm />);
+
+    expect(page.querySelector("form")).toBeNull();
+    expect(page.querySelector("noscript")?.textContent).toContain(fr.intake.noScript);
+  });
+
   it("names the reported content from the address and sends the notice", async () => {
     const sent = stubFetch(received(false));
     show(`?passage=${passageId(4)}`);

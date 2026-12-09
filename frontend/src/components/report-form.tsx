@@ -8,6 +8,7 @@ import {
   addressId,
   EMAIL_MAX_CHARS,
   NAME_MAX_CHARS,
+  NoScript,
   NoTarget,
   Receipted,
   refusal,
@@ -233,8 +234,8 @@ function Notice({ target }: { target: Target }) {
  */
 export function ReportForm() {
   const query = useAddressQuery();
-  // On the server the address is not known yet: nothing is shown until the browser reads it.
-  if (query === null) return null;
+  // On the server the address is not known yet: the form waits for the browser to read it.
+  if (query === null) return <NoScript />;
   const target = readTarget(query);
   // One notice per content: Next keeps this page, hidden, when the reader leaves it, and shows
   // it again for another address. Neither a receipt nor a draft goes from a content to the next.

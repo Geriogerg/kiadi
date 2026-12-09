@@ -32,6 +32,18 @@ export function useAddressQuery(): URLSearchParams | null {
   return search === null ? null : new URLSearchParams(search);
 }
 
+/**
+ * What the server sends in place of a form: the form is made in the browser, which alone knows
+ * the query of the address. A browser that runs no script shows this instead of nothing.
+ */
+export function NoScript() {
+  return (
+    <noscript>
+      <p>{fr.intake.noScript}</p>
+    </noscript>
+  );
+}
+
 /** The identifier the address gives under `name`; `null` when it is absent or is not one. */
 export function addressId(query: URLSearchParams, name: string): string | null {
   const value = query.get(name);

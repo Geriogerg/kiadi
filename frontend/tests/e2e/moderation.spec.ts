@@ -280,3 +280,25 @@ test("the forms and the legal pages have no accessibility violation", async ({ p
     ).toEqual([]);
   }
 });
+
+test.describe("without JavaScript", () => {
+  test.use({ javaScriptEnabled: false });
+
+  // The two forms are made in the browser: without a script, their pages say so in a
+  // <noscript>. The browser of the test stops the scripts but still hides that element, as a
+  // browser that runs them does: the test reads what the element holds, not what is painted.
+  test("the pages of the two forms say that the forms need it", async ({ page }) => {
+    const id = "00000000-0000-4000-8000-000000000001";
+    const notice = page.getByRole("main").locator("noscript");
+
+    await page.goto(`/signaler?passage=${id}`);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(fr.report.title);
+    await expect(page.getByRole("button", { name: fr.report.submit })).toHaveCount(0);
+    expect(await notice.textContent()).toContain(fr.intake.noScript);
+
+    await page.goto(`/droit-de-reponse?parole=${id}`);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(fr.reply.title);
+    await expect(page.getByRole("button", { name: fr.reply.submit })).toHaveCount(0);
+    expect(await notice.textContent()).toContain(fr.intake.noScript);
+  });
+});

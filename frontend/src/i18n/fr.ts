@@ -491,6 +491,9 @@ export const fr = {
   // What the report and the request for a right of reply share.
   intake: {
     reference: "Référence",
+    // Shown by the browser itself when it runs no script: the forms are made in the browser.
+    noScript:
+      "Ce formulaire a besoin de JavaScript. Activez-le dans votre navigateur, puis rechargez la page.",
   },
   report: {
     title: "Signaler un contenu",
