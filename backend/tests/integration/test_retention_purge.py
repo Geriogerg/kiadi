@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """The retention purge (roadmap R15, docs/legal/retention.md), as the application role.
 
-Client fingerprints are kept 30 days, searches 12 months with their summary. The application
-role purges through a function of the owner: it holds no DELETE on the searches. Synthetic data.
+Client fingerprints are kept 30 days, searches 12 months with their summary, feedback on a
+stance label 12 months. The application role purges through a function of the owner: it holds
+no DELETE on the searches nor on the feedback. Synthetic data.
 """
 
 import asyncio
@@ -64,6 +65,36 @@ def search(engine: Engine, person: UUID, age: str, *, summary: bool = False) -> 
                 {"id": search_id, "key": search_id.hex},
             )
     return search_id
+
+
+def feedback(engine: Engine, age: str, *, comment: str = "Avis synthétique.") -> UUID:
+    """Feedback sent ``age`` ago on a stance label of the first passage of the sitting."""
+    with engine.begin() as connection:
+        passage = connection.execute(
+            text("SELECT id FROM passage ORDER BY id LIMIT 1")
+        ).scalar_one()
+        judgment = connection.execute(
+            text(
+                "INSERT INTO stance_judgment (passage_id, hypothesis_hash, label, engine,"
+                " engine_version, prompt_version) VALUES (:passage, :hash, 'supports', 'test',"
+                " 'scripted@1', 'script@1') RETURNING id"
+            ),
+            {"passage": passage, "hash": uuid4().hex * 2},
+        ).scalar_one()
+        found: UUID = connection.execute(
+            text(
+                "INSERT INTO stance_feedback (stance_judgment_id, suggested_label, comment,"
+                " created_at) VALUES (:judgment, 'contradicts', :comment,"
+                " now() - CAST(:age AS interval)) RETURNING id"
+            ),
+            {"judgment": judgment, "comment": comment, "age": age},
+        ).scalar_one()
+    return found
+
+
+def feedback_ids(engine: Engine) -> set[UUID]:
+    with engine.connect() as connection:
+        return set(connection.execute(text("SELECT id FROM stance_feedback")).scalars())
 
 
 def fingerprints(engine: Engine) -> dict[UUID, str | None]:
@@ -129,6 +160,31 @@ async def test_a_recent_search_is_kept(
     )
 
 
+# S12-B1: feedback may hold free text; it is kept 12 months (docs/legal/retention.md).
+async def test_feedback_older_than_12_months_is_deleted(
+    engine: Engine, sitting: Any, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    feedback(engine, "13 months")
+    kept = feedback(engine, "11 months")
+
+    counts = await purge(session_factory)
+
+    assert feedback_ids(engine) == {kept}
+    assert counts.feedback_deleted == 1
+    assert count(engine, "stance_judgment") == 2  # the labels stay: only the feedback is purged
+    assert (await purge(session_factory)).feedback_deleted == 0
+
+
+# S12-B2: feedback is written once; only the purge (or the end of its label) removes it.
+async def test_the_app_role_cannot_change_or_delete_feedback(engine: Engine, sitting: Any) -> None:
+    sent = feedback(engine, "1 day")
+
+    for statement in ("DELETE FROM stance_feedback", "UPDATE stance_feedback SET comment = NULL"):
+        with engine.begin() as connection, pytest.raises(ProgrammingError, match="permission"):
+            connection.execute(text(statement))
+    assert feedback_ids(engine) == {sent}
+
+
 async def test_the_app_role_purges_without_deleting_searches_itself(
     engine: Engine, person: UUID
 ) -> None:
@@ -145,20 +201,27 @@ async def test_the_app_role_purges_without_deleting_searches_itself(
 async def test_a_dry_run_purge_counts_and_changes_nothing(
     engine: Engine,
     person: UUID,
+    sitting: Any,
     commands_use_test_database: pytest.MonkeyPatch,
 ) -> None:
     search(engine, person, "13 months", summary=True)
     search(engine, person, "31 days")
+    feedback(engine, "13 months")
 
     dry = await asyncio.to_thread(CliRunner().invoke, cli, ["ops", "purge", "--dry-run"])
     assert dry.exit_code == 0, dry.output
-    assert "1 searches deleted, 1 fingerprints erased, 1 stream openings deleted" in dry.output
+    assert (
+        "1 searches deleted, 1 fingerprints erased, 1 stream openings deleted,"
+        " 1 feedback deleted" in dry.output
+    )
     assert "dry run" in dry.output
     assert count(engine, "claim_query") == 2
+    assert count(engine, "stance_feedback") == 1
 
     done = await asyncio.to_thread(CliRunner().invoke, cli, ["ops", "purge"])
     assert done.exit_code == 0, done.output
     assert count(engine, "claim_query") == 1
+    assert count(engine, "stance_feedback") == 0
 
 
 def test_only_the_application_role_may_run_the_purge(engine: Engine) -> None:

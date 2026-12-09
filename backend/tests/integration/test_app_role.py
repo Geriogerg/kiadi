@@ -261,6 +261,8 @@ def test_app_role_privileges_are_exactly_the_intended_ones(engine: Engine) -> No
     expected["claim_stream_opening"] = {"SELECT", "INSERT"}
     # A search is recorded and read; the retention purge runs as the owner (migration 0018).
     expected["claim_query"] = {"SELECT", "INSERT"}
+    # Feedback on a stance label is written once; it goes with its label or with the purge (0020).
+    expected["stance_feedback"] = {"SELECT", "INSERT"}
     expected["pipeline_step"] = ordinary | {"DELETE"}
     # A projection of the person's current revision, replaced when the affiliations change.
     expected["person_affiliation"] = ordinary | {"DELETE"}

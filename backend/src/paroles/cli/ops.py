@@ -38,7 +38,8 @@ def purge(
     ] = False,
 ) -> None:
     """Apply the retention periods (docs/legal/retention.md): client fingerprints after 30 days,
-    searches and their summaries after 12 months. Runs as the application role; run it daily."""
+    searches, their summaries and the feedback on stance labels after 12 months. Runs as the
+    application role; run it daily."""
     settings = get_settings()
     configure_logging(settings.log_level)
     try:
@@ -52,9 +53,11 @@ def purge(
         searches_deleted=counts.searches_deleted,
         fingerprints_erased=counts.fingerprints_erased,
         openings_deleted=counts.openings_deleted,
+        feedback_deleted=counts.feedback_deleted,
     )
     typer.echo(
         f"{counts.searches_deleted} searches deleted, {counts.fingerprints_erased} fingerprints"
-        f" erased, {counts.openings_deleted} stream openings deleted"
+        f" erased, {counts.openings_deleted} stream openings deleted,"
+        f" {counts.feedback_deleted} feedback deleted"
         + (" (dry run: nothing changed)" if dry_run else "")
     )

@@ -744,7 +744,14 @@ class StanceJudgmentRow(Base):
 
 
 class StanceFeedbackRow(Base):
+    """A reader's disagreement with one stance label ("Ce classement me semble faux", S12).
+
+    Written once, never public; its comment may hold personal data, so the retention purge
+    deletes it after 12 months (migration 0020, docs/legal/retention.md).
+    """
+
     __tablename__ = "stance_feedback"
+    __table_args__ = (Index("ix_stance_feedback_created_at", "created_at"),)  # retention purge
 
     id: Mapped[UuidPk]
     # Feedback on one label: it goes with the label (migration 0019).
