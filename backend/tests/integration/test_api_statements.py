@@ -7,58 +7,32 @@ passages) and the API, as the application role. Fictional speakers and invented 
 
 from collections.abc import AsyncIterator
 from dataclasses import replace
-from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any
 
 import httpx
 import pytest
 from fastapi import FastAPI
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from paroles.adapters.db.models import SourceArchiveRow, StatementRow
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
-from paroles.adapters.sources.an_syceron import SyceronAdapter
 from paroles.api.app import create_app
-from paroles.application.import_statements import ImportStatements
-from paroles.application.seed import seed_bot_users
-from paroles.domain.entities import Person
 from paroles.domain.enums import (
     ArchiveProvider,
     ArchiveStatus,
-    DataLayer,
-    PersonKind,
     PersonStatus,
-    PublisherKind,
-    TrustTier,
     VerificationLevel,
     Visibility,
 )
 from paroles.domain.ids import uuid7
-from paroles.domain.registry import RegistryPublisher
 from paroles.ports.repositories import ChangeContext
 from paroles.settings import Settings
 
+from .conftest import AN_NOW, load_an_sitting
+
 pytestmark = pytest.mark.integration
 
-NOW = datetime(2026, 12, 5, 9, 0, tzinfo=UTC)
-SITTING = Path(__file__).resolve().parents[1] / "fixtures" / "an" / "CRSANR5L17S9999O1N001.xml"
-ACTORS = {"PA000001": "Q100000001", "PA000002": "Q100000002", "PA000003": "Q100000003"}
-NAMES = {
-    "Q100000001": "Alice Exemple",
-    "Q100000002": "Bruno Exemple",
-    "Q100000003": "Denis Horsregistre",  # as the sitting names him: registered here
-}
-PUBLISHERS = {
-    "assemblee-nationale.fr": RegistryPublisher(
-        domain="assemblee-nationale.fr",
-        name="Assemblée nationale",
-        kind=PublisherKind.PARLIAMENT,
-        trust_tier=TrustTier.OFFICIAL,
-        license="etalab-2.0",
-    )
-}
+NOW = AN_NOW
 
 
 @pytest.fixture
@@ -67,42 +41,9 @@ def uow(session_factory: async_sessionmaker[AsyncSession]) -> SqlUnitOfWork:
 
 
 @pytest.fixture
-async def sitting(uow: SqlUnitOfWork, session_factory: async_sessionmaker[AsyncSession]) -> Any:
+async def sitting(session_factory: async_sessionmaker[AsyncSession]) -> Any:
     """Import the fixture sitting; return the IDs of its statements by record ID."""
-    await seed_bot_users(uow, lambda: NOW)
-    async with uow:
-        registry = await uow.users.get_by_handle("bot:registry")
-        assert registry is not None
-        for actor, qid in ACTORS.items():
-            await uow.persons.add(
-                Person(
-                    id=uuid7(),
-                    display_name=NAMES[qid],
-                    kind=PersonKind.POLITICIAN,
-                    layer=DataLayer.CURATED,
-                    wikidata_qid=qid,
-                    an_actor_ref=actor,
-                ),
-                ChangeContext(author_id=registry.id, reason="registry sync"),
-            )
-        await uow.commit()
-    async with uow:
-        speakers = await uow.persons.by_actor_ref()
-    entries = SyceronAdapter(speakers, retrieved_at=NOW).sitting(SITTING.read_bytes())
-    importer = ImportStatements(
-        lambda: SqlUnitOfWork(session_factory),
-        publishers=PUBLISHERS,
-        now=lambda: NOW,
-        engine_version="test",
-    )
-    await importer.run(list(enumerate(entries, start=1)), contributor_handle="bot:an")
-    return await _ids(session_factory)
-
-
-async def _ids(session_factory: async_sessionmaker[AsyncSession]) -> dict[str, Any]:
-    async with session_factory() as session:
-        rows = await session.execute(select(StatementRow.source_record_id, StatementRow.id))
-        return {row.source_record_id: row.id for row in rows}
+    return await load_an_sitting(session_factory)
 
 
 @pytest.fixture

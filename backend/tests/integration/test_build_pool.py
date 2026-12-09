@@ -11,9 +11,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from typer.testing import CliRunner
 
 from paroles.application.build_pool import BuildPool
+from paroles.application.passage_context import PassageContexts
 from paroles.application.search_passages import SearchPassages
 from paroles.cli import eval as eval_cli
 from paroles.cli.main import app as cli
@@ -101,6 +104,42 @@ async def test_pool_is_union_dedup_shuffled_with_snapshots(uow_factory: Any, sit
         for item in others
         for context in (*item.context_before, *item.context_after)
     )
+
+
+# R11: the annotator reads what the classifier reads, a missing context included.
+async def test_pool_items_and_classifier_read_the_same_context(
+    uow_factory: Any, sitting: Any, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    person = sitting.persons["A"]
+    async with session_factory() as session:
+        # Someone out of the registry speaks just before the second statement of A.
+        gap = await session.scalar(
+            text(
+                "SELECT id FROM statement WHERE person_id = :person ORDER BY start_ms OFFSET 1"
+                " LIMIT 1"
+            ),
+            {"person": person.id},
+        )
+        await session.execute(
+            text("UPDATE statement SET start_ms = start_ms + 500 WHERE id = :id"), {"id": gap}
+        )
+        await session.commit()
+
+    # k above the passages of A: every passage of A is a candidate.
+    pool = await BuildPool(uow_factory, sitting.embedder, k=200).run(
+        sitting.hypotheses(1), existing=(), seed=1
+    )
+    async with uow_factory() as uow:
+        passages = await uow.passages.get_many([item.passage_id for item in pool.items])
+        after_gap = (await uow.passages.list_for_statement(StatementId(gap)))[0]
+    inputs = await PassageContexts(uow_factory).inputs(list(passages.values()))
+
+    read = {item.passage_id: (item.context_before, item.context_after) for item in pool.items}
+    assert read == {
+        passage_id: (given.context_before, given.context_after)
+        for passage_id, given in inputs.items()
+    }
+    assert read[after_gap.id][0] == ()
 
 
 # 13

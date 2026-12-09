@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""What is read around a passage to judge it (roadmap S08, S11).
+"""What is read around a passage to judge it (roadmap S08, S11, R11).
 
 The annotator of the evaluation set and the stance classifier of a claim search read the same
-context: one passage before and one after. The classifier is thus measured on what it reads.
+context: one passage before and one after, only what touches the passage in its source
+(``CONTEXT_RULE``, ADR-0021). The classifier is thus measured on what it reads.
 """
 
 from collections.abc import Callable, Sequence
@@ -39,18 +40,19 @@ async def passage_context(
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """One passage before and one after, as the annotator reads them.
 
-    Inside the statement, its neighbouring passages. At an edge of the statement, the nearest
-    passage of the neighbouring statement in the source, named after its speaker.
+    Inside the statement, its neighbouring passages. At an edge of the statement, the passage
+    of the statement that touches it in the source, named after its speaker; nothing when
+    something else lies between them (the chair, a speaker out of the registry).
     """
     previous, following = passage.prev_passage_id, passage.next_passage_id
     inside = await uow.passages.get_many([link for link in (previous, following) if link])
-    around: tuple[Sequence[Passage], Sequence[Passage]] = ((), ())
+    around: tuple[Passage | None, Passage | None] = (None, None)
     if previous is None or following is None:
-        around = await uow.passages.context_of(statement, count=1)
+        around = await uow.passages.adjacent_to(statement)
 
-    async def side(link: PassageId | None, outside: Sequence[Passage]) -> tuple[str, ...]:
+    async def side(link: PassageId | None, outside: Passage | None) -> tuple[str, ...]:
         if link is None:
-            return tuple([await _spoken_by(uow, neighbour) for neighbour in outside])
+            return () if outside is None else (await _spoken_by(uow, outside),)
         return (inside[link].text,) if link in inside else ()  # () if no longer public
 
     return await side(previous, around[0]), await side(following, around[1])

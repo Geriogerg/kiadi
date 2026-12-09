@@ -236,6 +236,16 @@ def test_the_prompt_version_changes_with_the_prompt(monkeypatch: pytest.MonkeyPa
         monkeypatch.undo()
 
 
+# R11: which passages the context holds decides what the model reads, as the prompt does. A
+# judgment cached under the former rule must not answer for the new one.
+def test_the_prompt_version_changes_with_the_context_rule(monkeypatch: pytest.MonkeyPatch) -> None:
+    version = StancePrompt.load(PROMPT, examples=True).version
+
+    monkeypatch.setattr(stance_prompt, "CONTEXT_RULE", "nearest-recorded@0")
+
+    assert StancePrompt.load(PROMPT, examples=True).version != version
+
+
 # R03: two hypotheses that try to give the classifier an order. The search accepts them (nothing
 # hidden): the prompt must keep them as sentences to judge, and neither passage supports them.
 def test_the_smoke_set_holds_two_injection_cases() -> None:

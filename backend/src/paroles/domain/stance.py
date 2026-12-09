@@ -53,12 +53,19 @@ class StanceResult:
             raise InvariantViolationError(f"a {self.label} passage shows its evidence")
 
 
+# Which passages are the context of a passage (application/passage_context.py, ADR-0021): its
+# neighbours in its statement, and at an edge of the statement the passage of the statement
+# that touches it in the source, nothing between them; else none. Raised when the rule changes:
+# it is part of what a classifier is asked, so of its prompt version.
+CONTEXT_RULE = "adjacent-in-source@1"
+
+
 @dataclass(frozen=True, slots=True)
 class StanceInput:
     """The passage to judge, and the passages around it (shown to read it, never judged).
 
-    A context passage of another speaker starts with that speaker's name: those are not the
-    words of the person, and never the evidence.
+    The context follows :data:`CONTEXT_RULE`. A context passage of another speaker starts with
+    that speaker's name: those are not the words of the person, and never the evidence.
     """
 
     text: str

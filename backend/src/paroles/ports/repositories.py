@@ -184,6 +184,17 @@ class PassageRepository(Protocol):
         """
         ...
 
+    async def adjacent_to(self, statement: Statement) -> tuple[Passage | None, Passage | None]:
+        """The passage just before a statement and the one just after, nothing between them.
+
+        Before: the last passage of the statement of the same source that ends where this one
+        starts (``end_ms = start_ms``); after: the first passage of the one that starts where it
+        ends. None on a side when no statement touches it, when two do, or when that passage is
+        not searchable or not of an active person: nothing further away is taken in its place.
+        None on both sides for a statement without a time span (ADR-0021).
+        """
+        ...
+
     async def statements_to_segment(
         self, segmenter_version: str, *, after: StatementId | None, limit: int
     ) -> Sequence[StatementId]:

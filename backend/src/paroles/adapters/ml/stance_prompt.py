@@ -12,8 +12,9 @@ One file per version, ``prompts/stance_v<N>.md``, in sections marked ``<!-- sect
 - ``reasons``: one line ``- <code> : <explanation>`` per reason an answer can be refused for.
 
 The version hashes everything that shapes a request: the sections used, the JSON schema of
-the answer and how much context is shown. Changing any of them changes ``prompt_version``, so
-no cached judgment survives a change of what the model was asked.
+the answer, how much context is shown and which passages it is (``CONTEXT_RULE``). Changing
+any of them changes ``prompt_version``, so no cached judgment survives a change of what the
+model was asked.
 """
 
 from collections.abc import Mapping
@@ -22,7 +23,7 @@ from pathlib import Path
 
 from paroles.adapters.ml.prompt_file import fill, prompt_version, read_reasons, read_sections
 from paroles.domain.enums import StanceFlag, StanceLabel
-from paroles.domain.stance import StanceInput
+from paroles.domain.stance import CONTEXT_RULE, StanceInput
 
 SECTIONS = ("system", "examples", "user", "correction", "reasons")
 # Context passages shown on each side of the passage: the nearest one.
@@ -81,6 +82,7 @@ class StancePrompt:
             "reasons": reasons,
             "schema": schema,
             "context_passages": CONTEXT_PASSAGES,
+            "context_rule": CONTEXT_RULE,
             "hypothesis_escapes": dict(HYPOTHESIS_ESCAPES),
         }
         return cls(

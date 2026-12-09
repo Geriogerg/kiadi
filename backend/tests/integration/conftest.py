@@ -17,12 +17,16 @@ import psycopg
 import pytest
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import Engine, create_engine, make_url
+from sqlalchemy import Engine, create_engine, make_url, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from testcontainers.community.postgres import PostgresContainer
 
+from paroles.adapters.db.models import StatementRow
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
+from paroles.adapters.sources.an_syceron import SyceronAdapter
 from paroles.application.embed_passages import EmbedPassages
+from paroles.application.import_statements import ImportStatements
+from paroles.application.seed import seed_bot_users
 from paroles.domain.entities import AppUser, Contribution, Person, Source, Statement
 from paroles.domain.enums import (
     ContributionKind,
@@ -30,13 +34,16 @@ from paroles.domain.enums import (
     DataLayer,
     OriginKind,
     PersonKind,
+    PublisherKind,
     SourceKind,
+    TrustTier,
     UserKind,
     VerificationLevel,
     Visibility,
 )
 from paroles.domain.eval_set import Hypothesis, Phrasing
 from paroles.domain.ids import PersonId, StatementId, uuid7
+from paroles.domain.registry import RegistryPublisher
 from paroles.domain.segmentation import segment_statement
 from paroles.ports.repositories import ChangeContext
 
@@ -160,7 +167,7 @@ def _fixture_rows(name: str) -> list[dict[str, Any]]:
 
 
 async def load_sitting(uow: SqlUnitOfWork) -> dict[str, Person]:
-    """The corpus as one sitting, statements in file order, a second apart."""
+    """The corpus as one sitting, statements in file order, a second each, one after the other."""
     rows = _fixture_rows("corpus.jsonl")
     first_of_a = [i for i, row in enumerate(rows) if row["person"] == "A"][:MERGED]
     merged = " ".join(rows[i]["text"] for i in first_of_a)
@@ -214,14 +221,71 @@ async def load_sitting(uow: SqlUnitOfWork) -> dict[str, Person]:
                     verification_level=VerificationLevel.OFFICIAL,
                     visibility=Visibility.PUBLIC,
                     contribution_id=contribution.id,
+                    # Each statement ends where the next begins: nothing lies between them.
                     start_ms=second * 1000,
-                    end_ms=second * 1000 + 999,
+                    end_ms=(second + 1) * 1000,
                 ),
                 context,
             )
             await uow.passages.replace_for_statement(statement.id, segment_statement(statement))
         await uow.commit()
     return persons
+
+
+# --- The synthetic AN sitting of tests/fixtures/an, through the adapter and the import ---
+
+AN_SITTING = Path(__file__).resolve().parents[1] / "fixtures" / "an" / "CRSANR5L17S9999O1N001.xml"
+AN_NOW = datetime(2026, 12, 5, 9, 0, tzinfo=UTC)
+AN_ACTORS = {"PA000001": "Q100000001", "PA000002": "Q100000002", "PA000003": "Q100000003"}
+AN_NAMES = {
+    "Q100000001": "Alice Exemple",
+    "Q100000002": "Bruno Exemple",
+    "Q100000003": "Denis Horsregistre",  # as the sitting names him: registered here
+}
+AN_PUBLISHERS = {
+    "assemblee-nationale.fr": RegistryPublisher(
+        domain="assemblee-nationale.fr",
+        name="Assemblée nationale",
+        kind=PublisherKind.PARLIAMENT,
+        trust_tier=TrustTier.OFFICIAL,
+        license="etalab-2.0",
+    )
+}
+
+
+async def load_an_sitting(session_factory: async_sessionmaker[AsyncSession]) -> dict[str, Any]:
+    """Import the AN fixture sitting; return the IDs of its statements by record ID."""
+    uow = SqlUnitOfWork(session_factory)
+    await seed_bot_users(uow, lambda: AN_NOW)
+    async with uow:
+        registry = await uow.users.get_by_handle("bot:registry")
+        assert registry is not None
+        for actor, qid in AN_ACTORS.items():
+            await uow.persons.add(
+                Person(
+                    id=uuid7(),
+                    display_name=AN_NAMES[qid],
+                    kind=PersonKind.POLITICIAN,
+                    layer=DataLayer.CURATED,
+                    wikidata_qid=qid,
+                    an_actor_ref=actor,
+                ),
+                ChangeContext(author_id=registry.id, reason="registry sync"),
+            )
+        await uow.commit()
+    async with uow:
+        speakers = await uow.persons.by_actor_ref()
+    entries = SyceronAdapter(speakers, retrieved_at=AN_NOW).sitting(AN_SITTING.read_bytes())
+    importer = ImportStatements(
+        lambda: SqlUnitOfWork(session_factory),
+        publishers=AN_PUBLISHERS,
+        now=lambda: AN_NOW,
+        engine_version="test",
+    )
+    await importer.run(list(enumerate(entries, start=1)), contributor_handle="bot:an")
+    async with session_factory() as session:
+        rows = await session.execute(select(StatementRow.source_record_id, StatementRow.id))
+        return {row.source_record_id: row.id for row in rows}
 
 
 @dataclass(frozen=True)

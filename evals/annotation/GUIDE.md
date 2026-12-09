@@ -10,7 +10,7 @@ Chaque tâche montre :
 
 - **l'hypothèse** : une affirmation qu'un utilisateur aurait pu écrire sur une personne publique (« Personne X veut… »). Elle peut être fausse, caricaturale ou mal posée ;
 - **le passage à juger** : quelques phrases prononcées par cette personne, mot pour mot ;
-- **le contexte** : le passage qui précède et celui qui suit. S'il vient d'un autre orateur, il commence par son nom (« Personne B : … »).
+- **le contexte** : le passage qui précède et celui qui suit, seulement s'ils les touchent dans la source. S'il vient d'un autre orateur, il commence par son nom (« Personne B : … »). Quand un autre orateur non enregistré (souvent la présidence) a parlé entre les deux, il n'y a pas de contexte de ce côté : « (aucun) ». Ne supposez pas ce qui a été dit entre-temps ; si le passage ne se comprend pas sans cela, utilisez le drapeau `needs_context`.
 
 Vous ne voyez pas quel système de recherche a proposé le passage, ni à quel rang : c'est voulu.
 

@@ -575,6 +575,40 @@ class SqlPassageRepository:
             [mappers.passage_to_domain(row) for row in after],
         )
 
+    async def adjacent_to(self, statement: Statement) -> tuple[Passage | None, Passage | None]:
+        if statement.start_ms is None or statement.end_ms is None:
+            return None, None
+        before = await self._touching(
+            statement, StatementRow.end_ms == statement.start_ms, PassageRow.ordinal.desc()
+        )
+        after = await self._touching(
+            statement, StatementRow.start_ms == statement.end_ms, PassageRow.ordinal.asc()
+        )
+        return before, after
+
+    async def _touching(
+        self, statement: Statement, touches: ColumnElement[bool], edge: ColumnElement[int]
+    ) -> Passage | None:
+        """The edge passage of the one statement that touches ``statement``, if it may be read."""
+        touching = list(
+            await self._session.scalars(
+                select(StatementRow.id)
+                .where(StatementRow.source_id == statement.source_id, touches)
+                .limit(2)
+            )
+        )
+        if len(touching) != 1:  # none, or two at one place: no sure neighbour
+            return None
+        row = await self._session.scalar(
+            select(PassageRow).where(PassageRow.statement_id == touching[0]).order_by(edge).limit(1)
+        )
+        if row is None or not row.is_searchable:
+            return None
+        active = await self._session.scalar(
+            select(PersonRow.status == PersonStatus.ACTIVE).where(PersonRow.id == row.person_id)
+        )
+        return mappers.passage_to_domain(row) if active else None
+
     async def statements_to_segment(
         self, segmenter_version: str, *, after: StatementId | None, limit: int
     ) -> Sequence[StatementId]:
