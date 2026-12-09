@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Async SQLAlchemy engine and session factory."""
 
+import psycopg
+from sqlalchemy import event
+from sqlalchemy.engine import ExceptionContext
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -37,11 +40,29 @@ def create_engine(settings: Settings, *, privileged: bool = False) -> AsyncEngin
         )
     else:
         url = settings.app_database_url
-    return create_async_engine(
+    engine = create_async_engine(
         url.get_secret_value(),
         pool_pre_ping=True,
+        # A database error never prints its bound values: a hypothesis, a client's fingerprint
+        # (roadmap R14, docs/legal/retention.md).
+        hide_parameters=True,
         connect_args={"connect_timeout": _CONNECT_TIMEOUT_S},
     )
+    event.listen(engine.sync_engine, "handle_error", _without_detail)
+    return engine
+
+
+def _without_detail(context: ExceptionContext) -> None:
+    """A database error says what failed, never the values: its message loses PostgreSQL's
+    DETAIL, which quotes a refused row ("Failing row contains (...)") or key. The fields stay
+    readable on ``error.diag`` (roadmap R14)."""
+    error, wrapped = context.original_exception, context.sqlalchemy_exception
+    if not isinstance(error, psycopg.Error) or error.diag.message_primary is None:
+        return
+    error.args = (error.diag.message_primary,)
+    if wrapped is not None:
+        kind = type(error)
+        wrapped.args = (f"({kind.__module__}.{kind.__name__}) {error}",)
 
 
 def create_session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:

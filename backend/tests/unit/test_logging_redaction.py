@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 import json
+import logging
 
 import pytest
 import structlog
@@ -68,3 +69,22 @@ def test_log_level_filters_lower_levels(capsys: pytest.CaptureFixture[str]) -> N
 
     lines = capsys.readouterr().out.strip().splitlines()
     assert [json.loads(line)["event"] for line in lines] == ["shown"]
+
+
+# R14: uvicorn reports the errors of the application on its own loggers.
+def test_uvicorn_errors_are_logged_through_structlog(capsys: pytest.CaptureFixture[str]) -> None:
+    configure_logging("INFO")
+
+    error = RuntimeError("boom")
+    logging.getLogger("uvicorn.error").error(
+        "Exception in ASGI application", exc_info=(RuntimeError, error, None)
+    )
+    logging.getLogger("uvicorn.access").info('%s - "GET /x HTTP/1.1" 200', "192.0.2.1")
+
+    captured = capsys.readouterr()
+    [line] = captured.out.strip().splitlines()
+    record = json.loads(line)
+    assert record["event"] == "Exception in ASGI application"
+    assert record["level"] == "error"
+    assert "RuntimeError: boom" in record["exception"]
+    assert "192.0.2.1" not in captured.out + captured.err

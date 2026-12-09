@@ -26,7 +26,7 @@ seed: ## Create the import bot accounts as the owner (safe to run again)
 	cd backend && uv run paroles admin seed
 
 api: ## Run the API natively with reload (http://localhost:8000, or API_PORT=...)
-	cd backend && uv run uvicorn paroles.asgi:create_app --factory --reload --port $(API_PORT)
+	cd backend && uv run uvicorn paroles.asgi:create_app --factory --reload --no-access-log --port $(API_PORT)
 
 web: ## Run the web app natively with reload (http://localhost:3000, or WEB_PORT=...)
 	cd frontend && NEXT_TELEMETRY_DISABLED=1 pnpm dev --port $(WEB_PORT)

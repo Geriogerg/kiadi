@@ -198,3 +198,24 @@ def test_the_mistral_key_is_hidden(monkeypatch: pytest.MonkeyPatch) -> None:
     assert "not-a-real-mistral-key" not in repr(settings)
     assert "not-a-real-mistral-key" not in settings.model_dump_json()
     assert settings.mistral_api_key is not None
+
+
+# R14: in production, a random key per process would reset every client's count at each restart
+# (and differ between processes); the API without CORS origins or without the restricted role
+# would not serve the site.
+def test_prod_refuses_to_start_without_a_fingerprint_salt() -> None:
+    production = {
+        "env": "prod",
+        "database_url": DB_URL,
+        "app_database_url": DB_URL,
+        "api_cors_origins": ["https://paroles.example"],
+        "fingerprint_salt": "a-long-random-key",
+    }
+
+    assert Settings(_env_file=None, **production).env == "prod"  # type: ignore[arg-type]  # parsed
+    for missing in ("fingerprint_salt", "api_cors_origins", "app_database_url"):
+        unset = {name: value for name, value in production.items() if name != missing}
+        with pytest.raises(ValidationError, match=missing):
+            Settings(_env_file=None, **unset)  # type: ignore[arg-type]  # parsed
+    development = {name: value for name, value in production.items() if name == "database_url"}
+    assert Settings(_env_file=None, **development).fingerprint_salt is None  # type: ignore[arg-type]  # parsed

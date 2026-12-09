@@ -10,6 +10,26 @@ IP = "203.0.113.7"  # documentation range (RFC 5737)
 
 
 # S11-T14
+# R14: a client holds a whole IPv6 /64 and draws a new address from it at will.
+def test_ipv6_clients_are_counted_by_their_64() -> None:
+    def key(address: str) -> str:
+        return client_fingerprint(address, salt="salt")
+
+    assert key("2001:db8:1:2::1") == key("2001:db8:1:2:ffff:ffff:ffff:9")
+    assert key("2001:db8:1:2::1") == key("2001:0DB8:0001:0002:0000:0000:0000:0001")
+    assert key("2001:db8:1:2::1") != key("2001:db8:1:3::1")
+
+
+def test_ipv4_clients_are_counted_by_their_address() -> None:
+    def key(address: str) -> str:
+        return client_fingerprint(address, salt="salt")
+
+    assert key("192.0.2.1") != key("192.0.2.2")
+    assert key("::ffff:192.0.2.1") == key("192.0.2.1")
+    assert key("::ffff:192.0.2.1") != key("::ffff:192.0.2.2")
+    assert key("unknown") == key("unknown")  # no address: one shared count
+
+
 def test_client_fingerprint_is_a_keyed_hash() -> None:
     fingerprint = client_fingerprint(IP, salt="first-salt")
 

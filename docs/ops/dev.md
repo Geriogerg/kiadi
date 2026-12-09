@@ -174,10 +174,20 @@ curl -sN 127.0.0.1:8000/v1/claims/<query_id>/stream      # le flux SSE
 curl -s 127.0.0.1:8000/v1/claims/<query_id>              # le résultat stocké (lien de partage)
 ```
 
-- 30 recherches par heure et par adresse (`PAROLES_CLAIM_RATE_LIMIT`) : en local, toutes les requêtes viennent de
-  `127.0.0.1`. Le compteur se remet à zéro au redémarrage tant que `PAROLES_FINGERPRINT_SALT` n'est pas réglé.
-- Derrière un proxy (Caddy, S17), l'adresse du client vient de `X-Forwarded-For` : lancer uvicorn avec
-  `--proxy-headers --forwarded-allow-ips <adresse du proxy>`, sinon tous les clients partagent la limite du proxy.
+- 30 recherches par heure et par client (`PAROLES_CLAIM_RATE_LIMIT`) : en local, toutes les requêtes viennent de
+  `127.0.0.1`. Un client IPv4 est compté par son adresse, un client IPv6 par son préfixe /64 (il en tire des
+  adresses à volonté, R14). Le compteur se remet à zéro au redémarrage tant que `PAROLES_FINGERPRINT_SALT` n'est
+  pas réglé ; en production (`PAROLES_ENV=prod`), l'application refuse de démarrer sans cette clé, sans
+  `PAROLES_API_CORS_ORIGINS` et sans `PAROLES_APP_DATABASE_URL`.
+- Derrière un proxy (Caddy, S17), l'adresse du client vient de `X-Forwarded-For`. uvicorn ne lit cet en-tête que
+  s'il vient d'une adresse de confiance : `--forwarded-allow-ips` (127.0.0.1 par défaut). Dans Compose, le proxy
+  n'est pas en 127.0.0.1 : ajouter `--forwarded-allow-ips <adresse du proxy sur le réseau Compose>` à la commande
+  de l'API, sinon tous les clients partagent la limite du proxy. Jamais `*` : n'importe qui pourrait alors
+  choisir son adresse, et donc son compteur.
+- Journaux (R14) : le journal d'accès d'uvicorn est coupé (`--no-access-log` dans `make api`, l'image et Compose ;
+  il écrit l'adresse et la chaîne de requête de chaque client). Les erreurs d'uvicorn passent par structlog. Une
+  erreur de la base n'écrit ni ses paramètres (`hide_parameters`) ni le `DETAIL` de PostgreSQL, qui cite la ligne
+  refusée : ni hypothèse ni empreinte dans les journaux.
 - Le journal `claim_streamed` donne, pour chaque flux, `first_result_ms` et `total_ms` (la latence à mesurer à S17).
 
 ## Pièges connus

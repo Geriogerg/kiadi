@@ -52,6 +52,7 @@ Preuves :
   - Le compte se fait une première fois sans verrou avant la recherche, pour qu'un client limité ne coûte aucun calcul, puis une seconde fois sous le verrou du client avant l'enregistrement.
   - Au-delà de la limite : 429, avec `Retry-After` au moment où la plus ancienne recherche de la fenêtre en sort.
   - Seule une empreinte HMAC-SHA256 de l'adresse est gardée, avec une clé de configuration (`PAROLES_FINGERPRINT_SALT`, sinon une clé aléatoire par processus).
+  - Amendement (R14, 9 décembre 2026, constat M-14) : un client IPv6 dispose d'un /64 entier et en tire une adresse à volonté ; il est donc compté par son préfixe /64, un client IPv4 par son adresse (une adresse IPv4 écrite en IPv6, `::ffff:…`, compte comme l'IPv4). Le prix : les clients d'un même /64 (un foyer, parfois un petit réseau) partagent leur compteur. En production (`PAROLES_ENV=prod`), la clé est obligatoire : une clé aléatoire par processus remettrait les compteurs à zéro à chaque redémarrage et différerait d'un processus à l'autre.
 - **Méthode** : option 2.
 - **Sans clé** : option 2. Sans l'extra `ml` (torch), la recherche répond 503 et le reste de l'API fonctionne.
 - **Conclusion (`conclusion@1`)**, calculée par le code à partir des étiquettes affichées, donc après le plancher de confiance :

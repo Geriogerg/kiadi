@@ -140,10 +140,11 @@ def get_settings_of(request: Request) -> Settings:
 
 
 def get_client_fingerprint(request: Request) -> str:
-    """The keyed hash of the client's address: the address itself is never kept.
+    """The keyed hash of the client's address (an IPv6 address by its /64): the address itself
+    is never kept.
 
-    Behind the reverse proxy, the server takes the address from the proxy's headers
-    (``--proxy-headers``, docs/ops/dev.md).
+    Behind the reverse proxy, uvicorn takes the address from ``X-Forwarded-For`` only if the
+    proxy's address is trusted (``--forwarded-allow-ips``, docs/ops/dev.md).
     """
     address = request.client.host if request.client is not None else "unknown"
     salt: str = request.app.state.fingerprint_salt

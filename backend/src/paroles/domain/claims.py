@@ -3,6 +3,7 @@
 
 import hashlib
 import hmac
+import ipaddress
 import json
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass
@@ -16,11 +17,31 @@ from paroles.domain.enums import SourceKind
 from paroles.domain.ids import ClaimQueryId, PassageId, PersonId, TopicId
 from paroles.domain.search import RETRIEVAL_VERSION, SearchFilters
 
+# An IPv6 client holds a whole /64 and may draw a new address from it for each request.
+IPV6_CLIENT_PREFIX = 64
+
 
 def client_fingerprint(address: str, *, salt: str) -> str:
     """A keyed hash (HMAC-SHA256, hexadecimal) of the client's address: what the rate limit
-    counts by, and all that is kept of the address (30 days, docs/legal/retention.md)."""
-    return hmac.new(salt.encode("utf-8"), address.encode("utf-8"), hashlib.sha256).hexdigest()
+    counts by, and all that is kept of the address (30 days, docs/legal/retention.md).
+
+    An IPv4 address counts whole (also written as an IPv4-mapped IPv6 address); an IPv6 address
+    by its /64 (roadmap R14). Anything else (no address) counts as written.
+    """
+    client = _client(address)
+    return hmac.new(salt.encode("utf-8"), client.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def _client(address: str) -> str:
+    try:
+        parsed = ipaddress.ip_address(address)
+    except ValueError:
+        return address
+    if isinstance(parsed, ipaddress.IPv6Address):
+        if parsed.ipv4_mapped is not None:
+            return str(parsed.ipv4_mapped)
+        return str(ipaddress.IPv6Network((parsed, IPV6_CLIENT_PREFIX), strict=False))
+    return str(parsed)
 
 
 @dataclass(frozen=True, slots=True)

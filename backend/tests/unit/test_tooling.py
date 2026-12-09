@@ -133,3 +133,20 @@ def test_frontend_hooks_run_pnpm_from_the_frontend_folder() -> None:
     assert len(entries) == 2
     for entry in entries:
         assert entry.startswith("sh -c 'cd frontend && pnpm "), entry
+
+
+# R14: uvicorn's access log writes the client's address and the query string of every request.
+def test_the_server_commands_disable_the_access_log() -> None:
+    makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
+    compose = yaml.safe_load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
+    dockerfile = (ROOT / "backend" / "Dockerfile").read_text(encoding="utf-8")
+    commands = {
+        "make api": [line for line in makefile.splitlines() if "uvicorn " in line],
+        "compose": [" ".join(compose["services"]["api"]["command"])],
+        "Dockerfile": [line for line in dockerfile.splitlines() if line.startswith("CMD")],
+    }
+
+    for where, lines in commands.items():
+        assert lines, where
+        for line in lines:
+            assert "--no-access-log" in line, where

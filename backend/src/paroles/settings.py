@@ -3,9 +3,9 @@
 
 from functools import lru_cache
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
-from pydantic import AfterValidator, Field, SecretStr
+from pydantic import AfterValidator, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from paroles.domain.segmentation import MIN_WORDS
@@ -120,6 +120,26 @@ class Settings(BaseSettings):
     hypothesis_max_chars: int = Field(default=300, ge=3, le=2000)
     # The NLI baseline (evaluation only, ADR-0017): mDeBERTa-v3 XNLI, pinned like the embedders.
     nli_revision: str = Field(default="b5113eb38ab63efdd7f280f8c144ea8b13f978ce", pattern=_COMMIT)
+
+    @model_validator(mode="after")
+    def _production_needs_its_keys(self) -> Self:
+        """In production, a key per process would reset every client's count at each restart;
+        the site needs its CORS origin and the restricted role (roadmap R14)."""
+        if self.env != "prod":
+            return self
+        missing = [
+            name
+            for name, value in (
+                ("fingerprint_salt", self.fingerprint_salt),
+                ("api_cors_origins", self.api_cors_origins),
+                ("app_database_url", self.app_database_url),
+            )
+            if not value
+        ]
+        if missing:
+            variables = ", ".join(f"{name} (PAROLES_{name.upper()})" for name in missing)
+            raise ValueError(f"production (env=prod) needs {variables}")
+        return self
 
 
 @lru_cache(maxsize=1)
