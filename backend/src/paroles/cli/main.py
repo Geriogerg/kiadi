@@ -15,6 +15,7 @@ import typer
 from paroles.adapters.db.roles import APP_ROLE, app_role_password, enable_app_role
 from paroles.adapters.db.session import create_engine, create_session_factory
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
+from paroles.application.add_moderator import add_moderator
 from paroles.application.seed import seed_bot_users
 from paroles.cli.adapt import adapt_app
 from paroles.cli.data import data_app, export_entries, import_entries, segment_statements
@@ -24,7 +25,7 @@ from paroles.cli.moderation import moderation_app
 from paroles.cli.ops import ops_app
 from paroles.cli.registry import registry_app
 from paroles.cli.topics import topics_app
-from paroles.domain.errors import ConfigurationError
+from paroles.domain.errors import ConfigurationError, DomainError
 from paroles.logging import configure_logging
 from paroles.settings import get_settings
 
@@ -98,6 +99,35 @@ def seed() -> None:
         typer.echo(f"Created: {', '.join(created)}")
     else:
         typer.echo("Nothing to do: all bot accounts already exist.")
+
+
+async def _add_moderator(handle: str) -> bool:
+    # As the application role: creating an account is ordinary work, not the owner's.
+    engine = create_engine(get_settings())
+    try:
+        uow = SqlUnitOfWork(create_session_factory(engine))
+        return await add_moderator(uow, handle, now=lambda: datetime.now(UTC))
+    finally:
+        await engine.dispose()
+
+
+@admin_app.command("add-moderator")
+def add_moderator_command(
+    handle: Annotated[str, typer.Argument(help="Handle of the account (a-z, 0-9, '_', '-').")],
+) -> None:
+    """Create a moderator account: the only kind `paroles moderation` takes decisions from.
+
+    Safe to run again. A handle taken by another kind of account is refused.
+    """
+    try:
+        created = asyncio.run(_add_moderator(handle))
+    except DomainError as exc:
+        typer.echo(f"Refused: {exc}", err=True)
+        raise typer.Exit(code=1) from None
+    if created:
+        typer.echo(f"Created the moderator account {handle}.")
+    else:
+        typer.echo(f"Nothing to do: {handle} is already a moderator account.")
 
 
 async def _enable_app_role(password: str) -> None:

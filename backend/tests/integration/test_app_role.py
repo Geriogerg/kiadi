@@ -3,6 +3,7 @@
 
 from dataclasses import replace
 from datetime import UTC, datetime
+from typing import Any
 
 import pytest
 from sqlalchemy import Engine, create_engine, text
@@ -166,6 +167,62 @@ def test_cli_seed_is_idempotent(
     with engine.connect() as connection:
         handles = connection.execute(text("SELECT handle FROM app_user ORDER BY handle")).scalars()
         assert list(handles) == sorted(BOT_HANDLES)
+
+
+# S15-B14: accounts come later (S19); until then a moderator is added from the command line.
+def test_cli_adds_a_moderator_account(
+    engine: Engine, commands_use_test_database: pytest.MonkeyPatch
+) -> None:
+    # As the application role: the owner's address leads nowhere here.
+    commands_use_test_database.setenv(
+        "PAROLES_DATABASE_URL", "postgresql+psycopg://owner:unused@127.0.0.1:1/nowhere"
+    )
+    with engine.begin() as connection:
+        connection.execute(text("INSERT INTO app_user (kind, handle) VALUES ('human', 'lectrice')"))
+    runner = CliRunner()
+
+    def stored() -> tuple[list[Any], list[Any]]:
+        with engine.connect() as connection:
+            users = connection.execute(
+                text("SELECT id, handle, kind, roles, deleted_at FROM app_user ORDER BY created_at")
+            ).all()
+            events = connection.execute(
+                text("SELECT action, actor_id, target_type, target_id, details FROM audit_event")
+            ).all()
+        return list(users), list(events)
+
+    first = runner.invoke(cli, ["admin", "add-moderator", "moderatrice-exemple"])
+    created = stored()
+    second = runner.invoke(cli, ["admin", "add-moderator", "moderatrice-exemple"])
+
+    assert first.exit_code == 0, first.output
+    assert "moderatrice-exemple" in first.output
+    [_, account], [event] = created
+    assert (account.handle, account.kind, account.roles, account.deleted_at) == (
+        "moderatrice-exemple",
+        "admin",
+        ["moderator"],
+        None,
+    )
+    assert (event.action, event.actor_id) == ("app_user.created", None)
+    assert (event.target_type, event.target_id) == ("app_user", account.id)
+    assert event.details == {
+        "handle": "moderatrice-exemple",
+        "kind": "admin",
+        "roles": ["moderator"],
+        "origin": "add-moderator",
+    }
+    # Run again, it changes nothing.
+    assert second.exit_code == 0, second.output
+    assert "Nothing to do" in second.output
+    assert stored() == created
+
+    # A handle that is taken by another kind of account, or that is not a handle, is refused.
+    for handle in ("lectrice", "bot:moderation", "Avec Espace"):
+        refused = runner.invoke(cli, ["admin", "add-moderator", handle])
+        assert refused.exit_code == 1, refused.output
+        assert len(refused.stderr.splitlines()) == 1
+    assert stored() == created
 
 
 def test_fixtures_really_connect_as_the_application_role(

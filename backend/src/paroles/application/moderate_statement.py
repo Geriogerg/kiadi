@@ -31,6 +31,11 @@ MODERATOR_ROLE = "moderator"
 AUDIT_TARGET = "statement"
 
 
+def is_moderator(user: AppUser) -> bool:
+    """An administrator account with the role of moderator, not deleted."""
+    return user.kind is UserKind.ADMIN and MODERATOR_ROLE in user.roles and user.deleted_at is None
+
+
 async def moderator_account(uow: UnitOfWork, handle: str) -> AppUser:
     """The account that moderates under ``handle``.
 
@@ -39,12 +44,7 @@ async def moderator_account(uow: UnitOfWork, handle: str) -> AppUser:
             moderator, not deleted.
     """
     user = await uow.users.get_by_handle(handle)
-    if (
-        user is None
-        or user.kind is not UserKind.ADMIN
-        or MODERATOR_ROLE not in user.roles
-        or user.deleted_at is not None
-    ):
+    if user is None or not is_moderator(user):
         raise ModerationRefusedError(f"{handle} is not a moderator account")
     return user
 
