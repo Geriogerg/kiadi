@@ -425,6 +425,40 @@ export const fr = {
   },
   report: {
     title: "Signaler un contenu",
+    target: {
+      passage: "Vous signalez un passage d’une prise de parole.",
+      statement: "Vous signalez une prise de parole.",
+    },
+    targetLink: "Relire cette prise de parole",
+    categoryLabel: "Motif du signalement",
+    categoryChoose: "Choisissez un motif",
+    categories: {
+      wrong_attribution: "Propos attribué à la mauvaise personne",
+      out_of_context: "Propos sorti de son contexte",
+      not_a_quote: "Texte qui n’est pas une citation de la personne",
+      private_person: "Personne qui n’est pas une personnalité publique",
+      fake_or_deepfake: "Contenu truqué ou fabriqué",
+      defamation: "Diffamation",
+      privacy: "Atteinte à la vie privée",
+      copyright: "Atteinte au droit d’auteur",
+      other_illegal: "Autre contenu illicite",
+      other: "Autre problème",
+    },
+    explanationLabel: "Explication",
+    explanationHint: (min: number, max: number) =>
+      `De ${min} à ${max} caractères. Dites ce qui pose problème et pourquoi, le plus précisément possible.`,
+    nameLabel: "Votre nom",
+    emailLabel: "Votre adresse électronique",
+    goodFaith: "Je déclare que ce signalement est exact et fait de bonne foi.",
+    submit: "Envoyer le signalement",
+    sending: "Envoi…",
+    sent: "Votre signalement est enregistré. Il sera lu par une personne de l’équipe.",
+    reference: "Référence",
+    keepReference:
+      "Conservez cette référence : sans adresse électronique, aucun accusé de réception n’est envoyé.",
+    acknowledged: "Un accusé de réception vient d’être envoyé à votre adresse.",
+    acknowledgedLater:
+      "L’accusé de réception n’a pas pu être envoyé pour le moment ; il le sera plus tard. Conservez cette référence.",
     placeholder:
       "Le formulaire de signalement n’est pas encore en ligne. Il sera disponible avant l’ouverture du site au public.",
     back: "Retour à la recherche",
