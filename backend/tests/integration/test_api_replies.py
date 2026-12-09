@@ -323,6 +323,37 @@ async def test_reply_requests_are_refused_on_a_server_without_its_key(
     assert mailer.sent == []
 
 
+# S15-C3, a mail server that is down: the request is recorded before anything is sent, so
+# nothing is lost. The receipt says that no acknowledgment left; a moderator reads the address.
+async def test_a_failed_acknowledgment_keeps_the_reply_request(
+    api: Client,
+    sitting: Any,
+    mailer: Any,
+    session_factory: async_sessionmaker[AsyncSession],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    mailer.failing = True
+    async with api(log_level="DEBUG") as client:
+        capsys.readouterr()
+        response = await client.post("/v1/replies", json=reply_body(sitting["9000006"]))
+    logged = capsys.readouterr().out
+
+    assert response.status_code == 201, response.text
+    receipt = response.json()
+    assert receipt["acknowledged"] is False
+    assert mailer.sent == []
+    [reply] = await replies(session_factory)
+    assert (str(reply.id), reply.status) == (receipt["reference"], "received")
+    assert FernetCipher(KEY).decrypt(bytes(reply.requester_email_encrypted)) == EMAIL
+    assert [event.action for event in await audit(session_factory)] == ["reply.received"]
+    # The failure is logged with the reference of the request: never with the address, the
+    # name or the text.
+    assert logged.count("reply_acknowledgment_failed") == 1
+    assert receipt["reference"] in logged
+    for written in ("temoin", "camille", "exemple", "example.org"):
+        assert written not in logged.casefold()
+
+
 async def moderator(session_factory: async_sessionmaker[AsyncSession]) -> AppUser:
     """A moderator account, as ``paroles admin add-moderator`` creates it."""
     account = AppUser(
