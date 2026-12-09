@@ -12,10 +12,8 @@ from dataclasses import dataclass
 from paroles.domain.claims import LlmSystem
 from paroles.domain.errors import ConfigurationError
 from paroles.domain.stance import LlmUsage
-from paroles.domain.topics import Decision, TopicLabel, TopicMethod
+from paroles.domain.topics import Decision, InvalidTopicsReason, TopicLabel, TopicMethod
 from paroles.ports.topics import TopicArbiter, TopicAssigner, TopicInput
-
-OUTSIDE_CANDIDATES = "outside_candidates"
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,7 +79,7 @@ class LabelTopics:
         if outcome.chosen is not None:
             if outcome.chosen <= {topic.slug for topic in candidates}:
                 return Labelled(decision.arbitrated_by(outcome.chosen), usage=outcome.usage)
-            error = OUTSIDE_CANDIDATES
+            error = InvalidTopicsReason.OUTSIDE_CANDIDATES.value
         return Labelled(
             decision.by_similarity(threshold=threshold), usage=outcome.usage, error=error
         )

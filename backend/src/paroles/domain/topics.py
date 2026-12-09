@@ -7,12 +7,14 @@ A passage gets every theme it is close enough to; nothing here reads a model or 
 import hashlib
 import json
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
+from enum import StrEnum
 
 from paroles.domain.claims import LlmSystem
-from paroles.domain.errors import InvariantViolationError
+from paroles.domain.errors import ConfigurationError, DomainError, InvariantViolationError
 from paroles.domain.registry import RegistryTopic
+from paroles.domain.stance import LlmUsage
 
 Vector = Sequence[float]
 
@@ -164,3 +166,46 @@ class TopicMethod:
         ]
         digest = hashlib.sha256(json.dumps(content, separators=(",", ":")).encode()).hexdigest()
         return f"centroid-{digest[:_VERSION_CHARS]}"
+
+
+class InvalidTopicsReason(StrEnum):
+    """Why an arbiter's answer was refused. A closed list: its own words are never repeated."""
+
+    NOT_JSON = "not_json"
+    MALFORMED = "malformed"
+    OUTSIDE_CANDIDATES = "outside_candidates"
+
+
+class InvalidTopicsOutputError(DomainError):
+    """An arbiter's answer breaks the contract; the message is the reason code only."""
+
+    def __init__(self, reason: InvalidTopicsReason) -> None:
+        super().__init__(f"invalid topics output: {reason}")
+        self.reason = reason
+
+
+class ArbiterRefusedError(ConfigurationError):
+    """The provider refused a request (key, model, billing): every passage would fail the same
+    way. ``usage`` is what had already been paid before the refusal."""
+
+    def __init__(self, message: str, *, usage: LlmUsage) -> None:
+        super().__init__(message)
+        self.usage = usage
+
+
+def parse_topics_output(content: str, offered: Collection[str]) -> frozenset[str]:
+    """The slugs an arbiter kept: ``{"topics": [...]}``, each among those ``offered``.
+
+    Raises:
+        InvalidTopicsOutputError: If the answer is not that object, or names another theme.
+    """
+    try:
+        data = json.loads(content)
+    except ValueError:
+        raise InvalidTopicsOutputError(InvalidTopicsReason.NOT_JSON) from None
+    chosen = data.get("topics") if isinstance(data, dict) else None
+    if not isinstance(chosen, list) or not all(isinstance(slug, str) for slug in chosen):
+        raise InvalidTopicsOutputError(InvalidTopicsReason.MALFORMED)
+    if not set(chosen) <= set(offered):
+        raise InvalidTopicsOutputError(InvalidTopicsReason.OUTSIDE_CANDIDATES)
+    return frozenset(chosen)
