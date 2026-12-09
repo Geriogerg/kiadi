@@ -311,6 +311,60 @@ def test_migrations_and_models_describe_the_same_schema(engine: Engine) -> None:
     assert differences == []
 
 
+# R16 (review m-03): Alembic compares neither the WHERE clause of a partial index nor the text of
+# a CHECK constraint. PostgreSQL renders both, for the migrated schema and for a schema built from
+# the models in the same database (so that the extensions and the text search configuration are
+# the same).
+_INDEXES = text(
+    "SELECT t.relname, i.relname, pg_get_indexdef(i.oid) FROM pg_index x "
+    "JOIN pg_class i ON i.oid = x.indexrelid JOIN pg_class t ON t.oid = x.indrelid "
+    "JOIN pg_namespace n ON n.oid = t.relnamespace "
+    "WHERE n.nspname = :schema AND t.relname <> 'alembic_version'"
+)
+_CONSTRAINTS = text(
+    "SELECT t.relname, c.conname, pg_get_constraintdef(c.oid) FROM pg_constraint c "
+    "JOIN pg_class t ON t.oid = c.conrelid JOIN pg_namespace n ON n.oid = t.relnamespace "
+    "WHERE n.nspname = :schema AND t.relname <> 'alembic_version'"
+    # NOT NULL (PostgreSQL 18 names it after the column it was created on, a rename keeps the old
+    # name): Alembic already compares nullability.
+    " AND c.contype <> 'n'"
+)
+
+
+def _definitions(owner_engine: Engine, query: Any) -> tuple[dict[Any, str], dict[Any, str]]:
+    """The definitions ``query`` reads, in the migrated schema and in one built from the models."""
+
+    def read(connection: Any, schema: str) -> dict[Any, str]:
+        rows = connection.execute(query, {"schema": schema})
+        unqualified = re.compile(r"\b(?:public|models)\.")
+        return {(table, name): unqualified.sub("", sql) for table, name, sql in rows}
+
+    with owner_engine.connect() as connection:
+        connection.execute(text("CREATE SCHEMA models"))
+        connection.execute(text("SET LOCAL search_path TO models, public"))  # ends at rollback
+        Base.metadata.create_all(
+            connection.execution_options(schema_translate_map={None: "models"}), checkfirst=False
+        )
+        migrated, modelled = read(connection, "public"), read(connection, "models")
+        connection.rollback()
+    return migrated, modelled
+
+
+def test_partial_indexes_match_the_models(owner_engine: Engine) -> None:
+    migrated, modelled = _definitions(owner_engine, _INDEXES)
+
+    assert any(" WHERE " in sql for sql in modelled.values())  # partial indexes are compared
+    assert migrated == modelled
+
+
+def test_check_constraints_match_the_models(owner_engine: Engine) -> None:
+    """Every constraint: checks, and also keys with their deletion rules."""
+    migrated, modelled = _definitions(owner_engine, _CONSTRAINTS)
+
+    assert any(sql.startswith("CHECK") for sql in modelled.values())
+    assert migrated == modelled
+
+
 GENERATED_COLUMNS = [
     (table.name, column.name, column)
     for table in Base.metadata.tables.values()

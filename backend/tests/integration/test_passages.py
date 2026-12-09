@@ -567,3 +567,104 @@ async def test_the_new_cut_is_read_back_in_the_same_unit_of_work(
     assert [(p.ordinal, p.char_start, p.char_end) for p in read] == [
         (p.ordinal, p.char_start, p.char_end) for p in new
     ]
+
+
+async def _cut_corrected(uow: SqlUnitOfWork, author: AppUser, statement: Statement) -> None:
+    """Correct a word of sentence 7 (second passage of ``numbered(20)``), then cut again."""
+    corrected = statement.text.replace("Phrase 7 mot", "Phrase 7 mots")
+    async with uow:
+        revised = await uow.statements.update(
+            replace(statement, text=corrected), ChangeContext(author.id, "corrected word")
+        )
+        await uow.commit()
+    async with uow:
+        await uow.passages.replace_for_statement(statement.id, segment_statement(revised))
+        await uow.commit()
+
+
+async def _cut(uow: SqlUnitOfWork, author: AppUser) -> tuple[Statement, list[Any]]:
+    statement = await stored_statement(uow, author, text=numbered(20))
+    async with uow:
+        await uow.passages.replace_for_statement(statement.id, segment_statement(statement))
+        await uow.commit()
+    async with uow:
+        return statement, list(await uow.passages.list_for_statement(statement.id))
+
+
+# R16 (review m-01): a topic label is derived from its passage, and goes with it.
+async def test_a_tagged_passage_can_be_cut_again(
+    uow: SqlUnitOfWork, author: AppUser, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    statement, passages = await _cut(uow, author)
+    async with session_factory() as session:
+        topic = await session.scalar(
+            text(
+                "INSERT INTO topic (slug, label_fr, taxonomy_version) "
+                "VALUES ('exemple', 'Exemple', 't@1') RETURNING id"
+            )
+        )
+        await session.execute(
+            text(
+                "INSERT INTO passage_topic (passage_id, topic_id, score, method_version) "
+                "VALUES (:passage, :topic, 0.9, 'm@1')"
+            ),
+            [
+                {"passage": passages[0].id, "topic": topic},
+                {"passage": passages[1].id, "topic": topic},
+            ],
+        )
+        await session.commit()
+
+    await _cut_corrected(uow, author, statement)
+
+    async with session_factory() as session:
+        tagged = set(await session.scalars(text("SELECT passage_id FROM passage_topic")))
+    assert tagged == {passages[0].id}  # the passage with the corrected word is gone
+
+
+# R16 (review m-01): feedback on a stance label goes with the label, whether the passage goes or
+# stays with its labels dropped (R13).
+async def test_feedback_follows_its_judgment(
+    uow: SqlUnitOfWork, author: AppUser, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    statement, passages = await _cut(uow, author)
+    async with session_factory() as session:
+        for passage in passages[:2]:  # kept, then replaced by the correction
+            judgment = await session.scalar(
+                text(
+                    "INSERT INTO stance_judgment (passage_id, hypothesis_hash, label, engine,"
+                    " engine_version, prompt_version) VALUES (:passage, :hash, 'supports',"
+                    " 'test', 'scripted@1', 'script@1') RETURNING id"
+                ),
+                {"passage": passage.id, "hash": "0" * 64},
+            )
+            await session.execute(
+                text(
+                    "INSERT INTO stance_feedback (stance_judgment_id, comment) "
+                    "VALUES (:judgment, 'Avis synthétique.')"
+                ),
+                {"judgment": judgment},
+            )
+        await session.commit()
+
+    await _cut_corrected(uow, author, statement)
+
+    assert await _judgments(session_factory) == 0
+    async with session_factory() as session:
+        assert await session.scalar(text("SELECT count(*) FROM stance_feedback")) == 0
+
+
+# R16: a passage something else still points to is refused with a domain error, never a raw
+# database error (a table added later without a deletion rule).
+async def test_a_passage_still_referenced_is_refused_with_a_domain_error(
+    uow: SqlUnitOfWork, author: AppUser, owner_engine: Any
+) -> None:
+    statement, passages = await _cut(uow, author)
+    with owner_engine.begin() as connection:
+        connection.execute(text("CREATE TABLE later_table (passage_id uuid REFERENCES passage)"))
+        connection.execute(
+            text("INSERT INTO later_table VALUES (:passage)"), {"passage": passages[1].id}
+        )
+
+    with pytest.raises(ConflictError, match="later_table"):
+        await _cut_corrected(uow, author, statement)

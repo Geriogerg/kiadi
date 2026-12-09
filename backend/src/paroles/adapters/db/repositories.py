@@ -27,6 +27,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql import Executable
 
 from paroles.adapters.db import mappers
 from paroles.adapters.db.models import (
@@ -99,11 +100,23 @@ async def _flush(session: AsyncSession) -> None:
     try:
         await session.flush()
     except IntegrityError as exc:
-        # Name the constraint only: the database's detail message can quote stored values.
-        constraint = getattr(getattr(exc.orig, "diag", None), "constraint_name", None)
-        raise ConflictError(
-            f"the write violates constraint {constraint}" if constraint else "the write conflicts"
-        ) from exc
+        raise _conflict(exc) from exc
+
+
+async def _write(session: AsyncSession, statement: Executable, *params: Any) -> None:
+    """Run one write; translate a constraint violation into a domain error, as ``_flush``."""
+    try:
+        await session.execute(statement, *params)
+    except IntegrityError as exc:
+        raise _conflict(exc) from exc
+
+
+def _conflict(exc: IntegrityError) -> ConflictError:
+    # Name the constraint only: the database's detail message can quote stored values.
+    constraint = getattr(getattr(exc.orig, "diag", None), "constraint_name", None)
+    return ConflictError(
+        f"the write violates constraint {constraint}" if constraint else "the write conflicts"
+    )
 
 
 class _VersionedRepository[E, R: Base]:
@@ -553,15 +566,17 @@ class SqlPassageRepository:
         # A new cut: a passage whose text is unchanged keeps its ID (R13), the others go.
         passages = carry_ids(stored, passages)
         kept = {passage.id for passage in stored} & {passage.id for passage in passages}
-        await self._session.execute(
+        await _write(
+            self._session,
             delete(PassageRow).where(
                 PassageRow.statement_id == statement_id, PassageRow.id.not_in(kept)
-            )
+            ),
         )
         if kept:
             # A kept passage was judged with its neighbours, which may have changed (R13).
-            await self._session.execute(
-                delete(StanceJudgmentRow).where(StanceJudgmentRow.passage_id.in_(kept))
+            await _write(
+                self._session,
+                delete(StanceJudgmentRow).where(StanceJudgmentRow.passage_id.in_(kept)),
             )
             # Out of the way of the new ordinals first: (statement_id, ordinal) is unique.
             await self._session.execute(

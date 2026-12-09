@@ -422,7 +422,8 @@ embedding_index (                         -- l'index de vecteurs des passages (S
   created_at timestamptz
 )
 topic (id uuid PK, slug text UNIQUE, label_fr text, definition_fr text, parent_id uuid NULL, taxonomy_version text)
-passage_topic (passage_id FK, topic_id FK, score real, method_version text, PRIMARY KEY (passage_id, topic_id))
+passage_topic (passage_id FK ON DELETE CASCADE, topic_id FK, score real, method_version text, PRIMARY KEY (passage_id, topic_id))
+                                          -- l'étiquette part avec son passage (migration 0019)
 ```
 
 ### 3.4.4 Recherche et classification (cache, traçabilité)
@@ -474,7 +475,7 @@ llm_usage (                               -- une ligne par appel payé à un LLM
 )
 ```
 
-`llm_usage` ne contient ni l'hypothèse, ni le passage, ni l'utilisateur : rien de personnel, donc aucune purge à prévoir (`docs/legal/retention.md`). Un run d'évaluation (`paroles eval stance`) n'y écrit pas. Limite connue (S12) : `stance_feedback.stance_judgment_id` n'est pas en cascade : un jugement qui a reçu un retour empêche de refaire les passages de sa prise de parole.
+`llm_usage` ne contient ni l'hypothèse, ni le passage, ni l'utilisateur : rien de personnel, donc aucune purge à prévoir (`docs/legal/retention.md`). Un run d'évaluation (`paroles eval stance`) n'y écrit pas. Données dérivées d'un passage : quand un redécoupage le supprime, ses étiquettes de position (`stance_judgment`, migration 0013) et de thème (`passage_topic`) partent avec lui, et les retours (`stance_feedback`) partent avec l'étiquette qu'ils visent (migration 0019, R16) : aucune clé étrangère n'arrête plus un redécoupage. Une clé ajoutée plus tard sans règle de suppression arrêterait le redécoupage sur une `ConflictError` qui nomme la contrainte, jamais sur une erreur brute de la base. Le test de dérive compare aussi, en plus d'Alembic, la définition de chaque index (clause `WHERE` des index partiels comprise) et de chaque contrainte (`pg_get_indexdef`, `pg_get_constraintdef`) entre les migrations et les modèles.
 
 ### 3.4.5 Contributions et vérifications (créées dès le MVP, utilisées par le robot d'import)
 

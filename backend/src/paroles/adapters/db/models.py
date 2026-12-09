@@ -622,7 +622,8 @@ class PassageTopicRow(Base):
         Index("ix_passage_topic_topic_id_passage_id", "topic_id", "passage_id"),
     )
 
-    passage_id: Mapped[UUID] = mapped_column(ForeignKey("passage.id"))
+    # A label of the words of one passage: it goes with the passage (migration 0019).
+    passage_id: Mapped[UUID] = mapped_column(ForeignKey("passage.id", ondelete="CASCADE"))
     topic_id: Mapped[UUID] = mapped_column(ForeignKey("topic.id"))
     score: Mapped[float]
     method_version: Mapped[str]
@@ -746,7 +747,10 @@ class StanceFeedbackRow(Base):
     __tablename__ = "stance_feedback"
 
     id: Mapped[UuidPk]
-    stance_judgment_id: Mapped[UUID] = mapped_column(ForeignKey("stance_judgment.id"), index=True)
+    # Feedback on one label: it goes with the label (migration 0019).
+    stance_judgment_id: Mapped[UUID] = mapped_column(
+        ForeignKey("stance_judgment.id", ondelete="CASCADE"), index=True
+    )
     suggested_label: Mapped[StanceLabel | None]
     comment: Mapped[str | None]
     user_id: Mapped[UUID | None] = mapped_column(ForeignKey("app_user.id"), index=True)
