@@ -42,6 +42,12 @@ export default defineConfig({
         NEXT_PUBLIC_API_URL: API_URL,
         // The server renders the profile of a person itself: where it reaches the API.
         API_INTERNAL_URL: API_URL,
+        // Who publishes the site, written into the legal pages when the app is built: a
+        // fictional name. The other values stay unset, so the pages say what is missing.
+        SITE_PUBLISHER: "Association Exemple (jeu de test)",
+        SITE_PUBLICATION_DIRECTOR: "",
+        SITE_HOST: "",
+        SITE_CONTACT_EMAIL: "",
         NEXT_TELEMETRY_DISABLED: "1",
         PORT: "3010",
         HOSTNAME: "127.0.0.1",

@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""A whole API for the end-to-end tests of the web app (roadmap S12, S13).
+"""A whole API for the end-to-end tests of the web app (roadmap S12 to S15).
 
 A real PostgreSQL in a container with every migration, the fictional sitting of
 ``tests/fixtures/search`` (speakers "Personne A" and "Personne B", synthetic text), and fakes in
 place of the models: the hashing embedder, a scripted stance classifier and a scripted summary
-writer. No model is loaded, nothing is paid, nothing leaves the machine.
+writer. No model is loaded, nothing is paid, nothing leaves the machine: the mailer keeps the
+messages it is given and sends none.
 
 Playwright starts it (``frontend/playwright.config.ts``)::
 
@@ -22,7 +23,11 @@ What the script decides, so that the pages have something of each kind to show:
 - the statements are dated five days apart, the first of the sitting the latest, and one in
   twenty has no date: the profile of a person has years, pages and a period to filter (S14);
 - the passages carry the themes of the synthetic taxonomy of ``tests/fixtures/topics``, given
-  by similarity with the hashing embedder (S14).
+  by similarity with the hashing embedder (S14);
+- the forms record what they are sent: e-mail addresses are encrypted with a key made when the
+  server starts, and lost when it stops (S15);
+- the first statement of the sitting has one published reply, asked for in the name of its
+  fictional speaker, checked and published by a moderator account made for the test (S15).
 """
 
 import argparse
@@ -35,24 +40,31 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import ModuleType
 from typing import Any
+from uuid import UUID
 
 import uvicorn
 from alembic import command
+from cryptography.fernet import Fernet
+from pydantic import SecretStr
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from testcontainers.community.postgres import PostgresContainer
 
+from paroles.adapters.crypto import FernetCipher
 from paroles.adapters.db.models import SourceArchiveRow
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.adapters.ml.centroid_topics import CentroidTopicAssigner
 from paroles.adapters.sources.registry_files import load_topics
 from paroles.api.app import create_app
 from paroles.api.deps import ClaimModels
+from paroles.application.add_moderator import add_moderator
 from paroles.application.assign_topics import AssignTopics
 from paroles.application.embed_passages import EmbedPassages
+from paroles.application.handle_reply import HandleReply
 from paroles.application.label_topics import LabelTopics
-from paroles.domain.enums import ArchiveProvider, ArchiveStatus, StanceLabel
-from paroles.domain.ids import StatementId
+from paroles.application.request_reply import RequestReply
+from paroles.domain.enums import ArchiveProvider, ArchiveStatus, ReplyCapacity, StanceLabel
+from paroles.domain.ids import ReplyId, StatementId
 from paroles.domain.segmentation import segment_statement
 from paroles.domain.summary import Summary, SummaryPassage, SummarySentence
 from paroles.domain.topics import Taxonomy
@@ -87,6 +99,11 @@ UNDATED_EVERY = 20
 # The similarity above which a passage gets a theme. Low on purpose: the hashing embedder only
 # matches words, and at this value each speaker has several passages for most themes.
 TOPIC_THRESHOLD = 0.1
+# The reply published on the first statement of the sitting: invented, as its speaker is.
+MODERATOR = "moderation-e2e"
+REPLY_TEXT = "Ce propos portait sur le calendrier de la réforme, pas sur son principe."
+# Every test sends its forms and its searches from the same address.
+RATE_LIMIT = 1000
 
 
 def spoken_at(position: int) -> datetime | None:
@@ -156,13 +173,53 @@ async def correct_and_archive(session_factory: async_sessionmaker[AsyncSession])
         )
 
 
-async def prepare(app_url: str) -> ClaimModels:
-    """Load the sitting, fill the vector index, and script a label for each passage."""
+async def publish_reply(
+    session_factory: async_sessionmaker[AsyncSession], settings: Settings, mailer: Any
+) -> None:
+    """Publish one reply to the first statement of the sitting, as the moderation does: the
+    request, the check of who asks, then the publication, by a moderator account."""
+
+    def uow_factory() -> SqlUnitOfWork:
+        return SqlUnitOfWork(session_factory)
+
+    assert settings.pii_key is not None
+    async with session_factory() as session:
+        first = await session.scalar(text("SELECT id FROM statement ORDER BY start_ms LIMIT 1"))
+    await add_moderator(uow_factory(), MODERATOR, now=lambda: datetime.now(UTC))
+    request = RequestReply(
+        uow_factory,
+        FernetCipher(settings.pii_key.get_secret_value()),
+        mailer,
+        site_url=settings.public_site_url,
+        rate_limit=1,
+        rate_window_s=settings.report_rate_window_s,
+        max_chars=settings.reply_max_chars,
+    )
+    receipt = await request.run(
+        statement_id=StatementId(first),
+        requester_name="Personne A",
+        requester_capacity=ReplyCapacity.PERSON,
+        requester_email="personne.a@example.org",
+        text=REPLY_TEXT,
+        fingerprint="e2e-setup",
+    )
+    replies = HandleReply(uow_factory)
+    reply_id = ReplyId(UUID(receipt.reference))
+    await replies.verify(
+        reply_id, means="jeu de test : aucune personne réelle", moderator_handle=MODERATOR
+    )
+    await replies.publish(reply_id, moderator_handle=MODERATOR)
+
+
+async def prepare(app_url: str, settings: Settings, mailer: Any) -> ClaimModels:
+    """Load the sitting, fill the vector index, script a label for each passage, and publish
+    a reply."""
     engine = create_async_engine(app_url)
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
     try:
         persons = await database.load_sitting(SqlUnitOfWork(session_factory), spoken_at)
         await correct_and_archive(session_factory)
+        await publish_reply(session_factory, settings, mailer)
         embedder = fakes.HashingEmbedder()
         await EmbedPassages(lambda: SqlUnitOfWork(session_factory), embedder).run()
         taxonomy = Taxonomy(load_topics(TESTS / "fixtures" / "topics" / "topics.yaml"))
@@ -207,7 +264,6 @@ def main() -> None:
         owner_url = container.get_connection_url()
         command.upgrade(database.alembic_config(owner_url), "head")
         app_url = database.as_app_role(owner_url)
-        models = asyncio.run(prepare(app_url))
         settings = Settings(
             _env_file=None,
             env="test",
@@ -215,9 +271,15 @@ def main() -> None:
             app_database_url=app_url,
             api_cors_origins=[arguments.origin],
             fingerprint_salt="e2e-not-a-secret",
-            claim_rate_limit=1000,  # every test searches from the same address
+            claim_rate_limit=RATE_LIMIT,
+            report_rate_limit=RATE_LIMIT,
+            # Made for this run and never written anywhere: nothing it encrypts outlives it.
+            pii_key=SecretStr(Fernet.generate_key().decode()),
+            public_site_url=arguments.origin,
         )
-        app = create_app(settings, claims=models)
+        mailer = fakes.RecordingMailer()
+        models = asyncio.run(prepare(app_url, settings, mailer))
+        app = create_app(settings, claims=models, mailer=mailer)
         uvicorn.run(app, host="127.0.0.1", port=arguments.port, access_log=False)
 
 
