@@ -55,6 +55,8 @@ def clean_notice(
     Raises:
         InvariantViolationError: If a rule is broken. The message never holds what was sent.
     """
+    if not good_faith:
+        raise InvariantViolationError("A notice needs the declaration of good faith.")
     name, email = clean_name(reporter_name), clean_email(reporter_email)
     if category in IDENTITY_REQUIRED and (name is None or email is None):
         raise InvariantViolationError(

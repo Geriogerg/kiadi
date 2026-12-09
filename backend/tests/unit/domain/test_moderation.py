@@ -117,3 +117,13 @@ def test_a_name_too_long_or_with_hidden_characters_is_refused(name: str) -> None
     assert "name" in str(error.value)
     assert name[:7] not in str(error.value)
     assert notice(reporter_name="N" * 200).reporter_name == "N" * 200
+
+
+# S15-A3
+@pytest.mark.parametrize("category", [ReportCategory.OTHER, ReportCategory.DEFAMATION], ids=str)
+def test_a_notice_needs_the_good_faith_declaration(category: ReportCategory) -> None:
+    identity = {"category": category, "reporter_name": NAME, "reporter_email": EMAIL}
+    assert notice(**identity, good_faith=True).category is category
+
+    with pytest.raises(InvariantViolationError, match="good faith"):
+        notice(**identity, good_faith=False)
