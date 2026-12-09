@@ -21,6 +21,12 @@ export type StanceLabel = Schemas["StanceLabel"];
 export type Statement = Schemas["StatementOut"];
 export type StanceFeedback = Schemas["StanceFeedbackIn"];
 export type Revision = Schemas["RevisionOut"];
+export type Report = Schemas["ReportIn"];
+export type ReportCategory = Schemas["ReportCategory"];
+export type ReplyRequest = Schemas["ReplyIn"];
+export type ReplyCapacity = Schemas["ReplyCapacity"];
+export type Reply = Schemas["ReplyOut"];
+export type Receipt = Schemas["ReceiptOut"];
 export type Methodology = Schemas["MethodologyOut"];
 export type Method = Schemas["MethodOut"];
 export type Problem = Schemas["Problem"];
@@ -212,4 +218,22 @@ export function getMethodology(signal?: AbortSignal): Promise<Methodology> {
 export async function sendStanceFeedback(feedback: StanceFeedback): Promise<void> {
   const comment = feedback.comment?.trim() || null;
   await post("/v1/stance-feedback", { ...feedback, comment });
+}
+
+/**
+ * Report a statement or one of its passages. A name or an address left blank is not sent.
+ * The receipt holds the reference of the notice, and whether its acknowledgment left.
+ */
+export async function sendReport(report: Report): Promise<Receipt> {
+  const body: Report = {
+    ...report,
+    reporter_name: report.reporter_name?.trim() || null,
+    reporter_email: report.reporter_email?.trim() || null,
+  };
+  return (await (await post("/v1/reports", body)).json()) as Receipt;
+}
+
+/** Ask for a right of reply to a statement. Nothing is published before a moderator read it. */
+export async function sendReplyRequest(reply: ReplyRequest): Promise<Receipt> {
+  return (await (await post("/v1/replies", reply)).json()) as Receipt;
 }

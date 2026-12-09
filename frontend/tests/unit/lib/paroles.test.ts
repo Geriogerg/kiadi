@@ -10,6 +10,8 @@ import {
   getStatementRevisions,
   searchClaim,
   searchPersons,
+  sendReplyRequest,
+  sendReport,
   sendStanceFeedback,
   streamClaim,
 } from "@/lib/paroles";
@@ -25,6 +27,7 @@ import {
   problem,
   QUERY_ID,
   revision,
+  STATEMENT_ID,
   STATS,
   timeline,
   TOPICS,
@@ -182,6 +185,76 @@ describe("the API calls", () => {
       suggested_label: "contradicts",
       comment: null,
     });
+  });
+});
+
+describe("the requests of a reader", () => {
+  const RECEIPT = { reference: "5f0c1e9a-3b6d-4c2e-9a41-7d8e2b1c0f35", acknowledged: true };
+  const REPORT = {
+    target_type: "passage",
+    target_id: passage(1, "supports").passage_id,
+    category: "out_of_context",
+    explanation: "La phrase répondait à une question que le passage ne montre pas.",
+    good_faith: true,
+  } as const;
+  const REPLY = {
+    statement_id: STATEMENT_ID,
+    requester_name: "Personne A",
+    requester_capacity: "person",
+    requester_email: "personne.a@example.org",
+    text: "Ce propos répondait à une question précise.",
+  } as const;
+
+  it("sends a report and a reply request as the contract types them", async () => {
+    const fetched = fetchAnswers(json(RECEIPT, 201), json(RECEIPT, 201), json(RECEIPT, 201));
+
+    const reported = await sendReport({ ...REPORT, reporter_name: "  ", reporter_email: "" });
+    await sendReport({
+      ...REPORT,
+      category: "defamation",
+      reporter_name: "Lectrice Exemple",
+      reporter_email: "lectrice@example.org",
+    });
+    const asked = await sendReplyRequest(REPLY);
+
+    expect(reported).toEqual(RECEIPT);
+    expect(asked).toEqual(RECEIPT);
+    const calls = fetched.mock.calls.map(([url, init]) => [
+      url,
+      init?.method,
+      JSON.parse(String(init?.body)),
+    ]);
+    expect(calls).toEqual([
+      // A name or an address left blank is not sent.
+      [
+        "http://api.test/v1/reports",
+        "POST",
+        { ...REPORT, reporter_name: null, reporter_email: null },
+      ],
+      [
+        "http://api.test/v1/reports",
+        "POST",
+        {
+          ...REPORT,
+          category: "defamation",
+          reporter_name: "Lectrice Exemple",
+          reporter_email: "lectrice@example.org",
+        },
+      ],
+      ["http://api.test/v1/replies", "POST", REPLY],
+    ]);
+
+    // A refusal is the problem the API wrote, with when to try again.
+    fetchAnswers(problem(422), problem(429, { retry_after_s: 1800 }), problem(404), problem(503));
+    const invalid = await refusal(sendReport(REPORT));
+    const limited = await refusal(sendReport(REPORT));
+    const gone = await refusal(sendReplyRequest(REPLY));
+    const unavailable = await refusal(sendReplyRequest(REPLY));
+
+    expect(invalid.status).toBe(422);
+    expect([limited.status, limited.retryAfterS]).toEqual([429, 1800]);
+    expect(gone.status).toBe(404);
+    expect(unavailable.status).toBe(503);
   });
 });
 
