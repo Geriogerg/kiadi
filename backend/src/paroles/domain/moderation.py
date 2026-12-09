@@ -24,6 +24,7 @@ from uuid import UUID
 from paroles.domain.enums import (
     ModerationActionKind,
     ReplyCapacity,
+    ReplyStatus,
     ReportCategory,
     ReportStatus,
     ReportTargetType,
@@ -38,7 +39,7 @@ EXPLANATION_MIN_CHARS = 20
 EXPLANATION_MAX_CHARS = 5000
 NAME_MAX_CHARS = 200
 EMAIL_MAX_CHARS = 254
-# The facts and the ground of a decision, each, in characters.
+# The facts and the ground of a decision, each, and the reason of a refused reply, in characters.
 REASON_MAX_CHARS = 5000
 _DOMAIN_MIN_LABELS = 2  # "example.org": a dot inside the domain
 # Besides letters and digits, what the part before the "@" may hold. None of the characters
@@ -252,6 +253,55 @@ def _reply_text(text: str, max_chars: int) -> str:
     if len(trimmed) > max_chars:
         raise InvariantViolationError(
             f"The text of a reply must hold at most {max_chars} characters."
+        )
+    return trimmed
+
+
+class ReplyEvent(StrEnum):
+    """What happens to a request for a right of reply: a moderator checked who asks, published
+    the reply, or refused it."""
+
+    VERIFY = "verify"
+    PUBLISH = "publish"
+    REFUSE = "refuse"
+
+
+# A reply is published only once who asks was checked; published or refused, it never moves.
+REPLY_OPEN_STATUSES = (ReplyStatus.RECEIVED, ReplyStatus.VERIFIED)
+REPLY_TRANSITIONS: Mapping[tuple[ReplyStatus, ReplyEvent], ReplyStatus] = MappingProxyType(
+    {
+        (ReplyStatus.RECEIVED, ReplyEvent.VERIFY): ReplyStatus.VERIFIED,
+        (ReplyStatus.VERIFIED, ReplyEvent.PUBLISH): ReplyStatus.PUBLISHED,
+        **{(status, ReplyEvent.REFUSE): ReplyStatus.REFUSED for status in REPLY_OPEN_STATUSES},
+    }
+)
+
+
+def reply_transition(status: ReplyStatus, event: ReplyEvent) -> ReplyStatus:
+    """The status a request for a right of reply reaches when ``event`` happens to it in
+    ``status``.
+
+    Raises:
+        InvalidTransition: If the lifecycle has no such step (publishing needs ``verified``).
+    """
+    try:
+        return REPLY_TRANSITIONS[(status, event)]
+    except KeyError:
+        raise InvalidTransition(status, event) from None
+
+
+def clean_refusal_reason(reason: str) -> str:
+    """Why a reply is refused, as stored: trimmed.
+
+    Raises:
+        InvariantViolationError: If it is blank or too long. The message never holds it.
+    """
+    trimmed = reason.strip()
+    if not trimmed:
+        raise InvariantViolationError("Refusing a reply needs a reason.")
+    if len(trimmed) > REASON_MAX_CHARS:
+        raise InvariantViolationError(
+            f"The reason of a refusal must hold at most {REASON_MAX_CHARS} characters."
         )
     return trimmed
 

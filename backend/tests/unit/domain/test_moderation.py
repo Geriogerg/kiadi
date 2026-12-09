@@ -8,6 +8,7 @@ import pytest
 from paroles.domain.enums import (
     ModerationActionKind,
     ReplyCapacity,
+    ReplyStatus,
     ReportCategory,
     ReportStatus,
     Visibility,
@@ -21,10 +22,13 @@ from paroles.domain.moderation import (
     REASON_MAX_CHARS,
     ModerationAction,
     Notice,
+    ReplyEvent,
     ReplyRequest,
     ReportEvent,
     clean_notice,
+    clean_refusal_reason,
     clean_reply_request,
+    reply_transition,
     report_transition,
     visibility_after,
 )
@@ -331,3 +335,43 @@ def test_a_reply_request_needs_a_name_a_capacity_an_email_and_a_bounded_text() -
     assert reply_request(text="x" * 12, max_chars=12).text == "x" * 12
     assert "12" in refused_reply("text", text="x" * 13, max_chars=12)
     assert reply_request(text="x", max_chars=1).text == "x"
+
+
+# S15-C2
+def test_reply_status_follows_its_lifecycle() -> None:
+    received, verified, published, refused = (
+        ReplyStatus.RECEIVED,
+        ReplyStatus.VERIFIED,
+        ReplyStatus.PUBLISHED,
+        ReplyStatus.REFUSED,
+    )
+    allowed = {
+        (received, ReplyEvent.VERIFY): verified,
+        (verified, ReplyEvent.PUBLISH): published,
+        (received, ReplyEvent.REFUSE): refused,
+        (verified, ReplyEvent.REFUSE): refused,
+    }
+
+    for status in ReplyStatus:
+        for event in ReplyEvent:
+            if (status, event) in allowed:
+                assert reply_transition(status, event) is allowed[(status, event)]
+                continue
+            # Among them: publishing a reply whose sender nobody checked.
+            with pytest.raises(InvalidTransition) as error:
+                reply_transition(status, event)
+            assert (error.value.status, error.value.event) == (status, event)
+    with pytest.raises(InvalidTransition):
+        reply_transition(received, ReplyEvent.PUBLISH)
+    # A published or refused reply never moves.
+    for closed in (published, refused):
+        assert not any(status is closed for status, _ in allowed)
+
+    # A refusal holds its reason.
+    reason = "Motif temoin : la demande ne vient pas de la personne citee."
+    assert clean_refusal_reason(f"  {reason}\n") == reason
+    assert clean_refusal_reason("x" * REASON_MAX_CHARS) == "x" * REASON_MAX_CHARS
+    for blank_or_long in ("", "  \n", "Motif temoin. " + "y" * REASON_MAX_CHARS):
+        with pytest.raises(InvariantViolationError, match="reason") as refusal:
+            clean_refusal_reason(blank_or_long)
+        assert "temoin" not in str(refusal.value)
