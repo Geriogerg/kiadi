@@ -95,6 +95,14 @@ async def test_statement_page_end_to_end(client: httpx.AsyncClient, sitting: Any
     assert _context(second, "after") == [str(sitting["9000013"]), str(sitting["9000017"])]
 
 
+async def test_a_statement_names_the_kind_of_its_contributor(
+    client: httpx.AsyncClient, sitting: Any
+) -> None:
+    body = (await client.get(f"/v1/statements/{sitting['9000006']}")).json()
+
+    assert (body["contributor"], body["contributor_kind"]) == ("bot:an", "bot")
+
+
 # H6
 async def test_context_leaves_out_hidden_and_unverifiable_neighbours(
     client: httpx.AsyncClient, sitting: Any, uow: SqlUnitOfWork

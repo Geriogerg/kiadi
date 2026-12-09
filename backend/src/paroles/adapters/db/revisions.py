@@ -12,6 +12,8 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from paroles.adapters.db.models import RevisionRow
+from paroles.domain.ids import UserId
+from paroles.domain.revisions import Revision
 from paroles.ports.repositories import ChangeContext
 
 
@@ -73,3 +75,24 @@ def record_revision(
             reason=context.reason,
         )
     )
+
+
+async def list_revisions(
+    session: AsyncSession, entity_type: str, entity_id: UUID
+) -> list[Revision]:
+    """Every revision of the entity, oldest first (read along the primary key)."""
+    rows = await session.scalars(
+        select(RevisionRow)
+        .where(RevisionRow.entity_type == entity_type, RevisionRow.entity_id == entity_id)
+        .order_by(RevisionRow.revision)
+    )
+    return [
+        Revision(
+            number=row.revision,
+            data=row.data,
+            author_id=UserId(row.author_id),
+            reason=row.reason,
+            created_at=row.created_at,
+        )
+        for row in rows
+    ]

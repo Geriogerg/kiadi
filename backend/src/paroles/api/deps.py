@@ -20,9 +20,10 @@ from paroles.application.passage_context import PassageContexts
 from paroles.application.search_claim import SearchClaim
 from paroles.application.search_passages import SearchPassages
 from paroles.application.send_stance_feedback import SendStanceFeedback
+from paroles.application.statement_history import GetStatementHistory
 from paroles.application.statement_page import GetStatementPage, StatementPage
 from paroles.application.write_summary import WriteSummary
-from paroles.domain.claims import client_fingerprint
+from paroles.domain.claims import MethodVersion, client_fingerprint
 from paroles.domain.ids import StatementId
 from paroles.ports.repositories import UnitOfWork
 from paroles.ports.reranker import Reranker
@@ -64,6 +65,12 @@ def get_statement_page(request: Request) -> StatementPageQuery:
     """The read model of a statement's page, on the application role's engine."""
     session_factory = create_session_factory(get_engine(request))
     return GetStatementPage(lambda: SqlUnitOfWork(session_factory))
+
+
+def get_statement_history(request: Request) -> GetStatementHistory:
+    """The public history of a statement, on the application role's engine."""
+    session_factory = create_session_factory(get_engine(request))
+    return GetStatementHistory(lambda: SqlUnitOfWork(session_factory))
 
 
 def get_send_feedback(request: Request) -> SendStanceFeedback:
@@ -127,6 +134,12 @@ def build_search_claim(engine: AsyncEngine, settings: Settings, models: ClaimMod
         min_statement_words=settings.claim_min_statement_words,
         locks=PgStreamLocks(engine),
     )
+
+
+def get_method_in_use(request: Request) -> MethodVersion | None:
+    """The method a search started now would be stored with; None without the search models."""
+    claims: SearchClaim | None = request.app.state.search_claim
+    return None if claims is None else claims.method
 
 
 def get_search_claim(request: Request) -> SearchClaim:

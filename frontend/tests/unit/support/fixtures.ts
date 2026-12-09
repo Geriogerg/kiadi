@@ -144,6 +144,7 @@ export function statement(): Schemas["StatementOut"] {
     verification_level: "official",
     layer: "curated",
     contributor: "bot:exemple",
+    contributor_kind: "bot",
     person: { id: PERSON_ID, display_name: "Personne A" },
     source: {
       id: "88888888-8888-4888-8888-888888888888",

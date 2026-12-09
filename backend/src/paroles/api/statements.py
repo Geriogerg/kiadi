@@ -3,24 +3,27 @@
 
 from datetime import datetime
 from http import HTTPStatus
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from paroles.api.deps import StatementPageQuery, get_statement_page
+from paroles.api.deps import StatementPageQuery, get_statement_history, get_statement_page
 from paroles.api.errors import problem_responses
+from paroles.application.statement_history import GetStatementHistory, HistoryEntry
 from paroles.application.statement_page import ContextPassage, StatementPage
-from paroles.domain.entities import Person, SourceArchive
+from paroles.domain.entities import AppUser, Person, SourceArchive
 from paroles.domain.enums import (
     ArchiveProvider,
     ArchiveStatus,
     DataLayer,
     SourceKind,
+    UserKind,
     VerificationLevel,
 )
 from paroles.domain.ids import StatementId
+from paroles.domain.revisions import DiffOp
 
 router = APIRouter(prefix="/v1", tags=["statements"])
 
@@ -79,11 +82,77 @@ class StatementOut(BaseModel):
     verification_level: VerificationLevel
     layer: DataLayer
     contributor: str | None
+    contributor_kind: Literal["bot", "human"] | None  # None without a contributor
     person: PersonOut
     source: SourceOut
     archives: list[ArchiveOut]
     passages: list[PassageOut]
     context: ContextOut
+
+
+class AuthorOut(BaseModel):
+    handle: str
+    kind: Literal["bot", "human"]
+
+
+class DiffRunOut(BaseModel):
+    op: DiffOp
+    text: str
+
+
+class FieldChangeOut(BaseModel):
+    field: Literal["spoken_date", "verification_level", "language"]
+    old: str | None
+    new: str | None
+
+
+class RevisionOut(BaseModel):
+    revision: int
+    created_at: datetime
+    reason: str
+    author: AuthorOut
+    created: bool  # the first version; every other field below is then empty
+    text_diff: list[DiffRunOut] | None  # None: the words did not change
+    changes: list[FieldChangeOut]
+    technical: bool  # an internal field changed (an offset, an identifier): never detailed
+
+
+class StatementHistoryOut(BaseModel):
+    revisions: list[RevisionOut]  # newest first
+
+
+def _kind(user: AppUser) -> Literal["bot", "human"]:
+    """An import bot, or a person (an administrator is a person too)."""
+    return "bot" if user.kind is UserKind.BOT else "human"
+
+
+def _author(user: AppUser) -> AuthorOut:
+    return AuthorOut(handle=user.handle, kind=_kind(user))
+
+
+def _revision(entry: HistoryEntry) -> RevisionOut:
+    revision, changes = entry.revision, entry.changes
+    return RevisionOut(
+        revision=revision.number,
+        created_at=revision.created_at,
+        reason=revision.reason,
+        author=_author(entry.author),
+        created=changes is None,
+        text_diff=(
+            None
+            if changes is None or changes.text is None
+            else [DiffRunOut(op=run.op, text=run.text) for run in changes.text]
+        ),
+        changes=(
+            []
+            if changes is None
+            else [
+                FieldChangeOut.model_validate(change, from_attributes=True)
+                for change in changes.fields
+            ]
+        ),
+        technical=changes is not None and changes.technical,
+    )
 
 
 def _person(person: Person) -> PersonOut:
@@ -122,6 +191,7 @@ def _page(page: StatementPage) -> StatementOut:
         verification_level=statement.verification_level,
         layer=statement.layer,
         contributor=None if page.contributor is None else page.contributor.handle,
+        contributor_kind=None if page.contributor is None else _kind(page.contributor),
         person=_person(page.person),
         source=SourceOut(
             id=source.id,
@@ -162,3 +232,17 @@ async def get_statement(
     if page is None:
         raise HTTPException(HTTPStatus.NOT_FOUND, "No public statement with this ID.")
     return _page(page)
+
+
+@router.get(
+    "/statements/{statement_id}/revisions",
+    responses=problem_responses(HTTPStatus.NOT_FOUND, HTTPStatus.UNPROCESSABLE_ENTITY),
+)
+async def get_statement_revisions(
+    statement_id: UUID, history: Annotated[GetStatementHistory, Depends(get_statement_history)]
+) -> StatementHistoryOut:
+    """The versions of a public statement, newest first: author, reason and what changed."""
+    entries = await history.run(StatementId(statement_id))
+    if entries is None:
+        raise HTTPException(HTTPStatus.NOT_FOUND, "No public statement with this ID.")
+    return StatementHistoryOut(revisions=[_revision(entry) for entry in entries])

@@ -36,6 +36,7 @@ from paroles.domain.ids import (
     StatementId,
     UserId,
 )
+from paroles.domain.revisions import Revision
 from paroles.ports.claims import ClaimQueryRepository
 from paroles.ports.search import LexicalIndex, VectorIndex
 from paroles.ports.stance import (
@@ -116,6 +117,10 @@ class StatementRepository(Protocol):
 
     async def get_public(self, statement_id: StatementId) -> Statement | None:
         """Read for the public: None unless the statement is public and its person active."""
+        ...
+
+    async def revisions(self, statement_id: StatementId) -> Sequence[Revision]:
+        """Every stored version of the statement, oldest first, whatever its visibility."""
         ...
 
     async def list_public_for_person(

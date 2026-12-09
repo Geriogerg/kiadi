@@ -84,6 +84,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/statements/{statement_id}/revisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Statement Revisions
+         * @description The versions of a public statement, newest first: author, reason and what changed.
+         */
+        get: operations["get_statement_revisions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/claims/search": {
         parameters: {
             query?: never;
@@ -166,6 +186,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/methodology": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Methodology
+         * @description The search method in use on this server, and its version.
+         */
+        get: operations["get_methodology"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -202,6 +242,16 @@ export interface components {
          * @enum {string}
          */
         ArchiveStatus: "pending" | "ok" | "failed";
+        /** AuthorOut */
+        AuthorOut: {
+            /** Handle */
+            handle: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "bot" | "human";
+        };
         /** ClaimOut */
         ClaimOut: {
             /**
@@ -362,6 +412,29 @@ export interface components {
          * @enum {string}
          */
         DataLayer: "curated" | "community";
+        /**
+         * DiffOp
+         * @enum {string}
+         */
+        DiffOp: "equal" | "insert" | "delete";
+        /** DiffRunOut */
+        DiffRunOut: {
+            op: components["schemas"]["DiffOp"];
+            /** Text */
+            text: string;
+        };
+        /** FieldChangeOut */
+        FieldChangeOut: {
+            /**
+             * Field
+             * @enum {string}
+             */
+            field: "spoken_date" | "verification_level" | "language";
+            /** Old */
+            old: string | null;
+            /** New */
+            new: string | null;
+        };
         /** FiltersIn */
         FiltersIn: {
             /**
@@ -399,6 +472,42 @@ export interface components {
              * @enum {string}
              */
             db: "ok" | "error";
+        };
+        /** LlmSystemOut */
+        LlmSystemOut: {
+            /** Engine */
+            engine: string;
+            /** Engine Version */
+            engine_version: string;
+            /** Prompt Version */
+            prompt_version: string;
+        };
+        /** MethodOut */
+        MethodOut: {
+            /** Retrieval */
+            retrieval: string;
+            /** Embedder */
+            embedder: string;
+            /** Reranker */
+            reranker: string | null;
+            /** Passages */
+            passages: number;
+            stance: components["schemas"]["LlmSystemOut"] | null;
+            /** Min Confidence */
+            min_confidence: number | null;
+            /** Conclusion */
+            conclusion: string;
+            /** Conclusion Minimum */
+            conclusion_minimum: number;
+            /** Min Statement Words */
+            min_statement_words: number;
+            summary: components["schemas"]["LlmSystemOut"] | null;
+        };
+        /** MethodologyOut */
+        MethodologyOut: {
+            /** Method Version */
+            method_version: string | null;
+            method: components["schemas"]["MethodOut"] | null;
         };
         /** PassageOut */
         PassageOut: {
@@ -474,6 +583,27 @@ export interface components {
             /** Display Name */
             display_name: string;
         };
+        /** RevisionOut */
+        RevisionOut: {
+            /** Revision */
+            revision: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Reason */
+            reason: string;
+            author: components["schemas"]["AuthorOut"];
+            /** Created */
+            created: boolean;
+            /** Text Diff */
+            text_diff: components["schemas"]["DiffRunOut"][] | null;
+            /** Changes */
+            changes: components["schemas"]["FieldChangeOut"][];
+            /** Technical */
+            technical: boolean;
+        };
         /** SentenceOut */
         SentenceOut: {
             /** Text */
@@ -542,6 +672,11 @@ export interface components {
          * @enum {string}
          */
         StanceLabel: "supports" | "contradicts" | "nuanced" | "off_topic";
+        /** StatementHistoryOut */
+        StatementHistoryOut: {
+            /** Revisions */
+            revisions: components["schemas"]["RevisionOut"][];
+        };
         /** StatementOut */
         StatementOut: {
             /**
@@ -565,6 +700,8 @@ export interface components {
             layer: components["schemas"]["DataLayer"];
             /** Contributor */
             contributor: string | null;
+            /** Contributor Kind */
+            contributor_kind: ("bot" | "human") | null;
             person: components["schemas"]["PersonOut"];
             source: components["schemas"]["SourceOut"];
             /** Archives */
@@ -893,6 +1030,46 @@ export interface operations {
             };
         };
     };
+    get_statement_revisions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                statement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatementHistoryOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     search_claim: {
         parameters: {
             query?: never;
@@ -1135,6 +1312,26 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    get_methodology: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MethodologyOut"];
                 };
             };
         };

@@ -160,6 +160,8 @@ def test_every_operation_has_a_short_id(document: dict[str, Any]) -> None:
         "search_persons",
         "get_person",
         "get_statement",
+        "get_statement_revisions",
+        "get_methodology",
         "search_claim",
         "stream_claim",
         "get_claim",
@@ -175,6 +177,7 @@ ERRORS = {
     "search_persons": {"422"},
     "get_person": {"404", "422"},
     "get_statement": {"404", "422"},
+    "get_statement_revisions": {"404", "422"},
     "send_stance_feedback": {"404", "409", "422", "429"},
 }
 

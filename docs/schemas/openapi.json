@@ -189,6 +189,60 @@
         }
       }
     },
+    "/v1/statements/{statement_id}/revisions": {
+      "get": {
+        "tags": [
+          "statements"
+        ],
+        "summary": "Get Statement Revisions",
+        "description": "The versions of a public statement, newest first: author, reason and what changed.",
+        "operationId": "get_statement_revisions",
+        "parameters": [
+          {
+            "name": "statement_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Statement Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatementHistoryOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/claims/search": {
       "post": {
         "tags": [
@@ -519,6 +573,28 @@
           }
         }
       }
+    },
+    "/v1/methodology": {
+      "get": {
+        "tags": [
+          "methodology"
+        ],
+        "summary": "Get Methodology",
+        "description": "The search method in use on this server, and its version.",
+        "operationId": "get_methodology",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MethodologyOut"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -641,6 +717,28 @@
           "failed"
         ],
         "title": "ArchiveStatus"
+      },
+      "AuthorOut": {
+        "properties": {
+          "handle": {
+            "type": "string",
+            "title": "Handle"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "bot",
+              "human"
+            ],
+            "title": "Kind"
+          }
+        },
+        "type": "object",
+        "required": [
+          "handle",
+          "kind"
+        ],
+        "title": "AuthorOut"
       },
       "ClaimOut": {
         "properties": {
@@ -1074,6 +1172,74 @@
         "title": "DataLayer",
         "description": "Who brought the data in: the platform's bulk imports, or user contributions (ADR-0009)."
       },
+      "DiffOp": {
+        "type": "string",
+        "enum": [
+          "equal",
+          "insert",
+          "delete"
+        ],
+        "title": "DiffOp"
+      },
+      "DiffRunOut": {
+        "properties": {
+          "op": {
+            "$ref": "#/components/schemas/DiffOp"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "op",
+          "text"
+        ],
+        "title": "DiffRunOut"
+      },
+      "FieldChangeOut": {
+        "properties": {
+          "field": {
+            "type": "string",
+            "enum": [
+              "spoken_date",
+              "verification_level",
+              "language"
+            ],
+            "title": "Field"
+          },
+          "old": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Old"
+          },
+          "new": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New"
+          }
+        },
+        "type": "object",
+        "required": [
+          "field",
+          "old",
+          "new"
+        ],
+        "title": "FieldChangeOut"
+      },
       "FiltersIn": {
         "properties": {
           "include_unverifiable": {
@@ -1153,6 +1319,144 @@
         ],
         "title": "Health",
         "description": "Service status and the result of a real database round trip."
+      },
+      "LlmSystemOut": {
+        "properties": {
+          "engine": {
+            "type": "string",
+            "title": "Engine"
+          },
+          "engine_version": {
+            "type": "string",
+            "title": "Engine Version"
+          },
+          "prompt_version": {
+            "type": "string",
+            "title": "Prompt Version"
+          }
+        },
+        "type": "object",
+        "required": [
+          "engine",
+          "engine_version",
+          "prompt_version"
+        ],
+        "title": "LlmSystemOut"
+      },
+      "MethodOut": {
+        "properties": {
+          "retrieval": {
+            "type": "string",
+            "title": "Retrieval"
+          },
+          "embedder": {
+            "type": "string",
+            "title": "Embedder"
+          },
+          "reranker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reranker"
+          },
+          "passages": {
+            "type": "integer",
+            "title": "Passages"
+          },
+          "stance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LlmSystemOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "min_confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Confidence"
+          },
+          "conclusion": {
+            "type": "string",
+            "title": "Conclusion"
+          },
+          "conclusion_minimum": {
+            "type": "integer",
+            "title": "Conclusion Minimum"
+          },
+          "min_statement_words": {
+            "type": "integer",
+            "title": "Min Statement Words"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LlmSystemOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "retrieval",
+          "embedder",
+          "reranker",
+          "passages",
+          "stance",
+          "min_confidence",
+          "conclusion",
+          "conclusion_minimum",
+          "min_statement_words",
+          "summary"
+        ],
+        "title": "MethodOut"
+      },
+      "MethodologyOut": {
+        "properties": {
+          "method_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Method Version"
+          },
+          "method": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MethodOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "method_version",
+          "method"
+        ],
+        "title": "MethodologyOut"
       },
       "PassageOut": {
         "properties": {
@@ -1383,6 +1687,67 @@
         ],
         "title": "PersonOut"
       },
+      "RevisionOut": {
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "author": {
+            "$ref": "#/components/schemas/AuthorOut"
+          },
+          "created": {
+            "type": "boolean",
+            "title": "Created"
+          },
+          "text_diff": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/DiffRunOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text Diff"
+          },
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/FieldChangeOut"
+            },
+            "type": "array",
+            "title": "Changes"
+          },
+          "technical": {
+            "type": "boolean",
+            "title": "Technical"
+          }
+        },
+        "type": "object",
+        "required": [
+          "revision",
+          "created_at",
+          "reason",
+          "author",
+          "created",
+          "text_diff",
+          "changes",
+          "technical"
+        ],
+        "title": "RevisionOut"
+      },
       "SentenceOut": {
         "properties": {
           "text": {
@@ -1566,6 +1931,22 @@
         "title": "StanceLabel",
         "description": "Relation between one passage and the user's hypothesis; never a claim about the person."
       },
+      "StatementHistoryOut": {
+        "properties": {
+          "revisions": {
+            "items": {
+              "$ref": "#/components/schemas/RevisionOut"
+            },
+            "type": "array",
+            "title": "Revisions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "revisions"
+        ],
+        "title": "StatementHistoryOut"
+      },
       "StatementOut": {
         "properties": {
           "id": {
@@ -1642,6 +2023,21 @@
             ],
             "title": "Contributor"
           },
+          "contributor_kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "bot",
+                  "human"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contributor Kind"
+          },
           "person": {
             "$ref": "#/components/schemas/PersonOut"
           },
@@ -1678,6 +2074,7 @@
           "verification_level",
           "layer",
           "contributor",
+          "contributor_kind",
           "person",
           "source",
           "archives",

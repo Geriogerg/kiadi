@@ -17,6 +17,7 @@ from typing import Any
 
 from paroles.domain.dates import format_partial_date
 from paroles.domain.enums import DatePrecision
+from paroles.domain.ids import UserId
 
 # Words and the spaces between them: joined again, the tokens give the text back unchanged.
 _TOKEN = re.compile(r"\s+|\S+")
@@ -25,6 +26,17 @@ _TOKEN = re.compile(r"\s+|\S+")
 _SHOWN = ("verification_level", "language")
 # Compared on their own (the words, the date) or changed by every write (the number).
 _HANDLED = frozenset({"text", "spoken_at", "spoken_at_precision", "current_revision", *_SHOWN})
+
+
+@dataclass(frozen=True, slots=True)
+class Revision:
+    """One stored version of a versioned entity: its snapshot, who wrote it and why."""
+
+    number: int
+    data: Mapping[str, Any]
+    author_id: UserId
+    reason: str
+    created_at: datetime
 
 
 class DiffOp(StrEnum):

@@ -45,7 +45,12 @@ from paroles.adapters.db.models import (
     StatementRow,
     VerificationCheckRow,
 )
-from paroles.adapters.db.revisions import next_revision_number, record_revision, snapshot
+from paroles.adapters.db.revisions import (
+    list_revisions,
+    next_revision_number,
+    record_revision,
+    snapshot,
+)
 from paroles.domain.claims import PassageCard
 from paroles.domain.entities import (
     AppUser,
@@ -83,6 +88,7 @@ from paroles.domain.ids import (
     StatementId,
     UserId,
 )
+from paroles.domain.revisions import Revision
 from paroles.domain.segmentation import carry_ids
 from paroles.ports.repositories import ChangeContext
 
@@ -383,6 +389,9 @@ class SqlStatementRepository(_VersionedRepository[Statement, StatementRow]):
         # A direct link also shows unverifiable content, with its label: ADR-0009 hides it from
         # default search and lists, not from its own page.
         return await self._one(StatementRow.id == statement_id, *_PUBLIC_STATEMENT)
+
+    async def revisions(self, statement_id: StatementId) -> Sequence[Revision]:
+        return await list_revisions(self._session, self._entity_type, statement_id)
 
     async def list_public_for_person(
         self, person_id: PersonId, *, include_unverifiable: bool = False, limit: int = 50
