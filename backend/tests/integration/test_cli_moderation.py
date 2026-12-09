@@ -1,0 +1,133 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""`paroles moderation …` end to end (roadmap S15): the queue and the decisions of a moderator.
+
+The fictional sitting of ``tests/fixtures/an`` through the import, as the application role.
+The moderator and the reporters are fictional (example.org), the reasons synthetic. The
+commands run in a thread: they start their own event loop.
+"""
+
+import asyncio
+from datetime import UTC, datetime
+from typing import Any
+from uuid import uuid4
+
+import pytest
+from click.testing import Result
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from typer.testing import CliRunner
+
+from paroles.adapters.db.unit_of_work import SqlUnitOfWork
+from paroles.cli.main import app as cli
+from paroles.domain.entities import AppUser
+from paroles.domain.enums import UserKind
+from paroles.domain.ids import UserId, uuid7
+
+from .conftest import load_an_sitting
+
+pytestmark = pytest.mark.integration
+
+NOW = datetime(2026, 12, 9, 9, 0, tzinfo=UTC)
+MODERATOR = "moderatrice-exemple"
+FACTS = "Faits temoins : le compte rendu attribue cette phrase a une autre personne."
+GROUND = "Fondement temoin : principe 1 du projet, uniquement les mots de la personne."
+REASONS = ("--facts", FACTS, "--ground", GROUND)
+
+
+async def invoke(*args: Any) -> Result:
+    return await asyncio.to_thread(CliRunner().invoke, cli, [str(arg) for arg in args])
+
+
+@pytest.fixture
+async def sitting(
+    commands_use_test_database: Any, session_factory: async_sessionmaker[AsyncSession]
+) -> Any:
+    """The fixture sitting and a moderator account; the commands use the same database."""
+    statements = await load_an_sitting(session_factory)
+    async with SqlUnitOfWork(session_factory) as uow:
+        await uow.users.add(
+            AppUser(
+                id=UserId(uuid7()),
+                kind=UserKind.ADMIN,
+                handle=MODERATOR,
+                created_at=NOW,
+                roles=("moderator",),
+            )
+        )
+        await uow.commit()
+    return statements
+
+
+async def rows(session_factory: async_sessionmaker[AsyncSession], sql: str, **params: Any) -> Any:
+    async with session_factory() as session:
+        return list(await session.execute(text(sql), params))
+
+
+async def decisions(session_factory: async_sessionmaker[AsyncSession]) -> Any:
+    """What the decisions wrote: the visibility of every statement that is not public, the
+    actions, the revisions after the first and the audit events of moderation."""
+    hidden = await rows(
+        session_factory, "SELECT id, visibility FROM statement WHERE visibility <> 'public'"
+    )
+    actions = await rows(session_factory, "SELECT * FROM moderation_action ORDER BY created_at")
+    revisions = await rows(
+        session_factory, "SELECT reason FROM revision WHERE revision > 1 ORDER BY created_at"
+    )
+    events = await rows(
+        session_factory,
+        "SELECT action FROM audit_event WHERE action LIKE 'moderation.%' ORDER BY created_at",
+    )
+    return (
+        {row.id: row.visibility for row in hidden},
+        actions,
+        [row.reason for row in revisions],
+        [row.action for row in events],
+    )
+
+
+def refused(result: Result) -> str:
+    """The one line a refused command writes, on the error stream."""
+    assert result.exit_code != 0, result.output
+    assert result.stdout == ""
+    [line] = result.stderr.splitlines()
+    return line
+
+
+# S15-B11
+async def test_hide_is_one_command_and_refuses_to_run_without_reasons(
+    sitting: Any, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    statement_id = sitting["9000006"]
+    hide = ("moderation", "hide", statement_id, "--as", MODERATOR)
+
+    without_facts = await invoke(*hide, "--ground", GROUND)
+    without_ground = await invoke(*hide, "--facts", FACTS)
+    blank = await invoke(*hide, "--facts", "  ", "--ground", GROUND)
+    as_a_bot = await invoke("moderation", "hide", statement_id, "--as", "bot:an", *REASONS)
+    as_nobody = await invoke("moderation", "hide", statement_id, "--as", "inconnue", *REASONS)
+    of_nothing = await invoke("moderation", "hide", uuid4(), "--as", MODERATOR, *REASONS)
+
+    assert "facts" in refused(without_facts)
+    assert "ground" in refused(without_ground)
+    assert "facts" in refused(blank)
+    assert "bot:an is not a moderator account" in refused(as_a_bot)
+    assert "inconnue is not a moderator account" in refused(as_nobody)
+    assert "no statement" in refused(of_nothing)
+    assert await decisions(session_factory) == ({}, [], [], [])  # nothing changed
+
+    done = await invoke(*hide, *REASONS)
+
+    assert done.exit_code == 0, done.output
+    hidden, [action], reasons, events = await decisions(session_factory)
+    assert hidden == {statement_id: "hidden_moderated"}
+    assert (action.action, action.target_id) == ("hide", statement_id)
+    assert (action.facts_and_circumstances, action.legal_or_policy_ground) == (FACTS, GROUND)
+    assert (reasons, events) == (["moderation: hidden pending review"], ["moderation.hide"])
+    assert str(action.id) in done.stdout
+    assert str(statement_id) in done.stdout
+    # The reasons are stored, not printed again.
+    assert "temoin" not in done.output
+
+    twice = await invoke(*hide, *REASONS)
+    assert "hidden_moderated" in refused(twice)
+    assert len((await decisions(session_factory))[1]) == 1

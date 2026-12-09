@@ -20,6 +20,7 @@ from paroles.cli.adapt import adapt_app
 from paroles.cli.data import data_app, export_entries, import_entries, segment_statements
 from paroles.cli.eval import eval_app
 from paroles.cli.index import index_app, search_passages
+from paroles.cli.moderation import moderation_app
 from paroles.cli.ops import ops_app
 from paroles.cli.registry import registry_app
 from paroles.cli.topics import topics_app
@@ -37,6 +38,7 @@ app.add_typer(index_app, name="index")
 app.add_typer(eval_app, name="eval")
 app.add_typer(ops_app, name="ops")
 app.add_typer(topics_app, name="topics")
+app.add_typer(moderation_app, name="moderation")
 app.command("import")(import_entries)
 app.command("export")(export_entries)
 app.command("segment")(segment_statements)
