@@ -9,6 +9,11 @@ WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY . .
+# The methodology page is rendered from the public document when the site is built
+# (src/lib/methodology.ts reads ../docs/methodology.md). The document lives outside this
+# build context: it comes from the named context `docs`, which docker compose sets; by hand:
+#   docker build --build-context docs=docs frontend
+COPY --from=docs methodology.md /docs/methodology.md
 # Where the browser reaches the API. Fixed at build time: Next.js inlines NEXT_PUBLIC_ variables
 # into the pages. Empty: the same origin as the pages (production, behind the reverse proxy).
 ARG NEXT_PUBLIC_API_URL=http://127.0.0.1:8000

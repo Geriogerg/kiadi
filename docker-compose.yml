@@ -60,6 +60,9 @@ services:
   web:
     build:
       context: ./frontend
+      additional_contexts:
+        # docs/methodology.md, rendered into the methodology page when the image is built.
+        docs: ./docs
       args:
         # The API as the browser reaches it, fixed when the image is built. The origin of the
         # pages (http://localhost:${WEB_PORT}) must be in PAROLES_API_CORS_ORIGINS.
