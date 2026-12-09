@@ -203,19 +203,58 @@ def test_the_mistral_key_is_hidden(monkeypatch: pytest.MonkeyPatch) -> None:
 # R14: in production, a random key per process would reset every client's count at each restart
 # (and differ between processes); the API without CORS origins or without the restricted role
 # would not serve the site.
-def test_prod_refuses_to_start_without_a_fingerprint_salt() -> None:
-    production = {
-        "env": "prod",
-        "database_url": DB_URL,
-        "app_database_url": DB_URL,
-        "api_cors_origins": ["https://paroles.example"],
-        "fingerprint_salt": "a-long-random-key",
-    }
+PRODUCTION = {
+    "env": "prod",
+    "database_url": DB_URL,
+    "app_database_url": DB_URL,
+    "api_cors_origins": ["https://paroles.example"],
+    "fingerprint_salt": "a-long-random-key",
+    "pii_key": "not-a-real-pii-key",
+    "mail_backend": "smtp",
+    "smtp_host": "smtp.example.org",
+    "mail_from": "ne-pas-repondre@example.org",
+}
 
-    assert Settings(_env_file=None, **production).env == "prod"  # type: ignore[arg-type]  # parsed
+
+def test_prod_refuses_to_start_without_a_fingerprint_salt() -> None:
+    assert Settings(_env_file=None, **PRODUCTION).env == "prod"  # type: ignore[arg-type]  # parsed
     for missing in ("fingerprint_salt", "api_cors_origins", "app_database_url"):
-        unset = {name: value for name, value in production.items() if name != missing}
+        unset = {name: value for name, value in PRODUCTION.items() if name != missing}
         with pytest.raises(ValidationError, match=missing):
             Settings(_env_file=None, **unset)  # type: ignore[arg-type]  # parsed
-    development = {name: value for name, value in production.items() if name == "database_url"}
+    development = {name: value for name, value in PRODUCTION.items() if name == "database_url"}
     assert Settings(_env_file=None, **development).fingerprint_salt is None  # type: ignore[arg-type]  # parsed
+
+
+# S15-A5: without the key, an e-mail address could not be stored; without a real mail backend,
+# no acknowledgment of a notice would ever leave the server.
+def test_prod_refuses_to_start_without_the_pii_key_and_the_mail_settings() -> None:
+    assert Settings(_env_file=None, **PRODUCTION).mail_backend == "smtp"  # type: ignore[arg-type]  # parsed
+    for missing in ("pii_key", "smtp_host", "mail_from"):
+        unset = {name: value for name, value in PRODUCTION.items() if name != missing}
+        with pytest.raises(ValidationError, match=missing):
+            Settings(_env_file=None, **unset)  # type: ignore[arg-type]  # parsed
+    for backend in ({"mail_backend": "console"}, {}):
+        console = {n: v for n, v in PRODUCTION.items() if n != "mail_backend"} | backend
+        with pytest.raises(ValidationError, match="mail_backend"):
+            Settings(_env_file=None, **console)  # type: ignore[arg-type]  # parsed
+
+
+def test_mail_settings_have_safe_defaults_and_hide_their_secrets(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("PAROLES_DATABASE_URL", DB_URL)
+    monkeypatch.setenv("PAROLES_PII_KEY", "not-a-real-pii-key")
+    monkeypatch.setenv("PAROLES_SMTP_PASSWORD", "not-a-real-smtp-password")
+
+    settings = Settings(_env_file=None)
+
+    # Development sends nothing: the console backend logs that a message would leave.
+    assert settings.mail_backend == "console"
+    assert (settings.smtp_host, settings.smtp_username, settings.mail_from) == (None, None, None)
+    assert (settings.smtp_port, settings.smtp_starttls, settings.mail_timeout_s) == (587, True, 10)
+    for secret in ("not-a-real-pii-key", "not-a-real-smtp-password"):
+        assert secret not in repr(settings)
+        assert secret not in settings.model_dump_json()
+    with pytest.raises(ValidationError, match="mail_backend"):
+        Settings(_env_file=None, mail_backend="sendmail")

@@ -16,6 +16,7 @@ LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
 EmbedderName = Literal["qwen3-embedding-0.6b", "bge-m3"]
 EmbeddingDevice = Literal["cpu", "mps", "cuda", "auto"]
 RerankerName = Literal["none", "bge-reranker-v2-m3", "qwen3-reranker-0.6b"]
+MailBackend = Literal["console", "smtp"]
 _COMMIT = r"^[0-9a-f]{40}$"
 
 
@@ -132,10 +133,26 @@ class Settings(BaseSettings):
     # The NLI baseline (evaluation only, ADR-0017): mDeBERTa-v3 XNLI, pinned like the embedders.
     nli_revision: str = Field(default="b5113eb38ab63efdd7f280f8c144ea8b13f978ce", pattern=_COMMIT)
 
+    # Notices and replies (S15). The Fernet key that encrypts e-mail addresses at rest; without
+    # it the server takes no notice (503) and the moderation commands that read one stop.
+    pii_key: SecretStr | None = None
+    # Mail (acknowledgments of notices). "console" sends nothing and logs that a message would
+    # leave, without its address nor its body; "smtp" needs smtp_host and mail_from.
+    mail_backend: MailBackend = "console"
+    smtp_host: str | None = None
+    smtp_port: int = Field(default=587, ge=1, le=65535)
+    smtp_username: str | None = None
+    smtp_password: SecretStr | None = None
+    smtp_starttls: bool = True
+    # The sender of every message: an address of the site, never committed.
+    mail_from: str | None = None
+    mail_timeout_s: float = Field(default=10.0, gt=0)
+
     @model_validator(mode="after")
     def _production_needs_its_keys(self) -> Self:
         """In production, a key per process would reset every client's count at each restart;
-        the site needs its CORS origin and the restricted role (roadmap R14)."""
+        the site needs its CORS origin and the restricted role (roadmap R14); a notice needs
+        the key that encrypts its address and a mail server for its acknowledgment (S15)."""
         if self.env != "prod":
             return self
         missing = [
@@ -144,12 +161,17 @@ class Settings(BaseSettings):
                 ("fingerprint_salt", self.fingerprint_salt),
                 ("api_cors_origins", self.api_cors_origins),
                 ("app_database_url", self.app_database_url),
+                ("pii_key", self.pii_key),
+                ("smtp_host", self.smtp_host),
+                ("mail_from", self.mail_from),
             )
             if not value
         ]
-        if missing:
-            variables = ", ".join(f"{name} (PAROLES_{name.upper()})" for name in missing)
-            raise ValueError(f"production (env=prod) needs {variables}")
+        problems = [f"{name} (PAROLES_{name.upper()})" for name in missing]
+        if self.mail_backend != "smtp":
+            problems.append("mail_backend=smtp (PAROLES_MAIL_BACKEND)")
+        if problems:
+            raise ValueError(f"production (env=prod) needs {', '.join(problems)}")
         return self
 
 
