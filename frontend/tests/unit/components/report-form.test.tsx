@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { Activity } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ReportForm } from "@/components/report-form";
 import { fr } from "@/i18n/fr";
@@ -79,6 +80,61 @@ describe("ReportForm", () => {
     ]);
     // Sent once: the form is gone.
     expect(screen.queryByRole("button", { name: fr.report.submit })).toBeNull();
+  });
+
+  // Next keeps the page of the form, hidden, when the reader leaves it, and shows the same one
+  // again for the next "Signaler" link (cacheComponents): the form must not keep what it held.
+  it("starts again when the address names another content", async () => {
+    const sent = stubFetch(received(false));
+    const page = (mode: "visible" | "hidden") => (
+      <Activity mode={mode}>
+        <ReportForm />
+      </Activity>
+    );
+    window.history.replaceState(null, "", `/signaler?passage=${passageId(4)}`);
+    const { rerender } = render(page("visible"));
+    /** Leave the page, then come back to it by a link to another content. */
+    const follow = (query: string) => {
+      rerender(page("hidden"));
+      window.history.pushState(null, "", `/signaler${query}`);
+      rerender(page("visible"));
+    };
+    const explanation = () =>
+      screen.getByRole("textbox", { name: fr.report.explanationLabel }) as HTMLTextAreaElement;
+
+    fill("out_of_context");
+    declareGoodFaith();
+    send();
+    expect((await screen.findByRole("status")).textContent).toContain(REFERENCE);
+
+    // The receipt of the first passage is not the answer to a second one.
+    follow(`?passage=${passageId(5)}`);
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.getByRole("button", { name: fr.report.submit })).toBeDefined();
+    fill("defamation", "Écrit pour le deuxième passage, et jamais envoyé.");
+    identify("Lectrice Exemple", "lectrice@example.org");
+    declareGoodFaith();
+
+    // Nothing typed for the second content follows the reader to a third one.
+    follow(`?parole=${STATEMENT_ID}`);
+    expect(screen.getByText(fr.report.target.statement)).toBeDefined();
+    const category = screen.getByRole("combobox", { name: fr.report.categoryLabel });
+    expect((category as HTMLSelectElement).value).toBe("");
+    expect(explanation().value).toBe("");
+    for (const name of [fr.report.nameLabel, fr.report.emailLabel]) {
+      expect((screen.getByRole("textbox", { name }) as HTMLInputElement).value).toBe("");
+    }
+    const declaration = screen.getByRole("checkbox", { name: fr.report.goodFaith });
+    expect((declaration as HTMLInputElement).checked).toBe(false);
+
+    fill("other");
+    declareGoodFaith();
+    send();
+    await screen.findByRole("status");
+    expect(sent.map((request) => request.body)).toMatchObject([
+      { target_type: "passage", target_id: passageId(4) },
+      { target_type: "statement", target_id: STATEMENT_ID },
+    ]);
   });
 
   it("reports a whole statement, with who reports it, and tells the acknowledgment left", async () => {

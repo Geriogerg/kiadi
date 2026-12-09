@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { Activity } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ReplyForm } from "@/components/reply-form";
 import { fr } from "@/i18n/fr";
@@ -70,6 +71,50 @@ describe("ReplyForm", () => {
     ]);
     // Sent once: the form is gone.
     expect(screen.queryByRole("button", { name: fr.reply.submit })).toBeNull();
+  });
+
+  // Next keeps the page of the form, hidden, when the reader leaves it, and shows the same one
+  // again for the next "Droit de réponse" link (cacheComponents).
+  it("starts again when the address names another statement", async () => {
+    const other = STATEMENT_ID.replace(/3$/, "4");
+    const sent = stubFetch(received(true));
+    const page = (mode: "visible" | "hidden") => (
+      <Activity mode={mode}>
+        <ReplyForm />
+      </Activity>
+    );
+    window.history.replaceState(null, "", `/droit-de-reponse?parole=${STATEMENT_ID}`);
+    const { rerender } = render(page("visible"));
+    /** Leave the page, then come back to it by the link of another statement. */
+    const follow = (statementId: string) => {
+      rerender(page("hidden"));
+      window.history.pushState(null, "", `/droit-de-reponse?parole=${statementId}`);
+      rerender(page("visible"));
+    };
+    const value = (label: string) =>
+      (screen.getByRole("textbox", { name: label }) as HTMLInputElement).value;
+
+    fill();
+    send();
+    expect((await screen.findByRole("status")).textContent).toContain(REFERENCE);
+
+    // The receipt of the first statement is not the answer to a second one.
+    follow(other);
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.getByRole("link", { name: fr.reply.targetLink }).getAttribute("href")).toBe(
+      `/parole/${other}`,
+    );
+    fill("representative");
+
+    // Nothing typed for a statement follows the reader to another one.
+    follow(STATEMENT_ID);
+    expect(
+      [fr.reply.nameLabel, fr.reply.emailLabel, fr.reply.textLabel].map((label) => value(label)),
+    ).toEqual(["", "", ""]);
+    for (const radio of screen.getAllByRole("radio")) {
+      expect((radio as HTMLInputElement).checked).toBe(false);
+    }
+    expect(sent.map((request) => request.body)).toMatchObject([{ statement_id: STATEMENT_ID }]);
   });
 
   it("says so when the acknowledgment could not leave yet", async () => {

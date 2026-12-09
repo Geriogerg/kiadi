@@ -196,6 +196,8 @@ export function ReplyForm() {
   // On the server the address is not known yet: nothing is shown until the browser reads it.
   if (query === null) return null;
   const statementId = addressId(query, "parole");
-  if (statementId !== null) return <Request statementId={statementId} />;
+  // One request per statement: Next keeps this page, hidden, when the reader leaves it, and
+  // shows it again for another address. Neither a receipt nor a draft follows to the next one.
+  if (statementId !== null) return <Request key={statementId} statementId={statementId} />;
   return <NoTarget text={fr.reply.noTarget} start={fr.reply.start} />;
 }

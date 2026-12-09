@@ -64,6 +64,62 @@ test("a reader reports a passage and gets a reference", async ({ page }) => {
   await expect(page.getByRole("button", { name: fr.report.submit })).toHaveCount(0);
 });
 
+// The page of a form stays in the browser, hidden, when the reader leaves it (Next keeps the
+// last pages): what was typed or sent for a content must not be there for the next one.
+test("the report form starts again for another passage of the same visit", async ({ page }) => {
+  await search(page, "Personne A");
+  const reportLinks = column(page, fr.columns.supports).locator('a[href^="/signaler?passage="]');
+  const category = page.getByRole("combobox", { name: fr.report.categoryLabel });
+  const explanation = page.getByRole("textbox", { name: fr.report.explanationLabel });
+  const goodFaith = page.getByRole("checkbox", { name: fr.report.goodFaith });
+  const submit = page.getByRole("button", { name: fr.report.submit });
+  /** Follow "Signaler" on the passage at `index` of the column; its identifier. */
+  async function open(index: number): Promise<string> {
+    const href = (await reportLinks.nth(index).getAttribute("href"))!;
+    await reportLinks.nth(index).click();
+    await page.waitForURL((url) => `${url.pathname}${url.search}` === href);
+    return new URLSearchParams(href.split("?")[1]).get("passage")!;
+  }
+  async function backToResults(): Promise<void> {
+    await page.goBack();
+    await page.waitForURL(/\/recherche\/[0-9a-f-]{36}$/);
+  }
+
+  // Typed for a first passage, never sent.
+  const first = await open(0);
+  await category.selectOption({ label: fr.report.categories.other });
+  await explanation.fill("Écrit pour le premier passage et jamais envoyé (jeu de test).");
+  await page.getByRole("textbox", { name: fr.report.emailLabel }).fill("lectrice@example.org");
+  await goodFaith.check();
+  await backToResults();
+
+  // The form of a second passage is empty, and what it sends names that passage.
+  const second = await open(1);
+  expect(second).not.toBe(first);
+  await expect(submit).toBeVisible();
+  await expect(category).toHaveValue("");
+  await expect(explanation).toHaveValue("");
+  await expect(page.getByRole("textbox", { name: fr.report.emailLabel })).toHaveValue("");
+  await expect(goodFaith).not.toBeChecked();
+  await category.selectOption({ label: fr.report.categories.out_of_context });
+  await explanation.fill("Écrit pour le deuxième passage, et envoyé (jeu de test).");
+  await goodFaith.check();
+  const sent = page.waitForRequest(
+    (request) => request.method() === "POST" && request.url().endsWith("/v1/reports"),
+  );
+  await submit.click();
+  expect((await sent).postDataJSON()).toMatchObject({ target_type: "passage", target_id: second });
+  await expectReference(page);
+  await backToResults();
+
+  // The receipt of the second passage is not the answer to a third one.
+  const third = await open(2);
+  expect(third).not.toBe(second);
+  await expect(submit).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: fr.intake.reference })).toHaveCount(0);
+  await expect(explanation).toHaveValue("");
+});
+
 test("a notice of illegal content asks who reports it", async ({ page }) => {
   await openFirstStatement(page);
   await page
@@ -133,6 +189,47 @@ test("the person asks for a right of reply and gets a reference; nothing is show
   const replies = page.getByRole("region", { name: fr.statement.repliesTitle });
   await expect(replies.getByRole("listitem")).toHaveCount(1);
   await expect(page.getByText(text)).toHaveCount(0);
+});
+
+test("the reply form starts again for another statement of the same visit", async ({ page }) => {
+  await search(page, "Personne A");
+  const statementLinks = page.getByRole("main").locator('a[href^="/parole/"]');
+  const statements = [
+    ...new Set(
+      await statementLinks.evaluateAll((links) =>
+        links.map((link) => link.getAttribute("href")!.split("#")[0]!),
+      ),
+    ),
+  ];
+  expect(statements.length).toBeGreaterThan(1);
+  const text = page.getByRole("textbox", { name: fr.reply.textLabel });
+  /** From the results to the reply form of the statement at `index`. */
+  async function open(index: number): Promise<void> {
+    const statement = statements[index]!;
+    await page.getByRole("main").locator(`a[href^="${statement}#"]`).first().click();
+    await page.waitForURL((url) => url.pathname === statement);
+    await page
+      .getByRole("navigation", { name: fr.statement.actionsLabel })
+      .getByRole("link", { name: fr.statement.reply })
+      .click();
+    await page.waitForURL(
+      (url) => `${url.pathname}${url.search}` === `/droit-de-reponse?parole=${statement.slice(8)}`,
+    );
+  }
+
+  await open(0);
+  await page.getByRole("textbox", { name: fr.reply.nameLabel }).fill("Personne A");
+  await page.getByRole("radio", { name: fr.reply.capacities.person }).check();
+  await text.fill("Écrit pour la première prise de parole et jamais envoyé (jeu de test).");
+  await page.goBack();
+  await page.goBack();
+  await page.waitForURL(/\/recherche\/[0-9a-f-]{36}$/);
+
+  await open(1);
+  await expect(page.getByRole("button", { name: fr.reply.submit })).toBeVisible();
+  await expect(text).toHaveValue("");
+  await expect(page.getByRole("textbox", { name: fr.reply.nameLabel })).toHaveValue("");
+  await expect(page.getByRole("radio", { name: fr.reply.capacities.person })).not.toBeChecked();
 });
 
 test("the footer leads to the legal pages, which say who publishes the site", async ({ page }) => {
