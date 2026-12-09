@@ -350,6 +350,8 @@ export const fr = {
     arrow: " → ",
     technical:
       "Modification technique : ni le texte, ni la date, ni le niveau de vérification n’ont changé.",
+    withheld:
+      "Le détail de cette version n’est pas public : la prise de parole n’était pas publiée à ce moment-là.",
   },
   reply: {
     title: "Droit de réponse",

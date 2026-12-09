@@ -83,6 +83,7 @@ async def test_an_imported_statement_has_one_revision_with_its_author_and_reason
         "text_diff": None,
         "changes": [],
         "technical": False,
+        "withheld": False,
     }
 
 
@@ -136,9 +137,34 @@ async def test_the_history_never_holds_internal_fields(
         "text_diff",
         "changes",
         "technical",
+        "withheld",
     }
     for internal in (page["person"]["id"], page["source"]["id"], "contribution", "visibility"):
         assert internal not in response.text
+
+
+async def test_versions_that_were_not_public_keep_their_words_private(
+    client: httpx.AsyncClient, sitting: Any, uow: SqlUnitOfWork
+) -> None:
+    statement_id = sitting["9000006"]
+    text = (await client.get(f"/v1/statements/{statement_id}")).json()["text"]
+    await _change(
+        uow,
+        statement_id,
+        "masquée pour vérification",
+        visibility=Visibility.HIDDEN_PENDING,
+        text="Des mots jamais publiés.",
+    )
+    await _change(uow, statement_id, "republiée", visibility=Visibility.PUBLIC, text=text)
+
+    response = await client.get(f"/v1/statements/{statement_id}/revisions")
+    republished, hidden, created = response.json()["revisions"]
+
+    assert "jamais publiés" not in response.text
+    for version, reason in ((republished, "republiée"), (hidden, "masquée pour vérification")):
+        assert (version["reason"], version["withheld"]) == (reason, True)
+        assert (version["text_diff"], version["changes"], version["technical"]) == (None, [], False)
+    assert (created["created"], created["withheld"]) == (True, False)
 
 
 async def test_the_history_of_a_hidden_or_unknown_statement_is_not_found(

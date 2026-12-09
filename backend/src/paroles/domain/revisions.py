@@ -5,6 +5,9 @@ A revision stores a full snapshot of the statement. The public history shows the
 between two snapshots for the fields a reader sees: the words, the date, the verification level
 and the language. Every other field (identifiers, offsets, visibility) is internal: a change to
 one of them is reported as a technical change, without its value.
+
+A version stored while the statement was not public is not public either: nothing is told of a
+change from it or to it, so that its words never come back through a difference (principle 4).
 """
 
 import re
@@ -16,7 +19,7 @@ from enum import StrEnum
 from typing import Any
 
 from paroles.domain.dates import format_partial_date
-from paroles.domain.enums import DatePrecision
+from paroles.domain.enums import DatePrecision, Visibility
 from paroles.domain.ids import UserId
 
 # Words and the spaces between them: joined again, the tokens give the text back unchanged.
@@ -63,11 +66,12 @@ class FieldChange:
 @dataclass(frozen=True, slots=True)
 class StatementChanges:
     """``text`` is None when the words did not change; ``technical`` tells that an internal
-    field did."""
+    field did. ``withheld``: one of the two versions was not public, nothing else is told."""
 
     text: tuple[DiffRun, ...] | None
     fields: tuple[FieldChange, ...]
     technical: bool
+    withheld: bool = False
 
 
 def word_diff(old: str, new: str) -> tuple[DiffRun, ...]:
@@ -98,6 +102,8 @@ def word_diff(old: str, new: str) -> tuple[DiffRun, ...]:
 
 def statement_changes(old: Mapping[str, Any], new: Mapping[str, Any]) -> StatementChanges:
     """What a reader may know of the change from one stored snapshot of a statement to the next."""
+    if not (_was_public(old) and _was_public(new)):
+        return StatementChanges(text=None, fields=(), technical=False, withheld=True)
     fields = []
     dates = _spoken_date(old), _spoken_date(new)
     if dates[0] != dates[1]:
@@ -110,15 +116,20 @@ def statement_changes(old: Mapping[str, Any], new: Mapping[str, Any]) -> Stateme
     return StatementChanges(
         text=None if old["text"] == new["text"] else word_diff(old["text"], new["text"]),
         fields=tuple(fields),
-        technical=any(
-            old.get(name) != new.get(name) for name in (old.keys() | new.keys()) - _HANDLED
-        ),
+        # A field that one snapshot does not hold was added to the statements since: no change.
+        technical=any(old[name] != new[name] for name in (old.keys() & new.keys()) - _HANDLED),
     )
+
+
+def _was_public(snapshot: Mapping[str, Any]) -> bool:
+    return snapshot.get("visibility") == Visibility.PUBLIC
 
 
 def _spoken_date(snapshot: Mapping[str, Any]) -> str | None:
     """The date of a snapshot with only its known parts, as ``Statement.spoken_display``."""
-    spoken_at, precision = snapshot.get("spoken_at"), snapshot.get("spoken_at_precision")
+    spoken_at = snapshot.get("spoken_at")
+    # A snapshot older than the precision holds a full date: a day, as migration 0008 set it.
+    precision = snapshot.get("spoken_at_precision", DatePrecision.DAY)
     if spoken_at is None or precision is None:
         return None
     day = datetime.fromisoformat(spoken_at).astimezone(UTC).date()

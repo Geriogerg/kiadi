@@ -195,6 +195,7 @@ export function revision(
     text_diff: null,
     changes: [],
     technical: false,
+    withheld: false,
     ...changes,
   };
 }

@@ -1733,6 +1733,10 @@
           "technical": {
             "type": "boolean",
             "title": "Technical"
+          },
+          "withheld": {
+            "type": "boolean",
+            "title": "Withheld"
           }
         },
         "type": "object",
@@ -1744,7 +1748,8 @@
           "created",
           "text_diff",
           "changes",
-          "technical"
+          "technical",
+          "withheld"
         ],
         "title": "RevisionOut"
       },

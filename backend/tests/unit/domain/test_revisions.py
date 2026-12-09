@@ -76,7 +76,6 @@ def test_changes_between_snapshots_name_only_public_fields() -> None:
             verification_level="human_verified",
             language="en",
             start_ms=2000,
-            visibility="hidden",
             person_id="01a25a38-a655-7211-97c1-000000000009",
         ),
     )
@@ -104,3 +103,36 @@ def test_a_date_change_keeps_its_precision() -> None:
     assert to_unknown.fields == (FieldChange("spoken_date", "2026", None),)
     assert same_day_stated.fields == (FieldChange("spoken_date", "2026", "2026-01-01"),)
     assert not to_month.technical
+
+
+# Content that was not public stays so (CLAUDE.md, principle 4): its words must not come back
+# through the difference with a later, public version.
+def test_a_change_from_or_to_a_version_that_was_not_public_is_withheld() -> None:
+    hidden = snapshot(visibility="hidden_pending", text="Des mots jamais publiés.")
+    pairs = [
+        (hidden, snapshot()),
+        (snapshot(), hidden),
+        (hidden, hidden | {"text": "D'autres mots.", "verification_level": "rejected"}),
+    ]
+
+    for old, new in pairs:
+        changes = statement_changes(old, new)
+
+        assert changes.withheld
+        assert (changes.text, changes.fields, changes.technical) == (None, (), False)
+    assert not statement_changes(snapshot(), snapshot(text="Je refuse ce projet.")).withheld
+
+
+# Migration 0008 added the precision of the date (a day, for what existed) and the record
+# identifier to the statements, not to the snapshots already stored.
+def test_a_snapshot_older_than_a_field_shows_no_false_change() -> None:
+    dated = snapshot(spoken_at="2026-11-26T00:00:00+00:00", spoken_at_precision="day")
+    legacy = {
+        key: value
+        for key, value in dated.items()
+        if key not in {"spoken_at_precision", "source_record_id"}
+    }
+
+    changes = statement_changes(legacy, dated | {"current_revision": 2})
+
+    assert (changes.text, changes.fields, changes.technical) == (None, (), False)

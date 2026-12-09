@@ -113,4 +113,13 @@ describe("RevisionHistory", () => {
     expect(second?.textContent).toContain(fr.history.technical);
     expect(first?.textContent).not.toContain(fr.history.technical);
   });
+
+  it("says when what changed is not public", () => {
+    render(<RevisionHistory revisions={[revision(2, { withheld: true }), revision(1)]} />);
+
+    const [second, first] = versions();
+    expect(second?.textContent).toContain(fr.history.withheld);
+    expect(second?.textContent).toContain("coquille corrigée");
+    expect(first?.textContent).not.toContain(fr.history.withheld);
+  });
 });

@@ -603,6 +603,8 @@ export interface components {
             changes: components["schemas"]["FieldChangeOut"][];
             /** Technical */
             technical: boolean;
+            /** Withheld */
+            withheld: boolean;
         };
         /** SentenceOut */
         SentenceOut: {

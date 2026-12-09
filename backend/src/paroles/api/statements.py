@@ -115,6 +115,8 @@ class RevisionOut(BaseModel):
     text_diff: list[DiffRunOut] | None  # None: the words did not change
     changes: list[FieldChangeOut]
     technical: bool  # an internal field changed (an offset, an identifier): never detailed
+    # This version or the one before was not public: what changed is not told (principle 4).
+    withheld: bool
 
 
 class StatementHistoryOut(BaseModel):
@@ -152,6 +154,7 @@ def _revision(entry: HistoryEntry) -> RevisionOut:
             ]
         ),
         technical=changes is not None and changes.technical,
+        withheld=changes is not None and changes.withheld,
     )
 
 

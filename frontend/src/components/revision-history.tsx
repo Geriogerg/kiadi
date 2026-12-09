@@ -72,6 +72,7 @@ function Version({ revision }: { revision: Revision }) {
         </div>
       )}
       {revision.technical && <p className={muted}>{fr.history.technical}</p>}
+      {revision.withheld && <p className={muted}>{fr.history.withheld}</p>}
     </li>
   );
 }
