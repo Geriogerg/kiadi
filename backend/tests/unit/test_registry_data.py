@@ -3,7 +3,7 @@
 
 from pathlib import Path
 
-from paroles.adapters.sources.registry_files import load_persons, load_publishers
+from paroles.adapters.sources.registry_files import load_persons, load_publishers, load_topics
 from paroles.domain.enums import TrustTier
 
 REGISTRY_DIR = Path(__file__).resolve().parents[3] / "data" / "registry"
@@ -27,3 +27,21 @@ def test_registry_publishers_file_is_valid() -> None:
     assert publishers["vie-publique.fr"].trust_tier is TrustTier.OFFICIAL
     assert publishers["vie-publique.fr"].license == "etalab-2.0"
     assert publishers["assemblee-nationale.fr"].allowlisted_for_av is True
+
+
+# S14: the taxonomy of the site. Its examples are sentences written for it, said by nobody.
+def test_topics_registry_is_a_taxonomy_of_about_25_themes_with_invented_examples() -> None:
+    topics = load_topics(REGISTRY_DIR / "topics.yaml")
+    persons = load_persons(REGISTRY_DIR / "persons.yaml")
+
+    assert 20 <= len(topics) <= 30
+    for topic in topics:
+        assert 3 <= len(topic.examples) <= 5, topic.slug
+        assert len(set(topic.examples)) == len(topic.examples), topic.slug
+        assert len(topic.definition_fr) >= 40, topic.slug
+    # No name of a person of the registry in the taxonomy: nothing in it is attributed.
+    surnames = {person.display_name.split()[-1].casefold() for person in persons}
+    words = " ".join(
+        " ".join((topic.label_fr, topic.definition_fr, *topic.examples)) for topic in topics
+    ).casefold()
+    assert sorted(name for name in surnames if name in words.split()) == []

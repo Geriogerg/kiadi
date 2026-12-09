@@ -1,0 +1,236 @@
+# Controlled taxonomy of themes (roadmap S14, ADR-0025). A passage gets a theme when its vector
+# is close to the theme's definition and examples (`paroles topics assign`).
+# Check the file with: cd backend && uv run paroles registry validate
+# - slug: stable identifier (lowercase, digits, hyphens); never reuse one for another theme.
+# - label_fr: the name shown on the site. definition_fr: what the theme covers, in plain words.
+# - examples: 3 to 5 sentences WRITTEN FOR THIS FILE, in the style of a parliamentary debate.
+#   They are said by nobody: never copy the words of a real person here, never name one.
+#   Write them from several points of view, so that a theme is a subject and not an opinion.
+# Changing a definition or an example changes the version of the taxonomy: every passage is
+# labelled again by the next `paroles topics assign`, and the evaluation set must be annotated
+# again (evals/datasets/topics_v1/DATASHEET.md).
+topics:
+- slug: retraites
+  label_fr: Retraites
+  definition_fr: L'âge légal de départ à la retraite, la durée de cotisation, le montant des pensions, les régimes de retraite et leur financement.
+  examples:
+  - Reculer l'âge légal de départ à la retraite pénalise ceux qui ont commencé à travailler tôt.
+  - Sans réforme, le système de retraite par répartition ne pourra plus payer les pensions.
+  - Les petites pensions doivent être revalorisées au niveau de l'inflation.
+  - La durée de cotisation doit tenir compte de la pénibilité des métiers.
+- slug: emploi
+  label_fr: Emploi et travail
+  definition_fr: Le chômage, l'assurance chômage, les salaires, les conditions de travail, le droit du travail, l'apprentissage et la formation professionnelle.
+  examples:
+  - Le taux de chômage des jeunes reste trop élevé dans notre pays.
+  - La réforme de l'assurance chômage réduit la durée d'indemnisation des demandeurs d'emploi.
+  - Il faut augmenter le salaire minimum pour que le travail paie mieux.
+  - L'apprentissage permet à des milliers de jeunes de trouver un premier emploi.
+- slug: pouvoir-achat
+  label_fr: Pouvoir d'achat
+  definition_fr: La hausse des prix, l'inflation, le coût de la vie, les dépenses contraintes des ménages et les aides pour y faire face.
+  examples:
+  - Les prix de l'alimentation ont augmenté bien plus vite que les revenus des ménages.
+  - Beaucoup de familles n'arrivent plus à boucler leurs fins de mois.
+  - Un chèque ponctuel ne répond pas durablement à la baisse du pouvoir d'achat.
+  - Il faut bloquer les prix des produits de première nécessité.
+- slug: budget
+  label_fr: Budget et dette publique
+  definition_fr: Le budget de l'État, le projet de loi de finances, le déficit, la dette publique, les dépenses publiques et les économies à faire.
+  examples:
+  - Le déficit public dépasse largement ce qui avait été prévu dans la loi de finances.
+  - La charge de la dette devient l'un des premiers postes de dépense de l'État.
+  - Ce budget demande des économies aux ministères et aux collectivités.
+  - Réduire la dépense publique ne doit pas se faire au détriment des services publics.
+- slug: fiscalite
+  label_fr: Impôts et fiscalité
+  definition_fr: Les impôts des ménages et des entreprises, les taxes, la TVA, l'impôt sur la fortune, les niches fiscales et la fraude fiscale.
+  examples:
+  - Il faut rétablir un impôt sur les grandes fortunes.
+  - Augmenter les impôts des entreprises ferait fuir les investisseurs.
+  - La lutte contre la fraude fiscale rapporterait des milliards d'euros chaque année.
+  - Nous proposons de baisser la TVA sur les produits de première nécessité.
+- slug: economie
+  label_fr: Économie et entreprises
+  definition_fr: L'industrie, la réindustrialisation, les entreprises, le commerce, la compétitivité, les aides aux entreprises et les fermetures d'usines.
+  examples:
+  - La fermeture de cette usine supprime des centaines d'emplois industriels dans le bassin.
+  - Les aides publiques aux grandes entreprises doivent être conditionnées au maintien de l'emploi.
+  - Nos petites et moyennes entreprises croulent sous les normes et les charges.
+  - Réindustrialiser le pays suppose de produire à nouveau sur notre sol.
+- slug: sante
+  label_fr: Santé et hôpital
+  definition_fr: L'hôpital public, les urgences, les déserts médicaux, les soignants, l'assurance maladie, les médicaments et la prévention.
+  examples:
+  - Des services d'urgences ferment la nuit faute de médecins et d'infirmiers.
+  - Des millions de Français n'ont plus de médecin traitant près de chez eux.
+  - Le budget de la sécurité sociale ne suffit pas à couvrir les besoins de l'hôpital.
+  - Les pénuries de médicaments mettent en danger les patients.
+- slug: fin-de-vie
+  label_fr: Fin de vie
+  definition_fr: L'aide à mourir, l'euthanasie, le suicide assisté, les soins palliatifs et l'accompagnement des personnes en fin de vie.
+  examples:
+  - Chaque malade en fin de vie doit avoir accès à des soins palliatifs.
+  - L'aide à mourir doit rester strictement encadrée par des critères médicaux.
+  - Légaliser le suicide assisté ferait peser une pression sur les personnes les plus fragiles.
+  - Ce texte ouvre un nouveau droit pour les patients atteints d'une maladie incurable.
+- slug: education
+  label_fr: École et enseignement
+  definition_fr: L'école, le collège, le lycée, l'université, les enseignants, les programmes scolaires, le baccalauréat et l'orientation des élèves.
+  examples:
+  - Il manque des enseignants devant les élèves dans de nombreuses classes à la rentrée.
+  - Le niveau des élèves en mathématiques et en lecture continue de baisser.
+  - Les professeurs doivent être mieux payés et mieux formés.
+  - L'accès à l'université ne doit pas dépendre d'un algorithme d'affectation.
+- slug: logement
+  label_fr: Logement
+  definition_fr: La construction de logements, les loyers, le logement social, l'accès à la propriété, la rénovation des logements et le sans-abrisme.
+  examples:
+  - La construction de logements neufs s'est effondrée depuis deux ans.
+  - Les loyers sont devenus inabordables pour les jeunes dans les grandes villes.
+  - Des milliers de familles attendent un logement social depuis des années.
+  - Il faut aider les propriétaires à rénover les passoires thermiques.
+- slug: securite
+  label_fr: Sécurité et police
+  definition_fr: La délinquance, les violences, le trafic de drogue, la police, la gendarmerie, le maintien de l'ordre et le terrorisme.
+  examples:
+  - Le trafic de drogue gangrène des quartiers entiers et fait des victimes chaque semaine.
+  - Il faut recruter davantage de policiers et de gendarmes sur le terrain.
+  - Les violences contre les personnes augmentent dans notre pays.
+  - Le maintien de l'ordre lors des manifestations doit respecter les libertés publiques.
+- slug: justice
+  label_fr: Justice et prisons
+  definition_fr: Les tribunaux, les magistrats, les peines, les délais de jugement, les prisons, la surpopulation carcérale et la justice des mineurs.
+  examples:
+  - Les tribunaux manquent de magistrats et de greffiers pour juger dans des délais raisonnables.
+  - La surpopulation carcérale atteint un niveau jamais vu dans nos prisons.
+  - Les peines prononcées doivent être réellement exécutées.
+  - La justice des mineurs doit rester d'abord éducative.
+- slug: immigration
+  label_fr: Immigration et asile
+  definition_fr: L'immigration, le droit d'asile, les titres de séjour, les expulsions, les régularisations, les frontières et l'intégration des étrangers.
+  examples:
+  - Les obligations de quitter le territoire ne sont presque jamais exécutées.
+  - Il faut régulariser les travailleurs sans papiers dans les métiers en tension.
+  - Le droit d'asile est un principe que notre pays doit continuer d'honorer.
+  - Nous devons reprendre le contrôle de nos frontières et réduire l'immigration.
+- slug: laicite
+  label_fr: Laïcité et religions
+  definition_fr: La laïcité, la place des religions dans la société, les signes religieux, la lutte contre le séparatisme, l'antisémitisme et les actes antireligieux.
+  examples:
+  - La laïcité garantit à chacun la liberté de croire ou de ne pas croire.
+  - Le port de signes religieux à l'école est interdit par la loi.
+  - Les actes antisémites ont fortement augmenté dans notre pays.
+  - La loi contre le séparatisme ne doit pas viser une religion en particulier.
+- slug: europe
+  label_fr: Union européenne
+  definition_fr: L'Union européenne, ses institutions, ses traités, les règles budgétaires européennes, la souveraineté nationale et l'élargissement.
+  examples:
+  - Les règles budgétaires européennes limitent les choix de notre pays.
+  - L'Union européenne nous protège dans la compétition avec les grandes puissances.
+  - Il faut sortir de certains traités européens pour retrouver notre souveraineté.
+  - L'élargissement de l'Union à de nouveaux pays doit être soumis au vote des citoyens.
+- slug: defense
+  label_fr: Défense et armées
+  definition_fr: Les armées, le budget de la défense, la loi de programmation militaire, l'OTAN, la dissuasion nucléaire et l'industrie d'armement.
+  examples:
+  - Le budget des armées doit augmenter pour faire face aux menaces.
+  - Notre dissuasion nucléaire garantit l'indépendance du pays.
+  - Les livraisons d'armes doivent être décidées avec l'accord du Parlement.
+  - La loi de programmation militaire prévoit de nouveaux équipements pour nos soldats.
+- slug: international
+  label_fr: Politique étrangère
+  definition_fr: La diplomatie, les guerres et les conflits à l'étranger, l'Ukraine, le Proche-Orient, les relations avec les autres pays et l'aide au développement.
+  examples:
+  - La France doit soutenir l'Ukraine face à l'invasion de son territoire.
+  - Nous demandons un cessez-le-feu immédiat et la protection des civils à Gaza.
+  - La diplomatie française doit parler à tous les pays de la région.
+  - La reconnaissance d'un État palestinien est une condition de la paix.
+- slug: climat-environnement
+  label_fr: Climat et environnement
+  definition_fr: Le réchauffement climatique, les émissions de gaz à effet de serre, la biodiversité, la pollution, l'eau et la transition écologique.
+  examples:
+  - Nous ne tenons pas nos objectifs de réduction des émissions de gaz à effet de serre.
+  - La transition écologique ne doit pas se faire sur le dos des plus modestes.
+  - Les sécheresses à répétition posent la question du partage de l'eau.
+  - Il faut protéger la biodiversité et interdire les pesticides les plus dangereux.
+- slug: energie
+  label_fr: Énergie
+  definition_fr: L'électricité, le nucléaire, les énergies renouvelables, le gaz, le prix de l'énergie et la souveraineté énergétique.
+  examples:
+  - Il faut construire de nouveaux réacteurs nucléaires pour produire une électricité sans carbone.
+  - Les factures d'électricité et de gaz ont explosé pour les ménages et les artisans.
+  - Le développement de l'éolien et du solaire prend trop de retard.
+  - Le prix de l'électricité ne devrait pas dépendre du marché européen.
+- slug: agriculture
+  label_fr: Agriculture et alimentation
+  definition_fr: Les agriculteurs, leurs revenus, les normes agricoles, la politique agricole commune, les accords de libre-échange et la qualité de l'alimentation.
+  examples:
+  - Nos agriculteurs ne parviennent plus à vivre de leur travail.
+  - Cet accord de libre-échange ferait entrer des produits qui ne respectent pas nos normes.
+  - Les aides de la politique agricole commune profitent surtout aux plus grandes exploitations.
+  - Il faut garantir des prix planchers aux producteurs.
+- slug: transports
+  label_fr: Transports
+  definition_fr: Le train, les transports en commun, la route, la voiture, l'avion, les infrastructures de transport et leur financement.
+  examples:
+  - Les petites lignes de train ferment alors que les habitants en ont besoin.
+  - Les automobilistes des zones rurales n'ont pas d'autre choix que la voiture.
+  - Il faut investir massivement dans le ferroviaire et les transports du quotidien.
+  - Les péages d'autoroute coûtent de plus en plus cher aux usagers.
+- slug: institutions
+  label_fr: Institutions et vie démocratique
+  definition_fr: La Constitution, le Parlement, le gouvernement, l'article 49.3, la motion de censure, la dissolution, les élections, le mode de scrutin et le référendum.
+  examples:
+  - Le recours à l'article 49.3 prive l'Assemblée d'un vote sur ce texte.
+  - Nous déposons une motion de censure contre le gouvernement.
+  - La proportionnelle permettrait une représentation plus juste des électeurs.
+  - Cette réforme devrait être soumise aux Français par référendum.
+- slug: territoires
+  label_fr: Territoires et services publics
+  definition_fr: Les communes, les départements, les régions, la ruralité, les quartiers populaires, la décentralisation et la présence des services publics.
+  examples:
+  - Les services publics disparaissent des communes rurales les uns après les autres.
+  - Les dotations versées aux collectivités locales baissent année après année.
+  - Les maires sont en première ligne et manquent de moyens.
+  - Il faut une nouvelle étape de décentralisation au profit des régions et des départements.
+- slug: outre-mer
+  label_fr: Outre-mer
+  definition_fr: Les départements et territoires d'outre-mer, la vie chère outre-mer, la Nouvelle-Calédonie, Mayotte et les autres collectivités ultramarines.
+  examples:
+  - La vie est beaucoup plus chère outre-mer que dans l'Hexagone.
+  - L'avenir institutionnel de la Nouvelle-Calédonie doit se décider par le dialogue.
+  - Mayotte manque d'eau potable, d'écoles et d'hôpitaux.
+  - Nos compatriotes ultramarins doivent avoir les mêmes droits que les autres citoyens.
+- slug: numerique
+  label_fr: Numérique et intelligence artificielle
+  definition_fr: Internet, les réseaux sociaux, les plateformes, la protection des données personnelles, l'intelligence artificielle et la cybersécurité.
+  examples:
+  - Les réseaux sociaux exposent les mineurs à des contenus dangereux.
+  - L'intelligence artificielle va transformer de nombreux métiers.
+  - Nos données personnelles doivent être hébergées et protégées en Europe.
+  - Les grandes plateformes numériques doivent respecter nos lois.
+- slug: culture-medias
+  label_fr: Culture et médias
+  definition_fr: La création artistique, le patrimoine, l'audiovisuel public, la presse, la liberté de la presse et la concentration des médias.
+  examples:
+  - Le budget de la culture baisse alors que les artistes ont besoin de soutien.
+  - L'audiovisuel public doit garder un financement indépendant.
+  - La concentration des médias entre quelques mains menace le pluralisme.
+  - Notre patrimoine local a besoin de crédits pour être restauré.
+- slug: egalite
+  label_fr: Égalité et discriminations
+  definition_fr: L'égalité entre les femmes et les hommes, les violences faites aux femmes, le racisme, les discriminations et les droits des personnes LGBT.
+  examples:
+  - Les femmes gagnent toujours moins que les hommes à poste égal.
+  - Les moyens consacrés à la lutte contre les violences faites aux femmes sont insuffisants.
+  - Les discriminations à l'embauche restent une réalité pour beaucoup de jeunes.
+  - La lutte contre le racisme doit mobiliser toute la République.
+- slug: solidarites
+  label_fr: Solidarités, famille et handicap
+  definition_fr: La pauvreté, les minima sociaux, les allocations, la politique familiale, la protection de l'enfance, le handicap et la dépendance des personnes âgées.
+  examples:
+  - Le nombre de personnes sous le seuil de pauvreté ne cesse d'augmenter.
+  - Conditionner le revenu de solidarité à des heures d'activité stigmatise les allocataires.
+  - Les personnes en situation de handicap attendent encore une véritable accessibilité.
+  - Les établissements pour personnes âgées dépendantes manquent de personnel.
