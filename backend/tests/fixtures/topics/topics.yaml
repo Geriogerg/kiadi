@@ -1,0 +1,34 @@
+# Synthetic taxonomy for the tests (see README.md): six themes that the fictional sitting of
+# tests/fixtures/search talks about. Not the taxonomy of the site (data/registry/topics.yaml).
+topics:
+  - slug: retraites
+    label_fr: Retraites
+    definition_fr: L'âge légal de départ à la retraite, les pensions des retraités, les cotisations et le système par répartition.
+    examples:
+      - Reculer l'âge de départ à la retraite sauverait les pensions versées aux retraités.
+      - Les carrières commencées tôt doivent garder un départ anticipé à la retraite.
+  - slug: sante
+    label_fr: Santé
+    definition_fr: L'hôpital, les urgences, la maternité, les médecins et les déserts médicaux.
+    examples:
+      - Des milliers d'habitants n'ont plus de médecin traitant et l'hôpital ferme son service d'urgences.
+  - slug: ecole
+    label_fr: École
+    definition_fr: Les écoles primaires, les classes, les effectifs, les élèves et l'apprentissage de la lecture.
+    examples:
+      - Plafonner les effectifs des classes aide les élèves des écoles primaires.
+  - slug: banques
+    label_fr: Banques
+    definition_fr: Les frais bancaires, le découvert, les commissions d'intervention et les tarifs payés par les clients.
+    examples:
+      - Les ménages modestes paient trop de frais bancaires quand ils dépassent leur découvert.
+  - slug: langues-regionales
+    label_fr: Langues régionales
+    definition_fr: Les langues régionales, les écoles immersives, leur enseignement et leurs locuteurs.
+    examples:
+      - Le breton, le basque et l'occitan sont des langues régionales dont les locuteurs diminuent.
+  - slug: energie
+    label_fr: Énergie
+    definition_fr: Les centrales nucléaires, les réacteurs, l'électricité et l'indépendance énergétique.
+    examples:
+      - La construction de nouveaux réacteurs nucléaires garantit une électricité sans carbone.

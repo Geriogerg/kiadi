@@ -5,6 +5,7 @@ import math
 import re
 import unicodedata
 from collections.abc import Callable, Iterator, Mapping, Sequence
+from typing import Any
 
 import pytest
 import structlog
@@ -18,6 +19,7 @@ from paroles.domain.stance import (
     locate_evidence,
 )
 from paroles.domain.summary import Summary, SummaryOutcome, SummaryPassage, SummarySentence
+from paroles.ports.topics import ArbiterOutcome
 from paroles.settings import Settings, get_settings
 
 _WORD = re.compile(r"\w+")
@@ -201,6 +203,48 @@ class ScriptedSummaryWriter:
         if isinstance(self.answer, str):
             return SummaryOutcome(summary=None, error=self.answer, usage=self.usage)
         return SummaryOutcome(summary=self.answer(passages), error=None, usage=self.usage)
+
+
+class ScriptedTopicArbiter:
+    """A deterministic stand-in for the arbiter of themes: answers from a script, by passage.
+
+    The script gives, for a passage, the slugs to keep, an error code, or an exception to
+    raise; a passage not in the script keeps none of its candidates. Records every call (the
+    passage and the slugs it was offered) and charges ``usage`` for each one.
+    """
+
+    engine = "scripted"
+    engine_version = "scripted-1"
+    prompt_version = "topics_test@1"
+
+    def __init__(
+        self,
+        script: Mapping[str, frozenset[str] | str | Exception] | None = None,
+        *,
+        usage: LlmUsage = SCRIPTED_USAGE,
+    ) -> None:
+        self._script = dict(script or {})
+        self._usage = usage
+        self.calls: list[tuple[str, tuple[str, ...]]] = []
+        self.closed = False
+
+    async def arbitrate(self, passage: str, candidates: Sequence[Any]) -> ArbiterOutcome:
+        self.calls.append((passage, tuple(topic.slug for topic in candidates)))
+        answer = self._script.get(passage, frozenset())
+        if isinstance(answer, Exception):
+            raise answer
+        if isinstance(answer, str):
+            return ArbiterOutcome(chosen=None, error=answer, usage=self._usage)
+        return ArbiterOutcome(chosen=answer, error=None, usage=self._usage)
+
+    async def aclose(self) -> None:
+        self.closed = True
+
+
+@pytest.fixture(scope="session")
+def scripted_arbiter() -> type[ScriptedTopicArbiter]:
+    """The class of the fake arbiter of themes: build one per script."""
+    return ScriptedTopicArbiter
 
 
 @pytest.fixture(scope="session")
