@@ -199,3 +199,32 @@ async def test_the_acknowledgment_holds_nothing_the_reporter_wrote(
     message = f"{mail.subject}\n{mail.body}".casefold()
     for written in (EXPLANATION, "explication temoin", NAME, "camille", "exemple", "example.org"):
         assert written.casefold() not in message
+
+
+# S15-A9
+async def test_a_report_without_email_is_recorded_without_acknowledgment(
+    api: Client,
+    sitting: Any,
+    mailer: Any,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    anonymous = report_body(
+        sitting["9000006"], category="not_a_quote", reporter_name=None, reporter_email=None
+    )
+    async with api() as client:
+        bare = await client.post("/v1/reports", json=anonymous)
+        blank = await client.post("/v1/reports", json=anonymous | {"reporter_email": "  "})
+
+    for response in (bare, blank):
+        assert response.status_code == 201, response.text
+        assert response.json()["acknowledged"] is False
+    assert mailer.sent == []
+    stored = await reports(session_factory)
+    assert [str(report.id) for report in stored] == [
+        bare.json()["reference"],
+        blank.json()["reference"],
+    ]
+    for report in stored:
+        assert (report.status, report.acknowledged_at) == ("received", None)
+        assert (report.reporter_name, report.reporter_email_encrypted) == (None, None)
+    assert [event.action for event in await audit(session_factory)] == ["report.received"] * 2
