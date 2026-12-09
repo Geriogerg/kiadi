@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from paroles.adapters.sources.registry_files import load_persons, load_publishers
+from paroles.adapters.sources.registry_files import load_persons, load_publishers, load_topics
 from paroles.domain.enums import PersonKind
 from paroles.domain.errors import RegistryError, RegistryIssue
 
@@ -183,3 +183,53 @@ def test_the_list_must_not_be_empty(tmp_path: Path, value: str) -> None:
     (issue,) = _issues(_write(tmp_path, "persons.yaml", f"persons: {value}\n"))
 
     assert (issue.field, issue.message) == ("persons", "must be a non-empty list")
+
+
+TOPICS = """\
+topics:
+  - slug: sante
+    label_fr: Santé
+    definition_fr: L'hôpital, les soins, les médicaments et l'assurance maladie.
+    examples:
+      - Les urgences de nos hôpitaux manquent de lits.
+  - slug: retraites
+    label_fr: Retraites
+    definition_fr: L'âge de départ, les pensions et le financement des régimes de retraite.
+"""
+
+
+def test_load_topics(tmp_path: Path) -> None:
+    topics = load_topics(_write(tmp_path, "topics.yaml", TOPICS))
+
+    assert [topic.slug for topic in topics] == ["sante", "retraites"]
+    assert topics[0].examples == ("Les urgences de nos hôpitaux manquent de lits.",)
+    assert topics[1].examples == ()
+
+
+def test_topics_file_reports_every_problem(tmp_path: Path) -> None:
+    text = (
+        TOPICS
+        + """\
+  - slug: sante
+    label_fr: Soins
+    definition_fr: Une autre définition.
+  - slug: pensions
+    label_fr: retraites
+    definition_fr: Les pensions.
+  - slug: Mauvais Slug
+    label_fr: Mauvais
+    definition_fr: Une définition.
+"""
+    )
+    path = _write(tmp_path, "topics.yaml", text)
+
+    with pytest.raises(RegistryError) as caught:
+        load_topics(path)
+
+    assert [(issue.entry, issue.field) for issue in caught.value.issues] == [
+        ("entry 3 (sante)", "slug"),  # the slug of entry 1
+        ("entry 4 (pensions)", "label_fr"),  # the label of entry 2, case ignored
+        ("entry 5 (Mauvais Slug)", "slug"),
+    ]
+    assert caught.value.issues[1].message == "same label as entry 2"
+    assert all(issue.file == path.as_posix() for issue in caught.value.issues)

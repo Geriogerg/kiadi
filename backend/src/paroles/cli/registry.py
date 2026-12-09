@@ -15,8 +15,10 @@ from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.adapters.sources.registry_files import (
     PERSONS_FILE,
     PUBLISHERS_FILE,
+    TOPICS_FILE,
     load_persons,
     load_publishers,
+    load_topics,
 )
 from paroles.adapters.sources.wikidata import WikidataPersonDirectory
 from paroles.application.registry import PersonSync, SyncAction, SyncReport, sync_registry
@@ -39,7 +41,7 @@ def validate(
         typer.Option("--dir", help="Folder of the registry files (default: from settings)."),
     ] = None,
 ) -> None:
-    """Check persons.yaml and publishers.yaml: fields and duplicates."""
+    """Check persons.yaml, publishers.yaml and, if there is one, topics.yaml."""
     settings = get_settings()
     folder = directory or settings.registry_dir
     problems: list[str] = []
@@ -58,6 +60,16 @@ def validate(
         problems.extend(str(issue) for issue in exc.issues)
     else:
         typer.echo(f"{PUBLISHERS_FILE}: {len(publishers)} publishers")
+
+    if not (folder / TOPICS_FILE).exists():
+        typer.echo(f"{TOPICS_FILE}: absent, no topic is defined")
+    else:
+        try:
+            topics = load_topics(folder / TOPICS_FILE)
+        except RegistryError as exc:
+            problems.extend(str(issue) for issue in exc.issues)
+        else:
+            typer.echo(f"{TOPICS_FILE}: {len(topics)} topics")
 
     if problems:
         for problem in problems:

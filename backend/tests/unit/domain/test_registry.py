@@ -5,7 +5,7 @@ import pytest
 from pydantic import ValidationError
 
 from paroles.domain.enums import DatePrecision, PersonKind, PublisherKind, TrustTier
-from paroles.domain.registry import RegistryPerson, RegistryPublisher
+from paroles.domain.registry import RegistryPerson, RegistryPublisher, RegistryTopic
 
 
 def _person(**overrides: object) -> RegistryPerson:
@@ -200,3 +200,31 @@ def test_publisher_refuses_an_unknown_field() -> None:
         _publisher(trust="official")
 
     assert _field(caught.value) == "trust"
+
+
+def _topic(**overrides: object) -> RegistryTopic:
+    data: dict[str, object] = {
+        "slug": "sante",
+        "label_fr": "Santé",
+        "definition_fr": "L'hôpital, les soins, les médicaments et l'assurance maladie.",
+        "examples": ["Les urgences de nos hôpitaux manquent de lits."],
+    }
+    return RegistryTopic.model_validate(data | overrides)
+
+
+def test_a_topic_needs_a_slug_a_label_and_a_definition() -> None:
+    topic = _topic()
+
+    assert (topic.slug, topic.label_fr) == ("sante", "Santé")
+    assert _topic(examples=[]).examples == ()
+    for bad in (
+        {"slug": "Santé"},  # lower-case ASCII, digits and single hyphens only
+        {"slug": "sante-"},
+        {"slug": "sante--publique"},
+        {"label_fr": " "},
+        {"definition_fr": ""},
+        {"examples": [""]},
+        {"definition": "a field the format does not know"},
+    ):
+        with pytest.raises(ValidationError):
+            _topic(**bad)

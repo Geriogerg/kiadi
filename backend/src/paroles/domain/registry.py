@@ -17,6 +17,8 @@ Qid = Annotated[str, StringConstraints(pattern=r"^Q[1-9]\d*$")]
 CountryCode = Annotated[str, StringConstraints(pattern=r"^[A-Z]{2}$")]
 _LABEL = r"[a-z0-9]([a-z0-9-]*[a-z0-9])?"
 DomainName = Annotated[str, StringConstraints(pattern=rf"^{_LABEL}(\.{_LABEL})+$")]
+# The name of a topic in addresses and files: lower-case ASCII words joined by single hyphens.
+TopicSlug = Annotated[str, StringConstraints(pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$", max_length=40)]
 
 
 class _Entry(BaseModel):
@@ -77,3 +79,16 @@ class RegistryPublisher(_Entry):
     trust_tier: TrustTier
     allowlisted_for_av: StrictBool = False
     license: Text | None = None
+
+
+class RegistryTopic(_Entry):
+    """A theme of the controlled taxonomy (``topics.yaml``, roadmap S14).
+
+    A passage is given the theme when it is close to the definition and to the examples; the
+    examples are sentences written for the taxonomy, never the words of a real person.
+    """
+
+    slug: TopicSlug
+    label_fr: Text
+    definition_fr: Text
+    examples: tuple[Text, ...] = ()

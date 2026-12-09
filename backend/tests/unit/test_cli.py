@@ -80,6 +80,34 @@ def test_registry_validate_reports_every_problem_and_fails(tmp_path: Path) -> No
     assert "The registry is valid." not in result.output
 
 
+VALID_TOPICS = """\
+topics:
+  - {slug: sante, label_fr: Santé, definition_fr: "L'hôpital et les soins."}
+  - {slug: retraites, label_fr: Retraites, definition_fr: "Les pensions."}
+"""
+
+
+@pytest.mark.usefixtures("_settings_env")
+def test_validate_checks_the_topics_file(tmp_path: Path) -> None:
+    folder = _registry(tmp_path)
+
+    absent = CliRunner().invoke(app, ["registry", "validate", "--dir", str(folder)])
+    (folder / "topics.yaml").write_text(VALID_TOPICS, encoding="utf-8")
+    valid = CliRunner().invoke(app, ["registry", "validate", "--dir", str(folder)])
+    (folder / "topics.yaml").write_text(
+        VALID_TOPICS.replace("slug: retraites", "slug: sante"), encoding="utf-8"
+    )
+    invalid = CliRunner().invoke(app, ["registry", "validate", "--dir", str(folder)])
+
+    # Themes are optional: a registry without the file is valid, and says it has none.
+    assert absent.exit_code == 0
+    assert "topics.yaml: absent, no topic is defined" in absent.output
+    assert valid.exit_code == 0
+    assert "topics.yaml: 2 topics" in valid.output
+    assert invalid.exit_code == 1
+    assert "topics.yaml: entry 2 (sante): slug: duplicate of entry 1" in invalid.output
+
+
 @pytest.mark.usefixtures("_settings_env")
 def test_registry_validate_reports_a_missing_folder(tmp_path: Path) -> None:
     result = CliRunner().invoke(app, ["registry", "validate", "--dir", str(tmp_path / "absent")])

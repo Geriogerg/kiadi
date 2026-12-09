@@ -11,10 +11,11 @@ import yaml
 from pydantic import BaseModel, ValidationError
 
 from paroles.domain.errors import RegistryError, RegistryIssue
-from paroles.domain.registry import RegistryPerson, RegistryPublisher
+from paroles.domain.registry import RegistryPerson, RegistryPublisher, RegistryTopic
 
 PERSONS_FILE = "persons.yaml"
 PUBLISHERS_FILE = "publishers.yaml"
+TOPICS_FILE = "topics.yaml"
 
 
 def load_persons(path: Path) -> tuple[RegistryPerson, ...]:
@@ -25,6 +26,15 @@ def load_persons(path: Path) -> tuple[RegistryPerson, ...]:
 def load_publishers(path: Path) -> tuple[RegistryPublisher, ...]:
     """Return the publishers of ``publishers.yaml``; raise ``RegistryError`` on any problem."""
     return _load(path, key="publishers", model=RegistryPublisher, identity="domain")
+
+
+def load_topics(path: Path) -> tuple[RegistryTopic, ...]:
+    """Return the themes of ``topics.yaml``; raise ``RegistryError`` on any problem.
+
+    Two themes never share a slug, nor a label (case ignored): a reader could not tell them
+    apart.
+    """
+    return _load(path, key="topics", model=RegistryTopic, identity="slug", unique="label_fr")
 
 
 def _entries(path: Path, key: str) -> list[object]:
@@ -55,11 +65,16 @@ def _label(index: int, raw: object, identity: str) -> str:
     return f"entry {index} ({value})" if isinstance(value, str) and value else f"entry {index}"
 
 
-def _load[M: BaseModel](path: Path, *, key: str, model: type[M], identity: str) -> tuple[M, ...]:
+def _load[M: BaseModel](
+    path: Path, *, key: str, model: type[M], identity: str, unique: str | None = None
+) -> tuple[M, ...]:
+    """The entries of a file. ``identity`` names an entry and is never repeated; neither is
+    ``unique``, a text field compared without case."""
     file = path.as_posix()
     items: list[M] = []
     issues: list[RegistryIssue] = []
     first_seen: dict[object, int] = {}
+    first_named: dict[str, int] = {}
     for index, raw in enumerate(_entries(path, key), start=1):
         label = _label(index, raw, identity)
         if not isinstance(raw, dict):
@@ -86,7 +101,17 @@ def _load[M: BaseModel](path: Path, *, key: str, model: type[M], identity: str) 
                 )
             )
             continue
+        name = None if unique is None else str(getattr(item, unique)).casefold()
+        if name is not None and name in first_named:
+            issues.append(
+                RegistryIssue(
+                    file, f"same label as entry {first_named[name]}", entry=label, field=unique
+                )
+            )
+            continue
         first_seen[value] = index
+        if name is not None:
+            first_named[name] = index
         items.append(item)
     if issues:
         raise RegistryError(issues)
