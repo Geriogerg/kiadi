@@ -36,6 +36,7 @@ from paroles.domain.eval_stance import (
     StanceEvalResult,
     StanceMetrics,
 )
+from paroles.settings import Settings
 
 CONFIGS = Path(__file__).resolve().parents[3] / "evals" / "configs"
 
@@ -316,4 +317,9 @@ def test_the_committed_topics_configs_and_their_bound() -> None:
     assert configs["centroid-arbiter"].arbiter
     assert configs["centroid-arbiter"].margin > 0
     assert configs["centroid-arbiter"].threshold == configs["centroid"].threshold
+    # What is measured is what `paroles topics assign` does by default. Provisional values,
+    # read from the scores of the dev corpus (docs/ops/eval-topics.md), to tune at S08b.
+    defaults = Settings.model_fields
+    assert configs["centroid"].threshold == defaults["topic_threshold"].default == 0.55
+    assert configs["centroid-arbiter"].margin == defaults["topic_margin"].default == 0.05
     assert read_thresholds(THRESHOLDS)["topics"] == {"micro_f1": Bound(min=0.75)}

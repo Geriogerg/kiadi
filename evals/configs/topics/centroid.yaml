@@ -3,4 +3,4 @@
 # Threshold provisional (settings.topic_threshold), to tune on the dev half once it is
 # annotated (S08b).
 embedder: qwen3-embedding-0.6b
-threshold: 0.5
+threshold: 0.55

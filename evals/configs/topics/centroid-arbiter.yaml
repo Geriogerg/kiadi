@@ -2,6 +2,6 @@
 # threshold (paid: ask before a run, docs/ops/eval-topics.md). Threshold and margin provisional
 # (settings.topic_threshold, settings.topic_margin), to tune on the dev half (S08b).
 embedder: qwen3-embedding-0.6b
-threshold: 0.5
+threshold: 0.55
 arbiter: true
 margin: 0.05
