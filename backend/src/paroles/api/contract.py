@@ -16,11 +16,12 @@ from paroles.settings import Settings
 # The document does not depend on the settings: these only let the app be built. Nothing
 # connects (the engine is lazy), and no .env file is read.
 _UNUSED = "postgresql+psycopg://unused:unused@127.0.0.1:1/unused"
+_UNUSED_APP = "postgresql+psycopg://paroles_app:unused@127.0.0.1:1/unused"
 
 
 def openapi_document() -> dict[str, Any]:
     """The OpenAPI document of the API."""
-    settings = Settings(_env_file=None, database_url=_UNUSED, app_database_url=_UNUSED)
+    settings = Settings(_env_file=None, database_url=_UNUSED, app_database_url=_UNUSED_APP)
     return create_app(settings).openapi()
 
 

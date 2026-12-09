@@ -489,7 +489,7 @@ Iterate on dev only. When I say "final", run once on test and write ADR-0005 wit
   - **Suites** :
     - **clé Mistral** : mesurer la latence (S17), vérifier les limites du compte (`PAROLES_STANCE_CONCURRENCY`), lire de vraies synthèses et ajouter des exemples au prompt (depuis dev, après S08b) ;
     - **S12** : un verrou par recherche si deux flux paient deux fois ; `GET /v1/persons` pour afficher le nom sur un lien de partage ; client généré depuis l'OpenAPI ;
-    - **S16** : droits étroits de la purge (`purge_fingerprints`, suppression des `claim_query`) ; un plafond en mémoire des recherches simultanées d'un même client (le premier compte ne les arrête pas) ;
+    - **S16** : ~~droits étroits de la purge (`purge_fingerprints`, suppression des `claim_query`)~~ (fait en R15) ; un plafond en mémoire des recherches simultanées d'un même client (le premier compte ne les arrête pas) ;
     - **S17** : `--proxy-headers --forwarded-allow-ips` derrière Caddy ; l'extra `ml` et les poids des modèles dans l'image (sans eux, la recherche répond 503) ;
     - **avec `GET /v1/methodology`** : la formule et les versions.
 - **Durée** : 10 h.
@@ -1024,6 +1024,7 @@ Tests: report lifecycle, moderation requires reasons, hidden statement not retur
 
 - **Tâches** : structlog JSON + identifiant de corrélation ; GlitchTip/Sentry ; Langfuse ; `/metrics` ; tableau de bord des coûts (requête SQL sur les coûts journalisés) ; alertes e-mail sur le budget à 80 % ; en-têtes de sécurité (CSP, HSTS via Caddy) ; CORS strict ; dépendances auditées ; utilisateur non root dans les images.
 - **Fait en R14** : journaux structlog sans adresse ni hypothèse (journal d'accès coupé, erreurs d'uvicorn par structlog, paramètres et `DETAIL` des erreurs SQL masqués), production refusée sans clé d'empreinte, origines CORS ni rôle restreint. Reste ici : l'adresse du proxy dans `--forwarded-allow-ips` (S17).
+- **Fait en R15** : la purge de rétention (`paroles ops purge`, fonction du propriétaire, migration 0018) et les droits étroits du rôle applicatif sur `claim_query` et `passage`. Reste ici : la lancer chaque jour en production (S17).
 - **Repris de S10** (ADR-0017) : Langfuse, reporté de S10 (l'ancienne API d'ingestion de Langfuse Cloud est refusée depuis le 16 novembre 2026 : passer par l'API actuelle, et justifier toute dépendance) ; le journal des coûts existe déjà (table `llm_usage`, une ligne par appel payé) : le tableau de bord et l'alerte à 80 % le lisent.
 - **Critères d'acceptation** : une erreur volontaire apparaît dans GlitchTip avec l'identifiant de requête ; le budget LLM simulé à 80 % déclenche l'alerte ; Mozilla Observatory ≥ B+.
 - **Durée** : 4 h.
@@ -1296,7 +1297,7 @@ Goal: bridging-based validation of contributions.
 - [ ] S12 · [ ] S13 · [ ] R16 (avant S14) · [ ] S14
 - Revue du backend, avant S08b : [ ] R09 (code fait le 2026-12-08 ; reste la reconstruction de `data/seed` et de la base, avec l'accord du mainteneur : `docs/ops/dev.md`) · [x] R11 · [ ] R12 (code fait le 2026-12-09 : 22 hypothèses sur 78 sans résultat plein texte au lieu de 60, dont 10 écrites pour ne pas être dans le corpus ; le critère « moins de 20 » est à trancher, ADR-0022) · [x] R13 (pool à 20 : 1 707 candidats au lieu de 924 sur la base de développement, à remesurer après R09 ; révision d'ADR-0016)
 - Revue du backend, sous condition : [ ] R08 (si les mesures de R06 montrent une cible de latence manquée) · [ ] R10 (si l'adaptateur change après l'annotation)
-- [ ] S15 · [x] R07 · [x] R14 · [ ] R15 · [ ] S16 · [ ] S17 · [ ] S08b (annotation, puis mesures de S09, S10, S14) · [ ] S18 → **Démo MVP**
+- [ ] S15 · [x] R07 · [x] R14 · [x] R15 (reste `docs/legal/retention.md`, par le mainteneur, et la purge quotidienne en production, S17) · [ ] S16 · [ ] S17 · [ ] S08b (annotation, puis mesures de S09, S10, S14) · [ ] S18 → **Démo MVP**
 - [ ] S19 … S25 → **V2**
 - [ ] S26 … S29 → **V3**
 - [ ] S30 → **international**

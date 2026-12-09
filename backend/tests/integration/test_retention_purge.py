@@ -1,0 +1,177 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""The retention purge (roadmap R15, docs/legal/retention.md), as the application role.
+
+Client fingerprints are kept 30 days, searches 12 months with their summary. The application
+role purges through a function of the owner: it holds no DELETE on the searches. Synthetic data.
+"""
+
+import asyncio
+from typing import Any
+from uuid import UUID, uuid4
+
+import pytest
+from sqlalchemy import Engine, text
+from sqlalchemy.exc import ProgrammingError
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from typer.testing import CliRunner
+
+from paroles.adapters.db.retention import purge_expired
+from paroles.cli.main import app as cli
+
+pytestmark = pytest.mark.integration
+
+FINGERPRINT = "c" * 64
+
+
+@pytest.fixture
+def person(engine: Engine) -> UUID:
+    with engine.begin() as connection:
+        found: UUID = connection.execute(
+            text(
+                "INSERT INTO person (display_name, kind, layer, wikidata_qid) "
+                "VALUES ('Personne Exemple', 'other', 'curated', 'Q7654321') RETURNING id"
+            )
+        ).scalar_one()
+    return found
+
+
+def search(engine: Engine, person: UUID, age: str, *, summary: bool = False) -> UUID:
+    """A stored search made ``age`` ago (a PostgreSQL interval), opened once more since."""
+    search_id = uuid4()
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO claim_query (id, person_id, hypothesis_raw, hypothesis_norm,"
+                " hypothesis_hash, client_fingerprint_hash, created_at)"
+                " VALUES (:id, :person, 'h', 'h', 'hash', :client, now() - CAST(:age AS interval))"
+            ),
+            {"id": search_id, "person": person, "client": FINGERPRINT, "age": age},
+        )
+        connection.execute(
+            text(
+                "INSERT INTO claim_stream_opening (claim_query_id, client_fingerprint_hash,"
+                " created_at) VALUES (:id, :client, now() - CAST(:age AS interval))"
+            ),
+            {"id": search_id, "client": FINGERPRINT, "age": age},
+        )
+        if summary:
+            connection.execute(
+                text(
+                    "INSERT INTO claim_summary (claim_query_id, sentences, passage_ids, engine,"
+                    " engine_version, prompt_version, summary_key) VALUES (:id, '[]', '{}',"
+                    " 'test', 'scripted@1', 'script@1', :key)"
+                ),
+                {"id": search_id, "key": search_id.hex},
+            )
+    return search_id
+
+
+def fingerprints(engine: Engine) -> dict[UUID, str | None]:
+    with engine.connect() as connection:
+        rows = connection.execute(text("SELECT id, client_fingerprint_hash FROM claim_query"))
+        return {row.id: row.client_fingerprint_hash for row in rows}
+
+
+def count(engine: Engine, table: str) -> int:
+    with engine.connect() as connection:
+        return int(connection.execute(text(f"SELECT count(*) FROM {table}")).scalar_one())  # noqa: S608 (a constant)
+
+
+async def purge(session_factory: async_sessionmaker[AsyncSession]) -> Any:
+    async with session_factory() as session:
+        counts = await purge_expired(session)
+        await session.commit()
+    return counts
+
+
+async def test_fingerprints_older_than_30_days_are_erased(
+    engine: Engine, person: UUID, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    old = search(engine, person, "31 days")
+    recent = search(engine, person, "29 days")
+
+    counts = await purge(session_factory)
+
+    assert fingerprints(engine) == {old: None, recent: FINGERPRINT}
+    assert count(engine, "claim_stream_opening") == 1  # its fingerprint cannot be erased
+    assert (counts.fingerprints_erased, counts.openings_deleted) == (1, 1)
+    assert counts.searches_deleted == 0
+    again = await purge(session_factory)
+    assert (again.searches_deleted, again.fingerprints_erased, again.openings_deleted) == (0, 0, 0)
+
+
+async def test_searches_older_than_12_months_are_deleted_with_their_summary(
+    engine: Engine, person: UUID, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    search(engine, person, "13 months", summary=True)
+    kept = search(engine, person, "11 months", summary=True)
+
+    counts = await purge(session_factory)
+
+    assert list(fingerprints(engine)) == [kept]
+    assert count(engine, "claim_summary") == 1
+    assert counts.searches_deleted == 1
+
+
+async def test_a_recent_search_is_kept(
+    engine: Engine, person: UUID, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    recent = search(engine, person, "1 day", summary=True)
+
+    counts = await purge(session_factory)
+
+    assert fingerprints(engine) == {recent: FINGERPRINT}
+    assert (count(engine, "claim_summary"), count(engine, "claim_stream_opening")) == (1, 1)
+    assert (counts.searches_deleted, counts.fingerprints_erased, counts.openings_deleted) == (
+        0,
+        0,
+        0,
+    )
+
+
+async def test_the_app_role_purges_without_deleting_searches_itself(
+    engine: Engine, person: UUID
+) -> None:
+    search(engine, person, "13 months")
+
+    for statement in (
+        "DELETE FROM claim_query",
+        "UPDATE claim_query SET client_fingerprint_hash = NULL",
+    ):
+        with engine.begin() as connection, pytest.raises(ProgrammingError, match="permission"):
+            connection.execute(text(statement))
+
+
+async def test_a_dry_run_purge_counts_and_changes_nothing(
+    engine: Engine,
+    person: UUID,
+    commands_use_test_database: pytest.MonkeyPatch,
+) -> None:
+    search(engine, person, "13 months", summary=True)
+    search(engine, person, "31 days")
+
+    dry = await asyncio.to_thread(CliRunner().invoke, cli, ["ops", "purge", "--dry-run"])
+    assert dry.exit_code == 0, dry.output
+    assert "1 searches deleted, 1 fingerprints erased, 1 stream openings deleted" in dry.output
+    assert "dry run" in dry.output
+    assert count(engine, "claim_query") == 2
+
+    done = await asyncio.to_thread(CliRunner().invoke, cli, ["ops", "purge"])
+    assert done.exit_code == 0, done.output
+    assert count(engine, "claim_query") == 1
+
+
+def test_only_the_application_role_may_run_the_purge(engine: Engine) -> None:
+    with engine.connect() as connection:
+        public, app = connection.execute(
+            text(
+                "SELECT has_function_privilege('public', 'purge_expired_client_data()', 'EXECUTE'),"
+                " has_function_privilege('paroles_app', 'purge_expired_client_data()', 'EXECUTE')"
+            )
+        ).one()
+        settings = connection.execute(
+            text("SELECT proconfig FROM pg_proc WHERE proname = 'purge_expired_client_data'")
+        ).scalar_one()
+
+    assert (public, app) == (False, True)
+    assert settings == ["search_path=pg_catalog, pg_temp"]

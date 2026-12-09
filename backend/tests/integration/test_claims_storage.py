@@ -11,7 +11,7 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import Engine, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from paroles.domain.claims import ClaimQuery, LlmSystem, MethodVersion
@@ -85,7 +85,10 @@ def stored(passages: list[PassageId], key: str = "k" * 64) -> StoredSummary:
 
 # S11-T41
 async def test_deleting_a_claim_query_deletes_its_summary(
-    uow_factory: Any, sitting: Any, session_factory: async_sessionmaker[AsyncSession]
+    uow_factory: Any,
+    sitting: Any,
+    session_factory: async_sessionmaker[AsyncSession],
+    owner_engine: Engine,
 ) -> None:
     passages = await passage_ids(session_factory, 2)
     kept, purged = query(sitting, tuple(passages)), query(sitting, tuple(passages))
@@ -95,10 +98,9 @@ async def test_deleting_a_claim_query_deletes_its_summary(
             await uow.claim_summaries.add(search.id, stored(passages))
         await uow.commit()
 
-    # The retention purge (S16) deletes the search, as the application role: its summary goes.
-    async with session_factory() as session:
-        await session.execute(text("DELETE FROM claim_query WHERE id = :id"), {"id": purged.id})
-        await session.commit()
+    # The retention purge deletes the search, as the owner (R15): its summary goes.
+    with owner_engine.begin() as connection:
+        connection.execute(text("DELETE FROM claim_query WHERE id = :id"), {"id": purged.id})
 
     assert await count(session_factory, "claim_summary") == 1
     async with uow_factory() as uow:
@@ -133,19 +135,18 @@ async def test_a_claim_query_round_trips_with_its_filters_passages_and_method(
 
 # S11-T43
 async def test_recent_searches_are_counted_per_fingerprint_in_the_window(
-    uow_factory: Any, sitting: Any, session_factory: async_sessionmaker[AsyncSession]
+    uow_factory: Any, sitting: Any, owner_engine: Engine
 ) -> None:
     old, recent, other = query(sitting), query(sitting), query(sitting, fingerprint="b" * 64)
     async with uow_factory() as uow:
         for search in (old, recent, other):
             await uow.claim_queries.add(search)
         await uow.commit()
-    async with session_factory() as session:
-        await session.execute(
+    with owner_engine.begin() as connection:  # the application never rewrites a search (R15)
+        connection.execute(
             text("UPDATE claim_query SET created_at = now() - interval '2 hours' WHERE id = :id"),
             {"id": old.id},
         )
-        await session.commit()
 
     since = datetime.now(UTC) - timedelta(hours=1)
     async with uow_factory() as uow:
@@ -162,7 +163,10 @@ async def test_recent_searches_are_counted_per_fingerprint_in_the_window(
 
 # R07: a stream opened again counts as one more search of the client that opened it.
 async def test_every_opening_of_a_stream_but_the_first_counts(
-    uow_factory: Any, sitting: Any, session_factory: async_sessionmaker[AsyncSession]
+    uow_factory: Any,
+    sitting: Any,
+    session_factory: async_sessionmaker[AsyncSession],
+    owner_engine: Engine,
 ) -> None:
     mine, theirs = query(sitting), query(sitting, fingerprint="b" * 64)
     async with uow_factory() as uow:
@@ -187,10 +191,9 @@ async def test_every_opening_of_a_stream_but_the_first_counts(
     assert (never, once) == (False, True)
     assert counted[0] == 1 + 2  # its search, and two openings again
     assert theirs_counted[0] == 1  # the openings were not theirs
-    # The retention purge deletes a search, as the application role: its openings go with it.
-    async with session_factory() as session:
-        await session.execute(text("DELETE FROM claim_query WHERE id = :id"), {"id": mine.id})
-        await session.commit()
+    # The retention purge deletes a search, as the owner (R15): its openings go with it.
+    with owner_engine.begin() as connection:
+        connection.execute(text("DELETE FROM claim_query WHERE id = :id"), {"id": mine.id})
     assert await count(session_factory, "claim_stream_opening") == 2
 
 

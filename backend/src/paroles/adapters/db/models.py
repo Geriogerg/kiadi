@@ -639,6 +639,12 @@ class ClaimQueryRow(Base):
     __table_args__ = (
         Index("ix_claim_query_person_id_hypothesis_hash", "person_id", "hypothesis_hash"),
         Index("ix_claim_query_created_at", "created_at"),  # retention purge
+        # The purge of fingerprints reads only the searches that still hold one (migration 0018).
+        Index(
+            "ix_claim_query_created_at_with_fingerprint",
+            "created_at",
+            postgresql_where=sql("client_fingerprint_hash IS NOT NULL"),
+        ),
         # The rate limit counts a client's recent searches (migration 0015).
         Index(
             "ix_claim_query_client_fingerprint_hash_created_at",
@@ -663,11 +669,13 @@ class ClaimQueryRow(Base):
 class ClaimStreamOpeningRow(Base):
     """An opening of a search's stream while passages were left to classify (roadmap R07): the
     rate limit counts every one but the first of its search, for the client that opened it.
-    Deleted with its search, never on its own (docs/legal/retention.md)."""
+    Deleted with its search, or by the retention purge after 30 days, since its fingerprint
+    cannot be erased (migration 0018, docs/legal/retention.md)."""
 
     __tablename__ = "claim_stream_opening"
     __table_args__ = (
         *_not_empty("client_fingerprint_hash"),
+        Index("ix_claim_stream_opening_created_at", "created_at"),  # retention purge (0018)
         Index(
             "ix_claim_stream_opening_client_fingerprint_hash_created_at",
             "client_fingerprint_hash",

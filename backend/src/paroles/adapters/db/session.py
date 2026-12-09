@@ -2,8 +2,10 @@
 """Async SQLAlchemy engine and session factory."""
 
 import psycopg
-from sqlalchemy import event
+from pydantic import SecretStr
+from sqlalchemy import event, make_url
 from sqlalchemy.engine import ExceptionContext
+from sqlalchemy.exc import ArgumentError
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -11,6 +13,7 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 
+from paroles.adapters.db.roles import APP_ROLE
 from paroles.domain.errors import ConfigurationError
 from paroles.settings import Settings
 
@@ -38,6 +41,12 @@ def create_engine(settings: Settings, *, privileged: bool = False) -> AsyncEngin
             "role paroles_app, never as the database owner. Add it to .env (see .env.example), "
             "then run `make migrate`."
         )
+    elif _user(settings.app_database_url) != APP_ROLE:
+        raise ConfigurationError(
+            f"PAROLES_APP_DATABASE_URL must connect as the restricted role {APP_ROLE}: another "
+            "role (the owner) would drop the protection of the history and the narrow rights "
+            "of the purge (roadmap R15)."
+        )
     else:
         url = settings.app_database_url
     engine = create_async_engine(
@@ -50,6 +59,13 @@ def create_engine(settings: Settings, *, privileged: bool = False) -> AsyncEngin
     )
     event.listen(engine.sync_engine, "handle_error", _without_detail)
     return engine
+
+
+def _user(url: SecretStr) -> str | None:
+    try:
+        return make_url(url.get_secret_value()).username
+    except ArgumentError:
+        return None
 
 
 def _without_detail(context: ExceptionContext) -> None:

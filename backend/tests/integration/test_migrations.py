@@ -647,10 +647,13 @@ def test_unverifiable_passage_stays_public_but_leaves_the_default_search(engine:
         "person_id = uuidv7()",
     ],
 )
-def test_passage_copies_cannot_diverge_from_the_statement(engine: Engine, change: str) -> None:
+def test_passage_copies_cannot_diverge_from_the_statement(
+    engine: Engine, owner_engine: Engine, change: str
+) -> None:
     _store(engine)
 
-    with pytest.raises(IntegrityError, match="fk_passage_"), engine.begin() as connection:
+    # Even the owner: the application role may not update these columns at all (R15).
+    with pytest.raises(IntegrityError, match="fk_passage_"), owner_engine.begin() as connection:
         connection.execute(text(f"UPDATE passage SET {change}"))  # noqa: S608 (test constants)
 
 

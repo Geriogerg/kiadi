@@ -34,7 +34,7 @@ Légende : **[MVP]** à régler avant la mise en ligne publique ; **[Audio]** av
 
 | Donnée | Durée proposée | Mécanisme |
 |---|---|---|
-| Empreinte IP hachée (anti-abus) | 30 jours | Tâche `purge_fingerprints` quotidienne |
+| Empreinte IP hachée (anti-abus) | 30 jours | `paroles ops purge`, quotidienne (R15 : empreintes à NULL après 30 jours, ouvertures de flux supprimées ; recherches et synthèses supprimées après 12 mois) ; planification à mettre en place au déploiement (S17) |
 | `claim_query` (hypothèses saisies) | 12 mois, puis agrégation anonyme | Tâche mensuelle ; aucun lien vers un utilisateur au MVP |
 | Journaux applicatifs | 90 jours | Rotation Docker / Loki |
 | Signalements et décisions de modération | 3 ans après clôture (prescription, preuve) ⚠️ | Archivage puis purge |

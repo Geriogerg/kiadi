@@ -87,7 +87,7 @@ Preuves :
 - **Suivi** :
   - **À la clé Mistral (S17)** : mesurer la latence sur le VPS avec `claim_streamed`, vérifier les limites du compte, et lire quelques synthèses réelles (exemples à ajouter au prompt, depuis dev).
   - **S12** : la page de résultat (« Pour » / « Contre », conclusion, synthèse, mention des passages manquants).
-  - **S16** : les droits de la purge (`purge_fingerprints` met l'empreinte à NULL, la purge mensuelle supprime `claim_query`) à accorder de façon étroite.
+  - ~~**S16** : les droits de la purge (`purge_fingerprints` met l'empreinte à NULL, la purge mensuelle supprime `claim_query`) à accorder de façon étroite.~~ Fait en R15 (9 décembre 2026) : une seule commande, `paroles ops purge`, appelle la fonction `purge_expired_client_data()` du propriétaire (migration 0018) ; le rôle applicatif n'a plus ni `UPDATE` ni `DELETE` sur `claim_query`. Les ouvertures de flux sont supprimées après 30 jours.
   - **Après S08b** : réviser cette décision si la mesure fixe un plancher de confiance ou un autre minimum de conclusion (c'est une nouvelle version de méthode : les flux des anciennes recherches répondront 409).
   - **Avec l'audio** : `X-Method-Version` et la formule publiés dans `GET /v1/methodology`.
 

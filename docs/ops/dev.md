@@ -93,7 +93,7 @@ Le développement utilise les mêmes droits que la production : l'application ne
 | Rôle | Variable | Utilisé par | Peut |
 |---|---|---|---|
 | Propriétaire (`POSTGRES_USER`) | `PAROLES_DATABASE_URL` | `make migrate`, `make seed` | tout |
-| `paroles_app` | `PAROLES_APP_DATABASE_URL` | `make api`, `paroles registry sync`, `paroles import`, le worker, les tests | lire et écrire ; jamais modifier `revision` ni `audit_event`, ni créer de table |
+| `paroles_app` | `PAROLES_APP_DATABASE_URL` | `make api`, `paroles registry sync`, `paroles import`, `paroles ops purge`, le worker, les tests | lire et écrire ; jamais modifier `revision` ni `audit_event`, ni le texte d'un passage, ni modifier ou supprimer une recherche (`claim_query`), ni créer de table |
 
 Dans `.env` :
 
@@ -109,6 +109,21 @@ POSTGRES_APP_PASSWORD=<le même mot de passe>
 - Sans `PAROLES_APP_DATABASE_URL`, `make api` et `paroles registry sync` s'arrêtent avec le message
   `PAROLES_APP_DATABASE_URL is not set` : c'est voulu, il n'y a pas de repli sur le propriétaire.
 - `password authentication failed for user "paroles_app"` : le mot de passe de `.env` n'est pas celui du rôle, relancer `make migrate`.
+- Une `PAROLES_APP_DATABASE_URL` qui nomme un autre utilisateur que `paroles_app` (le propriétaire, par exemple) est
+  refusée au démarrage (R15).
+
+### Purge de rétention (R15)
+
+```bash
+cd backend && uv run paroles ops purge --dry-run   # compte ce qui partirait, ne change rien
+cd backend && uv run paroles ops purge             # empreintes > 30 jours effacées, recherches > 12 mois supprimées
+```
+
+La commande tourne avec `paroles_app` et appelle la fonction `purge_expired_client_data()` du propriétaire
+(migration 0018) : les durées de `docs/legal/retention.md` et l'horloge sont celles de la base, la commande ne choisit
+rien. En production, la lancer chaque jour (S17). Tout se fait dans une transaction : une première purge sur une base
+qui a déjà des mois de recherches en supprime beaucoup d'un coup et verrouille ces lignes jusqu'à la fin ; la lancer
+en heure creuse, puis `VACUUM ANALYZE claim_query`.
 
 `make help` liste toutes les cibles.
 

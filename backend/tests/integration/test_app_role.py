@@ -25,6 +25,21 @@ from .conftest import APP_ROLE, as_app_role, create_app_role
 pytestmark = pytest.mark.integration
 
 NOW = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
+# What a new cut, a revised statement and the vector index change on a passage (migration 0018).
+PASSAGE_UPDATES = {
+    "ordinal",
+    "language",
+    "char_start",
+    "char_end",
+    "start_ms",
+    "end_ms",
+    "spoken_at",
+    "prev_passage_id",
+    "next_passage_id",
+    "segmenter_version",
+    "embedding",
+    "embedding_model",
+}
 
 
 @pytest.fixture
@@ -102,9 +117,17 @@ def test_app_role_can_do_its_ordinary_work(app_engine: Engine) -> None:
             ),
             {"person": person_id},
         )
-        # Planned purge of search logs: the one kind of deletion the application performs.
-        assert connection.execute(text("DELETE FROM claim_query")).rowcount == 1
         assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
+
+
+# R15: a passage is an exact slice of its statement's text; only what a new cut or a vector
+# changes may be updated (column privileges).
+def test_the_app_role_cannot_rewrite_a_passage_text(engine: Engine) -> None:
+    for column in ("text", "statement_id", "person_id", "visibility"):
+        with engine.begin() as connection, pytest.raises(ProgrammingError, match="permission"):
+            connection.execute(text(f"UPDATE passage SET {column} = {column}"))  # noqa: S608 (constants)
+    with engine.begin() as connection:
+        connection.execute(text("UPDATE passage SET embedding = NULL, embedding_model = NULL"))
 
 
 def test_app_role_has_privileges_on_every_table(engine: Engine) -> None:
@@ -236,11 +259,14 @@ def test_app_role_privileges_are_exactly_the_intended_ones(engine: Engine) -> No
     expected["claim_summary"] = {"SELECT", "INSERT"}
     # Each opening of a stream, counted by the rate limit, deleted with its search.
     expected["claim_stream_opening"] = {"SELECT", "INSERT"}
-    expected |= dict.fromkeys(("claim_query", "pipeline_step"), ordinary | {"DELETE"})
+    # A search is recorded and read; the retention purge runs as the owner (migration 0018).
+    expected["claim_query"] = {"SELECT", "INSERT"}
+    expected["pipeline_step"] = ordinary | {"DELETE"}
     # A projection of the person's current revision, replaced when the affiliations change.
     expected["person_affiliation"] = ordinary | {"DELETE"}
-    # Derived from the statement's text, replaced when the text or the segmentation rules change.
-    expected["passage"] = ordinary | {"DELETE"}
+    # Derived from the statement's text, replaced when the text or the segmentation rules change;
+    # updated only in the columns of PASSAGE_UPDATES (below).
+    expected["passage"] = {"SELECT", "INSERT", "DELETE"}
     # A stance label of a passage kept by a new cut: read with neighbours that may have changed.
     expected["stance_judgment"] = ordinary | {"DELETE"}
     expected["alembic_version"] = {"SELECT"}
@@ -253,11 +279,23 @@ def test_app_role_privileges_are_exactly_the_intended_ones(engine: Engine) -> No
             ),
             {"role": APP_ROLE},
         ).all()
+        columns = connection.execute(
+            text(
+                "SELECT table_name, column_name FROM information_schema.role_column_grants "
+                "WHERE grantee = :role AND table_schema = 'public' AND privilege_type = 'UPDATE'"
+            ),
+            {"role": APP_ROLE},
+        ).all()
     actual: dict[str, set[str]] = {}
     for table, privilege in rows:
         actual.setdefault(table, set()).add(privilege)
+    # A table-wide UPDATE also shows here, one row per column: keep the column-only grants.
+    narrow = {
+        (table, column) for table, column in columns if "UPDATE" not in actual.get(table, set())
+    }
 
     assert actual == expected
+    assert narrow == {("passage", column) for column in PASSAGE_UPDATES}
 
 
 async def test_repositories_work_as_the_application_role(

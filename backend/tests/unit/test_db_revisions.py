@@ -91,6 +91,18 @@ def test_engine_never_falls_back_to_the_owner_url() -> None:
     assert "unused" not in repr(settings)
 
 
+# R15: the owner's URL in PAROLES_APP_DATABASE_URL would silently drop the protection of the
+# history and the narrow rights of the purge.
+def test_the_application_refuses_an_owner_url() -> None:
+    settings = Settings(_env_file=None, database_url=OWNER_URL, app_database_url=OWNER_URL)
+
+    with pytest.raises(ConfigurationError, match="paroles_app") as caught:
+        create_engine(settings)
+
+    assert "unused" not in str(caught.value)
+    assert _user(create_engine(settings, privileged=True)) == "owner"
+
+
 @pytest.mark.parametrize(
     ("url", "message"),
     [
