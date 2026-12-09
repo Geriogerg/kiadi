@@ -59,7 +59,7 @@ class RetryLaterError(StarletteHTTPException):
 _HEADERS: dict[int, dict[str, Any]] = {
     HTTPStatus.TOO_MANY_REQUESTS: {
         "Retry-After": {
-            "description": "Seconds to wait before searching again.",
+            "description": "Seconds to wait before trying again.",
             "schema": {"type": "integer"},
         }
     }

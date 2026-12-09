@@ -13,11 +13,11 @@ import structlog
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
-from paroles.api.deps import get_send_report, no_index
-from paroles.api.errors import problem_responses
+from paroles.api.deps import get_client_fingerprint, get_send_report, no_index
+from paroles.api.errors import RetryLaterError, problem_responses
 from paroles.application.send_report import SendReport
 from paroles.domain.enums import ReportCategory, ReportTargetType
-from paroles.domain.errors import InvariantViolationError, NotFoundError
+from paroles.domain.errors import InvariantViolationError, NotFoundError, RateLimitedError
 from paroles.domain.moderation import EMAIL_MAX_CHARS, EXPLANATION_MAX_CHARS, NAME_MAX_CHARS
 
 # The longest texts accepted before they are trimmed: bounds the work of reading them.
@@ -55,11 +55,16 @@ class ReportReceiptOut(BaseModel):
     "",
     status_code=HTTPStatus.CREATED,
     responses=problem_responses(
-        HTTPStatus.NOT_FOUND, HTTPStatus.UNPROCESSABLE_ENTITY, HTTPStatus.SERVICE_UNAVAILABLE
+        HTTPStatus.NOT_FOUND,
+        HTTPStatus.UNPROCESSABLE_ENTITY,
+        HTTPStatus.TOO_MANY_REQUESTS,
+        HTTPStatus.SERVICE_UNAVAILABLE,
     ),
 )
 async def send_report(
-    body: ReportIn, reports: Annotated[SendReport, Depends(get_send_report)]
+    body: ReportIn,
+    reports: Annotated[SendReport, Depends(get_send_report)],
+    fingerprint: Annotated[str, Depends(get_client_fingerprint)],
 ) -> ReportReceiptOut:
     """Record the notice and acknowledge it. It is never shown."""
     try:
@@ -71,10 +76,15 @@ async def send_report(
             reporter_name=body.reporter_name,
             reporter_email=body.reporter_email,
             good_faith=body.good_faith,
+            fingerprint=fingerprint,
         )
     except InvariantViolationError as refused:
         # The domain's message names the rule, never what was sent.
         raise HTTPException(HTTPStatus.UNPROCESSABLE_ENTITY, detail=str(refused)) from None
+    except RateLimitedError as limited:
+        raise RetryLaterError(
+            "Too many reports from this address: try again later.", limited.retry_after_s
+        ) from None
     except NotFoundError:
         # One answer for unknown and for hidden content: the form tells nothing about either.
         raise HTTPException(

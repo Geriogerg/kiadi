@@ -184,7 +184,7 @@ ERRORS = {
     "get_statement": {"404", "422"},
     "get_statement_revisions": {"404", "422"},
     "send_stance_feedback": {"404", "409", "422", "429"},
-    "send_report": {"404", "422", "503"},
+    "send_report": {"404", "422", "429", "503"},
 }
 
 
@@ -225,7 +225,7 @@ def test_the_problem_and_the_headers_are_declared(document: dict[str, Any]) -> N
     }
     assert "HTTPValidationError" not in schemas  # FastAPI's, a body the API never sends
     search = found["search_claim"]["responses"]
-    for operation_id in ("search_claim", "stream_claim"):
+    for operation_id in ("search_claim", "stream_claim", "send_report"):
         assert set(found[operation_id]["responses"]["429"]["headers"]) == {"Retry-After"}
     assert set(search["202"]["headers"]) == {"Location", "X-Method-Version"}
     for operation_id in ("stream_claim", "get_claim"):

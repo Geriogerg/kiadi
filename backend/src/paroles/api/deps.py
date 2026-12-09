@@ -157,6 +157,8 @@ def build_send_report(engine: AsyncEngine, settings: Settings, mailer: Mailer) -
         FernetCipher(settings.pii_key.get_secret_value()),
         mailer,
         site_url=settings.public_site_url,
+        rate_limit=settings.report_rate_limit,
+        rate_window_s=settings.report_rate_window_s,
     )
 
 

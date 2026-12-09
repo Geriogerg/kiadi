@@ -13,6 +13,15 @@ from paroles.domain.moderation import Report
 class ReportRepository(Protocol):
     async def add(self, report: Report) -> None: ...
 
+    async def lock_client(self, fingerprint: str) -> None:
+        """Hold the client's lock until the transaction ends: the notices of one client are
+        counted and recorded one at a time, so two at once cannot both pass the limit."""
+        ...
+
+    async def recent(self, fingerprint: str, *, since: datetime) -> tuple[int, datetime | None]:
+        """How many notices the client sent at or after ``since``, and when the oldest was."""
+        ...
+
     async def mark_acknowledged(self, report_id: ReportId, *, at: datetime) -> bool:
         """Record that the acknowledgment of a ``received`` report was sent at ``at``.
 

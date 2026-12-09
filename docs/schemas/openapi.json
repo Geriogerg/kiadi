@@ -515,7 +515,7 @@
             "description": "Too Many Requests",
             "headers": {
               "Retry-After": {
-                "description": "Seconds to wait before searching again.",
+                "description": "Seconds to wait before trying again.",
                 "schema": {
                   "type": "integer"
                 }
@@ -622,7 +622,7 @@
             },
             "headers": {
               "Retry-After": {
-                "description": "Seconds to wait before searching again.",
+                "description": "Seconds to wait before trying again.",
                 "schema": {
                   "type": "integer"
                 }
@@ -820,6 +820,24 @@
           },
           "422": {
             "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
             "content": {
               "application/problem+json": {
                 "schema": {

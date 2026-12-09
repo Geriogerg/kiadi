@@ -60,7 +60,9 @@ def api(migrated_url: str, app_url: str, mailer: Any) -> Client:
     """``api(**settings)`` opens a client of an app that takes notices."""
 
     @asynccontextmanager
-    async def open_api(**overrides: Any) -> AsyncIterator[httpx.AsyncClient]:
+    async def open_api(
+        client_address: str = "127.0.0.1", **overrides: Any
+    ) -> AsyncIterator[httpx.AsyncClient]:
         options: dict[str, Any] = {
             "env": "test",
             "database_url": migrated_url,
@@ -70,7 +72,7 @@ def api(migrated_url: str, app_url: str, mailer: Any) -> Client:
         }
         settings = Settings(_env_file=None, **(options | overrides))
         app = create_app(settings, mailer=mailer)
-        transport = httpx.ASGITransport(app=app)
+        transport = httpx.ASGITransport(app=app, client=(client_address, 50000))
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
             yield client
         await app.state.engine.dispose()
@@ -510,3 +512,44 @@ async def test_a_failing_insert_of_a_report_logs_nothing_the_reporter_wrote(
     assert "ck_report_explanation_not_empty" in logged
     for written in (NAME, "Camille", EMAIL, "f0f0"):
         assert written not in logged
+
+
+# S15-A13
+async def test_reports_are_limited_per_client_address(
+    api: Client, sitting: Any, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    body = report_body(sitting["9000006"])
+    async with api() as client:  # five per hour by default
+        taken = [await client.post("/v1/reports", json=body) for _ in range(5)]
+        sixth = await client.post("/v1/reports", json=body)
+        refused_anyway = await client.post("/v1/reports", json=body | {"good_faith": False})
+    async with api(client_address="203.0.113.7") as elsewhere:
+        other = await elsewhere.post("/v1/reports", json=body)
+
+    assert [response.status_code for response in taken] == [201] * 5
+    assert sixth.status_code == 429, sixth.text
+    assert sixth.headers["content-type"] == "application/problem+json"
+    wait = int(sixth.headers["retry-after"])
+    assert 3590 <= wait <= 3600  # until the oldest of the five leaves the window
+    assert sixth.json()["retry_after_s"] == wait
+    assert refused_anyway.status_code == 422  # what is wrong with a notice is still said
+    assert other.status_code == 201, other.text  # the limit is each client's own
+
+    stored = await reports(session_factory)
+    assert len(stored) == 6  # the sixth of the first client was not recorded
+    # All that is kept of the address is its keyed hash.
+    fingerprints = [report.client_fingerprint_hash for report in stored]
+    assert len(set(fingerprints[:5])) == 1
+    assert fingerprints[5] != fingerprints[0]
+    assert all(re.fullmatch(r"[0-9a-f]{64}", fingerprint) for fingerprint in fingerprints)
+    assert all("127.0.0.1" not in str(tuple(report)) for report in stored)
+    assert all("203.0.113.7" not in str(tuple(report)) for report in stored)
+
+    # Once the oldest notices left the window, the client may send again.
+    async with session_factory() as session, session.begin():
+        await session.execute(
+            text("UPDATE report SET created_at = created_at - interval '61 minutes'")
+        )
+    async with api() as client:
+        later = await client.post("/v1/reports", json=body)
+    assert later.status_code == 201, later.text

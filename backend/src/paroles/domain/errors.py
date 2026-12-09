@@ -53,8 +53,8 @@ class UnknownTopicError(DomainError):
 
 
 class RateLimitedError(DomainError):
-    """The client made too many searches in the window; it may search again in
-    ``retry_after_s`` seconds."""
+    """The client made too many searches (or sent too many notices) in the window; it may try
+    again in ``retry_after_s`` seconds."""
 
     def __init__(self, retry_after_s: int) -> None:
         super().__init__(f"too many searches: retry in {retry_after_s} s")

@@ -4,7 +4,7 @@
 from collections.abc import Sequence
 from datetime import datetime
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -52,6 +52,25 @@ class SqlReportRepository:
             )
         )
         await self._session.flush()
+
+    async def lock_client(self, fingerprint: str) -> None:
+        # A transaction-level advisory lock, as the one of searches (adapters/db/claims.py)
+        # with another seed: a client's notices do not wait for its searches.
+        await self._session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:fingerprint, 1))"),
+            {"fingerprint": fingerprint},
+        )
+
+    async def recent(self, fingerprint: str, *, since: datetime) -> tuple[int, datetime | None]:
+        count, oldest = (
+            await self._session.execute(
+                select(func.count(), func.min(ReportRow.created_at)).where(
+                    ReportRow.client_fingerprint_hash == fingerprint,
+                    ReportRow.created_at >= since,
+                )
+            )
+        ).one()
+        return int(count), oldest
 
     async def mark_acknowledged(self, report_id: ReportId, *, at: datetime) -> bool:
         result = await self._session.execute(
