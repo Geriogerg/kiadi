@@ -2,6 +2,7 @@
 """Fusion of rankings and search filters (roadmap S07)."""
 
 import math
+import re
 from datetime import date
 
 import pytest
@@ -9,7 +10,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from paroles.domain.errors import InvariantViolationError
-from paroles.domain.search import SearchFilters, reciprocal_rank_fusion
+from paroles.domain.search import SearchFilters, full_text_words, reciprocal_rank_fusion
 from paroles.domain.segmentation import MIN_WORDS
 
 
@@ -89,3 +90,48 @@ def test_search_filters_take_a_word_minimum_from_0_to_the_shortest_cut_statement
     for wrong in (-1, MIN_WORDS + 1):
         with pytest.raises(InvariantViolationError, match="min_statement_words"):
             SearchFilters(min_statement_words=wrong)
+
+
+def words(query: str) -> list[str]:
+    return re.findall(r"\w+", query.lower())
+
+
+# R12: a hypothesis names its person and says what the person thinks of the subject; the
+# person's own passages hold neither. Left in the full-text query, they put half of its words
+# out of reach (review M-07). Fictional person.
+def test_the_person_name_is_not_a_search_word() -> None:
+    names = ["Élise Exemple", "Élise d'Exemple", "Lili Exemple"]
+
+    for hypothesis in (
+        "Élise Exemple veut interdire la corrida.",
+        "élise exemple veut interdire la corrida",
+        "ELISE EXEMPLE veut interdire la corrida",
+        "Exemple veut interdire la corrida.",
+        "Lili veut interdire la corrida.",
+    ):
+        assert words(full_text_words(hypothesis, names=names)) == ["interdire", "la", "corrida"]
+    # Only whole words: a word that holds a name stays.
+    assert words(full_text_words("Les exemples de Lilian", names=names)) == [
+        "les",
+        "exemples",
+        "de",
+        "lilian",
+    ]
+
+
+def test_stance_verbs_are_not_search_words() -> None:
+    cases = {
+        "Personne Exemple est contre l'allongement du délai.": "est l allongement du délai",
+        "Personne Exemple serait prête à voter le budget.": "serait à voter le budget",
+        "Personne Exemple soutient la loi.": "la loi",
+        "Personne Exemple est favorable à la taxe.": "est à la taxe",
+        "Personne Exemple accepterait un avantage fiscal.": "un avantage fiscal",
+        "Personne Exemple ne veut pas supprimer de postes.": "ne pas supprimer de postes",
+        "Personne Exemple pourrait être favorable aux caméras.": "être aux caméras",
+        "Personne Exemple trouve que la dette est un danger.": "que la dette est un danger",
+        "Personne Exemple refuse de censurer le gouvernement.": "de censurer le gouvernement",
+        "Personne Exemple souhaite que l'État construise.": "que l état construise",
+    }
+
+    for hypothesis, kept in cases.items():
+        assert words(full_text_words(hypothesis, names=["Personne Exemple"])) == kept.split()

@@ -23,3 +23,4 @@
 | 0019 | [Contrôle de la synthèse : guillemets de toutes sortes, aucun chiffre hors citation, pas de citation coupée après une négation](0019-controle-de-la-synthese-guillemets-chiffres-negations.md) | proposed | 2026-12-08 |
 | 0020 | [Contrat d'API : document OpenAPI versionné, erreurs `Problem` et événements du flux typés](0020-contrat-openapi-versionne-et-evenements-du-flux-types.md) | proposed | 2026-12-08 |
 | 0021 | [Contexte du classement : adjacence dans la source, interventions courtes écartées](0021-contexte-du-classement-adjacence-dans-la-source-et-interventions-courtes.md) | proposed | 2026-12-09 |
+| 0022 | [Plein texte : ni le nom de la personne ni les verbes de position dans la requête](0022-plein-texte-sans-le-nom-de-la-personne-ni-les-verbes-de-position.md) | proposed | 2026-12-09 |

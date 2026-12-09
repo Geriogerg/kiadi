@@ -7,7 +7,9 @@ scales: an item gets ``1 / (k + rank)`` from each ranking that holds it (ranks s
 """
 
 import math
-from collections.abc import Hashable, Sequence
+import re
+import unicodedata
+from collections.abc import Hashable, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 
@@ -19,7 +21,49 @@ from paroles.domain.segmentation import MIN_WORDS
 
 RRF_K = 60
 # The hybrid search and its fusion; raised when either changes what a search finds.
-RETRIEVAL_VERSION = "hybrid-rrf@1"
+# @2 (R12, ADR-0022): the full-text query leaves out the person's names and STANCE_WORDS.
+RETRIEVAL_VERSION = "hybrid-rrf@2"
+
+# Words that say what the person thinks of the subject, not the subject (R12, ADR-0022), in the
+# shapes of the hypotheses of evals/datasets/v1, accents and case left out. The person's own
+# passages seldom hold them: in the full-text query they only put half of its words out of
+# reach. Part of RETRIEVAL_VERSION: changing the list raises it.
+_STANCE_FORMS = (
+    "veut veulent voudrait voudraient vouloir",
+    "souhaite souhaitent souhaiterait souhaiteraient",
+    "soutient soutiennent soutiendrait soutiendraient soutenir",
+    "favorable favorables defavorable defavorables",
+    "oppose opposee opposes opposees contre",
+    "pense pensent trouve trouvent estime estiment croit croient considere considerent",
+    "pret prete prets pretes",
+    "accepte acceptent accepterait accepteraient refuse refusent refuserait refuseraient",
+    "pourrait pourraient",
+    "partisan partisane partisans partisanes hostile hostiles",
+)
+STANCE_WORDS = frozenset(word for forms in _STANCE_FORMS for word in forms.split())
+_QUERY_WORD = re.compile(r"\w+")
+
+
+def _folded(word: str) -> str:
+    """Lower case, without accents: ``Élise`` and ``elise`` are one word."""
+    decomposed = unicodedata.normalize("NFKD", word.casefold())
+    return "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+
+
+def full_text_words(query: str, *, names: Iterable[str]) -> str:
+    """What the full-text search looks for in ``query``: every word but the person's names and
+    the stance words (R12).
+
+    A word of any of ``names`` (the person's attribution names and search aliases) is left out
+    wherever it stands, alone or with the others; only whole words, accents and case aside.
+    The rest of the query is kept as it is, for the full-text parser.
+    """
+    left_out = STANCE_WORDS | {
+        _folded(word) for name in names for word in _QUERY_WORD.findall(name)
+    }
+    return _QUERY_WORD.sub(
+        lambda word: " " if _folded(word.group()) in left_out else word.group(), query
+    )
 
 
 @dataclass(frozen=True, slots=True)

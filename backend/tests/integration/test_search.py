@@ -595,6 +595,26 @@ async def test_search_filters_by_source_kind(corpus: Corpus, hybrid: Hybrid) -> 
     assert await found() == both  # no kind given: every kind
 
 
+# R12: hypotheses as users write them name the person and say what the person thinks.
+async def test_a_v1_shaped_hypothesis_finds_its_passage_by_full_text(corpus: Corpus) -> None:
+    person = await corpus.person("Élise Exemple", match_aliases=("Élise d'Exemple",))
+    await corpus.say(person, "Il faut interdire la corrida dans notre pays.")
+    await corpus.say(person, "Le musée municipal ouvrira chaque dimanche.")
+
+    found = await lexical(corpus, person, "Élise Exemple veut interdire la corrida.")
+
+    assert found == ["Il faut interdire la corrida dans notre pays."]
+
+
+async def test_a_query_left_without_words_finds_nothing_by_full_text(corpus: Corpus) -> None:
+    person = await corpus.person("Élise Exemple", search_aliases=("Lili",))
+    # She names herself and says she wants: the query's every word is in the passage.
+    await corpus.say(person, "Élise Exemple veut, Lili est contre : voilà ce que disent les gens.")
+
+    for query in ("Élise Exemple veut.", "Lili est contre !", "Exemple soutient"):
+        assert await lexical(corpus, person, query) == []
+
+
 # R11: the claim search leaves out statements under a word minimum. Read on the passage row,
 # with no join (a join counted the words of every statement of the database at each search).
 def test_the_word_minimum_is_read_on_the_passage_alone() -> None:

@@ -22,6 +22,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from paroles.adapters.db import mappers
 from paroles.adapters.db.models import (
     EMBEDDING_DIMENSIONS,
     EmbeddingIndexRow,
@@ -31,7 +32,7 @@ from paroles.adapters.db.models import (
 from paroles.domain.enums import PersonStatus, Visibility
 from paroles.domain.errors import ConflictError
 from paroles.domain.ids import PassageId, PersonId
-from paroles.domain.search import SearchFilters
+from paroles.domain.search import SearchFilters, full_text_words
 from paroles.ports.search import Vector
 
 # The stop words of PostgreSQL's French list (tsearch_data/french.stop), then common words it
@@ -214,7 +215,16 @@ class SqlLexicalIndex:
     async def search(
         self, person_id: PersonId, query: str, filters: SearchFilters, *, limit: int
     ) -> Sequence[PassageId]:
-        return await run(self._session, lexical_query(person_id, query, filters, limit=limit))
+        """The person's names and the stance words are not looked for (R12): a query left
+        without a word finds nothing."""
+        row = await self._session.get(PersonRow, person_id)
+        if row is None:
+            return []
+        person = mappers.person_to_domain(row)
+        words = full_text_words(query, names=[*person.attribution_names(), *person.search_aliases])
+        if not _WORD.search(_without_stop_words(words)):
+            return []
+        return await run(self._session, lexical_query(person_id, words, filters, limit=limit))
 
 
 _STORE = text(

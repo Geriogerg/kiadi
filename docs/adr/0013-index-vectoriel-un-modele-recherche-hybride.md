@@ -57,6 +57,7 @@ Preuves (tests et mesures de S07, sur la machine du mainteneur, le 2026-12-07) :
 - **B3** : torch et transformers en local, dans l'extra `ml`, à une révision Hugging Face épinglée (hash de commit, jamais une branche). `model_id = "<dépôt>@<commit>"` est stocké avec chaque vecteur. Qwen3 reçoit la consigne de requête versionnée `adapters/ml/prompts/qwen3_embedding_query_v1.md` ; les documents n'en ont pas. BGE-M3 est épinglé sur `refs/pr/130` (`9a0624b…`), les safetensors des poids de BAAI : la branche principale n'a que `pytorch_model.bin`, que transformers convertirait en appelant le Hub.
 - **C3** : échange par fichiers JSON Lines (`docs/ops/gpu-batch.md`). Seuls les passages publics reçoivent un vecteur et sont exportés : le texte masqué ne sort jamais de la base.
 - **D3** : le plein texte retient les passages contenant au moins la moitié des mots de l'hypothèse (les mots vides français sont retirés de la requête avant), classés par `ts_rank_cd`. Le vectoriel utilise `hnsw.iterative_scan = relaxed_order` et une CTE matérialisée re-triée (`ORDER BY distance + 0`). La fusion RRF (k = 60) se fait dans l'application.
+  *Amendée par [ADR-0022](0022-plein-texte-sans-le-nom-de-la-personne-ni-les-verbes-de-position.md) (R12) : la requête plein texte perd d'abord les noms de la personne et les mots de position.*
 - L'import (`paroles import`) ne vectorise pas : `paroles index embed`, lancé à la main, rattrape les passages sans vecteur.
 
 ## Conséquences

@@ -23,6 +23,8 @@ Une par fichier dans `evals/configs/`, nommée d'après le fichier :
 | `hybrid-qwen3-bge-reranker.yaml` | (5) (4) + bge-reranker-v2-m3 sur le top 50 |
 | `hybrid-qwen3-qwen3-reranker.yaml` | (6) (4) + Qwen3-Reranker-0.6B sur le top 50 |
 
+Le plein texte (`lexical`, et la moitié plein texte de `hybrid`) ne cherche ni les noms de la personne ni les mots de position (`hybrid-rrf@2`, ADR-0022) : un résultat de `hybrid-rrf@1` ne se compare pas à un résultat de `@2`. `uv run python ../scripts/fulltext_misses.py` compte, en lecture seule, les hypothèses sans résultat plein texte sur la base configurée.
+
 Clés : `retriever` (`lexical`, `dense`, `hybrid`), `embedder`, `reranker`, `ks` (rangs mesurés, par défaut 5, 10, 20, 50), `candidates` (100), `rerank_depth` (50), `min_relevance` (1 : un passage périphérique compte), `resamples` (1 000) et `seed` (42) du bootstrap. Une clé inconnue est refusée.
 
 Si BGE-M3 l'emporte en (2)/(3), **copiez** (4), (5) et (6) avec `embedder: bge-m3` (par exemple `hybrid-bge-m3.yaml`, `hybrid-bge-m3-bge-reranker.yaml`), sans modifier les fichiers Qwen3 : le verdict du reranker compare chaque configuration à celle du même embedder sans reranker. Le *pool* doit alors contenir aussi les rerankers avec BGE-M3 (`docs/ops/annotation.md` §2).

@@ -44,7 +44,12 @@ class LexicalIndex(Protocol):
     async def search(
         self, person_id: PersonId, query: str, filters: SearchFilters, *, limit: int
     ) -> Sequence[PassageId]:
-        """Passages of the person sharing words with the query, best first."""
+        """Passages of the person sharing words with the query, best first.
+
+        The person's names (attribution names and search aliases) and the stance words of
+        ``paroles.domain.search`` are not looked for (R12): a query left without a word
+        finds nothing.
+        """
         ...
 
 

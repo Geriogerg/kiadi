@@ -49,7 +49,7 @@ def test_method_version_names_every_component_and_has_a_stable_digest() -> None:
     current = method()
 
     assert current.as_dict() == {
-        "retrieval": "hybrid-rrf@1",
+        "retrieval": "hybrid-rrf@2",  # R12: names and stance words
         "embedder": "Qwen/Qwen3-Embedding-0.6B@97b0c61",
         "reranker": None,
         "passages": 20,
