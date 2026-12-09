@@ -100,6 +100,13 @@ class Settings(BaseSettings):
     # A strong label under this confidence is shown as nuanced; unset: every label as given.
     stance_min_confidence: float | None = Field(default=None, ge=0, le=1)
 
+    # Themes of passages (S14, ADR-0025). A passage has a theme from this cosine to the theme's
+    # centroid. Provisional: set on the dev half of evals/datasets/topics_v1 (S08b).
+    topic_threshold: float = Field(default=0.5, ge=-1, le=1)
+    # With an arbiter (`paroles topics assign --arbitrate`), the themes this close to the
+    # threshold are left to it.
+    topic_margin: float = Field(default=0.05, gt=0, le=1)
+
     # Claim search (S11, ADR-0018): the passages a search examines, best first, and how many
     # are classified before the stream sends them.
     claim_passages: int = Field(default=20, ge=1, le=100)

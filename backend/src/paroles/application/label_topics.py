@@ -12,7 +12,13 @@ from dataclasses import dataclass
 from paroles.domain.claims import LlmSystem
 from paroles.domain.errors import ConfigurationError
 from paroles.domain.stance import LlmUsage
-from paroles.domain.topics import Decision, InvalidTopicsReason, TopicLabel, TopicMethod
+from paroles.domain.topics import (
+    Decision,
+    InvalidTopicsReason,
+    Taxonomy,
+    TopicLabel,
+    TopicMethod,
+)
 from paroles.ports.topics import TopicArbiter, TopicAssigner, TopicInput
 
 
@@ -41,6 +47,10 @@ class LabelTopics:
     @property
     def arbiter(self) -> TopicArbiter | None:
         return self._arbiter
+
+    @property
+    def taxonomy(self) -> Taxonomy:
+        return self._assigner.taxonomy
 
     @property
     def method(self) -> TopicMethod:
