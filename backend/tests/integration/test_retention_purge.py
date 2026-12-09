@@ -23,6 +23,7 @@ from paroles.cli.main import app as cli
 pytestmark = pytest.mark.integration
 
 FINGERPRINT = "c" * 64
+OPEN_STATUSES = ("received", "acknowledged", "in_review")  # neither actioned nor rejected
 
 
 @pytest.fixture
@@ -294,6 +295,23 @@ async def test_reports_closed_for_more_than_3_years_are_deleted_and_their_decisi
     assert count(engine, "statement") == statements  # the statement it was about is untouched
     assert counts.reports_deleted == 2
     assert (await purge(session_factory)).reports_deleted == 0
+
+
+# S15-D3: a notice nobody decided is still owed an answer: its age never deletes it. Only its
+# status says a notice is closed, whatever dates it holds.
+async def test_an_open_report_is_never_purged(
+    engine: Engine, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    waiting = {report(engine, "10 years", status=status) for status in OPEN_STATUSES}
+    # A date of decision on a notice that is not closed (no code writes this) closes nothing.
+    waiting.add(report(engine, "10 years", status="in_review", closed="9 years"))
+
+    counts = await purge(session_factory)
+
+    assert ids(engine, "report") == waiting
+    assert counts.reports_deleted == 0
+    # Its fingerprint goes after 30 days like any other: the notice needs it no longer.
+    assert set(kept_fingerprints(engine, "report").values()) == {None}
 
 
 # S12-B2: feedback is written once; only the purge (or the end of its label) removes it.
