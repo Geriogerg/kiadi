@@ -15,15 +15,17 @@ from uuid import UUID
 
 import typer
 
+from paroles.adapters.crypto import FernetCipher
 from paroles.adapters.db.session import create_engine, create_session_factory
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.application.moderate_statement import ModerateStatement
 from paroles.application.reject_report import RejectReport
-from paroles.application.review_reports import ReportQueue
+from paroles.application.review_reports import ReadReport, ReportQueue, ReportRead
 from paroles.domain.enums import ModerationActionKind, ReportCategory, ReportStatus
-from paroles.domain.errors import DomainError
+from paroles.domain.errors import ConfigurationError, DomainError
 from paroles.domain.ids import ReportId, StatementId
 from paroles.domain.moderation import PRIORITY_CATEGORIES, Report
+from paroles.ports.crypto import PiiCipher
 from paroles.ports.repositories import UnitOfWork
 from paroles.settings import get_settings
 
@@ -101,6 +103,59 @@ def queue(
     typer.echo(f"Reports: {len(reports)} (priority categories first, then oldest first)")
     for report in reports:
         typer.echo(_queue_line(report))
+
+
+def _cipher() -> PiiCipher:
+    """The cipher of the addresses.
+
+    Raises:
+        ConfigurationError: Without the key, or with one that is not a key.
+    """
+    key = get_settings().pii_key
+    if key is None:
+        raise ConfigurationError(
+            "PAROLES_PII_KEY is not set: the address of a sender cannot be read without it"
+        )
+    return FernetCipher(key.get_secret_value())
+
+
+def _print_report(read: ReportRead) -> None:
+    report = read.report
+    received = "" if report.created_at is None else f"{report.created_at:%Y-%m-%d %H:%M %Z}"
+    sender = " ".join(
+        part
+        for part in (
+            report.reporter_name,
+            None if read.reporter_email is None else f"<{read.reporter_email}>",
+        )
+        if part
+    )
+    typer.echo(f"Report {report.id}")
+    typer.echo(f"Received: {received}")
+    typer.echo(f"Status: {report.status.value}")
+    typer.echo(f"Category: {report.category.value}")
+    typer.echo(f"About: {report.target_type.value} {report.target_id}")
+    typer.echo(f"Statement: {read.statement_id or 'no longer known'}")
+    typer.echo(f"Sender: {sender or 'not given'}")
+    typer.echo("Explanation:")
+    typer.echo(report.explanation)
+
+
+@moderation_app.command()
+def show(
+    report_id: Annotated[UUID, typer.Argument(help="ID of the notice.")],
+    *,
+    moderator: ModeratorOpt,
+) -> None:
+    """Print one notice with what its sender wrote, their name and their address. The reading
+    is recorded in the audit log, and the notice is now in review."""
+
+    async def read(uow_factory: UowFactory) -> ReportRead:
+        return await ReadReport(uow_factory, _cipher()).run(
+            ReportId(report_id), moderator_handle=moderator
+        )
+
+    _print_report(_run(read))
 
 
 def _decide(

@@ -13,16 +13,19 @@ from uuid import uuid4
 
 import pytest
 from click.testing import Result
+from cryptography.fernet import Fernet
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from typer.testing import CliRunner
 
+from paroles.adapters.crypto import FernetCipher
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.cli.main import app as cli
 from paroles.domain.entities import AppUser
 from paroles.domain.enums import ReportCategory, ReportStatus, ReportTargetType, UserKind
 from paroles.domain.ids import ReportId, UserId, uuid7
 from paroles.domain.moderation import Report
+from paroles.settings import get_settings
 
 from .conftest import load_an_sitting
 
@@ -35,6 +38,7 @@ GROUND = "Fondement temoin : principe 1 du projet, uniquement les mots de la per
 REASONS = ("--facts", FACTS, "--ground", GROUND)
 NAME = "Camille Exemple"
 EMAIL = "camille.temoin@example.org"
+KEY = Fernet.generate_key().decode("ascii")
 
 
 async def invoke(*args: Any) -> Result:
@@ -138,19 +142,19 @@ async def test_hide_is_one_command_and_refuses_to_run_without_reasons(
 
 async def reported(
     session_factory: async_sessionmaker[AsyncSession],
-    statement_id: Any,
+    target_id: Any,
     category: ReportCategory = ReportCategory.NOT_A_QUOTE,
     **fields: Any,
 ) -> Report:
-    """A notice about a statement, as the intake records it (synthetic)."""
-    report = Report(
-        id=ReportId(uuid7()),
-        target_type=ReportTargetType.STATEMENT,
-        target_id=statement_id,
-        category=category,
-        explanation="Explication temoin : cette phrase est attribuee a tort.",
-        **fields,
-    )
+    """A notice about a statement (or what ``fields`` say), as the intake records it."""
+    values: dict[str, Any] = {
+        "id": ReportId(uuid7()),
+        "target_type": ReportTargetType.STATEMENT,
+        "target_id": target_id,
+        "category": category,
+        "explanation": "Explication temoin : cette phrase est attribuee a tort.",
+    }
+    report = Report(**(values | fields))
     async with SqlUnitOfWork(session_factory) as uow:
         await uow.reports.add(report)
         await uow.commit()
@@ -282,3 +286,106 @@ async def test_the_queue_lists_open_reports_priority_categories_first(
     for result in (queue, of_category, of_status, decided):
         for written in ("camille", "exemple", "example.org", "temoin", "explication"):
             assert written not in result.output.casefold()
+
+
+def use_key(monkeypatch: pytest.MonkeyPatch, key: str | None) -> None:
+    """Give the commands that follow this key for the addresses (None: no key)."""
+    if key is None:
+        monkeypatch.delenv("PAROLES_PII_KEY", raising=False)
+    else:
+        monkeypatch.setenv("PAROLES_PII_KEY", key)
+    get_settings.cache_clear()
+
+
+async def identity_reads(session_factory: async_sessionmaker[AsyncSession]) -> list[Any]:
+    found = await rows(
+        session_factory,
+        "SELECT e.target_id, u.handle, e.target_type, e.details FROM audit_event e"
+        " JOIN app_user u ON u.id = e.actor_id WHERE e.action = 'report.identity_read'"
+        " ORDER BY e.created_at",
+    )
+    return [tuple(row) for row in found]
+
+
+async def statuses(session_factory: async_sessionmaker[AsyncSession]) -> dict[Any, str]:
+    return {
+        row.id: row.status for row in await rows(session_factory, "SELECT id, status FROM report")
+    }
+
+
+# S15-B13: the name, the address and the words of a reporter are read one report at a time,
+# by a moderator, and every reading is recorded.
+async def test_showing_a_report_reveals_the_reporter_and_is_audited(
+    sitting: Any,
+    session_factory: async_sessionmaker[AsyncSession],
+    commands_use_test_database: pytest.MonkeyPatch,
+) -> None:
+    statement_id = sitting["9000006"]
+    [passage] = await rows(
+        session_factory, "SELECT id FROM passage WHERE statement_id = :id LIMIT 1", id=statement_id
+    )
+    named = await reported(
+        session_factory,
+        statement_id,
+        ReportCategory.DEFAMATION,
+        reporter_name=NAME,
+        reporter_email_encrypted=FernetCipher(KEY).encrypt(EMAIL),
+        status=ReportStatus.ACKNOWLEDGED,
+    )
+    anonymous = await reported(session_factory, passage.id, target_type=ReportTargetType.PASSAGE)
+    closed = await reported(session_factory, statement_id)
+    use_key(commands_use_test_database, KEY)
+    rejected = await invoke("moderation", "reject", closed.id, "--as", MODERATOR, *REASONS)
+    assert rejected.exit_code == 0, rejected.output
+    show = ("moderation", "show", named.id, "--as")
+
+    # Refused: nothing of the report is printed, nothing is recorded, the report does not move.
+    as_a_bot = await invoke(*show, "bot:an")
+    of_nothing = await invoke("moderation", "show", uuid4(), "--as", MODERATOR)
+    use_key(commands_use_test_database, None)
+    without_key = await invoke(*show, MODERATOR)
+    use_key(commands_use_test_database, Fernet.generate_key().decode("ascii"))
+    with_another_key = await invoke(*show, MODERATOR)
+    assert "bot:an is not a moderator account" in refused(as_a_bot)
+    assert "no report" in refused(of_nothing)
+    assert "PAROLES_PII_KEY" in refused(without_key)
+    assert "cannot be read" in refused(with_another_key)
+    assert await identity_reads(session_factory) == []
+    assert (await statuses(session_factory))[named.id] == "acknowledged"
+
+    use_key(commands_use_test_database, KEY)
+    shown = await invoke(*show, MODERATOR)
+    unsigned = await invoke("moderation", "show", anonymous.id, "--as", MODERATOR)
+    decided = await invoke("moderation", "show", closed.id, "--as", MODERATOR)
+
+    assert shown.exit_code == 0, shown.output
+    for printed in (
+        str(named.id),
+        "defamation",
+        f"statement {statement_id}",
+        NAME,
+        EMAIL,
+        named.explanation,
+        "in_review",
+    ):
+        assert printed in shown.stdout
+    assert unsigned.exit_code == 0, unsigned.output
+    assert f"passage {passage.id}" in unsigned.stdout
+    assert f"Statement: {statement_id}" in unsigned.stdout  # the one to decide about
+    assert anonymous.explanation in unsigned.stdout
+    assert "example.org" not in unsigned.stdout
+    assert decided.exit_code == 0, decided.output
+    # Opening a report starts its review; a closed one stays closed.
+    assert await statuses(session_factory) == {
+        named.id: "in_review",
+        anonymous.id: "in_review",
+        closed.id: "rejected",
+    }
+    # Every reading is recorded, with who read: never with what was read.
+    assert await identity_reads(session_factory) == [
+        (report.id, MODERATOR, "report", {}) for report in (named, anonymous, closed)
+    ]
+    assert listed(await invoke("moderation", "queue", "--status", "in_review")) == [
+        str(named.id),
+        str(anonymous.id),
+    ]

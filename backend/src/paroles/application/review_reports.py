@@ -2,9 +2,14 @@
 """What a moderator reads of the notices (roadmap S15)."""
 
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass, replace
 
+from paroles.application.acknowledge_reports import AUDIT_TARGET
+from paroles.application.moderate_statement import moderator_account, open_report
 from paroles.domain.enums import ReportCategory, ReportStatus
-from paroles.domain.moderation import Report
+from paroles.domain.ids import ReportId, StatementId
+from paroles.domain.moderation import REPORT_TRANSITIONS, Report, ReportEvent
+from paroles.ports.crypto import PiiCipher
 from paroles.ports.repositories import UnitOfWork
 
 
@@ -22,3 +27,50 @@ class ReportQueue:
         categories first, then oldest first."""
         async with self._uow_factory() as uow:
             return await uow.reports.queue(status=status, category=category)
+
+
+@dataclass(frozen=True, slots=True)
+class ReportRead:
+    """A report as its moderator reads it: with the address of its sender in clear, and the
+    statement to decide about (None if it is no longer known)."""
+
+    report: Report
+    reporter_email: str | None
+    statement_id: StatementId | None
+
+
+class ReadReport:
+    """Opens one report for a moderator: what was written, and by whom. Every reading is
+    recorded in the audit log, with who read and never what was read."""
+
+    def __init__(self, uow_factory: Callable[[], UnitOfWork], cipher: PiiCipher) -> None:
+        self._uow_factory = uow_factory
+        self._cipher = cipher
+
+    async def run(self, report_id: ReportId, *, moderator_handle: str) -> ReportRead:
+        """The report with the identity of its sender. A report that was only received or
+        acknowledged is now in review; a closed one stays closed.
+
+        Raises:
+            ModerationRefusedError: If the account is not a moderator.
+            NotFoundError: If there is no such report.
+            PiiCipherError: If the address cannot be read with the key of this server.
+        """
+        async with self._uow_factory() as uow:
+            moderator = await moderator_account(uow, moderator_handle)
+            report = await open_report(uow, report_id)
+            encrypted = report.reporter_email_encrypted
+            email = None if encrypted is None else self._cipher.decrypt(encrypted)
+            in_review = REPORT_TRANSITIONS.get((report.status, ReportEvent.REVIEW))
+            if in_review is not None:
+                await uow.reports.set_status(report.id, in_review)
+                report = replace(report, status=in_review)
+            await uow.audit.record(
+                "report.identity_read",
+                actor_id=moderator.id,
+                target_type=AUDIT_TARGET,
+                target_id=report.id,
+            )
+            statement_id = await uow.reports.target_statement(report)
+            await uow.commit()
+        return ReportRead(report=report, reporter_email=email, statement_id=statement_id)
