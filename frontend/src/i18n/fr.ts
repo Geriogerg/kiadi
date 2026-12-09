@@ -430,6 +430,9 @@ export const fr = {
       statement: "Vous signalez une prise de parole.",
     },
     targetLink: "Relire cette prise de parole",
+    noTarget:
+      "Aucun contenu à signaler n’est indiqué. Ouvrez un résultat de recherche ou la page d’une prise de parole, puis suivez son lien « Signaler ».",
+    start: "Tester une hypothèse",
     categoryLabel: "Motif du signalement",
     categoryChoose: "Choisissez un motif",
     categories: {

@@ -83,18 +83,8 @@ function Receipted({ receipt, withEmail }: { receipt: Receipt; withEmail: boolea
   );
 }
 
-/**
- * "Signaler": the reader tells what is wrong with a statement or one of its passages, named by
- * the address of the page. Sent once; the answer is the reference of the notice.
- */
-export function ReportForm() {
+function Notice({ target }: { target: Target }) {
   const id = useId();
-  // Read from the address in the browser: the page itself stays static.
-  const search = useSyncExternalStore(
-    onAddressChange,
-    () => window.location.search,
-    () => null,
-  );
   const [category, setCategory] = useState<ReportCategory | null>(null);
   const [explanation, setExplanation] = useState("");
   const [name, setName] = useState("");
@@ -104,12 +94,9 @@ export function ReportForm() {
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [error, setError] = useState<{ field: Field; message: string } | null>(null);
 
-  const target = search === null ? null : readTarget(search);
-  if (target === null) return null;
-
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (sending || target === null || category === null) return;
+    if (sending || category === null) return;
     if (IDENTITY_REQUIRED.has(category) && (name.trim() === "" || email.trim() === "")) {
       setError({
         field: name.trim() === "" ? "name" : "email",
@@ -254,5 +241,32 @@ export function ReportForm() {
         </button>
       </div>
     </form>
+  );
+}
+
+/**
+ * "Signaler": the reader tells what is wrong with a statement or one of its passages, named by
+ * the address of the page. Sent once; the answer is the reference of the notice.
+ */
+export function ReportForm() {
+  // Read from the address in the browser: the page itself stays static.
+  const search = useSyncExternalStore(
+    onAddressChange,
+    () => window.location.search,
+    () => null,
+  );
+  // On the server the address is not known yet: nothing is shown until the browser reads it.
+  if (search === null) return null;
+  const target = readTarget(search);
+  if (target !== null) return <Notice target={target} />;
+  return (
+    <>
+      <p>{fr.report.noTarget}</p>
+      <p>
+        <Link href="/recherche" className={link}>
+          {fr.report.start}
+        </Link>
+      </p>
+    </>
   );
 }

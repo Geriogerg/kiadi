@@ -246,4 +246,19 @@ describe("ReportForm", () => {
 
     expect((await screen.findByRole("alert")).textContent).toBe(fr.report.errors.other);
   });
+
+  it.each(["", "?passage=pas-un-identifiant", "?autre=1"])(
+    "without a content to report, says where to start (%s)",
+    (query) => {
+      const sent = stubFetch(received(false));
+      show(query);
+
+      expect(screen.getByText(fr.report.noTarget)).toBeDefined();
+      expect(screen.getByRole("link", { name: fr.report.start }).getAttribute("href")).toBe(
+        "/recherche",
+      );
+      expect(screen.queryByRole("button", { name: fr.report.submit })).toBeNull();
+      expect(sent).toEqual([]);
+    },
+  );
 });
