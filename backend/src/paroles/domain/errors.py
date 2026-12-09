@@ -75,6 +75,11 @@ class PiiCipherError(DomainError):
     the value nor what was stored (roadmap S15)."""
 
 
+class ModerationRefusedError(DomainError):
+    """A moderation command cannot run: the account that asks is not a moderator
+    (roadmap S15)."""
+
+
 @dataclass(frozen=True, slots=True)
 class RegistryIssue:
     """One problem in a registry file: where it is and what is wrong."""

@@ -225,6 +225,12 @@ VISIBILITY_AFTER: Mapping[tuple[ModerationActionKind, Visibility], Visibility] =
     }
 )
 
+# Why the history of a statement says it changed. PUBLIC, shown by the history page: fixed
+# texts only. The facts and the ground of the decision live in ``moderation_action``.
+PUBLIC_REASONS: Mapping[ModerationActionKind, str] = MappingProxyType(
+    {ModerationActionKind.HIDE: "moderation: hidden pending review"}
+)
+
 
 def visibility_after(action: ModerationActionKind, current: Visibility) -> Visibility:
     """The visibility of a statement once ``action`` is taken on it.
