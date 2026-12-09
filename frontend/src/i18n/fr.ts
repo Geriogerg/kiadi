@@ -428,6 +428,10 @@ export const fr = {
   },
   reply: {
     title: "Droit de réponse",
+    intro:
+      "Des propos vous sont attribués sur ce site, ou vous représentez la personne à qui ils le sont : vous pouvez demander la publication d’une réponse. Une personne de l’équipe vérifie qui fait la demande avant toute publication.",
+    procedure: "Comment une réponse est publiée",
+    privacy: "Ce que le site enregistre quand vous demandez un droit de réponse",
     target: "Vous demandez un droit de réponse à une prise de parole.",
     targetLink: "Relire cette prise de parole",
     noTarget:
@@ -467,9 +471,6 @@ export const fr = {
         "Les demandes de droit de réponse ne sont pas disponibles sur ce serveur pour le moment.",
       other: "Votre demande n’a pas pu être envoyée. Vérifiez votre connexion, puis réessayez.",
     },
-    placeholder:
-      "Le formulaire de droit de réponse n’est pas encore en ligne. Il sera disponible avant l’ouverture du site au public.",
-    back: "Retour à la recherche",
   },
   legal: {
     // In a legal page, what the configuration of the site does not give yet.

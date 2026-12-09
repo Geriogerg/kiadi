@@ -6,7 +6,7 @@ import ReportPage, * as reportPage from "@/app/signaler/page";
 import MethodologyPage, * as methodologyPage from "@/app/methodologie/page";
 import * as statementPage from "@/app/parole/[id]/page";
 import ProfilePage, * as profilePage from "@/app/personne/[id]/page";
-import ReplyPage from "@/app/droit-de-reponse/page";
+import ReplyPage, * as replyPage from "@/app/droit-de-reponse/page";
 import { fr } from "@/i18n/fr";
 import {
   json,
@@ -15,6 +15,7 @@ import {
   PERSON,
   PERSON_ID,
   problem,
+  STATEMENT_ID,
   timeline,
   timelineItem,
   TOPICS,
@@ -72,14 +73,21 @@ describe("the statement page", () => {
 });
 
 describe("the right of reply page", () => {
-  it("says the form is not online yet", () => {
+  it("shows the form for the statement of the address, and where the procedure is told", () => {
+    window.history.replaceState(null, "", `/droit-de-reponse?parole=${STATEMENT_ID}`);
     render(<ReplyPage />);
 
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(fr.reply.title);
-    expect(screen.getByText(fr.reply.placeholder)).toBeDefined();
-    expect(screen.getByRole("link", { name: fr.reply.back }).getAttribute("href")).toBe(
-      "/recherche",
+    expect(screen.getByText(fr.reply.intro)).toBeDefined();
+    expect(screen.getByRole("button", { name: fr.reply.submit })).toBeDefined();
+    expect(screen.getByRole("link", { name: fr.reply.procedure }).getAttribute("href")).toBe(
+      "/cgu#droit-de-reponse",
     );
+    expect(screen.getByRole("link", { name: fr.reply.privacy }).getAttribute("href")).toBe(
+      "/confidentialite#droit-de-reponse",
+    );
+    expect(replyPage.metadata.title).toBe(fr.reply.title);
+    expect("generateMetadata" in replyPage).toBe(false);
   });
 });
 
