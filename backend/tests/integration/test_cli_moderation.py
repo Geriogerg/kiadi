@@ -20,8 +20,9 @@ from typer.testing import CliRunner
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.cli.main import app as cli
 from paroles.domain.entities import AppUser
-from paroles.domain.enums import UserKind
-from paroles.domain.ids import UserId, uuid7
+from paroles.domain.enums import ReportCategory, ReportTargetType, UserKind
+from paroles.domain.ids import ReportId, UserId, uuid7
+from paroles.domain.moderation import Report
 
 from .conftest import load_an_sitting
 
@@ -131,3 +132,76 @@ async def test_hide_is_one_command_and_refuses_to_run_without_reasons(
     twice = await invoke(*hide, *REASONS)
     assert "hidden_moderated" in refused(twice)
     assert len((await decisions(session_factory))[1]) == 1
+
+
+async def reported(
+    session_factory: async_sessionmaker[AsyncSession],
+    statement_id: Any,
+    category: ReportCategory = ReportCategory.NOT_A_QUOTE,
+    **fields: Any,
+) -> Report:
+    """A notice about a statement, as the intake records it (synthetic)."""
+    report = Report(
+        id=ReportId(uuid7()),
+        target_type=ReportTargetType.STATEMENT,
+        target_id=statement_id,
+        category=category,
+        explanation="Explication temoin : cette phrase est attribuee a tort.",
+        **fields,
+    )
+    async with SqlUnitOfWork(session_factory) as uow:
+        await uow.reports.add(report)
+        await uow.commit()
+    return report
+
+
+async def test_a_decision_from_the_command_line_closes_the_report_it_answers(
+    sitting: Any, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    statement_id, other = sitting["9000006"], sitting["9000012"]
+    first = await reported(session_factory, statement_id)
+    second = await reported(session_factory, statement_id)
+    elsewhere = await reported(session_factory, other)
+    who = ("--as", MODERATOR)
+
+    hidden = await invoke("moderation", "hide", statement_id, *who, *REASONS, "--report", first.id)
+    wrong = await invoke(
+        "moderation", "restore", statement_id, *who, *REASONS, "--report", elsewhere.id
+    )
+    restored = await invoke("moderation", "restore", statement_id, *who, *REASONS)
+    removed = await invoke(
+        "moderation", "remove-legal", statement_id, *who, *REASONS, "--report", second.id
+    )
+    back = await invoke("moderation", "restore", statement_id, *who, *REASONS)
+    bare = await invoke("moderation", "reject", elsewhere.id, *who, "--facts", FACTS)
+    rejected = await invoke("moderation", "reject", elsewhere.id, *who, *REASONS)
+    twice = await invoke("moderation", "reject", elsewhere.id, *who, *REASONS)
+
+    for done in (hidden, restored, removed, rejected):
+        assert done.exit_code == 0, done.output
+        assert "temoin" not in done.output
+    assert f"report {first.id}" in hidden.stdout
+    assert str(elsewhere.id) in rejected.stdout
+    assert "another statement" in refused(wrong)
+    assert "removed_legal" in refused(back)  # a legal removal is never restored
+    assert "ground" in refused(bare)
+    assert "rejected" in refused(twice)
+    visibility, actions, reasons, events = await decisions(session_factory)
+    assert visibility == {statement_id: "removed_legal"}
+    assert [(action.action, action.report_id) for action in actions] == [
+        ("hide", first.id),
+        ("restore", None),
+        ("remove_legal", second.id),
+    ]
+    assert reasons == [
+        "moderation: hidden pending review",
+        "moderation: restored",
+        "moderation: removed for a legal reason",
+    ]
+    assert events == ["moderation.hide", "moderation.restore", "moderation.remove_legal"]
+    states = await rows(session_factory, "SELECT id, status, decided_at IS NOT NULL FROM report")
+    assert {tuple(row) for row in states} == {
+        (first.id, "actioned", True),
+        (second.id, "actioned", True),
+        (elsewhere.id, "rejected", True),
+    }
