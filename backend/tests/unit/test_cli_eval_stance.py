@@ -12,6 +12,9 @@ from typing import Any
 import pytest
 from typer.testing import CliRunner
 
+from paroles.adapters.eval_files import read_jsonl
+from paroles.adapters.ml.mistral_stance import PROMPT
+from paroles.adapters.ml.stance_prompt import StancePrompt
 from paroles.cli.main import app
 from paroles.domain.enums import StanceLabel
 from paroles.domain.errors import ConfigurationError
@@ -240,3 +243,28 @@ def test_a_cassette_run_makes_no_warm_up_call(
 
     assert replayed.exit_code == live.exit_code == 0, replayed.output + live.output
     assert [classifier.calls for classifier in built] == [cases, cases + 1]
+
+
+# R13: a dev passage of a statement that the test split also holds is no prompt example.
+def test_a_prompt_example_from_a_test_statement_is_refused(tmp_path: Path) -> None:
+    dataset = tmp_path / "datasets" / "v1"
+    write_dev_split(dataset)
+    examples = StancePrompt.load(PROMPT, examples=True).examples
+    quoted = examples.split("Passage : « ", 1)[1].split(" »", 1)[0]
+    dev = read_jsonl(dataset / "dev.jsonl", JudgedItem)
+    dev[0] = dev[0].model_copy(update={"text": quoted})
+    tested = dev[1].model_copy(
+        update={"item_id": "i-0000000000ff", "statement_id": dev[0].statement_id}
+    )
+    (dataset / "dev.jsonl").write_text("".join(dump_jsonl(dev)), encoding="utf-8")
+    (dataset / "test.jsonl").write_text("".join(dump_jsonl([tested])), encoding="utf-8")
+    config = write_config(tmp_path / "configs", "small", SMALL)
+    zero = write_config(tmp_path / "configs", "zero", SMALL + "examples: false\n")
+
+    refused = invoke("--config", str(config), "--dataset", str(dataset))
+    without_examples = invoke("--config", str(zero), "--dataset", str(dataset))
+
+    assert refused.exit_code == 1
+    assert "prompt examples quote" in refused.output
+    assert dev[0].item_id in refused.output
+    assert "prompt examples quote" not in without_examples.output

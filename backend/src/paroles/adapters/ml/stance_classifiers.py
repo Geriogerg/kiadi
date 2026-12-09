@@ -8,8 +8,9 @@ needs the key, except to replay cassettes.
 import httpx
 
 from paroles.adapters.ml.majority_stance import MajorityStanceClassifier
-from paroles.adapters.ml.mistral_stance import mistral_stance
+from paroles.adapters.ml.mistral_stance import PROMPT, mistral_stance
 from paroles.adapters.ml.nli_stance import NliStanceClassifier
+from paroles.adapters.ml.stance_prompt import StancePrompt
 from paroles.domain.eval_stance import Classifier, StanceConfig
 from paroles.ports.stance import StanceClassifier
 from paroles.settings import Settings
@@ -48,3 +49,14 @@ def build_stance_classifier(
                 transport=transport,
                 replay=replay,
             )
+
+
+def prompt_examples(config: StanceConfig) -> str:
+    """The few-shot examples the classifier of ``config`` is shown; empty if it has none.
+
+    Raises:
+        ConfigurationError: If the prompt file lacks a section.
+    """
+    if config.classifier is not Classifier.MISTRAL or not config.examples:
+        return ""
+    return StancePrompt.load(PROMPT, examples=True).examples

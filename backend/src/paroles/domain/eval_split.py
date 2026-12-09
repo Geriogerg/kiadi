@@ -9,14 +9,18 @@ hypotheses. Same items, hypotheses and seed: same split.
 """
 
 import random
+import re
 from collections import Counter
-from collections.abc import Hashable, Sequence
+from collections.abc import Hashable, Iterable, Sequence
 from dataclasses import dataclass
 
 from paroles.domain.eval_gold import settle_gold
 from paroles.domain.eval_set import Hypothesis, JudgedItem
 
 _DEV, _TEST = 0, 1
+# Words in a row that a prompt example and a passage must share to count as a quote (R13).
+QUOTE_WORDS = 8
+_WORD = re.compile(r"\w+")
 
 
 @dataclass(frozen=True, slots=True)
@@ -120,3 +124,31 @@ def _strata(hypothesis: Hypothesis, items: Sequence[JudgedItem]) -> Counter[Hash
         label = item.gold.stance or "off_subject"
         counts["label", str(label), str(item.source_kind)] += 1
     return counts
+
+
+def leaked_examples(
+    examples: str, items: Iterable[JudgedItem], *, test: Iterable[JudgedItem]
+) -> tuple[str, ...]:
+    """The items whose passage the prompt examples quote while its statement is in ``test``.
+
+    Few-shot examples come from dev passages only (docs/07-evaluation.md §7.3); a dev passage of
+    a statement the test split also holds would show the classifier part of what it is measured
+    on (roadmap R13). A quote is a run of ``QUOTE_WORDS`` words in common, case aside. Only the
+    passages of the set's files are seen: an example taken elsewhere is not checked.
+    """
+    quoted = _runs(examples)
+    tested = {item.statement_id for item in test}
+    return tuple(
+        sorted(
+            {
+                item.item_id
+                for item in items
+                if item.statement_id in tested and _runs(item.text) & quoted
+            }
+        )
+    )
+
+
+def _runs(text: str) -> set[tuple[str, ...]]:
+    words = _WORD.findall(text.casefold())
+    return {tuple(words[i : i + QUOTE_WORDS]) for i in range(len(words) - QUOTE_WORDS + 1)}

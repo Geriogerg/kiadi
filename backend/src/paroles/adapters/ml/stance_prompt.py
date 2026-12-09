@@ -54,6 +54,8 @@ ANSWER_SCHEMA: Mapping[str, object] = {
 class StancePrompt:
     name: str
     system: str
+    # The examples section the system message holds; empty for the zero-shot variant.
+    examples: str
     user: str
     correction: str
     reasons: Mapping[str, str]
@@ -72,8 +74,9 @@ class StancePrompt:
         sections = read_sections(path, SECTIONS)
         reasons = read_reasons(sections["reasons"], path)
         system = sections["system"]
-        if examples:
-            system = f"{system}\n\n{sections['examples']}"
+        shown = sections["examples"] if examples else ""
+        if shown:
+            system = f"{system}\n\n{shown}"
         name = path.stem if examples else f"{path.stem}-zero"
         recipe = {
             "system": system,
@@ -88,6 +91,7 @@ class StancePrompt:
         return cls(
             name=name,
             system=system,
+            examples=shown,
             user=sections["user"],
             correction=sections["correction"],
             reasons=reasons,

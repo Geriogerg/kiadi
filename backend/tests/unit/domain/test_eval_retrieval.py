@@ -190,7 +190,7 @@ def result(
 
 
 # R13
-def test_judged_is_reported_to_the_depth_of_the_headline_recall() -> None:
+def test_judged_at_20_is_reported() -> None:
     config = RetrievalConfig(name="l", retriever="lexical", ks=[20], resamples=10)
     ranking = [p(n) for n in range(1, 21)]
     qrels = {"h1": {p(n): 1 for n in range(1, 11)}}

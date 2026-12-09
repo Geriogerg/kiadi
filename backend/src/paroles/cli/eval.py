@@ -44,7 +44,7 @@ from paroles.adapters.label_studio import from_export, to_tasks
 from paroles.adapters.ml.cassettes import CassetteTransport
 from paroles.adapters.ml.embedders import load_embedder
 from paroles.adapters.ml.rerankers import load_reranker
-from paroles.adapters.ml.stance_classifiers import build_stance_classifier
+from paroles.adapters.ml.stance_classifiers import build_stance_classifier, prompt_examples
 from paroles.application.build_pool import BuildPool, Pool
 from paroles.application.evaluate_retrieval import EvaluateRetrieval, RetrievalRun
 from paroles.application.evaluate_stance import EvaluateStance, StanceRun
@@ -65,7 +65,7 @@ from paroles.domain.eval_retrieval import (
     qrels_from_items,
 )
 from paroles.domain.eval_set import JudgedItem, PoolOrigin, Qrel
-from paroles.domain.eval_split import split_by_hypothesis
+from paroles.domain.eval_split import leaked_examples, split_by_hypothesis
 from paroles.domain.eval_stance import (
     StanceCase,
     StanceConfig,
@@ -370,6 +370,24 @@ def _check_split(dataset: Path, split: Split, split_file: Path) -> None:
         raise ValueError("; ".join(problems))
 
 
+def _check_examples(dataset: Path, examples: str) -> None:
+    """Raises: ValueError if the prompt examples quote a passage of a statement of the test split.
+
+    Every file of the set that holds passages is read: the pool, then both splits (roadmap R13).
+    """
+    test_file = dataset / f"{Split.TEST}.jsonl"
+    if not examples or not test_file.exists():
+        return
+    test = read_jsonl(test_file, JudgedItem)
+    files = (dataset / ITEMS, dataset / f"{Split.DEV}.jsonl", test_file)
+    items = [item for path in files if path.exists() for item in read_jsonl(path, JudgedItem)]
+    if leaked := leaked_examples(examples, items, test=test):
+        raise ValueError(
+            "the prompt examples quote passages of statements of the test split: "
+            + ", ".join(leaked)
+        )
+
+
 def _results_folder(dataset: Path, results: Path | None) -> Path:
     return results if results is not None else dataset.resolve().parent.parent / "results"
 
@@ -515,6 +533,7 @@ def stance(
         config = read_stance_config(config_path)
         if dataset is not None and split_file is not None:
             _check_split(dataset, split, split_file)
+            _check_examples(dataset, prompt_examples(config))
             cases = cases_from_split(
                 read_jsonl(split_file, JudgedItem), read_hypotheses(dataset / HYPOTHESES)
             )

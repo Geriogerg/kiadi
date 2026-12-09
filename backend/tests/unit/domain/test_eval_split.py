@@ -3,9 +3,11 @@
 
 import random
 from collections import Counter
+from uuid import UUID
 
 import pytest
 
+from paroles.domain.enums import SourceKind
 from paroles.domain.eval_set import (
     Annotation,
     Hypothesis,
@@ -15,7 +17,7 @@ from paroles.domain.eval_set import (
     Relevance,
     Stance,
 )
-from paroles.domain.eval_split import split_by_hypothesis
+from paroles.domain.eval_split import leaked_examples, split_by_hypothesis
 
 STANCES = [Stance.SUPPORTS, Stance.CONTRADICTS, Stance.NUANCED, Stance.OFF_TOPIC]
 
@@ -159,3 +161,41 @@ def test_split_refuses_to_leave_a_side_without_items() -> None:
     only = [item for item in items if item.hypothesis_id == "v1-001"]
     with pytest.raises(ValueError, match="no item"):
         split_by_hypothesis(only, hypotheses, test_ratio=0.6, seed=42)
+
+
+def said(item_id: str, statement: int, text: str) -> JudgedItem:
+    return JudgedItem(
+        item_id=item_id,
+        hypothesis_id="v1-000",
+        person_qid="Q1",
+        passage_id=UUID(int=int(item_id[2:], 16)),
+        statement_id=UUID(int=statement),
+        segmenter_version="1",
+        text=text,
+        source_url="https://exemple.example/seance",
+        source_kind=SourceKind.PARLIAMENT_RECORD,
+    )
+
+
+# R13: an example drawn from a dev passage must not come from a statement of the test split, or
+# the classifier would have seen part of what it is measured on.
+def test_prompt_examples_quoting_a_passage_of_a_test_statement_are_found() -> None:
+    quoted = (
+        "Les jardins partagés seront ouverts dans chaque quartier de la ville dès le printemps."
+    )
+    other = "Le budget des transports scolaires augmentera de quatre pour cent l'an prochain."
+    short = "Nous verrons bien ce que le conseil votera demain matin."
+    test = [said("i-000000000001", 1, "Un autre passage de la même intervention.")]
+    items = [
+        said("i-000000000002", 1, quoted),  # dev passage of a test statement
+        said("i-000000000003", 2, other),  # dev passage of a statement out of the test split
+        said("i-000000000004", 1, short),  # quoted on seven words only
+        *test,
+    ]
+    examples = (
+        f"Passage : « {quoted.upper()} »\nPassage : « {other} »\n"
+        "Passage : « Nous verrons bien ce que le conseil décidera, sans doute. »"
+    )
+
+    assert leaked_examples(examples, items, test=test) == ("i-000000000002",)
+    assert leaked_examples("", items, test=test) == ()
