@@ -150,3 +150,13 @@ def test_the_server_commands_disable_the_access_log() -> None:
         assert lines, where
         for line in lines:
             assert "--no-access-log" in line, where
+
+
+# S14: the profile page is rendered by the Next server, which asks the API itself.
+def test_the_web_server_is_told_where_it_reaches_the_api() -> None:
+    compose = yaml.safe_load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
+    playwright = (ROOT / "frontend" / "playwright.config.ts").read_text(encoding="utf-8")
+
+    # Inside the compose network the API is the service "api", not the browser's localhost.
+    assert compose["services"]["web"]["environment"]["API_INTERNAL_URL"] == "http://api:8000"
+    assert "API_INTERNAL_URL: API_URL" in playwright

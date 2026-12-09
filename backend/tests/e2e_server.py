@@ -18,7 +18,11 @@ What the script decides, so that the pages have something of each kind to show:
 - the first statement of the sitting was corrected once (one word), so that its page shows a
   history of two versions with a difference;
 - the source of the sitting has an archived copy (an address of the Wayback Machine that no
-  test follows).
+  test follows);
+- the statements are dated five days apart, the first of the sitting the latest, and one in
+  twenty has no date: the profile of a person has years, pages and a period to filter (S14);
+- the passages carry the themes of the synthetic taxonomy of ``tests/fixtures/topics``, given
+  by similarity with the hashing embedder (S14).
 """
 
 import argparse
@@ -27,7 +31,7 @@ import importlib.util
 import sys
 from collections.abc import Sequence
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -40,13 +44,18 @@ from testcontainers.community.postgres import PostgresContainer
 
 from paroles.adapters.db.models import SourceArchiveRow
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
+from paroles.adapters.ml.centroid_topics import CentroidTopicAssigner
+from paroles.adapters.sources.registry_files import load_topics
 from paroles.api.app import create_app
 from paroles.api.deps import ClaimModels
+from paroles.application.assign_topics import AssignTopics
 from paroles.application.embed_passages import EmbedPassages
+from paroles.application.label_topics import LabelTopics
 from paroles.domain.enums import ArchiveProvider, ArchiveStatus, StanceLabel
 from paroles.domain.ids import StatementId
 from paroles.domain.segmentation import segment_statement
 from paroles.domain.summary import Summary, SummaryPassage, SummarySentence
+from paroles.domain.topics import Taxonomy
 from paroles.ports.repositories import ChangeContext
 from paroles.settings import Settings
 
@@ -70,6 +79,21 @@ SUMMARY_SENTENCES = 3
 CORRECTION = ("dans les quinze prochaines années", "dans les vingt prochaines années")
 CORRECTION_REASON = "nombre corrigé d'après le compte rendu (jeu de test)"
 ARCHIVED_AT = datetime(2026, 12, 7, 9, 0, tzinfo=UTC)
+# The dates of the statements: the first of the sitting on this day, each next one five days
+# earlier (about three years in all), and one in twenty without a date.
+LATEST = datetime(2026, 12, 7, 12, 0, tzinfo=UTC)
+DAYS_APART = 5
+UNDATED_EVERY = 20
+# The similarity above which a passage gets a theme. Low on purpose: the hashing embedder only
+# matches words, and at this value each speaker has several passages for most themes.
+TOPIC_THRESHOLD = 0.1
+
+
+def spoken_at(position: int) -> datetime | None:
+    """When the statement at this position of the sitting was said; None for a few."""
+    if position % UNDATED_EVERY == UNDATED_EVERY - 1:
+        return None
+    return LATEST - timedelta(days=DAYS_APART * position)
 
 
 def _load(name: str, path: Path) -> ModuleType:
@@ -137,10 +161,13 @@ async def prepare(app_url: str) -> ClaimModels:
     engine = create_async_engine(app_url)
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
     try:
-        persons = await database.load_sitting(SqlUnitOfWork(session_factory))
+        persons = await database.load_sitting(SqlUnitOfWork(session_factory), spoken_at)
         await correct_and_archive(session_factory)
         embedder = fakes.HashingEmbedder()
         await EmbedPassages(lambda: SqlUnitOfWork(session_factory), embedder).run()
+        taxonomy = Taxonomy(load_topics(TESTS / "fixtures" / "topics" / "topics.yaml"))
+        assigner = CentroidTopicAssigner(embedder, taxonomy, threshold=TOPIC_THRESHOLD)
+        await AssignTopics(lambda: SqlUnitOfWork(session_factory), LabelTopics(assigner)).run()
         async with session_factory() as session:
             rows = await session.execute(
                 text(

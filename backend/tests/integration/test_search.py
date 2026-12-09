@@ -681,9 +681,16 @@ async def test_the_word_minimum_leaves_out_short_statements_not_short_passages(
 async def tag(
     session_factory: async_sessionmaker[AsyncSession], slug: str, passages: list[PassageId]
 ) -> TopicId:
-    """A topic and the passages it is assigned to (topics are assigned from S14)."""
+    """A topic and the passages it is assigned to, by a method recorded as every label's is."""
     topic = TopicId(uuid7())
     async with session_factory() as session:
+        await session.execute(
+            text(
+                "INSERT INTO topic_method (version, taxonomy_version, embedding_model,"
+                " threshold, margin) VALUES ('test', 'test', 'test/hashing@1', 0.5, 0)"
+                " ON CONFLICT DO NOTHING"
+            )
+        )
         await session.execute(
             text(
                 "INSERT INTO topic (id, slug, label_fr, taxonomy_version)"

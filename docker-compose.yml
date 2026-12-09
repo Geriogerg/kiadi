@@ -68,6 +68,10 @@ services:
         # pages (http://localhost:${WEB_PORT}) must be in PAROLES_API_CORS_ORIGINS.
         NEXT_PUBLIC_API_URL: http://localhost:${API_PORT:-8000}
     profiles: ["full"]
+    environment:
+      # The API as the Next server reaches it when it renders a page itself (the profile of a
+      # person): inside the compose network, the service "api". Read when the server runs.
+      API_INTERNAL_URL: http://api:8000
     ports:
       - "127.0.0.1:${WEB_PORT:-3000}:3000"
     depends_on:

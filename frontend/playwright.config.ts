@@ -32,14 +32,16 @@ export default defineConfig({
     },
     {
       // The app as the Docker image serves it (frontend/Dockerfile): the standalone server
-      // with its static files beside it. The address of the API is fixed when the app is
-      // built (NEXT_PUBLIC_API_URL).
+      // with its static files beside it. The address of the API for the browser is fixed when
+      // the app is built (NEXT_PUBLIC_API_URL).
       command:
         "pnpm build && mkdir -p .next/standalone/.next/static" +
         " && cp -R .next/static/. .next/standalone/.next/static/" +
         " && node .next/standalone/server.js",
       env: {
         NEXT_PUBLIC_API_URL: API_URL,
+        // The server renders the profile of a person itself: where it reaches the API.
+        API_INTERNAL_URL: API_URL,
         NEXT_TELEMETRY_DISABLED: "1",
         PORT: "3010",
         HOSTNAME: "127.0.0.1",

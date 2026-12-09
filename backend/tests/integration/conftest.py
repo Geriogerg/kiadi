@@ -6,7 +6,7 @@ The owner is used for what only the owner does: migrations, the seed command, en
 """
 
 import json
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -32,6 +32,7 @@ from paroles.domain.enums import (
     ContributionKind,
     ContributionStatus,
     DataLayer,
+    DatePrecision,
     OriginKind,
     PersonKind,
     PublisherKind,
@@ -166,8 +167,14 @@ def _fixture_rows(name: str) -> list[dict[str, Any]]:
     return [json.loads(line) for line in lines]
 
 
-async def load_sitting(uow: SqlUnitOfWork) -> dict[str, Person]:
-    """The corpus as one sitting, statements in file order, a second each, one after the other."""
+async def load_sitting(
+    uow: SqlUnitOfWork, spoken_at: Callable[[int], datetime | None] | None = None
+) -> dict[str, Person]:
+    """The corpus as one sitting, statements in file order, a second each, one after the other.
+
+    ``spoken_at`` gives the day of the statement at each position (None: no date); without it
+    no statement has a date.
+    """
     rows = _fixture_rows("corpus.jsonl")
     first_of_a = [i for i, row in enumerate(rows) if row["person"] == "A"][:MERGED]
     merged = " ".join(rows[i]["text"] for i in first_of_a)
@@ -210,6 +217,7 @@ async def load_sitting(uow: SqlUnitOfWork) -> dict[str, Person]:
         await uow.sources.add(source, context)
         await uow.contributions.add(contribution)
         for second, row in enumerate(rows):
+            when = None if spoken_at is None else spoken_at(second)
             statement = await uow.statements.add(
                 Statement(
                     id=StatementId(uuid7()),
@@ -224,6 +232,8 @@ async def load_sitting(uow: SqlUnitOfWork) -> dict[str, Person]:
                     # Each statement ends where the next begins: nothing lies between them.
                     start_ms=second * 1000,
                     end_ms=(second + 1) * 1000,
+                    spoken_at=when,
+                    spoken_at_precision=None if when is None else DatePrecision.DAY,
                 ),
                 context,
             )
