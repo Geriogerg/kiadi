@@ -530,3 +530,56 @@ async def test_an_action_on_a_report_closes_it(
         await hide(uow_factory, other, report_id=elsewhere.id)
     assert (await written(session_factory, other))[0] == "public"
     assert (await report_states(session_factory))[on_passage.id] == ("actioned", DECIDED)
+
+
+# S15-B8
+async def test_restoring_brings_the_statement_back_and_its_history_tells_nothing_of_the_hidden_time(
+    api: Client, sitting: Any, uow_factory: Any, moderator: AppUser
+) -> None:
+    person = sitting.persons["A"]
+    search = SearchPassages(uow_factory, sitting.embedder)
+    best = (await search.run(person.id, HOUSING, SearchFilters(), limit=5))[0]
+    statement_id = best.passage.statement_id
+    await hide(uow_factory, statement_id)
+    assert (await search.run(person.id, HOUSING, SearchFilters(), limit=5))[0].passage != (
+        best.passage
+    )
+
+    restored = await moderate(uow_factory).run(
+        statement_id,
+        ModerationActionKind.RESTORE,
+        facts="Faits temoins : la verification a confirme l'attribution.",
+        ground=GROUND,
+        moderator_handle=MODERATOR,
+    )
+
+    assert restored.action is ModerationActionKind.RESTORE
+    # The same passage, found again by the full text and by the vectors: nothing was rebuilt.
+    again = (await search.run(person.id, HOUSING, SearchFilters(), limit=5))[0]
+    assert again.passage == best.passage
+    assert (again.lexical_rank, again.semantic_rank) == (best.lexical_rank, best.semantic_rank)
+    async with api() as client:
+        page = await client.get(f"/v1/statements/{statement_id}")
+        history = await client.get(f"/v1/statements/{statement_id}/revisions")
+    assert page.status_code == 200, page.text
+    assert history.status_code == 200, history.text
+    third, second, first = history.json()["revisions"]
+    assert [item["revision"] for item in (third, second, first)] == [3, 2, 1]
+    # Fixed words, with who decided; neither the facts nor the ground of the decisions.
+    assert (second["reason"], third["reason"]) == (
+        "moderation: hidden pending review",
+        "moderation: restored",
+    )
+    for moderated in (second, third):
+        assert moderated["author"] == {"handle": MODERATOR, "kind": "human"}
+        # A version that was not public, or a change from one: nothing else is told.
+        assert moderated["withheld"] is True
+        assert (moderated["text_diff"], moderated["changes"], moderated["technical"]) == (
+            None,
+            [],
+            False,
+        )
+    assert (first["created"], first["withheld"]) == (True, False)
+    for public in (page.text, history.text):
+        assert "temoin" not in public.casefold()
+        assert "hidden_moderated" not in public
