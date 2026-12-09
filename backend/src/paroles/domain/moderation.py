@@ -10,8 +10,11 @@ A moderator hides, restores or removes a statement, always with the facts and th
 decision: they are kept with it, and never public.
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
+from enum import StrEnum
+from types import MappingProxyType
 from uuid import UUID
 
 from paroles.domain.enums import (
@@ -20,7 +23,7 @@ from paroles.domain.enums import (
     ReportStatus,
     ReportTargetType,
 )
-from paroles.domain.errors import InvariantViolationError
+from paroles.domain.errors import InvalidTransition, InvariantViolationError
 from paroles.domain.hypothesis import has_hidden_characters
 from paroles.domain.ids import ModerationActionId, ReportId, StatementId, UserId
 
@@ -172,6 +175,41 @@ def _explanation(explanation: str) -> str:
             f"{EXPLANATION_MAX_CHARS} characters."
         )
     return trimmed
+
+
+class ReportEvent(StrEnum):
+    """What happens to a report: its acknowledgment left, a moderator opened it, a decision
+    acted on its content, or it was rejected."""
+
+    ACKNOWLEDGE = "acknowledge"
+    REVIEW = "review"
+    ACTION = "action"
+    REJECT = "reject"
+
+
+# A report is open until a decision closes it (actioned, rejected); then it never moves.
+_OPEN = (ReportStatus.RECEIVED, ReportStatus.ACKNOWLEDGED, ReportStatus.IN_REVIEW)
+REPORT_TRANSITIONS: Mapping[tuple[ReportStatus, ReportEvent], ReportStatus] = MappingProxyType(
+    {
+        (ReportStatus.RECEIVED, ReportEvent.ACKNOWLEDGE): ReportStatus.ACKNOWLEDGED,
+        (ReportStatus.RECEIVED, ReportEvent.REVIEW): ReportStatus.IN_REVIEW,
+        (ReportStatus.ACKNOWLEDGED, ReportEvent.REVIEW): ReportStatus.IN_REVIEW,
+        **{(status, ReportEvent.ACTION): ReportStatus.ACTIONED for status in _OPEN},
+        **{(status, ReportEvent.REJECT): ReportStatus.REJECTED for status in _OPEN},
+    }
+)
+
+
+def report_transition(status: ReportStatus, event: ReportEvent) -> ReportStatus:
+    """The status a report reaches when ``event`` happens to it in ``status``.
+
+    Raises:
+        InvalidTransition: If the lifecycle has no such step (a closed report is final).
+    """
+    try:
+        return REPORT_TRANSITIONS[(status, event)]
+    except KeyError:
+        raise InvalidTransition(status, event) from None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

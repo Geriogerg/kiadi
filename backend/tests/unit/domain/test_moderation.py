@@ -5,8 +5,8 @@ from typing import Any
 
 import pytest
 
-from paroles.domain.enums import ModerationActionKind, ReportCategory
-from paroles.domain.errors import InvariantViolationError
+from paroles.domain.enums import ModerationActionKind, ReportCategory, ReportStatus
+from paroles.domain.errors import InvalidTransition, InvariantViolationError
 from paroles.domain.ids import ModerationActionId, StatementId, UserId, uuid7
 from paroles.domain.moderation import (
     EXPLANATION_MAX_CHARS,
@@ -15,7 +15,9 @@ from paroles.domain.moderation import (
     REASON_MAX_CHARS,
     ModerationAction,
     Notice,
+    ReportEvent,
     clean_notice,
+    report_transition,
 )
 
 EXPLANATION = "Cette phrase n'a pas été prononcée par la personne citée."
@@ -188,3 +190,37 @@ def test_a_moderation_action_needs_its_facts_and_its_ground(reason: str) -> None
 def test_a_moderation_action_is_never_automated() -> None:
     with pytest.raises(InvariantViolationError, match="automated"):
         action(automated=True)
+
+
+# S15-B2
+def test_report_status_follows_its_lifecycle() -> None:
+    received, acknowledged, in_review, actioned, rejected = (
+        ReportStatus.RECEIVED,
+        ReportStatus.ACKNOWLEDGED,
+        ReportStatus.IN_REVIEW,
+        ReportStatus.ACTIONED,
+        ReportStatus.REJECTED,
+    )
+    allowed = {
+        (received, ReportEvent.ACKNOWLEDGE): acknowledged,
+        (received, ReportEvent.REVIEW): in_review,
+        (acknowledged, ReportEvent.REVIEW): in_review,
+        (received, ReportEvent.ACTION): actioned,
+        (acknowledged, ReportEvent.ACTION): actioned,
+        (in_review, ReportEvent.ACTION): actioned,
+        (received, ReportEvent.REJECT): rejected,
+        (acknowledged, ReportEvent.REJECT): rejected,
+        (in_review, ReportEvent.REJECT): rejected,
+    }
+
+    for status in ReportStatus:
+        for event in ReportEvent:
+            if (status, event) in allowed:
+                assert report_transition(status, event) is allowed[(status, event)]
+                continue
+            with pytest.raises(InvalidTransition) as error:
+                report_transition(status, event)
+            assert (error.value.status, error.value.event) == (status, event)
+    # A closed report never moves: a new decision needs a new report.
+    for closed in (actioned, rejected):
+        assert not any(status is closed for status, _ in allowed)
