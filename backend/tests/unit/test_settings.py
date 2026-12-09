@@ -258,3 +258,19 @@ def test_mail_settings_have_safe_defaults_and_hide_their_secrets(
         assert secret not in settings.model_dump_json()
     with pytest.raises(ValidationError, match="mail_backend"):
         Settings(_env_file=None, mail_backend="sendmail")
+
+
+# S15-C: the longest reply is a setting (the legal bound is to be confirmed), within what the
+# route accepts to read.
+def test_a_reply_holds_5000_characters_unless_the_server_says_otherwise(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("PAROLES_DATABASE_URL", DB_URL)
+    assert Settings(_env_file=None).reply_max_chars == 5000
+
+    monkeypatch.setenv("PAROLES_REPLY_MAX_CHARS", "1200")
+    assert Settings(_env_file=None).reply_max_chars == 1200
+    assert Settings(_env_file=None, reply_max_chars=20000).reply_max_chars == 20000
+    for refused in (0, -1, 20001):
+        with pytest.raises(ValidationError, match="reply_max_chars"):
+            Settings(_env_file=None, reply_max_chars=refused)

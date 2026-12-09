@@ -7,23 +7,27 @@ The owner is used for what only the owner does: migrations, the seed command, en
 
 import json
 from collections.abc import AsyncIterator, Callable, Iterator
-from dataclasses import dataclass
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+import httpx
 import psycopg
 import pytest
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import Engine, create_engine, make_url, select
+from cryptography.fernet import Fernet
+from sqlalchemy import Engine, create_engine, make_url, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from testcontainers.community.postgres import PostgresContainer
 
 from paroles.adapters.db.models import StatementRow
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.adapters.sources.an_syceron import SyceronAdapter
+from paroles.api.app import create_app
 from paroles.application.embed_passages import EmbedPassages
 from paroles.application.import_statements import ImportStatements
 from paroles.application.seed import seed_bot_users
@@ -47,6 +51,7 @@ from paroles.domain.ids import PersonId, StatementId, uuid7
 from paroles.domain.registry import RegistryPublisher
 from paroles.domain.segmentation import segment_statement
 from paroles.ports.repositories import ChangeContext
+from paroles.settings import Settings
 
 POSTGRES_IMAGE = "pgvector/pgvector:pg18"
 BACKEND_DIR = Path(__file__).resolve().parents[2]
@@ -296,6 +301,67 @@ async def load_an_sitting(session_factory: async_sessionmaker[AsyncSession]) -> 
     async with session_factory() as session:
         rows = await session.execute(select(StatementRow.source_record_id, StatementRow.id))
         return {row.source_record_id: row.id for row in rows}
+
+
+# --- The forms of the site: notices and requests for a right of reply (S15) ---
+
+# The key of the addresses, generated for the run: never a real one.
+PII_KEY = Fernet.generate_key().decode("ascii")
+
+
+def intake_api(
+    migrated_url: str, app_url: str, mailer: Any
+) -> Callable[..., AbstractAsyncContextManager[httpx.AsyncClient]]:
+    """``api(**settings)`` opens a client of an app that takes notices and requests for a right
+    of reply, with ``mailer`` in place of a mail server; ``client_address`` is where the
+    requests come from."""
+
+    @asynccontextmanager
+    async def open_api(
+        client_address: str = "127.0.0.1", **overrides: Any
+    ) -> AsyncIterator[httpx.AsyncClient]:
+        options: dict[str, Any] = {
+            "env": "test",
+            "database_url": migrated_url,
+            "app_database_url": app_url,
+            "fingerprint_salt": "not-a-real-salt",
+            "pii_key": PII_KEY,
+        }
+        settings = Settings(_env_file=None, **(options | overrides))
+        app = create_app(settings, mailer=mailer)
+        transport = httpx.ASGITransport(app=app, client=(client_address, 50000))
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            yield client
+        await app.state.engine.dispose()
+
+    return open_api
+
+
+async def passages_of(
+    session_factory: async_sessionmaker[AsyncSession], statement_id: Any
+) -> list[Any]:
+    """The IDs of the passages of a statement, in its order."""
+    async with session_factory() as session:
+        found = await session.scalars(
+            text("SELECT id FROM passage WHERE statement_id = :id ORDER BY ordinal"),
+            {"id": statement_id},
+        )
+        return list(found)
+
+
+async def change_statement(
+    session_factory: async_sessionmaker[AsyncSession], statement_id: Any, **changes: Any
+) -> None:
+    """Change fields of a statement of the AN sitting (its visibility), as its import bot."""
+    async with SqlUnitOfWork(session_factory) as uow:
+        bot = await uow.users.get_by_handle("bot:an")
+        statement = await uow.statements.get(statement_id)
+        assert bot is not None
+        assert statement is not None
+        await uow.statements.update(
+            replace(statement, **changes), ChangeContext(author_id=bot.id, reason="test")
+        )
+        await uow.commit()
 
 
 @dataclass(frozen=True)

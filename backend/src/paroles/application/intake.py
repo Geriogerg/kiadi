@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""What the forms of the site share (roadmap S15): a notice and a request for a right of reply
+are both recorded for a client counted by the keyed hash of its address, and answered with a
+receipt."""
+
+import math
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+
+from paroles.domain.errors import RateLimitedError
+from paroles.ports.moderation import ClientLog
+
+
+@dataclass(frozen=True, slots=True)
+class Receipt:
+    """What the sender of a form gets back: the reference of what was recorded, and whether
+    its acknowledgment left for the address given."""
+
+    reference: str
+    acknowledged: bool
+
+
+class ClientLimit:
+    """At most ``limit`` in ``window_s`` seconds for one client, each form counted apart."""
+
+    def __init__(self, limit: int, window_s: int) -> None:
+        self._limit = limit
+        self._window = timedelta(seconds=window_s)
+
+    async def enforce(self, log: ClientLog, fingerprint: str, *, now: datetime) -> None:
+        """Count what the client already sent, under its lock: two at once cannot both pass
+        the limit. The lock is held until the transaction of ``log`` ends.
+
+        Raises:
+            RateLimitedError: If the client already sent ``limit`` in the window.
+        """
+        await log.lock_client(fingerprint)
+        count, oldest = await log.recent(fingerprint, since=now - self._window)
+        if count < self._limit:
+            return
+        # The oldest of the window leaves it first.
+        free_at = (oldest or now) + self._window
+        raise RateLimitedError(max(1, math.ceil((free_at - now).total_seconds())))

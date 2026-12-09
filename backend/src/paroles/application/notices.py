@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""The messages the site sends about a notice (roadmap S15). French, plain text.
+"""The messages the site sends about a notice or a request for a right of reply (roadmap
+S15). French, plain text.
 
-A message holds nothing its recipient wrote in the form (no explanation, no name): the site
-never relays the words of a stranger to an address a stranger chose.
+A message holds nothing its recipient wrote in the form (no explanation, no name, no reply):
+the site never relays the words of a stranger to an address a stranger chose.
 """
 
 from collections.abc import Mapping
@@ -54,6 +55,17 @@ def statement_url(site_url: str, statement_id: StatementId) -> str:
     return f"{site_url.rstrip('/')}/parole/{statement_id}"
 
 
+def _about(site_url: str, statement_id: StatementId | None) -> str:
+    """The lines that name the statement a message is about; none when it is not known."""
+    if statement_id is None:
+        return ""
+    return f"Prise de parole concernée :\n{statement_url(site_url, statement_id)}\n"
+
+
+def _contact(site_url: str) -> str:
+    return f"{site_url.rstrip('/')}/contact-dsa"
+
+
 def acknowledgment(
     to: str,
     *,
@@ -68,11 +80,6 @@ def acknowledgment(
     ``statement_id`` is the statement the notice is about, or holds the passage it is about;
     None when it is no longer known (a late acknowledgment of a passage cut again since).
     """
-    about = (
-        ""
-        if statement_id is None
-        else f"Prise de parole concernée :\n{statement_url(site_url, statement_id)}\n"
-    )
     body = f"""Bonjour,
 
 Nous avons bien reçu votre signalement.
@@ -80,14 +87,45 @@ Nous avons bien reçu votre signalement.
 Référence : {reference}
 Signalement reçu le {french_moment(received_at)}
 Motif : {CATEGORY_LABELS[category]}
-{about}
+{_about(site_url, statement_id)}
 Votre signalement sera examiné par une personne. Conservez cette référence : elle permet de
 retrouver votre signalement.
 
 La procédure de signalement et la façon de nous joindre sont décrites ici :
-{site_url.rstrip("/")}/contact-dsa
+{_contact(site_url)}
 
 Ce message est envoyé automatiquement à l'adresse indiquée dans le formulaire de signalement.
 Si vous n'avez rien signalé, vous pouvez l'ignorer.
 """
     return Mail(to=to, subject=f"Signalement reçu (référence {reference})", body=body)
+
+
+def reply_acknowledgment(
+    to: str,
+    *,
+    reference: str,
+    statement_id: StatementId,
+    received_at: datetime,
+    site_url: str,
+) -> Mail:
+    """The acknowledgment of a request for a right of reply, for the address given with it."""
+    body = f"""Bonjour,
+
+Nous avons bien reçu votre demande de droit de réponse.
+
+Référence : {reference}
+Demande reçue le {french_moment(received_at)}
+{_about(site_url, statement_id)}
+Votre demande sera examinée par une personne. Avant toute publication, nous vérifions qui fait
+la demande : nous pourrons vous écrire à cette adresse pour cela. Conservez cette référence :
+elle permet de retrouver votre demande.
+
+La façon de nous joindre est décrite ici :
+{_contact(site_url)}
+
+Ce message est envoyé automatiquement à l'adresse indiquée dans le formulaire de droit de
+réponse. Si vous n'avez rien demandé, vous pouvez l'ignorer.
+"""
+    return Mail(
+        to=to, subject=f"Demande de droit de réponse reçue (référence {reference})", body=body
+    )

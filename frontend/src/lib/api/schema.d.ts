@@ -250,6 +250,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/replies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send Reply Request
+         * @description Record the request and acknowledge it. Nothing is shown until a moderator checked who
+         *     asks and published the reply.
+         */
+        post: operations["send_reply_request"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/methodology": {
         parameters: {
             query?: never;
@@ -687,6 +708,39 @@ export interface components {
             /** Topics */
             topics: components["schemas"]["PersonTopicOut"][];
         };
+        /** ReceiptOut */
+        ReceiptOut: {
+            /** Reference */
+            reference: string;
+            /** Acknowledged */
+            acknowledged: boolean;
+        };
+        /**
+         * ReplyCapacity
+         * @description Who asks for a right of reply: the person the statement is attributed to, or someone
+         *     who acts for them.
+         * @enum {string}
+         */
+        ReplyCapacity: "person" | "representative";
+        /**
+         * ReplyIn
+         * @description A request for a right of reply to a statement, by the person it is attributed to
+         *     (``person``) or by someone who acts for them (``representative``).
+         */
+        ReplyIn: {
+            /**
+             * Statement Id
+             * Format: uuid
+             */
+            statement_id: string;
+            /** Requester Name */
+            requester_name: string;
+            requester_capacity: components["schemas"]["ReplyCapacity"];
+            /** Requester Email */
+            requester_email: string;
+            /** Text */
+            text: string;
+        };
         /**
          * ReportCategory
          * @enum {string}
@@ -715,13 +769,6 @@ export interface components {
             reporter_email?: string | null;
             /** Good Faith */
             good_faith: boolean;
-        };
-        /** ReportReceiptOut */
-        ReportReceiptOut: {
-            /** Reference */
-            reference: string;
-            /** Acknowledged */
-            acknowledged: boolean;
         };
         /**
          * ReportTargetType
@@ -1612,7 +1659,69 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ReportReceiptOut"];
+                    "application/json": components["schemas"]["ReceiptOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before trying again. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    send_reply_request: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReplyIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReceiptOut"];
                 };
             };
             /** @description Not Found */

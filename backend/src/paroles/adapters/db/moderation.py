@@ -1,17 +1,21 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Stored notices and decisions of moderators (roadmap S15, migrations 0022 to 0024)."""
+"""Stored notices, decisions of moderators and requests for a right of reply (roadmap S15,
+migrations 0022 to 0025)."""
 
 from collections.abc import Sequence
 from datetime import datetime
+from typing import Any, ClassVar
 
 from sqlalchemy import case, func, select, text, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import InstrumentedAttribute
 
 from paroles.adapters.db.models import (
     ModerationActionRow,
     PassageRow,
     ReportRow,
+    RightOfReplyRow,
     StatementRow,
 )
 from paroles.domain.enums import ReportCategory, ReportStatus, ReportTargetType
@@ -20,8 +24,44 @@ from paroles.domain.moderation import (
     OPEN_STATUSES,
     PRIORITY_CATEGORIES,
     ModerationAction,
+    Reply,
     Report,
 )
+
+
+class _SqlClientLog:
+    """What one client sent through a form, in the table of the form: found by the keyed hash
+    of its address and the time it was received."""
+
+    # The two columns, in this order (a pair: a column alone would bind to the repository).
+    _client: ClassVar[tuple[InstrumentedAttribute[Any], InstrumentedAttribute[Any]]]
+    # The seed of the client's lock: a form does not wait for another, nor for the searches.
+    _lock_seed: ClassVar[int]
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def lock_client(self, fingerprint: str) -> None:
+        # A transaction-level advisory lock, as the one of searches (adapters/db/claims.py)
+        # with another seed.
+        await self._session.execute(
+            text(
+                "SELECT pg_advisory_xact_lock("
+                "hashtextextended(:fingerprint, CAST(:seed AS bigint)))"
+            ),
+            {"fingerprint": fingerprint, "seed": self._lock_seed},
+        )
+
+    async def recent(self, fingerprint: str, *, since: datetime) -> tuple[int, datetime | None]:
+        hashed, received = self._client
+        count, oldest = (
+            await self._session.execute(
+                select(func.count(), func.min(received)).where(
+                    hashed == fingerprint, received >= since
+                )
+            )
+        ).one()
+        return int(count), oldest
 
 
 def _report(row: ReportRow) -> Report:
@@ -42,9 +82,9 @@ def _report(row: ReportRow) -> Report:
     )
 
 
-class SqlReportRepository:
-    def __init__(self, session: AsyncSession) -> None:
-        self._session = session
+class SqlReportRepository(_SqlClientLog):
+    _client = (ReportRow.client_fingerprint_hash, ReportRow.created_at)
+    _lock_seed = 1
 
     async def add(self, report: Report) -> None:
         self._session.add(
@@ -93,25 +133,6 @@ class SqlReportRepository:
             query.order_by(priority, ReportRow.created_at, ReportRow.id)
         )
         return [_report(row) for row in rows]
-
-    async def lock_client(self, fingerprint: str) -> None:
-        # A transaction-level advisory lock, as the one of searches (adapters/db/claims.py)
-        # with another seed: a client's notices do not wait for its searches.
-        await self._session.execute(
-            text("SELECT pg_advisory_xact_lock(hashtextextended(:fingerprint, 1))"),
-            {"fingerprint": fingerprint},
-        )
-
-    async def recent(self, fingerprint: str, *, since: datetime) -> tuple[int, datetime | None]:
-        count, oldest = (
-            await self._session.execute(
-                select(func.count(), func.min(ReportRow.created_at)).where(
-                    ReportRow.client_fingerprint_hash == fingerprint,
-                    ReportRow.created_at >= since,
-                )
-            )
-        ).one()
-        return int(count), oldest
 
     async def mark_acknowledged(self, report_id: ReportId, *, at: datetime) -> bool:
         marked = await self._session.execute(
@@ -167,6 +188,29 @@ class SqlModerationActionRepository:
                 legal_or_policy_ground=action.legal_or_policy_ground,
                 automated=action.automated,
                 decided_by=action.decided_by,
+            )
+        )
+        await self._session.flush()
+
+
+class SqlReplyRepository(_SqlClientLog):
+    _client = (RightOfReplyRow.client_fingerprint_hash, RightOfReplyRow.received_at)
+    _lock_seed = 2
+
+    async def add(self, reply: Reply) -> None:
+        self._session.add(
+            RightOfReplyRow(
+                id=reply.id,
+                person_id=reply.person_id,
+                # A reply answers a whole statement.
+                target_type=ReportTargetType.STATEMENT.value,
+                target_id=reply.statement_id,
+                requester_name=reply.requester_name,
+                requester_capacity=reply.requester_capacity,
+                requester_email_encrypted=reply.requester_email_encrypted,
+                text=reply.text,
+                status=reply.status,
+                client_fingerprint_hash=reply.client_fingerprint_hash,
             )
         )
         await self._session.flush()

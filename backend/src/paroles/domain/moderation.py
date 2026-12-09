@@ -32,7 +32,14 @@ from paroles.domain.enums import (
 )
 from paroles.domain.errors import InvalidTransition, InvariantViolationError
 from paroles.domain.hypothesis import has_hidden_characters
-from paroles.domain.ids import ModerationActionId, ReportId, StatementId, UserId
+from paroles.domain.ids import (
+    ModerationActionId,
+    PersonId,
+    ReplyId,
+    ReportId,
+    StatementId,
+    UserId,
+)
 
 # The explanation of a notice, in characters once trimmed: enough to say what is wrong.
 EXPLANATION_MIN_CHARS = 20
@@ -41,6 +48,8 @@ NAME_MAX_CHARS = 200
 EMAIL_MAX_CHARS = 254
 # The facts and the ground of a decision, each, and the reason of a refused reply, in characters.
 REASON_MAX_CHARS = 5000
+# The most characters a server may allow in a reply (``reply_max_chars``, a setting).
+REPLY_MAX_CHARS_LIMIT = 20_000
 _DOMAIN_MIN_LABELS = 2  # "example.org": a dot inside the domain
 # Besides letters and digits, what the part before the "@" may hold. None of the characters
 # that give a mail header its structure (, ; : < > ( ) [ ] \ "): an address that held one
@@ -207,6 +216,28 @@ class ReplyRequest:
     requester_capacity: ReplyCapacity
     requester_email: str
     text: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Reply:
+    """A request for a right of reply as recorded, and what became of it.
+
+    Built from a cleaned ``ReplyRequest``, for the person the statement is attributed to. The
+    address of who asks is held encrypted only; ``client_fingerprint_hash`` is a keyed hash of
+    the network address, all that is kept of it. Nothing of it is public until a moderator
+    checked who asks (``identity_check``) and published the text.
+    """
+
+    id: ReplyId
+    statement_id: StatementId
+    person_id: PersonId
+    requester_name: str
+    requester_capacity: ReplyCapacity
+    requester_email_encrypted: bytes | None = None
+    text: str
+    status: ReplyStatus = ReplyStatus.RECEIVED
+    client_fingerprint_hash: str | None = None
+    received_at: datetime | None = None  # set by the database
 
 
 def clean_reply_request(

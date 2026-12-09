@@ -7,12 +7,10 @@ mailer that records what it is asked to send; a key generated here. The reporter
 """
 
 import re
-from collections.abc import AsyncIterator, Callable
-from contextlib import asynccontextmanager
+from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
 
-import httpx
 import pytest
 import structlog
 from cryptography.fernet import Fernet
@@ -22,7 +20,6 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from paroles.adapters.crypto import FernetCipher
 from paroles.adapters.db.session import create_engine, create_session_factory
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
-from paroles.api.app import create_app
 from paroles.application.acknowledge_reports import AcknowledgePending
 from paroles.domain.enums import PersonStatus, ReportCategory, ReportTargetType, Visibility
 from paroles.domain.ids import ReportId, uuid7
@@ -31,11 +28,11 @@ from paroles.logging import configure_logging
 from paroles.ports.repositories import ChangeContext
 from paroles.settings import Settings
 
-from .conftest import load_an_sitting
+from .conftest import PII_KEY as KEY
+from .conftest import change_statement, intake_api, load_an_sitting, passages_of
 
 pytestmark = pytest.mark.integration
 
-KEY = Fernet.generate_key().decode("ascii")
 # ASCII on purpose: the JSON logs escape accented letters, which would hide a leak.
 EXPLANATION = "Explication temoin : cette phrase est attribuee a tort a cette personne."
 NAME = "Camille Exemple"
@@ -58,26 +55,7 @@ def mailer(recording_mailer: Any) -> Any:
 @pytest.fixture
 def api(migrated_url: str, app_url: str, mailer: Any) -> Client:
     """``api(**settings)`` opens a client of an app that takes notices."""
-
-    @asynccontextmanager
-    async def open_api(
-        client_address: str = "127.0.0.1", **overrides: Any
-    ) -> AsyncIterator[httpx.AsyncClient]:
-        options: dict[str, Any] = {
-            "env": "test",
-            "database_url": migrated_url,
-            "app_database_url": app_url,
-            "fingerprint_salt": "not-a-real-salt",
-            "pii_key": KEY,
-        }
-        settings = Settings(_env_file=None, **(options | overrides))
-        app = create_app(settings, mailer=mailer)
-        transport = httpx.ASGITransport(app=app, client=(client_address, 50000))
-        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-            yield client
-        await app.state.engine.dispose()
-
-    return open_api
+    return intake_api(migrated_url, app_url, mailer)
 
 
 def report_body(statement_id: Any, **changes: Any) -> dict[str, Any]:
@@ -308,31 +286,6 @@ async def test_a_failed_acknowledgment_keeps_the_report_and_can_be_sent_again(
     again = await pending.run()
     assert (again.sent, again.failed) == (0, 0)
     assert len(mailer.sent) == 2
-
-
-async def passages_of(
-    session_factory: async_sessionmaker[AsyncSession], statement_id: Any
-) -> list[Any]:
-    async with session_factory() as session:
-        found = await session.scalars(
-            text("SELECT id FROM passage WHERE statement_id = :id ORDER BY ordinal"),
-            {"id": statement_id},
-        )
-        return list(found)
-
-
-async def change_statement(
-    session_factory: async_sessionmaker[AsyncSession], statement_id: Any, **changes: Any
-) -> None:
-    async with SqlUnitOfWork(session_factory) as uow:
-        bot = await uow.users.get_by_handle("bot:an")
-        statement = await uow.statements.get(statement_id)
-        assert bot is not None
-        assert statement is not None
-        await uow.statements.update(
-            replace(statement, **changes), ChangeContext(author_id=bot.id, reason="test")
-        )
-        await uow.commit()
 
 
 # S15-A11: a notice is about what a reader can see. Anything else answers as if it did not

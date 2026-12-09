@@ -19,6 +19,7 @@ from paroles.application.classify_stance import ClassifyStance
 from paroles.application.find_persons import FindPersons
 from paroles.application.passage_context import PassageContexts
 from paroles.application.person_profile import GetPersonProfile
+from paroles.application.request_reply import RequestReply
 from paroles.application.search_claim import SearchClaim
 from paroles.application.search_passages import SearchPassages
 from paroles.application.send_report import SendReport
@@ -146,34 +147,72 @@ def build_search_claim(engine: AsyncEngine, settings: Settings, models: ClaimMod
     )
 
 
-def build_send_report(engine: AsyncEngine, settings: Settings, mailer: Mailer) -> SendReport | None:
-    """The intake of notices, on the application role's engine; None without the key that
+@dataclass(frozen=True, slots=True)
+class Intake:
+    """What the forms of the site record: notices and requests for a right of reply."""
+
+    send_report: SendReport
+    request_reply: RequestReply
+
+
+def build_intake(engine: AsyncEngine, settings: Settings, mailer: Mailer) -> Intake | None:
+    """The intake of the forms, on the application role's engine; None without the key that
     encrypts the address of their senders (``PAROLES_PII_KEY``)."""
     if settings.pii_key is None:
         return None
     session_factory = create_session_factory(engine)
-    return SendReport(
-        lambda: SqlUnitOfWork(session_factory),
-        FernetCipher(settings.pii_key.get_secret_value()),
-        mailer,
-        site_url=settings.public_site_url,
-        rate_limit=settings.report_rate_limit,
-        rate_window_s=settings.report_rate_window_s,
+
+    def uow_factory() -> UnitOfWork:
+        return SqlUnitOfWork(session_factory)
+
+    cipher = FernetCipher(settings.pii_key.get_secret_value())
+    site_url = settings.public_site_url
+    # One limit for both forms, each counted apart.
+    rate_limit, rate_window_s = settings.report_rate_limit, settings.report_rate_window_s
+    return Intake(
+        send_report=SendReport(
+            uow_factory,
+            cipher,
+            mailer,
+            site_url=site_url,
+            rate_limit=rate_limit,
+            rate_window_s=rate_window_s,
+        ),
+        request_reply=RequestReply(
+            uow_factory,
+            cipher,
+            mailer,
+            site_url=site_url,
+            rate_limit=rate_limit,
+            rate_window_s=rate_window_s,
+            max_chars=settings.reply_max_chars,
+        ),
     )
 
 
-def get_send_report(request: Request) -> SendReport:
-    """The intake of notices of the app.
+def _intake(request: Request, what: str) -> Intake:
+    """The intake of the app.
 
     Raises:
         HTTPException: 503 if the app was started without its key.
     """
-    reports: SendReport | None = request.app.state.send_report
-    if reports is None:
+    intake: Intake | None = request.app.state.intake
+    if intake is None:
         raise HTTPException(
-            HTTPStatus.SERVICE_UNAVAILABLE, detail="Reports are not available on this server."
+            HTTPStatus.SERVICE_UNAVAILABLE, detail=f"{what} are not available on this server."
         )
-    return reports
+    return intake
+
+
+def get_send_report(request: Request) -> SendReport:
+    """The intake of notices of the app; 503 if the app was started without its key."""
+    return _intake(request, "Reports").send_report
+
+
+def get_request_reply(request: Request) -> RequestReply:
+    """The intake of requests for a right of reply; 503 if the app was started without its
+    key."""
+    return _intake(request, "Replies").request_reply
 
 
 def get_method_in_use(request: Request) -> MethodVersion | None:

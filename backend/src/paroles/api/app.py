@@ -12,9 +12,9 @@ from fastapi.routing import APIRoute
 
 from paroles.adapters.db.session import create_engine
 from paroles.adapters.mail.build import build_mailer
-from paroles.api import feedback, health, methodology, persons, reports, statements
+from paroles.api import feedback, health, methodology, persons, replies, reports, statements
 from paroles.api.claims import router as claims_router
-from paroles.api.deps import ClaimModels, build_search_claim, build_send_report
+from paroles.api.deps import ClaimModels, build_intake, build_search_claim
 from paroles.api.errors import register_error_handlers
 from paroles.api.middleware import REQUEST_ID_HEADER, log_requests
 from paroles.api.openapi import ContractApp
@@ -49,7 +49,8 @@ def create_app(
 
     ``claims`` are the models of the claim search, loaded by the composition root
     (``paroles.asgi``); without them, the claim search answers 503. ``mailer`` defaults to the
-    one the settings name; without ``PAROLES_PII_KEY``, notices answer 503.
+    one the settings name; without ``PAROLES_PII_KEY``, notices and requests for a right of
+    reply answer 503.
     """
     settings = settings or get_settings()
     configure_logging(settings.log_level)
@@ -67,7 +68,7 @@ def create_app(
     app.state.search_claim = (
         None if claims is None else build_search_claim(app.state.engine, settings, claims)
     )
-    app.state.send_report = build_send_report(
+    app.state.intake = build_intake(
         app.state.engine, settings, build_mailer(settings) if mailer is None else mailer
     )
     salt = settings.fingerprint_salt
@@ -90,5 +91,6 @@ def create_app(
     app.include_router(claims_router)
     app.include_router(feedback.router)
     app.include_router(reports.router)
+    app.include_router(replies.router)
     app.include_router(methodology.router)
     return app

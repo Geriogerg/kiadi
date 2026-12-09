@@ -8,6 +8,7 @@ from typing import Annotated, Literal, Self
 from pydantic import AfterValidator, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from paroles.domain.moderation import REPLY_MAX_CHARS_LIMIT
 from paroles.domain.segmentation import MIN_WORDS
 from paroles.domain.stance import check_pinned_model
 
@@ -136,8 +137,9 @@ class Settings(BaseSettings):
     # Notices and replies (S15). The Fernet key that encrypts e-mail addresses at rest; without
     # it the server takes no notice (503) and the moderation commands that read one stop.
     pii_key: SecretStr | None = None
-    # Mail (acknowledgments of notices). "console" sends nothing and logs that a message would
-    # leave, without its address nor its body; "smtp" needs smtp_host and mail_from.
+    # Mail (acknowledgments of notices and of requests for a right of reply). "console" sends
+    # nothing and logs that a message would leave, without its address nor its body; "smtp"
+    # needs smtp_host and mail_from.
     mail_backend: MailBackend = "console"
     smtp_host: str | None = None
     smtp_port: int = Field(default=587, ge=1, le=65535)
@@ -147,9 +149,13 @@ class Settings(BaseSettings):
     # The sender of every message: an address of the site, never committed.
     mail_from: str | None = None
     mail_timeout_s: float = Field(default=10.0, gt=0)
-    # Notices a client address may send in the window; over it, 429.
+    # Notices a client address may send in the window, and as many requests for a right of
+    # reply, counted apart; over it, 429.
     report_rate_limit: int = Field(default=5, ge=1)
     report_rate_window_s: int = Field(default=3600, ge=1)
+    # The longest text of a reply, in characters once trimmed (the legal bound is to be
+    # confirmed by a lawyer).
+    reply_max_chars: int = Field(default=5000, ge=1, le=REPLY_MAX_CHARS_LIMIT)
     # Where the site is served: the links of the messages it sends lead there.
     public_site_url: str = Field(default="http://localhost:3000", pattern=r"^https?://\S+$")
 

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Persistence of notices and of the decisions of moderators (roadmap S15). A notice holds
-personal data, a decision its reasons: nothing here is a public read."""
+"""Persistence of notices, of the decisions of moderators and of the requests for a right of
+reply (roadmap S15). A notice and a request hold personal data, a decision its reasons: the
+one public read is the published replies of a statement."""
 
 from collections.abc import Sequence
 from datetime import datetime
@@ -8,10 +9,24 @@ from typing import Protocol
 
 from paroles.domain.enums import ReportCategory, ReportStatus
 from paroles.domain.ids import ReportId, StatementId
-from paroles.domain.moderation import ModerationAction, Report
+from paroles.domain.moderation import ModerationAction, Reply, Report
 
 
-class ReportRepository(Protocol):
+class ClientLog(Protocol):
+    """What one client sent through a form of the site, known by the keyed hash of its
+    address: the rate limit of the form counts there."""
+
+    async def lock_client(self, fingerprint: str) -> None:
+        """Hold the client's lock until the transaction ends: what one client sends is counted
+        and recorded one at a time, so two at once cannot both pass the limit."""
+        ...
+
+    async def recent(self, fingerprint: str, *, since: datetime) -> tuple[int, datetime | None]:
+        """How many the client sent at or after ``since``, and when the oldest was."""
+        ...
+
+
+class ReportRepository(ClientLog, Protocol):
     async def add(self, report: Report) -> None: ...
 
     async def lock(self, report_id: ReportId) -> Report | None:
@@ -29,15 +44,6 @@ class ReportRepository(Protocol):
     ) -> Sequence[Report]:
         """The reports to examine: the open ones (or those in ``status``), of ``category`` if
         given; priority categories first, then oldest first."""
-        ...
-
-    async def lock_client(self, fingerprint: str) -> None:
-        """Hold the client's lock until the transaction ends: the notices of one client are
-        counted and recorded one at a time, so two at once cannot both pass the limit."""
-        ...
-
-    async def recent(self, fingerprint: str, *, since: datetime) -> tuple[int, datetime | None]:
-        """How many notices the client sent at or after ``since``, and when the oldest was."""
         ...
 
     async def mark_acknowledged(self, report_id: ReportId, *, at: datetime) -> bool:
@@ -67,3 +73,7 @@ class ModerationActionRepository(Protocol):
     """Decisions are added, never rewritten nor deleted."""
 
     async def add(self, action: ModerationAction) -> None: ...
+
+
+class ReplyRepository(ClientLog, Protocol):
+    async def add(self, reply: Reply) -> None: ...

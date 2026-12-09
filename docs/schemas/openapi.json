@@ -803,7 +803,87 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ReportReceiptOut"
+                  "$ref": "#/components/schemas/ReceiptOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/replies": {
+      "post": {
+        "tags": [
+          "replies"
+        ],
+        "summary": "Send Reply Request",
+        "description": "Record the request and acknowledge it. Nothing is shown until a moderator checked who\nasks and published the reply.",
+        "operationId": "send_reply_request",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplyIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceiptOut"
                 }
               }
             }
@@ -2093,6 +2173,71 @@
         ],
         "title": "PersonTopicsOut"
       },
+      "ReceiptOut": {
+        "properties": {
+          "reference": {
+            "type": "string",
+            "title": "Reference"
+          },
+          "acknowledged": {
+            "type": "boolean",
+            "title": "Acknowledged"
+          }
+        },
+        "type": "object",
+        "required": [
+          "reference",
+          "acknowledged"
+        ],
+        "title": "ReceiptOut"
+      },
+      "ReplyCapacity": {
+        "type": "string",
+        "enum": [
+          "person",
+          "representative"
+        ],
+        "title": "ReplyCapacity",
+        "description": "Who asks for a right of reply: the person the statement is attributed to, or someone\nwho acts for them."
+      },
+      "ReplyIn": {
+        "properties": {
+          "statement_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Statement Id"
+          },
+          "requester_name": {
+            "type": "string",
+            "maxLength": 800,
+            "title": "Requester Name"
+          },
+          "requester_capacity": {
+            "$ref": "#/components/schemas/ReplyCapacity"
+          },
+          "requester_email": {
+            "type": "string",
+            "maxLength": 1016,
+            "title": "Requester Email"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 80000,
+            "title": "Text"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "statement_id",
+          "requester_name",
+          "requester_capacity",
+          "requester_email",
+          "text"
+        ],
+        "title": "ReplyIn",
+        "description": "A request for a right of reply to a statement, by the person it is attributed to\n(``person``) or by someone who acts for them (``representative``)."
+      },
       "ReportCategory": {
         "type": "string",
         "enum": [
@@ -2167,24 +2312,6 @@
         ],
         "title": "ReportIn",
         "description": "A notice about a statement or one of its passages.\n\nA notice of illegal content (defamation, privacy, private person, copyright, fake, other\nillegal content) needs the name and the e-mail address of its sender."
-      },
-      "ReportReceiptOut": {
-        "properties": {
-          "reference": {
-            "type": "string",
-            "title": "Reference"
-          },
-          "acknowledged": {
-            "type": "boolean",
-            "title": "Acknowledged"
-          }
-        },
-        "type": "object",
-        "required": [
-          "reference",
-          "acknowledged"
-        ],
-        "title": "ReportReceiptOut"
       },
       "ReportTargetType": {
         "type": "string",

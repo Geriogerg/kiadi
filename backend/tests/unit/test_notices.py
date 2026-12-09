@@ -6,7 +6,7 @@ from uuid import UUID
 
 import pytest
 
-from paroles.application.notices import CATEGORY_LABELS, acknowledgment
+from paroles.application.notices import CATEGORY_LABELS, acknowledgment, reply_acknowledgment
 from paroles.domain.enums import ReportCategory
 from paroles.domain.ids import StatementId
 
@@ -50,3 +50,25 @@ def test_an_acknowledgment_without_a_known_statement_has_no_link_to_it() -> None
     assert "Prise de parole" not in mail.body
     assert "Motif : Autre problème\n\nVotre signalement" in mail.body
     assert "https://paroles.example/contact-dsa\n" in mail.body
+
+
+def test_the_acknowledgment_of_a_reply_request_names_its_statement_and_where_to_write() -> None:
+    mail = reply_acknowledgment(
+        "camille@example.org",
+        reference=REFERENCE,
+        statement_id=STATEMENT,
+        received_at=datetime(2026, 12, 1, 23, 5, tzinfo=UTC),
+        site_url="https://paroles.example/",
+    )
+
+    assert mail.to == "camille@example.org"
+    assert mail.subject == f"Demande de droit de réponse reçue (référence {REFERENCE})"
+    assert "Nous avons bien reçu votre demande de droit de réponse." in mail.body
+    assert f"Référence : {REFERENCE}\n" in mail.body
+    assert "Demande reçue le 1er décembre 2026 à 23 h 05 (UTC)\n" in mail.body
+    assert f"Prise de parole concernée :\nhttps://paroles.example/parole/{STATEMENT}\n" in mail.body
+    assert "https://paroles.example/contact-dsa\n" in mail.body
+    # Nothing is promised before who asks was checked, and nothing of a notice is said.
+    assert "nous vérifions qui fait\nla demande" in mail.body
+    assert "signalement" not in mail.body.casefold()
+    assert "camille" not in mail.body

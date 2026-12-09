@@ -5,29 +5,20 @@ The notice is recorded first, in its own transaction; its acknowledgment is sent
 address the sender gave, and the report is marked once the mail server took the message.
 """
 
-import math
 from collections.abc import Callable
-from dataclasses import dataclass, replace
-from datetime import UTC, datetime, timedelta
+from dataclasses import replace
+from datetime import UTC, datetime
 from uuid import UUID
 
 from paroles.application.acknowledge_reports import AUDIT_TARGET, ReportAcknowledger
+from paroles.application.intake import ClientLimit, Receipt
 from paroles.domain.enums import ReportCategory, ReportTargetType
-from paroles.domain.errors import NotFoundError, RateLimitedError
+from paroles.domain.errors import NotFoundError
 from paroles.domain.ids import PassageId, ReportId, StatementId, uuid7
 from paroles.domain.moderation import Report, clean_notice
 from paroles.ports.crypto import PiiCipher
 from paroles.ports.mail import Mailer
 from paroles.ports.repositories import UnitOfWork
-
-
-@dataclass(frozen=True, slots=True)
-class ReportReceipt:
-    """What the sender of a notice gets back: its reference, and whether its acknowledgment
-    left for the address given."""
-
-    reference: str
-    acknowledged: bool
 
 
 class SendReport:
@@ -45,8 +36,7 @@ class SendReport:
         self._uow_factory = uow_factory
         self._cipher = cipher
         self._acknowledger = ReportAcknowledger(uow_factory, mailer, site_url=site_url, clock=clock)
-        self._rate_limit = rate_limit
-        self._rate_window = timedelta(seconds=rate_window_s)
+        self._limit = ClientLimit(rate_limit, rate_window_s)
         self._clock = clock
 
     async def run(
@@ -60,7 +50,7 @@ class SendReport:
         reporter_email: str | None,
         good_faith: bool,
         fingerprint: str,
-    ) -> ReportReceipt:
+    ) -> Receipt:
         """Record the notice; send its acknowledgment if an address was given.
 
         A mail server that does not take the message is not an error: the notice is recorded,
@@ -95,9 +85,7 @@ class SendReport:
             client_fingerprint_hash=fingerprint,
         )
         async with self._uow_factory() as uow:
-            # Counted under the client's lock: two notices at once cannot both pass the limit.
-            await uow.reports.lock_client(fingerprint)
-            await self._refuse_over_limit(uow, fingerprint, now=received_at)
+            await self._limit.enforce(uow.reports, fingerprint, now=received_at)
             statement_id = await _public_statement(uow, target_type, target_id)
             if statement_id is None:
                 raise NotFoundError(f"no public {target_type.value} {target_id}")
@@ -117,19 +105,11 @@ class SendReport:
             )
             await uow.commit()
         if email is None:
-            return ReportReceipt(reference=str(report.id), acknowledged=False)
+            return Receipt(reference=str(report.id), acknowledged=False)
         sent = await self._acknowledger.send(
             report, email, statement_id=statement_id, received_at=received_at
         )
-        return ReportReceipt(reference=str(report.id), acknowledged=sent)
-
-    async def _refuse_over_limit(self, uow: UnitOfWork, fingerprint: str, *, now: datetime) -> None:
-        count, oldest = await uow.reports.recent(fingerprint, since=now - self._rate_window)
-        if count < self._rate_limit:
-            return
-        # The oldest notice of the window leaves it first.
-        free_at = (oldest or now) + self._rate_window
-        raise RateLimitedError(max(1, math.ceil((free_at - now).total_seconds())))
+        return Receipt(reference=str(report.id), acknowledged=sent)
 
 
 async def _public_statement(
