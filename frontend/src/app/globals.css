@@ -98,6 +98,11 @@ del.diff {
   background: var(--deleted);
 }
 
+/* French quotation marks keep a non-breaking space inside (the browser's own leave none). */
+q {
+  quotes: "«\00a0" "\00a0»" "“" "”";
+}
+
 /* The methodology document, rendered from Markdown. */
 .prose {
   display: flex;
