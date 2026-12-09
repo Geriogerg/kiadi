@@ -46,7 +46,8 @@ EXPLANATION_MIN_CHARS = 20
 EXPLANATION_MAX_CHARS = 5000
 NAME_MAX_CHARS = 200
 EMAIL_MAX_CHARS = 254
-# The facts and the ground of a decision, each, and the reason of a refused reply, in characters.
+# The facts and the ground of a decision, the means of a check of identity and the reason of a
+# refused reply, each, in characters.
 REASON_MAX_CHARS = 5000
 # The most characters a server may allow in a reply (``reply_max_chars``, a setting).
 REPLY_MAX_CHARS_LIMIT = 20_000
@@ -218,6 +219,32 @@ class ReplyRequest:
     text: str
 
 
+@dataclass(frozen=True, slots=True)
+class IdentityCheck:
+    """How a moderator made sure of who asks for a right of reply, who checked and when. The
+    means are the words of the moderator: kept with the request, never public."""
+
+    means: str
+    verified_by: UserId
+    verified_at: datetime
+
+
+def clean_means(means: str) -> str:
+    """How who asks was checked, as stored: trimmed.
+
+    Raises:
+        InvariantViolationError: If it is blank or too long. The message never holds it.
+    """
+    trimmed = means.strip()
+    if not trimmed:
+        raise InvariantViolationError("Verifying who asks needs the means of the check.")
+    if len(trimmed) > REASON_MAX_CHARS:
+        raise InvariantViolationError(
+            f"The means of a check must hold at most {REASON_MAX_CHARS} characters."
+        )
+    return trimmed
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Reply:
     """A request for a right of reply as recorded, and what became of it.
@@ -236,8 +263,21 @@ class Reply:
     requester_email_encrypted: bytes | None = None
     text: str
     status: ReplyStatus = ReplyStatus.RECEIVED
+    identity_check: IdentityCheck | None = None
     client_fingerprint_hash: str | None = None
     received_at: datetime | None = None  # set by the database
+    published_at: datetime | None = None
+    refusal_reason: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class PublishedReply:
+    """A reply as a reader sees it next to its statement: its text, in which capacity it was
+    sent and when it was published. Neither the name nor the address of who asked."""
+
+    text: str
+    capacity: ReplyCapacity
+    published_at: datetime
 
 
 def clean_reply_request(

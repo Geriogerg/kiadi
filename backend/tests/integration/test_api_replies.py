@@ -9,15 +9,26 @@ fictional (example.org) and what is written is synthetic.
 
 import re
 from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from typing import Any
+from uuid import UUID
 
 import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from paroles.adapters.crypto import FernetCipher
-from paroles.domain.enums import Visibility
-from paroles.domain.ids import uuid7
+from paroles.adapters.db.unit_of_work import SqlUnitOfWork
+from paroles.application.handle_reply import HandleReply
+from paroles.domain.entities import AppUser
+from paroles.domain.enums import UserKind, Visibility
+from paroles.domain.errors import (
+    InvalidTransition,
+    InvariantViolationError,
+    ModerationRefusedError,
+    NotFoundError,
+)
+from paroles.domain.ids import ReplyId, UserId, uuid7
 
 from .conftest import PII_KEY as KEY
 from .conftest import change_statement, intake_api, load_an_sitting, passages_of
@@ -28,7 +39,10 @@ pytestmark = pytest.mark.integration
 REPLY = "Reponse temoin : cette phrase repondait a une autre question que celle du titre."
 NAME = "Camille Exemple"
 EMAIL = "camille.temoin@example.org"
-WRITTEN = ("temoin", "camille", "exemple", "example")
+MODERATOR = "moderatrice-exemple"
+MEANS = "Verification temoin : rappel au secretariat du groupe, numero de l'annuaire officiel."
+REASON = "Motif temoin : la demande ne vient ni de la personne citee ni de son representant."
+NOW = datetime(2026, 12, 9, 9, 0, tzinfo=UTC)
 
 Client = Callable[..., Any]
 
@@ -307,3 +321,154 @@ async def test_reply_requests_are_refused_on_a_server_without_its_key(
     assert response.json()["detail"] == "Replies are not available on this server."
     assert await replies(session_factory) == []
     assert mailer.sent == []
+
+
+async def moderator(session_factory: async_sessionmaker[AsyncSession]) -> AppUser:
+    """A moderator account, as ``paroles admin add-moderator`` creates it."""
+    account = AppUser(
+        id=UserId(uuid7()),
+        kind=UserKind.ADMIN,
+        handle=MODERATOR,
+        created_at=NOW,
+        roles=("moderator",),
+    )
+    async with SqlUnitOfWork(session_factory) as uow:
+        await uow.users.add(account)
+        await uow.commit()
+    return account
+
+
+async def state(session_factory: async_sessionmaker[AsyncSession]) -> dict[UUID, tuple[Any, ...]]:
+    """What became of each request: its status, the check of who asks, its publication time
+    and the reason of its refusal."""
+    return {
+        reply.id: (reply.status, reply.identity_check, reply.published_at, reply.refusal_reason)
+        for reply in await replies(session_factory)
+    }
+
+
+# S15-C4: a reply is shown once a moderator checked who asks, then published it; and it is
+# shown as a reply, next to the statement: never as words of the sitting.
+async def test_a_published_reply_is_shown_next_to_its_statement(  # noqa: PLR0915 (one journey)
+    api: Client, sitting: Any, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    statement_id, other = sitting["9000006"], sitting["9000012"]
+    account = await moderator(session_factory)
+    counted = "SELECT (SELECT count(*) FROM statement), (SELECT count(*) FROM passage)"
+    [before] = await rows(session_factory, counted)
+    second_text = "Seconde reponse temoin, envoyee par la personne elle-meme."
+    clock = iter(NOW + timedelta(minutes=minute) for minute in range(10))
+    handle = HandleReply(lambda: SqlUnitOfWork(session_factory), clock=lambda: next(clock))
+    who = {"moderator_handle": MODERATOR}
+
+    async with api() as client:
+        sent = [
+            await client.post("/v1/replies", json=reply_body(target, **change))
+            for target, change in (
+                (statement_id, {}),
+                (statement_id, {"text": second_text, "requester_capacity": "person"}),
+                (statement_id, {"text": "Reponse temoin a refuser."}),
+                (statement_id, {"text": "Reponse temoin jamais examinee."}),
+                (other, {"text": "Reponse temoin a une autre prise de parole."}),
+            )
+        ]
+        assert [response.status_code for response in sent] == [201] * 5
+        first, second, refused, waiting, elsewhere = (
+            ReplyId(UUID(response.json()["reference"])) for response in sent
+        )
+
+        async def shown(statement: Any = statement_id) -> Any:
+            page = await client.get(f"/v1/statements/{statement}")
+            assert page.status_code == 200, page.text
+            return page.json()["replies"]
+
+        assert await shown() == []  # a request alone shows nothing
+
+        # Publishing needs the check of who asks.
+        with pytest.raises(InvalidTransition):
+            await handle.publish(first, **who)
+        with pytest.raises(InvariantViolationError, match="means") as blank:
+            await handle.verify(first, means="  ", **who)
+        assert "temoin" not in str(blank.value)
+        with pytest.raises(ModerationRefusedError, match="bot:an is not a moderator account"):
+            await handle.verify(first, means=MEANS, moderator_handle="bot:an")
+        with pytest.raises(NotFoundError, match="no request for a right of reply"):
+            await handle.verify(ReplyId(uuid7()), means=MEANS, **who)
+        assert await state(session_factory) == dict.fromkeys(
+            (first, second, refused, waiting, elsewhere), ("received", {}, None, None)
+        )
+
+        await handle.verify(first, means=f"  {MEANS}\n", **who)  # NOW
+        check = {
+            "means": MEANS,
+            "verified_by": str(account.id),
+            "verified_at": NOW.isoformat(),
+        }
+        assert (await state(session_factory))[first] == ("verified", check, None, None)
+        assert await shown() == []  # checked, not published yet
+
+        await handle.publish(first, **who)  # NOW + 1 min
+        published_at = NOW + timedelta(minutes=1)
+        assert (await state(session_factory))[first] == ("published", check, published_at, None)
+        # What a reader gets: the text, when it was published, and in which capacity it was
+        # sent. Neither the name nor the address of who asked.
+        assert await shown() == [
+            {"text": REPLY, "published_at": "2026-12-09T09:01:00Z", "capacity": "representative"}
+        ]
+
+        with pytest.raises(InvariantViolationError, match="reason") as bare:
+            await handle.refuse(refused, reason=" ", **who)
+        assert "temoin" not in str(bare.value)
+        await handle.refuse(refused, reason=f" {REASON} ", **who)  # NOW + 2 min
+        assert (await state(session_factory))[refused] == ("refused", {}, None, REASON)
+        await handle.verify(second, means=MEANS, **who)  # NOW + 3 min
+        await handle.publish(second, **who)  # NOW + 4 min
+        await handle.verify(elsewhere, means=MEANS, **who)  # NOW + 5 min
+        await handle.refuse(elsewhere, reason=REASON, **who)  # a verified one may be refused
+
+        # A published or refused reply never moves.
+        for closed in (first, refused):
+            with pytest.raises(InvalidTransition):
+                await handle.publish(closed, **who)
+            with pytest.raises(InvalidTransition):
+                await handle.refuse(closed, reason=REASON, **who)
+            with pytest.raises(InvalidTransition):
+                await handle.verify(closed, means=MEANS, **who)
+
+        # The published ones, oldest first; a received, a verified or a refused one never.
+        assert [(reply["text"], reply["capacity"]) for reply in await shown()] == [
+            (REPLY, "representative"),
+            (second_text, "person"),
+        ]
+        assert all(set(reply) == {"text", "published_at", "capacity"} for reply in await shown())
+        assert await shown(other) == []
+        page = await client.get(f"/v1/statements/{statement_id}")
+        for private in ("camille", "example.org", "refuser", "jamais examinee", "secretariat"):
+            assert private not in page.text.casefold()
+        # A reply is never a statement nor a passage: the statement is as it was.
+        assert page.json()["text"].count("temoin") == 0
+        assert all("temoin" not in passage["text"] for passage in page.json()["passages"])
+
+    assert await rows(session_factory, counted) == [before]  # nothing to search or to classify
+    assert [status for status, *_ in (await state(session_factory)).values()] == [
+        "published",
+        "published",
+        "refused",
+        "received",
+        "refused",
+    ]
+    # Each decision is recorded with who took it; the words of the moderator stay with the
+    # request (the means, the reason), never in the audit log.
+    events = [event for event in await audit(session_factory) if event.action != "reply.received"]
+    assert [(event.action, event.target_id) for event in events] == [
+        ("reply.verified", first),
+        ("reply.published", first),
+        ("reply.refused", refused),
+        ("reply.verified", second),
+        ("reply.published", second),
+        ("reply.verified", elsewhere),
+        ("reply.refused", elsewhere),
+    ]
+    for event in events:
+        assert (event.actor_id, event.target_type) == (account.id, "right_of_reply")
+        assert "temoin" not in str(event.details).casefold()

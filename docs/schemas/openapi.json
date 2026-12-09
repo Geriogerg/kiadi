@@ -346,7 +346,7 @@
           "statements"
         ],
         "summary": "Get Statement",
-        "description": "A public statement: its verbatim text, passages, source, archives and context.",
+        "description": "A public statement: its verbatim text, passages, source, archives, context, and the\npublished replies of the person (right of reply).",
         "operationId": "get_statement",
         "parameters": [
           {
@@ -2238,6 +2238,30 @@
         "title": "ReplyIn",
         "description": "A request for a right of reply to a statement, by the person it is attributed to\n(``person``) or by someone who acts for them (``representative``)."
       },
+      "ReplyOut": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "published_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Published At"
+          },
+          "capacity": {
+            "$ref": "#/components/schemas/ReplyCapacity"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text",
+          "published_at",
+          "capacity"
+        ],
+        "title": "ReplyOut",
+        "description": "A published reply to the statement (right of reply): never a quote of the source."
+      },
       "ReportCategory": {
         "type": "string",
         "enum": [
@@ -2700,6 +2724,13 @@
           },
           "context": {
             "$ref": "#/components/schemas/ContextOut"
+          },
+          "replies": {
+            "items": {
+              "$ref": "#/components/schemas/ReplyOut"
+            },
+            "type": "array",
+            "title": "Replies"
           }
         },
         "type": "object",
@@ -2719,7 +2750,8 @@
           "source",
           "archives",
           "passages",
-          "context"
+          "context",
+          "replies"
         ],
         "title": "StatementOut"
       },

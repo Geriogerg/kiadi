@@ -5,6 +5,7 @@ migrations 0022 to 0025)."""
 from collections.abc import Sequence
 from datetime import datetime
 from typing import Any, ClassVar
+from uuid import UUID
 
 from sqlalchemy import case, func, select, text, update
 from sqlalchemy.engine import CursorResult
@@ -18,12 +19,14 @@ from paroles.adapters.db.models import (
     RightOfReplyRow,
     StatementRow,
 )
-from paroles.domain.enums import ReportCategory, ReportStatus, ReportTargetType
-from paroles.domain.ids import ReportId, StatementId
+from paroles.domain.enums import ReplyStatus, ReportCategory, ReportStatus, ReportTargetType
+from paroles.domain.ids import PersonId, ReplyId, ReportId, StatementId, UserId
 from paroles.domain.moderation import (
     OPEN_STATUSES,
     PRIORITY_CATEGORIES,
+    IdentityCheck,
     ModerationAction,
+    PublishedReply,
     Reply,
     Report,
 )
@@ -193,6 +196,46 @@ class SqlModerationActionRepository:
         await self._session.flush()
 
 
+def _check_to_json(check: IdentityCheck | None) -> dict[str, Any]:
+    if check is None:
+        return {}
+    return {
+        "means": check.means,
+        "verified_by": str(check.verified_by),
+        "verified_at": check.verified_at.isoformat(),
+    }
+
+
+def _check_from_json(stored: dict[str, Any]) -> IdentityCheck | None:
+    if not stored:
+        return None
+    return IdentityCheck(
+        means=stored["means"],
+        verified_by=UserId(UUID(stored["verified_by"])),
+        verified_at=datetime.fromisoformat(stored["verified_at"]),
+    )
+
+
+def _reply(row: RightOfReplyRow) -> Reply:
+    if row.target_id is None:  # refused by the database (ck_right_of_reply_target_is_statement)
+        raise ValueError(f"the reply {row.id} names no statement")
+    return Reply(
+        id=ReplyId(row.id),
+        statement_id=StatementId(row.target_id),
+        person_id=PersonId(row.person_id),
+        requester_name=row.requester_name,
+        requester_capacity=row.requester_capacity,
+        requester_email_encrypted=row.requester_email_encrypted,
+        text=row.text,
+        status=row.status,
+        identity_check=_check_from_json(row.identity_check),
+        client_fingerprint_hash=row.client_fingerprint_hash,
+        received_at=row.received_at,
+        published_at=row.published_at,
+        refusal_reason=row.refusal_reason,
+    )
+
+
 class SqlReplyRepository(_SqlClientLog):
     _client = (RightOfReplyRow.client_fingerprint_hash, RightOfReplyRow.received_at)
     _lock_seed = 2
@@ -214,3 +257,41 @@ class SqlReplyRepository(_SqlClientLog):
             )
         )
         await self._session.flush()
+
+    async def lock(self, reply_id: ReplyId) -> Reply | None:
+        row = await self._session.get(
+            RightOfReplyRow, reply_id, with_for_update=True, populate_existing=True
+        )
+        return None if row is None else _reply(row)
+
+    async def save(self, reply: Reply) -> None:
+        await self._session.execute(
+            update(RightOfReplyRow)
+            .where(RightOfReplyRow.id == reply.id)
+            .values(
+                status=reply.status,
+                identity_check=_check_to_json(reply.identity_check),
+                published_at=reply.published_at,
+                refusal_reason=reply.refusal_reason,
+            )
+        )
+
+    async def published_for(self, statement_id: StatementId) -> Sequence[PublishedReply]:
+        rows = await self._session.execute(
+            select(
+                RightOfReplyRow.text,
+                RightOfReplyRow.requester_capacity,
+                RightOfReplyRow.published_at,
+            )
+            .where(
+                RightOfReplyRow.target_type == ReportTargetType.STATEMENT.value,
+                RightOfReplyRow.target_id == statement_id,
+                RightOfReplyRow.status == ReplyStatus.PUBLISHED,
+            )
+            .order_by(RightOfReplyRow.published_at, RightOfReplyRow.id)
+        )
+        return [
+            PublishedReply(text=reply, capacity=capacity, published_at=published_at)
+            for reply, capacity, published_at in rows
+            if published_at is not None  # always, for a published reply (a CHECK of the table)
+        ]

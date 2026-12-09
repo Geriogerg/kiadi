@@ -117,7 +117,8 @@ export interface paths {
         };
         /**
          * Get Statement
-         * @description A public statement: its verbatim text, passages, source, archives and context.
+         * @description A public statement: its verbatim text, passages, source, archives, context, and the
+         *     published replies of the person (right of reply).
          */
         get: operations["get_statement"];
         put?: never;
@@ -742,6 +743,20 @@ export interface components {
             text: string;
         };
         /**
+         * ReplyOut
+         * @description A published reply to the statement (right of reply): never a quote of the source.
+         */
+        ReplyOut: {
+            /** Text */
+            text: string;
+            /**
+             * Published At
+             * Format: date-time
+             */
+            published_at: string;
+            capacity: components["schemas"]["ReplyCapacity"];
+        };
+        /**
          * ReportCategory
          * @enum {string}
          */
@@ -904,6 +919,8 @@ export interface components {
             /** Passages */
             passages: components["schemas"]["PassageOut"][];
             context: components["schemas"]["ContextOut"];
+            /** Replies */
+            replies: components["schemas"]["ReplyOut"][];
         };
         /** StatsOut */
         StatsOut: {

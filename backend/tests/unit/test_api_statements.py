@@ -30,6 +30,7 @@ from paroles.domain.enums import (
     OriginKind,
     PersonKind,
     PublisherKind,
+    ReplyCapacity,
     SourceKind,
     TrustTier,
     UserKind,
@@ -45,6 +46,7 @@ from paroles.domain.ids import (
     StatementId,
     UserId,
 )
+from paroles.domain.moderation import PublishedReply
 from paroles.domain.segmentation import segment_statement
 from paroles.settings import Settings
 
@@ -151,6 +153,13 @@ PAGE = StatementPage(
     archives=ARCHIVES,
     before=(),
     after=(ContextPassage(passage=NEIGHBOUR, person=BRUNO),),
+    replies=(
+        PublishedReply(
+            text="Réponse inventée d'Alice Exemple à cette prise de parole.",
+            capacity=ReplyCapacity.PERSON,
+            published_at=datetime(2026, 12, 9, 9, 1, tzinfo=UTC),
+        ),
+    ),
 )
 
 
@@ -253,6 +262,14 @@ async def test_statement_page_shape(client: httpx.AsyncClient) -> None:
                 }
             ],
         },
+        # S15: the published replies of the person, apart from the words of the source.
+        "replies": [
+            {
+                "text": "Réponse inventée d'Alice Exemple à cette prise de parole.",
+                "published_at": "2026-12-09T09:01:00Z",
+                "capacity": "person",
+            }
+        ],
     }
 
 

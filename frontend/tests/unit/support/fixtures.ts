@@ -171,6 +171,7 @@ export function statement(): Schemas["StatementOut"] {
       ],
       after: [other("Personne B", "Réponse donnée après.", 3)],
     },
+    replies: [],
   };
 }
 

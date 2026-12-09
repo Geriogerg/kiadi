@@ -8,8 +8,8 @@ from datetime import datetime
 from typing import Protocol
 
 from paroles.domain.enums import ReportCategory, ReportStatus
-from paroles.domain.ids import ReportId, StatementId
-from paroles.domain.moderation import ModerationAction, Reply, Report
+from paroles.domain.ids import ReplyId, ReportId, StatementId
+from paroles.domain.moderation import ModerationAction, PublishedReply, Reply, Report
 
 
 class ClientLog(Protocol):
@@ -77,3 +77,16 @@ class ModerationActionRepository(Protocol):
 
 class ReplyRepository(ClientLog, Protocol):
     async def add(self, reply: Reply) -> None: ...
+
+    async def lock(self, reply_id: ReplyId) -> Reply | None:
+        """The request, and nobody else may change it until the transaction ends."""
+        ...
+
+    async def save(self, reply: Reply) -> None:
+        """Store what a moderator decided: the status, the check of who asks, the publication
+        time, the reason of a refusal. What was sent never changes."""
+        ...
+
+    async def published_for(self, statement_id: StatementId) -> Sequence[PublishedReply]:
+        """The published replies to a statement, oldest first: the one public read."""
+        ...

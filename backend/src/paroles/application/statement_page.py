@@ -7,6 +7,8 @@ search may show (searchable, person active), in the order of the source (``start
 statement without ``start_ms`` has no context: its place in the source is unknown. Neighbours
 are the previous and next *indexed* statements: the chair and speakers outside the registry are
 not imported.
+
+The page also holds the published replies to the statement (right of reply, roadmap S15).
 """
 
 from collections.abc import Callable, Sequence
@@ -23,6 +25,7 @@ from paroles.domain.entities import (
 )
 from paroles.domain.errors import NotFoundError
 from paroles.domain.ids import PersonId, StatementId
+from paroles.domain.moderation import PublishedReply
 from paroles.ports.repositories import UnitOfWork
 
 CONTEXT_PASSAGES = 2
@@ -45,6 +48,9 @@ class StatementPage:
     archives: Sequence[SourceArchive] = ()
     before: Sequence[ContextPassage] = ()
     after: Sequence[ContextPassage] = ()
+    # The published replies of the person (right of reply), oldest first: shown next to the
+    # statement, never as words of the source.
+    replies: Sequence[PublishedReply] = ()
 
 
 class GetStatementPage:
@@ -84,6 +90,7 @@ class GetStatementPage:
                 archives=await uow.sources.archives(source.id),
                 before=[ContextPassage(p, await person(p.person_id)) for p in before],
                 after=[ContextPassage(p, await person(p.person_id)) for p in after],
+                replies=await uow.replies.published_for(statement.id),
             )
 
 

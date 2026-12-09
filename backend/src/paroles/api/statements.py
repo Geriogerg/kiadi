@@ -18,6 +18,7 @@ from paroles.domain.enums import (
     ArchiveProvider,
     ArchiveStatus,
     DataLayer,
+    ReplyCapacity,
     SourceKind,
     UserKind,
     VerificationLevel,
@@ -71,6 +72,14 @@ class ContextOut(BaseModel):
     after: list[ContextPassageOut]
 
 
+class ReplyOut(BaseModel):
+    """A published reply to the statement (right of reply): never a quote of the source."""
+
+    text: str
+    published_at: datetime
+    capacity: ReplyCapacity  # sent by the person, or by someone who acts for them
+
+
 class StatementOut(BaseModel):
     id: UUID
     text: str
@@ -88,6 +97,7 @@ class StatementOut(BaseModel):
     archives: list[ArchiveOut]
     passages: list[PassageOut]
     context: ContextOut
+    replies: list[ReplyOut]  # oldest first
 
 
 class AuthorOut(BaseModel):
@@ -220,6 +230,10 @@ def _page(page: StatementPage) -> StatementOut:
             before=[_context(item) for item in page.before],
             after=[_context(item) for item in page.after],
         ),
+        replies=[
+            ReplyOut(text=reply.text, published_at=reply.published_at, capacity=reply.capacity)
+            for reply in page.replies
+        ],
     )
 
 
@@ -230,7 +244,8 @@ def _page(page: StatementPage) -> StatementOut:
 async def get_statement(
     statement_id: UUID, query: Annotated[StatementPageQuery, Depends(get_statement_page)]
 ) -> StatementOut:
-    """A public statement: its verbatim text, passages, source, archives and context."""
+    """A public statement: its verbatim text, passages, source, archives, context, and the
+    published replies of the person (right of reply)."""
     page = await query.run(StatementId(statement_id))
     if page is None:
         raise HTTPException(HTTPStatus.NOT_FOUND, "No public statement with this ID.")
