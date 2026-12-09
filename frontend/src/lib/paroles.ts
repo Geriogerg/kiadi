@@ -127,7 +127,7 @@ export async function* streamClaim(
     ...(signal ? { signal } : {}),
   });
   if (response.body === null) return;
-  const messages = readSse(response.body);
+  const messages = readSse(response.body, signal);
   for (;;) {
     let next: IteratorResult<{ event: string; data: string }>;
     try {

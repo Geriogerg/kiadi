@@ -1,5 +1,8 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import type { ReactNode } from "react";
+import { MethodBanner } from "@/components/method-banner";
+import { link } from "@/components/styles";
 import { fr } from "@/i18n/fr";
 import "./globals.css";
 
@@ -14,7 +17,32 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="fr" className="h-full antialiased">
-      <body className="flex min-h-full flex-col">{children}</body>
+      <body className="flex min-h-full flex-col">
+        <a
+          href="#contenu"
+          className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-20 focus:rounded-md focus:bg-background focus:px-3 focus:py-2"
+        >
+          {fr.app.skipToContent}
+        </a>
+        <header className="border-b border-border px-6 py-3">
+          <nav aria-label={fr.nav.label} className="mx-auto flex max-w-5xl items-baseline gap-6">
+            <Link href="/" className="text-lg font-semibold">
+              {fr.app.name}
+            </Link>
+            <Link href="/recherche" className={link}>
+              {fr.nav.search}
+            </Link>
+            <Link href="/methodologie" className={link}>
+              {fr.nav.methodology}
+            </Link>
+          </nav>
+        </header>
+        {/* Permanent: how to read what the site shows (roadmap S12). */}
+        <MethodBanner />
+        <div id="contenu" tabIndex={-1} className="flex flex-1 flex-col">
+          {children}
+        </div>
+      </body>
     </html>
   );
 }

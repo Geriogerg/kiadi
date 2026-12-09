@@ -1,0 +1,115 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useId, useState, type FormEvent } from "react";
+import { fr } from "@/i18n/fr";
+import { ApiError, searchClaim, type PersonCard } from "@/lib/paroles";
+import { PersonCombobox } from "@/components/person-combobox";
+import { button, control, muted } from "@/components/styles";
+
+// The bounds of a hypothesis in the API (PAROLES_HYPOTHESIS_MAX_CHARS); the API has the last word.
+const HYPOTHESIS_MIN_CHARS = 3;
+const HYPOTHESIS_MAX_CHARS = 300;
+
+type Field = "person" | "hypothesis" | null;
+
+function refusal(error: unknown): string {
+  if (!(error instanceof ApiError)) return fr.search.errors.network;
+  if (error.status === 429) {
+    return fr.search.errors.rateLimited(Math.ceil((error.retryAfterS ?? 60) / 60));
+  }
+  if (error.status === 404) return fr.search.errors.personGone;
+  if (error.status === 422) return fr.search.errors.invalid;
+  if (error.status === 503) return fr.search.errors.unavailable;
+  return fr.search.errors.network;
+}
+
+/** Choose a person, write a hypothesis, search: the result page of the search opens. */
+export function SearchForm() {
+  const router = useRouter();
+  const id = useId();
+  const [person, setPerson] = useState<PersonCard | null>(null);
+  const [hypothesis, setHypothesis] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<{ field: Field; message: string } | null>(null);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (submitting) return;
+    const text = hypothesis.trim();
+    if (person === null) {
+      setError({ field: "person", message: fr.search.errors.person });
+      return;
+    }
+    if (text.length < HYPOTHESIS_MIN_CHARS || text.length > HYPOTHESIS_MAX_CHARS) {
+      setError({
+        field: "hypothesis",
+        message: fr.search.errors.hypothesis(HYPOTHESIS_MIN_CHARS, HYPOTHESIS_MAX_CHARS),
+      });
+      return;
+    }
+    setSubmitting(true);
+    setError(null);
+    try {
+      const search = await searchClaim(person.id, text);
+      router.push(`/recherche/${search.query_id}`);
+    } catch (caught) {
+      setError({ field: null, message: refusal(caught) });
+      setSubmitting(false);
+    }
+  }
+
+  const errorId = `${id}-error`;
+  const describes = (field: Field, hintId: string) =>
+    error?.field === field ? `${hintId} ${errorId}` : hintId;
+  return (
+    <form onSubmit={submit} noValidate className="flex flex-col gap-6">
+      <div className="flex flex-col gap-1">
+        <label htmlFor={`${id}-person`} className="font-medium">
+          {fr.search.personLabel}
+        </label>
+        <p id={`${id}-person-hint`} className={muted}>
+          {fr.search.personHint}
+        </p>
+        <PersonCombobox
+          inputId={`${id}-person`}
+          value={person}
+          onChange={setPerson}
+          describedBy={describes("person", `${id}-person-hint`)}
+          invalid={error?.field === "person"}
+        />
+      </div>
+      <div className="flex flex-col gap-1">
+        <label htmlFor={`${id}-hypothesis`} className="font-medium">
+          {fr.search.hypothesisLabel}
+        </label>
+        <p id={`${id}-hypothesis-hint`} className={muted}>
+          {fr.search.hypothesisHint(HYPOTHESIS_MIN_CHARS, HYPOTHESIS_MAX_CHARS)}
+        </p>
+        <textarea
+          id={`${id}-hypothesis`}
+          className={control}
+          rows={3}
+          maxLength={HYPOTHESIS_MAX_CHARS}
+          aria-describedby={describes("hypothesis", `${id}-hypothesis-hint`)}
+          aria-invalid={error?.field === "hypothesis" || undefined}
+          value={hypothesis}
+          onChange={(event) => setHypothesis(event.target.value)}
+        />
+        <p className={muted}>
+          {fr.search.hypothesisCount(hypothesis.length, HYPOTHESIS_MAX_CHARS)}
+        </p>
+      </div>
+      {error !== null && (
+        <p id={errorId} role="alert" className="font-medium">
+          {error.message}
+        </p>
+      )}
+      <div>
+        <button type="submit" className={button} aria-disabled={submitting}>
+          {submitting ? fr.search.submitting : fr.search.submit}
+        </button>
+      </div>
+    </form>
+  );
+}

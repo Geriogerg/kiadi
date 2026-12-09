@@ -78,6 +78,26 @@ describe("readSse", () => {
     expect(found).toEqual([{ event: "summary", data: '"é€"' }]);
   });
 
+  it("stops and closes the stream when its signal aborts", async () => {
+    let cancelled = false;
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode("event: a\ndata: 1\n\n"));
+      },
+      cancel: () => void (cancelled = true),
+    });
+    const controller = new AbortController();
+
+    const found = [];
+    for await (const message of readSse(stream, controller.signal)) {
+      found.push(message.event);
+      controller.abort(); // the stream never ends by itself
+    }
+
+    expect(found).toEqual(["a"]);
+    expect(cancelled).toBe(true);
+  });
+
   it("yields each event of a stream in order", async () => {
     const found = [];
     for await (const message of readSse(

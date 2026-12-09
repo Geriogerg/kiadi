@@ -1,0 +1,142 @@
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { SearchForm } from "@/components/search-form";
+import { fr } from "@/i18n/fr";
+import { HYPOTHESIS, json, PERSON, PERSON_ID, problem, QUERY_ID } from "../support/fixtures";
+import { stubFetch, type Sent } from "../support/fetch";
+
+const push = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  push.mockReset();
+});
+
+const SEARCHED = {
+  query_id: QUERY_ID,
+  stream_url: `/v1/claims/${QUERY_ID}/stream`,
+  result_url: `/v1/claims/${QUERY_ID}`,
+  method_version: "0123456789ab",
+};
+
+/** An API that knows one person and answers a search with `search`. */
+function api(search: () => Response = () => json(SEARCHED, 202)): Sent[] {
+  return stubFetch((request) =>
+    request.url.includes("/v1/persons") ? json({ persons: [PERSON] }) : search(),
+  );
+}
+
+async function choosePerson(): Promise<void> {
+  fireEvent.change(screen.getByRole("combobox", { name: fr.search.personLabel }), {
+    target: { value: "pers" },
+  });
+  fireEvent.click(await screen.findByRole("option"));
+}
+
+function typeHypothesis(text: string): void {
+  fireEvent.change(screen.getByRole("textbox", { name: fr.search.hypothesisLabel }), {
+    target: { value: text },
+  });
+}
+
+function submit(): void {
+  fireEvent.click(screen.getByRole("button", { name: fr.search.submit }));
+}
+
+function searches(sent: Sent[]): Sent[] {
+  return sent.filter((request) => request.method === "POST");
+}
+
+describe("SearchForm", () => {
+  it("refuses a search without a person", () => {
+    const sent = api();
+    render(<SearchForm />);
+
+    typeHypothesis(HYPOTHESIS);
+    submit();
+
+    expect(screen.getByRole("alert").textContent).toBe(fr.search.errors.person);
+    expect(searches(sent)).toEqual([]);
+    expect(
+      screen.getByRole("combobox", { name: fr.search.personLabel }).getAttribute("aria-invalid"),
+    ).toBe("true");
+  });
+
+  it.each(["", "ab", "  a  "])("refuses a hypothesis too short: %j", async (text) => {
+    const sent = api();
+    render(<SearchForm />);
+
+    await choosePerson();
+    typeHypothesis(text);
+    submit();
+
+    expect(screen.getByRole("alert").textContent).toBe(fr.search.errors.hypothesis(3, 300));
+    expect(searches(sent)).toEqual([]);
+  });
+
+  it("bounds the hypothesis and counts its characters", () => {
+    api();
+    render(<SearchForm />);
+
+    typeHypothesis("Une hypothèse");
+
+    const field = screen.getByRole("textbox", { name: fr.search.hypothesisLabel });
+    expect(field.getAttribute("maxlength")).toBe("300");
+    expect(screen.getByText(fr.search.hypothesisCount(13, 300))).toBeDefined();
+  });
+
+  it("a search goes to its result page", async () => {
+    const sent = api();
+    render(<SearchForm />);
+
+    await choosePerson();
+    typeHypothesis(`  ${HYPOTHESIS} `);
+    submit();
+
+    await waitFor(() => expect(push).toHaveBeenCalledWith(`/recherche/${QUERY_ID}`));
+    expect(searches(sent)).toHaveLength(1);
+    expect(searches(sent)[0]?.body).toMatchObject({ person_id: PERSON_ID, hypothesis: HYPOTHESIS });
+  });
+
+  it("does not send a search twice while it is being recorded", async () => {
+    let answer: (response: Response) => void = () => {};
+    const sent = stubFetch((request) =>
+      request.url.includes("/v1/persons")
+        ? json({ persons: [PERSON] })
+        : new Promise<Response>((resolve) => (answer = resolve)),
+    );
+    render(<SearchForm />);
+
+    await choosePerson();
+    typeHypothesis(HYPOTHESIS);
+    submit();
+    const busy = await screen.findByRole("button", { name: fr.search.submitting });
+    fireEvent.click(busy);
+    answer(json(SEARCHED, 202));
+
+    await waitFor(() => expect(push).toHaveBeenCalledTimes(1));
+    expect(searches(sent)).toHaveLength(1);
+  });
+
+  it.each([
+    [() => problem(429, { retry_after_s: 125 }), fr.search.errors.rateLimited(3)],
+    [() => problem(429, { retry_after_s: 30 }), fr.search.errors.rateLimited(1)],
+    [() => problem(503), fr.search.errors.unavailable],
+    [() => problem(404), fr.search.errors.personGone],
+    [() => problem(422), fr.search.errors.invalid],
+    [() => problem(500), fr.search.errors.network],
+  ])("a refusal says what to do", async (answer, message) => {
+    api(answer);
+    render(<SearchForm />);
+
+    await choosePerson();
+    typeHypothesis(HYPOTHESIS);
+    submit();
+
+    expect((await screen.findByRole("alert")).textContent).toBe(message);
+    expect(push).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: fr.search.submit })).toBeDefined(); // can try again
+  });
+});

@@ -57,18 +57,29 @@ export class SseParser {
   }
 }
 
-/** The events of a response body, in order, until the stream ends. */
-export async function* readSse(body: ReadableStream<Uint8Array>): AsyncGenerator<SseMessage> {
+/**
+ * The events of a response body, in order, until the stream ends. When `signal` aborts, the
+ * body is cancelled: the connection closes and the reading stops, whatever it was waiting for.
+ */
+export async function* readSse(
+  body: ReadableStream<Uint8Array>,
+  signal?: AbortSignal,
+): AsyncGenerator<SseMessage> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
   const parser = new SseParser();
+  // Cancelling a body that already failed rejects: there is nothing left to close then.
+  const cancel = () => void reader.cancel().catch(() => {});
+  signal?.addEventListener("abort", cancel, { once: true });
   try {
+    if (signal?.aborted) cancel();
     for (;;) {
       const { done, value } = await reader.read();
       if (done) return;
       yield* parser.push(decoder.decode(value, { stream: true }));
     }
   } finally {
+    signal?.removeEventListener("abort", cancel);
     reader.releaseLock();
   }
 }

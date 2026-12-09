@@ -24,6 +24,11 @@ export const fr = {
   firstDay: "1er",
   colon: "\u00a0: ",
   separator: " · ",
+  nav: {
+    label: "Navigation principale",
+    search: "Tester une hypothèse",
+    methodology: "Méthodologie",
+  },
   home: {
     searchLink: "Tester une hypothèse",
     methodologyLink: "Méthodologie",
@@ -55,7 +60,7 @@ export const fr = {
     personLoading: "Recherche en cours…",
     personNone: "Aucune personne trouvée.",
     personError: "La recherche de personnes a échoué. Réessayez.",
-    personClear: "Changer de personne",
+    personOption: (name: string, party: string) => `${name} — ${party}`,
     personCount: (count: number) =>
       count === 1 ? "1 personne trouvée." : `${count} personnes trouvées.`,
     hypothesisLabel: "Hypothèse",
@@ -84,6 +89,7 @@ export const fr = {
     hypothesisLabel: "Hypothèse testée",
     personLabel: "Personne",
     personUnknown: "Personne inconnue",
+    personLoading: "…",
     hypothesisQuoted: (hypothesis: string) => `«\u00a0${hypothesis}\u00a0»`,
     loading: "Chargement de la recherche…",
     newSearch: "Nouvelle recherche",
@@ -257,7 +263,6 @@ export const fr = {
     title: "Signaler un contenu",
     placeholder:
       "Le formulaire de signalement n’est pas encore en ligne. Il sera disponible avant l’ouverture du site au public.",
-    passage: (id: string) => `Passage concerné : ${id}`,
     back: "Retour à la recherche",
   },
 } as const;
