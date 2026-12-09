@@ -1,0 +1,103 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { fr } from "@/i18n/fr";
+import { LEGAL_PAGES, legalHtml, type LegalPage } from "@/lib/legal";
+
+afterEach(() => vi.unstubAllEnvs());
+
+// The real documents (docs/legal/pages/*.md), as the site shows them.
+function page(name: LegalPage): HTMLElement {
+  const container = document.createElement("div");
+  container.innerHTML = legalHtml(name);
+  return container;
+}
+
+const DRAFT = "Projet de texte, à relire par un juriste avant la mise en ligne";
+const SITE_PAGES = [
+  ...LEGAL_PAGES.map((name) => `/${name}`),
+  "/methodologie",
+  "/recherche",
+  "/signaler",
+  "/droit-de-reponse",
+];
+
+describe("the legal documents", () => {
+  it("are the four pages the footer links to", () => {
+    expect([...LEGAL_PAGES]).toEqual(["mentions-legales", "confidentialite", "cgu", "contact-dsa"]);
+  });
+
+  it.each(LEGAL_PAGES)(
+    "each legal document renders with one title and no raw HTML (%s)",
+    (name) => {
+      const html = page(name);
+      const text = html.textContent ?? "";
+
+      expect(html.querySelectorAll("h1").length).toBe(1);
+      expect(html.querySelectorAll("h2").length).toBeGreaterThan(1);
+      expect(text).not.toMatch(/\{#|\{\{|\}\}|<\/?[a-z]|\*\*|\]\(/);
+      // A draft says so first, right under its title.
+      expect(html.querySelector("h1 + blockquote")?.textContent).toContain(DRAFT);
+      expect(text).not.toMatch(/ [:;?!%»]|« /);
+    },
+  );
+
+  it.each(LEGAL_PAGES)(
+    "%s links only to sections it holds, to pages of the site or to other sites",
+    (name) => {
+      const html = page(name);
+
+      for (const link of html.querySelectorAll("a")) {
+        const href = link.getAttribute("href") ?? "";
+        if (href.startsWith("#")) {
+          expect(html.querySelector(`[id="${href.slice(1)}"]`), href).not.toBeNull();
+        } else if (href.startsWith("/")) {
+          expect(SITE_PAGES, href).toContain(href.split("#")[0]);
+        } else {
+          expect(link.getAttribute("rel"), href).toBe("noopener noreferrer external");
+        }
+      }
+    },
+  );
+
+  // Drafts: the durations are not validated (docs/legal/retention.md), and nobody is named.
+  it.each(LEGAL_PAGES)("%s cites no duration and names nobody", (name) => {
+    const text = page(name).textContent ?? "";
+
+    expect(text).not.toMatch(/\d+\s+(jours?|mois|ans?|années?|heures?|semaines?)\b/i);
+    expect(text).not.toMatch(
+      /\b(un|deux|trois|six|douze|trente)\s+(jours?|mois|ans?|années?|heures?|semaines?)\b/i,
+    );
+    expect(text).not.toContain("@");
+    expect(text).not.toMatch(/https?:\/\//);
+  });
+
+  it("puts who publishes the site in place of the marks, and says what is missing", () => {
+    const missing = page("mentions-legales").textContent ?? "";
+    expect(missing.split(fr.legal.missing).length - 1).toBeGreaterThanOrEqual(4);
+
+    vi.stubEnv("SITE_PUBLISHER", "Association Exemple");
+    vi.stubEnv("SITE_PUBLICATION_DIRECTOR", "Personne D");
+    vi.stubEnv("SITE_HOST", "Hébergeur Exemple, 1 rue de l’Exemple, 00000 Ville-Exemple");
+    vi.stubEnv("SITE_CONTACT_EMAIL", "contact_dsa@example.org");
+    const filled = page("mentions-legales").textContent ?? "";
+
+    for (const value of [
+      "Association Exemple",
+      "Personne D",
+      "Hébergeur Exemple, 1 rue de l’Exemple, 00000 Ville-Exemple",
+      "contact_dsa@example.org",
+    ]) {
+      expect(filled).toContain(value);
+    }
+    expect(filled).not.toContain(fr.legal.missing);
+  });
+
+  it("shows a configured value as text, whatever it holds", () => {
+    vi.stubEnv("SITE_PUBLISHER", "**Gras** <b>x</b> [lien](https://exemple.example) \n# Titre");
+    const html = page("mentions-legales");
+
+    expect(html.textContent).toContain("**Gras** <b>x</b> [lien](https://exemple.example) # Titre");
+    expect(html.querySelectorAll("h1").length).toBe(1);
+    expect(html.querySelector("b")).toBeNull();
+    expect(html.querySelector("a[href^='https://exemple.example']")).toBeNull();
+  });
+});

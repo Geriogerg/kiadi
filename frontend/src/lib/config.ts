@@ -16,3 +16,17 @@ export function serverApiUrl(): string {
   const internal = process.env.API_INTERNAL_URL;
   return internal ? internal.replace(/\/+$/, "") : API_URL;
 }
+
+/**
+ * Who publishes and hosts the site, for its legal pages: read on the server when the site is
+ * built, never sent to a browser as such and never committed. `null`: not configured.
+ */
+export function siteIdentity() {
+  const read = (value: string | undefined) => value?.trim() || null;
+  return {
+    SITE_PUBLISHER: read(process.env.SITE_PUBLISHER),
+    SITE_PUBLICATION_DIRECTOR: read(process.env.SITE_PUBLICATION_DIRECTOR),
+    SITE_HOST: read(process.env.SITE_HOST),
+    SITE_CONTACT_EMAIL: read(process.env.SITE_CONTACT_EMAIL),
+  };
+}

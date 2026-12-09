@@ -471,6 +471,10 @@ export const fr = {
       "Le formulaire de droit de réponse n’est pas encore en ligne. Il sera disponible avant l’ouverture du site au public.",
     back: "Retour à la recherche",
   },
+  legal: {
+    // In a legal page, what the configuration of the site does not give yet.
+    missing: "[à compléter]",
+  },
   // What the report and the request for a right of reply share.
   intake: {
     reference: "Référence",

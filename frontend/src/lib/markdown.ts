@@ -1,5 +1,5 @@
-// The methodology document (docs/methodology.md) as HTML, rendered on the server when the site
-// is built (roadmap S13, ADR-0024). The document is ours, yet nothing it holds is trusted as
+// Our public documents (docs/methodology.md, docs/legal/pages) as HTML, rendered on the server
+// when the site is built (roadmap S13, ADR-0024). A document is ours, yet nothing it holds is trusted as
 // HTML: raw HTML is shown as text, an image as its description, and a link is kept only when it
 // stays inside the site or goes to an http(s) address.
 import { Marked, type Tokens } from "marked";
@@ -45,4 +45,12 @@ const marked = new Marked({ async: false, gfm: true }).use({
 /** The HTML of a Markdown document. Server side only: the renderer is not sent to browsers. */
 export function renderMarkdown(source: string): string {
   return marked.parse(source, { async: false });
+}
+
+/**
+ * French typography: the space before `: ; ? ! % »` and after `«` never breaks. Our documents
+ * are written with plain spaces, which an editor shows; the page gets the non-breaking ones.
+ */
+export function french(source: string): string {
+  return source.replace(/ ([:;?!%»])/g, "\u00a0$1").replace(/« /g, "«\u00a0");
 }
