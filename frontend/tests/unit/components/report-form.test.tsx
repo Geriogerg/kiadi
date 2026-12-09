@@ -261,4 +261,25 @@ describe("ReportForm", () => {
       expect(sent).toEqual([]);
     },
   );
+
+  it("asks for a category and a long enough explanation before sending anything", () => {
+    const sent = stubFetch(received(false));
+    show(`?passage=${passageId(4)}`);
+    const category = screen.getByRole("combobox", { name: fr.report.categoryLabel });
+    const explanation = screen.getByRole("textbox", { name: fr.report.explanationLabel });
+
+    declareGoodFaith();
+    send();
+    expect(screen.getByRole("alert").textContent).toBe(fr.report.errors.category);
+    expect(category.getAttribute("aria-invalid")).toBe("true");
+
+    fill("other", "  Trop court.  ");
+    send();
+    expect(screen.getByRole("alert").textContent).toBe(fr.report.errors.explanation(20, 5000));
+    expect(explanation.getAttribute("aria-invalid")).toBe("true");
+    expect(category.getAttribute("aria-invalid")).toBeNull();
+    expect(explanation.getAttribute("maxlength")).toBe("5000");
+    expect(screen.getByText(fr.report.explanationHint(20, 5000))).toBeDefined();
+    expect(sent).toEqual([]);
+  });
 });

@@ -32,7 +32,7 @@ const IDENTITY_REQUIRED: ReadonlySet<ReportCategory> = new Set([
 const ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 type Target = Pick<Report, "target_type" | "target_id">;
-type Field = "name" | "email" | "goodFaith" | null;
+type Field = "category" | "explanation" | "name" | "email" | "goodFaith" | null;
 
 /** What the address names: `?passage=<id>` (a search result) or `?parole=<id>` (a statement). */
 function readTarget(search: string): Target | null {
@@ -96,7 +96,19 @@ function Notice({ target }: { target: Target }) {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (sending || category === null) return;
+    if (sending) return;
+    const text = explanation.trim();
+    if (category === null) {
+      setError({ field: "category", message: fr.report.errors.category });
+      return;
+    }
+    if (text.length < EXPLANATION_MIN_CHARS || text.length > EXPLANATION_MAX_CHARS) {
+      setError({
+        field: "explanation",
+        message: fr.report.errors.explanation(EXPLANATION_MIN_CHARS, EXPLANATION_MAX_CHARS),
+      });
+      return;
+    }
     if (IDENTITY_REQUIRED.has(category) && (name.trim() === "" || email.trim() === "")) {
       setError({
         field: name.trim() === "" ? "name" : "email",
@@ -115,7 +127,7 @@ function Notice({ target }: { target: Target }) {
         await sendReport({
           ...target,
           category,
-          explanation: explanation.trim(),
+          explanation: text,
           reporter_name: name,
           reporter_email: email,
           good_faith: true,
@@ -153,6 +165,9 @@ function Notice({ target }: { target: Target }) {
         <select
           id={`${id}-category`}
           className={control}
+          required
+          aria-describedby={error?.field === "category" ? errorId : undefined}
+          aria-invalid={error?.field === "category" || undefined}
           value={category ?? ""}
           onChange={(event) => setCategory((event.target.value as ReportCategory) || null)}
         >
@@ -176,7 +191,9 @@ function Notice({ target }: { target: Target }) {
           className={control}
           rows={6}
           maxLength={EXPLANATION_MAX_CHARS}
-          aria-describedby={`${id}-explanation-hint`}
+          required
+          aria-describedby={describes("explanation", `${id}-explanation-hint`)}
+          aria-invalid={error?.field === "explanation" || undefined}
           value={explanation}
           onChange={(event) => setExplanation(event.target.value)}
         />

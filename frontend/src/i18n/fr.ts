@@ -468,6 +468,9 @@ export const fr = {
     acknowledgedLater:
       "L’accusé de réception n’a pas pu être envoyé pour le moment ; il le sera plus tard. Conservez cette référence.",
     errors: {
+      category: "Choisissez le motif du signalement.",
+      explanation: (min: number, max: number) =>
+        `L’explication doit compter de ${min} à ${max} caractères.`,
       identity: "Pour ce motif, indiquez votre nom et votre adresse électronique.",
       goodFaith: "Cochez la déclaration de bonne foi pour envoyer le signalement.",
       invalid:
