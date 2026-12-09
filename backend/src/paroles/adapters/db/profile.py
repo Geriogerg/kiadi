@@ -90,6 +90,24 @@ def timeline_query(
     )
 
 
+def spoken_bound_query(
+    person_id: PersonId, *, last: bool
+) -> Select[datetime | None, DatePrecision | None]:
+    """The newest (``last``) or the oldest dated statement a default list shows of a person."""
+    # The order of `ix_statement_person_id_spoken_at`, read forwards or backwards: no sort.
+    order = (
+        (StatementRow.spoken_at.desc().nulls_last(), StatementRow.id.desc())
+        if last
+        else (StatementRow.spoken_at.asc().nulls_first(), StatementRow.id.asc())
+    )
+    return (
+        select(StatementRow.spoken_at, StatementRow.spoken_at_precision)
+        .where(StatementRow.person_id == person_id, *_LISTED, StatementRow.spoken_at.is_not(None))
+        .order_by(*order)
+        .limit(1)
+    )
+
+
 class SqlProfileReader:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
@@ -100,20 +118,17 @@ class SqlProfileReader:
         passages = await self._session.scalar(
             select(func.count()).where(PassageRow.person_id == person_id, PassageRow.is_searchable)
         )
-        dated = select(StatementRow.spoken_at, StatementRow.spoken_at_precision).where(
-            *listed, StatementRow.spoken_at.is_not(None)
-        )
         return Coverage(
             statements=statements or 0,
             passages=passages or 0,
-            first=await self._spoken(dated.order_by(StatementRow.spoken_at)),
-            last=await self._spoken(dated.order_by(StatementRow.spoken_at.desc())),
+            first=await self._spoken(spoken_bound_query(person_id, last=False)),
+            last=await self._spoken(spoken_bound_query(person_id, last=True)),
         )
 
     async def _spoken(
         self, ordered: Select[datetime | None, DatePrecision | None]
     ) -> SpokenDate | None:
-        row = (await self._session.execute(ordered.limit(1))).first()
+        row = (await self._session.execute(ordered)).first()
         if row is None or row[0] is None or row[1] is None:
             return None
         return SpokenDate(row[0], row[1])

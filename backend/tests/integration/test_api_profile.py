@@ -14,10 +14,10 @@ from typing import Any
 
 import httpx
 import pytest
-from sqlalchemy import text
+from sqlalchemy import Select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from paroles.adapters.db.profile import timeline_query
+from paroles.adapters.db.profile import spoken_bound_query, timeline_query
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.adapters.sources.registry_files import load_topics
 from paroles.api.app import create_app
@@ -550,9 +550,12 @@ async def test_timeline_query_uses_the_person_index(
     profile: Profile, session_factory: async_sessionmaker[AsyncSession]
 ) -> None:
     cursor = TimelineCursor(day(2026, 3, 10), profile.statements["pensions"])
-    queries = {
+    queries: dict[str, Select[Any]] = {
         "first page": timeline_query(profile.camille.id, TimelineFilters(), after=None, limit=21),
         "next page": timeline_query(profile.camille.id, TimelineFilters(), after=cursor, limit=21),
+        # The two ends of the coverage are the two ends of the same index.
+        "oldest date": spoken_bound_query(profile.camille.id, last=False),
+        "newest date": spoken_bound_query(profile.camille.id, last=True),
     }
     plans: dict[str, str] = {}
     async with session_factory() as session:
