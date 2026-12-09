@@ -144,9 +144,10 @@ avant l’ouverture du site au public.
 ## Signaler une erreur {#erreurs}
 
 - Un classement qui vous semble faux : le bouton « Ce classement me semble faux », sous chaque passage classé.
-- Un contenu à signaler : la page [Signaler](/signaler). Le formulaire n’est pas encore en ligne.
-- Vous êtes la personne citée : la page [Droit de réponse](/droit-de-reponse). Le formulaire n’est pas encore en
-  ligne.
+- Un contenu à signaler : le lien « Signaler » d’un passage ou d’une prise de parole ouvre le formulaire de la
+  page [Signaler](/signaler). Chaque signalement est lu par une personne.
+- Vous êtes la personne citée, ou vous la représentez : le lien « Droit de réponse » d’une prise de parole ouvre
+  le formulaire de la page [Droit de réponse](/droit-de-reponse).
 
 ## Vos données {#donnees}
 

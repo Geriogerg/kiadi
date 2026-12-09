@@ -41,6 +41,16 @@ describe("the methodology document", () => {
     }
   });
 
+  // The report and reply forms exist since S15: the document sends to them as they are.
+  it("no longer says that a form is not online", () => {
+    const section = page().querySelector("#erreurs")?.nextElementSibling;
+
+    expect(
+      section?.querySelectorAll("a[href='/signaler'], a[href='/droit-de-reponse']"),
+    ).toHaveLength(2);
+    expect(section?.textContent).not.toContain("pas encore en ligne");
+  });
+
   it("leaves no markup unrendered", () => {
     const text = page().textContent ?? "";
 
