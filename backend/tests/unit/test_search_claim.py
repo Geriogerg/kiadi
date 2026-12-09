@@ -298,6 +298,7 @@ def claim(
     search: Search | None = None,
     rate_limit: int = 30,
     locks: Any | None = None,
+    min_statement_words: int = 0,
 ) -> SearchClaim:
     uow_factory: Any = store
     classify = (
@@ -324,6 +325,7 @@ def claim(
         rate_window_s=3600,
         clock=lambda: NOW,
         locks=locks,
+        min_statement_words=min_statement_words,
     )
 
 
@@ -672,6 +674,29 @@ async def test_a_submitted_search_is_recorded_with_its_passages_and_method(
     assert query.client_fingerprint_hash == "f" * 64
     assert store.claim_queries.locked == ["f" * 64]
     assert isinstance((await events(claimant, query.id))[-1], ClaimDone)
+
+
+# R11: "Défavorable.", "Même avis." take their meaning from an amendment no context gives.
+async def test_short_statements_are_left_out_of_the_search_by_its_method(
+    classifier: Any, scripted_summary: Any
+) -> None:
+    store = Store()
+    search = Search(store)
+    claimant = claim(
+        store,
+        classifier=classifier,
+        writer=scripted_summary(),
+        search=search,
+        min_statement_words=10,
+    )
+    filters = SearchFilters(include_unverifiable=True)
+
+    query = await claimant.submit(PERSON, HYPOTHESIS, filters, fingerprint="f" * 64)
+
+    assert [call[2] for call in search.calls] == [replace(filters, min_statement_words=10)]
+    # The filters stored are the user's; the minimum belongs to the method.
+    assert query.filters == filters
+    assert query.method.min_statement_words == 10
 
 
 # S11-T51 (use case)

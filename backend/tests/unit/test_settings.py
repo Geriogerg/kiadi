@@ -156,6 +156,19 @@ def test_stance_settings_have_safe_defaults(monkeypatch: pytest.MonkeyPatch) -> 
     assert len(settings.nli_revision) == 40
 
 
+# R11
+def test_claim_search_leaves_out_statements_under_ten_words_by_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("PAROLES_DATABASE_URL", DB_URL)
+
+    assert Settings(_env_file=None).claim_min_statement_words == 10
+    for wrong in ("-1", "61"):  # 60: the shortest statement the segmenter cuts in two
+        monkeypatch.setenv("PAROLES_CLAIM_MIN_STATEMENT_WORDS", wrong)
+        with pytest.raises(ValidationError):
+            Settings(_env_file=None)
+
+
 @pytest.mark.parametrize(
     ("name", "value"),
     [

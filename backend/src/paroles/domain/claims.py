@@ -48,6 +48,8 @@ class MethodVersion:
     min_confidence: float | None
     conclusion_minimum: int
     summary: LlmSystem | None
+    # Statements of fewer words are left out of the search (R11, ADR-0021); 0 before R11.
+    min_statement_words: int = 0
     retrieval: str = RETRIEVAL_VERSION
     conclusion: str = CONCLUSION_VERSION
 
@@ -62,12 +64,13 @@ class MethodVersion:
             "min_confidence": self.min_confidence,
             "conclusion": self.conclusion,
             "conclusion_minimum": self.conclusion_minimum,
+            "min_statement_words": self.min_statement_words,
             "summary": None if self.summary is None else asdict(self.summary),
         }
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> "MethodVersion":
-        """The method :meth:`as_dict` gave."""
+        """The method :meth:`as_dict` gave (a method stored before R11 has no word minimum)."""
         stance, summary = data["stance"], data["summary"]
         return cls(
             retrieval=data["retrieval"],
@@ -78,6 +81,7 @@ class MethodVersion:
             min_confidence=data["min_confidence"],
             conclusion=data["conclusion"],
             conclusion_minimum=data["conclusion_minimum"],
+            min_statement_words=data.get("min_statement_words", 0),
             summary=None if summary is None else LlmSystem(**summary),
         )
 

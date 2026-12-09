@@ -10,6 +10,7 @@ from hypothesis import strategies as st
 
 from paroles.domain.errors import InvariantViolationError
 from paroles.domain.search import SearchFilters, reciprocal_rank_fusion
+from paroles.domain.segmentation import MIN_WORDS
 
 
 # T1
@@ -77,3 +78,14 @@ def test_search_filters_refuse_a_date_range_ending_before_it_starts() -> None:
 
     with pytest.raises(InvariantViolationError, match="spoken_to"):
         SearchFilters(spoken_from=date(2025, 1, 2), spoken_to=date(2025, 1, 1))
+
+
+# R11: up to the shortest statement the segmenter cuts in two, the minimum can be read on each
+# passage (adapters/db/search.py).
+def test_search_filters_take_a_word_minimum_from_0_to_the_shortest_cut_statement() -> None:
+    assert SearchFilters().min_statement_words == 0  # no statement left out
+    assert SearchFilters(min_statement_words=MIN_WORDS).min_statement_words == MIN_WORDS
+
+    for wrong in (-1, MIN_WORDS + 1):
+        with pytest.raises(InvariantViolationError, match="min_statement_words"):
+            SearchFilters(min_statement_words=wrong)

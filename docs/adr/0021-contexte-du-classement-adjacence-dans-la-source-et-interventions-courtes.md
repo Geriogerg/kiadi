@@ -67,11 +67,18 @@ contexte ne donnent : la classer revient à deviner.
 - **La règle a une version** : `CONTEXT_RULE = "adjacent-in-source@1"` (`domain/stance.py`) entre dans la recette du
   prompt de position : `prompt_version` change, aucun jugement mis en cache sous l'ancienne règle n'est réutilisé.
   Le modèle NLI ne lit pas de contexte : sa version ne change pas.
-- **Interventions de moins de 10 mots écartées de la recherche par affirmation (option 1).** Mots comptés comme
-  `cardinality(regexp_split_to_array(btrim(text), '\s+'))` sur le texte de l'intervention (et non du passage), dans
-  le filtre commun des deux recherches (`adapters/db/search.py`). Le seuil est `SearchFilters.min_statement_words`
-  pour la requête et `MethodVersion.min_statement_words` pour la méthode ; les filtres enregistrés avec une recherche
-  restent ceux de l'utilisateur. Une méthode enregistrée avant R11 se relit avec 0.
+- **Interventions de moins de 10 mots écartées de la recherche par affirmation (option 1).** Un mot est une suite de
+  caractères sans espace, espaces insécables comprises, comme le segmenteur les compte (`str.split`). Le compte se
+  lit **sur la ligne du passage**, sans jointure : une intervention de moins de `MIN_WORDS` (60) mots n'est jamais
+  coupée, donc son passage unique porte tous ses mots, et un passage qui a un voisin vient d'une intervention plus
+  longue. Le filtre commun des deux recherches (`adapters/db/search.py`) garde un passage qui a un voisin, ou dont le
+  texte a au moins N mots (`regexp_count`). C'est exact pour N ≤ 60 : le seuil est borné à 60 (réglage et
+  `SearchFilters`). Une première version comptait les mots de l'intervention par une jointure : PostgreSQL comptait
+  alors les mots de toutes les interventions à chaque recherche (recherche par vecteurs de 0,7 à 138 ms en médiane
+  sur la base de développement de 1 948 interventions ; 3,7 ms avec le compte sur le passage). Le seuil est
+  `SearchFilters.min_statement_words` pour la requête et `MethodVersion.min_statement_words` pour la méthode ; les
+  filtres enregistrés avec une recherche restent ceux de l'utilisateur. Une méthode enregistrée avant R11 se relit
+  avec 0.
 - **Le pool d'annotation lit le contexte par le même code** (`passage_context`) : l'annotateur et le classifieur voient
   la même chose, absence de contexte comprise. Le pool garde ses filtres : il n'écarte pas les interventions courtes
   (voir suivi).
@@ -90,8 +97,11 @@ contexte ne donnent : la classer revient à deviner.
   - 6 faux positifs mesurés (un paragraphe intercalé au même `stime`) : leur contexte est l'intervention d'avant alors
     qu'un paragraphe les sépare.
   - Les 671 interventions sans repère temporel n'ont aucun contexte de bord.
-  - Le comptage de mots de PostgreSQL (`\s`) ne coupe pas sur l'espace insécable ; à la marge, il peut différer de
-    `str.split()` (compte du rapport de l'adaptateur) d'un mot.
+  - Le seuil ne peut pas dépasser 60 mots sans changer la façon de le lire (il faudrait alors le nombre de mots de
+    l'intervention recopié sur chaque passage, par une migration).
+  - `\s` de PostgreSQL ne compte pas les espaces insécables comme des séparateurs : la classe de caractères les
+    ajoute (U+00A0, U+202F, U+2007, U+2009). Les autres espaces Unicode rares restent un écart possible d'un mot avec
+    `str.split()`.
 - Suivi (conditions pour réviser cette décision) :
   - **`context_turn`, à faire dans une étape ultérieure** : garder, pour chaque intervention, le texte du tour de parole
     qui la précède dans la source, quel qu'en soit l'orateur (présidence, ministre, député non enregistré), avec son

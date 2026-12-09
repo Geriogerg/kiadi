@@ -52,6 +52,10 @@ les a où être avoir cet cette dont leurs ça cela ceci
 """
 _FRENCH_STOP_WORDS = frozenset(_STOP_WORDS.split())
 _WORD = re.compile(r"\w+")
+# A word as the segmenter counts it (`str.split`): a run of characters other than spaces,
+# no-break spaces included (PostgreSQL's `\s` leaves them out, and French puts them before
+# `?`, `!`, `:` and `;`).
+_SQL_WORD = "[^\\s\u00a0\u202f\u2007\u2009]+"
 
 
 def _without_stop_words(query: str) -> str:
@@ -102,6 +106,16 @@ def _where(person_id: PersonId, filters: SearchFilters) -> tuple[str, dict[str, 
             " WHERE s.id = p.statement_id AND so.kind = ANY(:source_kinds))"
         )
         params["source_kinds"] = sorted(kind.value for kind in filters.source_kinds)
+    if filters.min_statement_words:
+        # The words of the statement, read on the passage row (R11): a join to `statement` made
+        # PostgreSQL count the words of every statement at each search. A statement under
+        # MIN_WORDS words is never cut, so its one passage holds all its words, and a passage
+        # with a neighbour comes from a longer statement (the minimum is at most MIN_WORDS).
+        clauses.append(
+            "(p.prev_passage_id IS NOT NULL OR p.next_passage_id IS NOT NULL"
+            " OR regexp_count(p.text, :word) >= :min_words)"
+        )
+        params |= {"word": _SQL_WORD, "min_words": filters.min_statement_words}
     if filters.topic_ids:
         clauses.append(
             "EXISTS (SELECT 1 FROM passage_topic AS pt"

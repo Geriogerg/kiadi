@@ -61,6 +61,7 @@ def test_method_version_names_every_component_and_has_a_stable_digest() -> None:
         "min_confidence": None,
         "conclusion": "conclusion@1",
         "conclusion_minimum": 3,
+        "min_statement_words": 0,
         "summary": {
             "engine": "mistral",
             "engine_version": "mistral-small-2603",
@@ -75,3 +76,17 @@ def test_method_version_names_every_component_and_has_a_stable_digest() -> None:
     other_prompt = LlmSystem("mistral", "mistral-small-2603", "stance_v1@ffffffff")
     assert method(stance=other_prompt).digest != current.digest
     assert method(conclusion_minimum=4).digest != current.digest
+
+
+# R11: statements under a word minimum are left out of the claim search, by its method.
+def test_the_word_minimum_of_the_claim_search_is_part_of_its_method() -> None:
+    current = method(min_statement_words=10)
+
+    assert current.as_dict()["min_statement_words"] == 10
+    assert MethodVersion.from_dict(current.as_dict()) == current
+    assert current.digest != method(min_statement_words=0).digest
+    # A search stored before R11 left no statement out.
+    stored = {
+        key: value for key, value in current.as_dict().items() if key != "min_statement_words"
+    }
+    assert MethodVersion.from_dict(stored).min_statement_words == 0

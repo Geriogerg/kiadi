@@ -14,7 +14,7 @@ import math
 from collections import Counter
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, nullcontext
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Literal, Protocol
 from uuid import uuid4
@@ -162,6 +162,7 @@ class SearchClaim:
         conclusion_minimum: int,
         rate_limit: int,
         rate_window_s: int,
+        min_statement_words: int,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         locks: StreamLocks | None = None,
     ) -> None:
@@ -174,6 +175,7 @@ class SearchClaim:
         self._batch_size = batch_size
         self._min_confidence = min_confidence
         self._conclusion_minimum = conclusion_minimum
+        self._min_statement_words = min_statement_words
         self._rate_limit = rate_limit
         self._rate_window_s = rate_window_s
         self._clock = clock
@@ -190,6 +192,7 @@ class SearchClaim:
             min_confidence=self._min_confidence,
             conclusion_minimum=self._conclusion_minimum,
             summary=None if self._summarize is None else self._summarize.system,
+            min_statement_words=self._min_statement_words,
         )
 
     async def submit(
@@ -209,7 +212,10 @@ class SearchClaim:
             # A first look: a client over its limit costs no search.
             await self._refuse_over_limit(uow, fingerprint)
         text = normalize_hypothesis(hypothesis)
-        hits = await self._search.run(person_id, text, filters, limit=self._passages)
+        # Short statements ("Défavorable.") take their meaning from what no context gives: the
+        # method leaves them out (R11). The filters stored stay the user's.
+        narrowed = replace(filters, min_statement_words=self._min_statement_words)
+        hits = await self._search.run(person_id, text, narrowed, limit=self._passages)
         query = ClaimQuery(
             id=ClaimQueryId(uuid4()),
             person_id=person_id,

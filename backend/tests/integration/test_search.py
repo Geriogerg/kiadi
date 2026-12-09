@@ -17,7 +17,7 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from paroles.adapters.db.search import SqlVectorIndex, vector_query
+from paroles.adapters.db.search import SqlVectorIndex, lexical_query, vector_query
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.application.embed_passages import EmbedPassages
 from paroles.application.search_passages import SearchPassages
@@ -593,6 +593,69 @@ async def test_search_filters_by_source_kind(corpus: Corpus, hybrid: Hybrid) -> 
     both = {RETIREMENT_AGE, PENSIONS}
     assert await found(SourceKind.SPEECH_TEXT, SourceKind.PARLIAMENT_RECORD) == both
     assert await found() == both  # no kind given: every kind
+
+
+# R11: the claim search leaves out statements under a word minimum. Read on the passage row,
+# with no join (a join counted the words of every statement of the database at each search).
+def test_the_word_minimum_is_read_on_the_passage_alone() -> None:
+    filters = SearchFilters(min_statement_words=10)
+    person = PersonId(uuid7())
+
+    for query in (
+        lexical_query(person, "retraite", filters, limit=10),
+        vector_query(person, "model", [0.0] * 4, filters, limit=10),
+    ):
+        assert "statement" not in query.sql
+        assert query.params["min_words"] == 10
+
+
+async def test_the_word_minimum_leaves_out_short_statements_not_short_passages(
+    corpus: Corpus, hybrid: Hybrid
+) -> None:
+    person = await corpus.person()
+    await corpus.say(person, "La retraite : défavorable.")
+    # Ten words as the segmenter counts them, a no-break space before the question mark.
+    await corpus.say(person, "La retraite\u00a0? Avis défavorable, pour les raisons dites hier.")
+    await corpus.say(person, "La retraite\u00a0? Avis défavorable, pour les raisons dites.")
+    seventy = " ".join(["Mot", *["mot"] * 69]) + "."
+    long_one = await corpus.say(person, f"{seventy} Sur la retraite, merci.")
+    # Cut by hand as a cut may leave it: its last sentence alone, of four words.
+    tail = "Sur la retraite, merci."
+    async with corpus.uow:
+        whole = (await corpus.uow.passages.list_for_statement(long_one.id))[0]
+        first_id, last_id = PassageId(uuid7()), PassageId(uuid7())
+        cut = len(long_one.text) - len(tail)
+        await corpus.uow.passages.replace_for_statement(
+            long_one.id,
+            [
+                replace(
+                    whole,
+                    id=first_id,
+                    text=long_one.text[: cut - 1],
+                    char_end=cut - 1,
+                    next_passage_id=last_id,
+                ),
+                replace(
+                    whole,
+                    id=last_id,
+                    ordinal=1,
+                    text=tail,
+                    char_start=cut,
+                    char_end=len(long_one.text),
+                    prev_passage_id=first_id,
+                ),
+            ],
+        )
+        await corpus.uow.commit()
+    await hybrid.embed()
+
+    found = set(await hybrid.texts(person, "retraite", limit=10, min_statement_words=10))
+
+    assert "La retraite : défavorable." not in found
+    assert "La retraite\u00a0? Avis défavorable, pour les raisons dites." not in found  # nine
+    assert "La retraite\u00a0? Avis défavorable, pour les raisons dites hier." in found  # ten
+    assert tail in found  # four words, of a statement of more than sixty
+    assert len(await hybrid.texts(person, "retraite", limit=10)) == 5  # no minimum: every one
 
 
 async def tag(

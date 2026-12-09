@@ -15,6 +15,7 @@ from paroles.domain.entities import Passage
 from paroles.domain.enums import SourceKind
 from paroles.domain.errors import InvariantViolationError
 from paroles.domain.ids import TopicId
+from paroles.domain.segmentation import MIN_WORDS
 
 RRF_K = 60
 # The hybrid search and its fusion; raised when either changes what a search finds.
@@ -73,7 +74,10 @@ class SearchFilters:
 
     ``include_unverifiable`` opts in to public content whose source could not be checked
     (ADR-0009); the default search leaves it out. An empty set of source kinds or topics means
-    any kind or topic; several mean any of them.
+    any kind or topic; several mean any of them. ``min_statement_words`` leaves out the
+    passages of statements of fewer words (0: none); the claim search sets it from its method.
+    It goes up to ``MIN_WORDS``: no shorter statement is cut in several passages, so the
+    minimum can be read on each passage.
     """
 
     include_unverifiable: bool = False
@@ -81,8 +85,11 @@ class SearchFilters:
     spoken_to: date | None = None
     source_kinds: frozenset[SourceKind] = field(default_factory=frozenset)
     topic_ids: frozenset[TopicId] = field(default_factory=frozenset)
+    min_statement_words: int = 0
 
     def __post_init__(self) -> None:
+        if not 0 <= self.min_statement_words <= MIN_WORDS:
+            raise InvariantViolationError(f"min_statement_words must be from 0 to {MIN_WORDS}")
         if (
             self.spoken_from is not None
             and self.spoken_to is not None

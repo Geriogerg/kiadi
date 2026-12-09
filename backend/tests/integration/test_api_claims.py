@@ -10,6 +10,7 @@ import json
 import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from typing import Any
 from uuid import uuid4
 
@@ -20,8 +21,12 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from paroles.api.app import create_app
 from paroles.api.deps import ClaimModels
+from paroles.application.embed_passages import EmbedPassages
 from paroles.domain.claims import client_fingerprint
 from paroles.domain.enums import StanceLabel
+from paroles.domain.ids import StatementId, uuid7
+from paroles.domain.segmentation import segment_statement
+from paroles.ports.repositories import ChangeContext
 from paroles.settings import Settings
 
 pytestmark = pytest.mark.integration
@@ -437,3 +442,64 @@ async def test_stream_openings_count_towards_the_client_limit(api: Client, sitti
     assert refused.status_code == 429
     assert refused.headers["content-type"] == "application/problem+json"
     assert 3500 <= int(refused.headers["retry-after"]) <= 3600
+
+
+async def said_by_a(
+    uow_factory: Any, sitting: Any, session_factory: async_sessionmaker[AsyncSession], words: str
+) -> Any:
+    """A statement of A at the end of the sitting, cut and embedded: the ID of its passage."""
+    async with session_factory() as session:
+        last = await session.scalar(
+            text("SELECT id FROM statement WHERE person_id = :person ORDER BY start_ms DESC"),
+            {"person": sitting.persons["A"].id},
+        )
+        end = await session.scalar(text("SELECT max(end_ms) FROM statement"))
+    async with uow_factory() as uow:
+        author = await uow.users.get_by_handle("bot:exemple")
+        statement = await uow.statements.get_public(StatementId(last))
+        added = await uow.statements.add(
+            replace(
+                statement, id=StatementId(uuid7()), text=words, start_ms=end, end_ms=end + 1000
+            ),
+            ChangeContext(author_id=author.id, reason="test"),
+        )
+        await uow.passages.replace_for_statement(added.id, segment_statement(added))
+        await uow.commit()
+    await EmbedPassages(uow_factory, sitting.embedder).run()
+    async with session_factory() as session:
+        return await session.scalar(
+            text("SELECT id FROM passage WHERE statement_id = :id"), {"id": added.id}
+        )
+
+
+async def found(
+    client: httpx.AsyncClient, sitting: Any, session_factory: async_sessionmaker[AsyncSession]
+) -> list[Any]:
+    """The passages a search of the hypothesis examines, best first."""
+    query_id = await searched(client, sitting)
+    async with session_factory() as session:
+        passage_ids = await session.scalar(
+            text("SELECT passage_ids FROM claim_query WHERE id = :id"), {"id": query_id}
+        )
+    return list(passage_ids)
+
+
+# R11: "Défavorable.", "Même avis." take their meaning from an amendment no context gives.
+async def test_very_short_statements_are_left_out_of_claim_search(
+    api: Client, sitting: Any, uow_factory: Any, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    short = await said_by_a(
+        uow_factory,
+        sitting,
+        session_factory,
+        "Repousser l'âge de départ à la retraite : défavorable.",
+    )
+
+    async with api(claim_min_statement_words=0) as client:
+        kept = await found(client, sitting, session_factory)
+    async with api() as client:
+        left_out = await found(client, sitting, session_factory)
+
+    assert short in kept  # nine words, those of the hypothesis: found when none is left out
+    assert short not in left_out  # under ten words: left out by default
+    assert len(left_out) == len(kept)  # the next passage takes its place

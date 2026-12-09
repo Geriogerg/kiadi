@@ -114,6 +114,7 @@ def build_search_claim(engine: AsyncEngine, settings: Settings, models: ClaimMod
         conclusion_minimum=settings.conclusion_min_passages,
         rate_limit=settings.claim_rate_limit,
         rate_window_s=settings.claim_rate_window_s,
+        min_statement_words=settings.claim_min_statement_words,
         locks=PgStreamLocks(engine),
     )
 
