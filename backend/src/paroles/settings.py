@@ -8,6 +8,7 @@ from typing import Annotated, Literal
 from pydantic import AfterValidator, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from paroles.domain.segmentation import MIN_WORDS
 from paroles.domain.stance import check_pinned_model
 
 Environment = Literal["dev", "test", "prod"]
@@ -107,7 +108,8 @@ class Settings(BaseSettings):
     conclusion_min_passages: int = Field(default=3, ge=1)
     # Statements of fewer words are left out of the claim search ("Défavorable.", "Même avis.":
     # their meaning is in an amendment no context gives); 0 keeps them (R11, ADR-0021).
-    claim_min_statement_words: int = Field(default=10, ge=0, le=60)  # le: segmentation.MIN_WORDS
+    # Up to MIN_WORDS: no shorter statement is cut, so the minimum is read on each passage.
+    claim_min_statement_words: int = Field(default=10, ge=0, le=MIN_WORDS)
     # Searches a client address may start in the window; over it, 429.
     claim_rate_limit: int = Field(default=30, ge=1)
     claim_rate_window_s: int = Field(default=3600, ge=1)
