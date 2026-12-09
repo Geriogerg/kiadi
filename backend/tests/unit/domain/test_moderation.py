@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 
-from paroles.domain.enums import ModerationActionKind, ReportCategory, ReportStatus
+from paroles.domain.enums import ModerationActionKind, ReportCategory, ReportStatus, Visibility
 from paroles.domain.errors import InvalidTransition, InvariantViolationError
 from paroles.domain.ids import ModerationActionId, StatementId, UserId, uuid7
 from paroles.domain.moderation import (
@@ -18,6 +18,7 @@ from paroles.domain.moderation import (
     ReportEvent,
     clean_notice,
     report_transition,
+    visibility_after,
 )
 
 EXPLANATION = "Cette phrase n'a pas été prononcée par la personne citée."
@@ -224,3 +225,30 @@ def test_report_status_follows_its_lifecycle() -> None:
     # A closed report never moves: a new decision needs a new report.
     for closed in (actioned, rejected):
         assert not any(status is closed for status, _ in allowed)
+
+
+# S15-B3
+def test_each_action_gives_the_visibility_it_allows() -> None:
+    hide, restore, remove_legal = (
+        ModerationActionKind.HIDE,
+        ModerationActionKind.RESTORE,
+        ModerationActionKind.REMOVE_LEGAL,
+    )
+    allowed = {
+        (hide, Visibility.PUBLIC): Visibility.HIDDEN_MODERATED,
+        (restore, Visibility.HIDDEN_MODERATED): Visibility.PUBLIC,
+        (remove_legal, Visibility.PUBLIC): Visibility.REMOVED_LEGAL,
+        (remove_legal, Visibility.HIDDEN_MODERATED): Visibility.REMOVED_LEGAL,
+    }
+
+    for action_kind in ModerationActionKind:
+        for current in Visibility:
+            if (action_kind, current) in allowed:
+                assert visibility_after(action_kind, current) is allowed[(action_kind, current)]
+                continue
+            # Among them: hiding twice, restoring a legal removal or what was never published,
+            # and the two actions that are not available yet (relabel, correct_attribution).
+            with pytest.raises(InvalidTransition) as error:
+                visibility_after(action_kind, current)
+            assert (error.value.status, error.value.event) == (current, action_kind)
+    assert len(allowed) == 4

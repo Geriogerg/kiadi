@@ -22,6 +22,7 @@ from paroles.domain.enums import (
     ReportCategory,
     ReportStatus,
     ReportTargetType,
+    Visibility,
 )
 from paroles.domain.errors import InvalidTransition, InvariantViolationError
 from paroles.domain.hypothesis import has_hidden_characters
@@ -210,6 +211,31 @@ def report_transition(status: ReportStatus, event: ReportEvent) -> ReportStatus:
         return REPORT_TRANSITIONS[(status, event)]
     except KeyError:
         raise InvalidTransition(status, event) from None
+
+
+# What each action does to the visibility of a statement. Nothing else is allowed: a legal
+# removal is never restored, content that was never published is not moderated, and
+# ``relabel`` and ``correct_attribution`` are not available yet.
+VISIBILITY_AFTER: Mapping[tuple[ModerationActionKind, Visibility], Visibility] = MappingProxyType(
+    {
+        (ModerationActionKind.HIDE, Visibility.PUBLIC): Visibility.HIDDEN_MODERATED,
+        (ModerationActionKind.RESTORE, Visibility.HIDDEN_MODERATED): Visibility.PUBLIC,
+        (ModerationActionKind.REMOVE_LEGAL, Visibility.PUBLIC): Visibility.REMOVED_LEGAL,
+        (ModerationActionKind.REMOVE_LEGAL, Visibility.HIDDEN_MODERATED): Visibility.REMOVED_LEGAL,
+    }
+)
+
+
+def visibility_after(action: ModerationActionKind, current: Visibility) -> Visibility:
+    """The visibility of a statement once ``action`` is taken on it.
+
+    Raises:
+        InvalidTransition: If the action cannot be taken on a statement that is ``current``.
+    """
+    try:
+        return VISIBILITY_AFTER[(action, current)]
+    except KeyError:
+        raise InvalidTransition(current, action) from None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
