@@ -11,6 +11,7 @@ import pytest
 import structlog
 
 from paroles.domain.enums import StanceFlag, StanceLabel
+from paroles.domain.errors import MailError
 from paroles.domain.stance import (
     LlmUsage,
     StanceInput,
@@ -19,6 +20,7 @@ from paroles.domain.stance import (
     locate_evidence,
 )
 from paroles.domain.summary import Summary, SummaryOutcome, SummaryPassage, SummarySentence
+from paroles.ports.mail import Mail
 from paroles.ports.topics import ArbiterOutcome
 from paroles.settings import Settings, get_settings
 
@@ -245,6 +247,28 @@ class ScriptedTopicArbiter:
 def scripted_arbiter() -> type[ScriptedTopicArbiter]:
     """The class of the fake arbiter of themes: build one per script."""
     return ScriptedTopicArbiter
+
+
+class RecordingMailer:
+    """A stand-in for a mail server: keeps what it was asked to send, sends nothing.
+
+    While ``failing``, it refuses every message, as a server that cannot be reached.
+    """
+
+    def __init__(self, *, failing: bool = False) -> None:
+        self.sent: list[Mail] = []
+        self.failing = failing
+
+    async def send(self, mail: Mail) -> None:
+        if self.failing:
+            raise MailError("the mail server did not take the message (test)")
+        self.sent.append(mail)
+
+
+@pytest.fixture(scope="session")
+def recording_mailer() -> type[RecordingMailer]:
+    """The class of the fake mailer: build one per test."""
+    return RecordingMailer
 
 
 @pytest.fixture(scope="session")

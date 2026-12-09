@@ -168,6 +168,7 @@ def test_every_operation_has_a_short_id(document: dict[str, Any]) -> None:
         "stream_claim",
         "get_claim",
         "send_stance_feedback",
+        "send_report",
     }
 
 
@@ -183,6 +184,7 @@ ERRORS = {
     "get_statement": {"404", "422"},
     "get_statement_revisions": {"404", "422"},
     "send_stance_feedback": {"404", "409", "422", "429"},
+    "send_report": {"422", "503"},
 }
 
 

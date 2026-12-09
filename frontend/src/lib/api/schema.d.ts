@@ -230,6 +230,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send Report
+         * @description Record the notice and acknowledge it. It is never shown.
+         */
+        post: operations["send_report"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/methodology": {
         parameters: {
             query?: never;
@@ -667,6 +687,48 @@ export interface components {
             /** Topics */
             topics: components["schemas"]["PersonTopicOut"][];
         };
+        /**
+         * ReportCategory
+         * @enum {string}
+         */
+        ReportCategory: "defamation" | "wrong_attribution" | "out_of_context" | "not_a_quote" | "privacy" | "private_person" | "fake_or_deepfake" | "copyright" | "other_illegal" | "other";
+        /**
+         * ReportIn
+         * @description A notice about a statement or one of its passages.
+         *
+         *     A notice of illegal content (defamation, privacy, private person, copyright, fake, other
+         *     illegal content) needs the name and the e-mail address of its sender.
+         */
+        ReportIn: {
+            target_type: components["schemas"]["ReportTargetType"];
+            /**
+             * Target Id
+             * Format: uuid
+             */
+            target_id: string;
+            category: components["schemas"]["ReportCategory"];
+            /** Explanation */
+            explanation: string;
+            /** Reporter Name */
+            reporter_name?: string | null;
+            /** Reporter Email */
+            reporter_email?: string | null;
+            /** Good Faith */
+            good_faith: boolean;
+        };
+        /** ReportReceiptOut */
+        ReportReceiptOut: {
+            /** Reference */
+            reference: string;
+            /** Acknowledged */
+            acknowledged: boolean;
+        };
+        /**
+         * ReportTargetType
+         * @description What a notice names: a whole statement, or one of its passages.
+         * @enum {string}
+         */
+        ReportTargetType: "statement" | "passage";
         /** RevisionOut */
         RevisionOut: {
             /** Revision */
@@ -1522,6 +1584,48 @@ export interface operations {
             };
             /** @description Too Many Requests */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    send_report: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportReceiptOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

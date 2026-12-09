@@ -7,10 +7,13 @@ never the value.
 """
 
 from dataclasses import dataclass
+from datetime import datetime
+from uuid import UUID
 
-from paroles.domain.enums import ReportCategory
+from paroles.domain.enums import ReportCategory, ReportStatus, ReportTargetType
 from paroles.domain.errors import InvariantViolationError
 from paroles.domain.hypothesis import has_hidden_characters
+from paroles.domain.ids import ReportId
 
 # The explanation of a notice, in characters once trimmed: enough to say what is wrong.
 EXPLANATION_MIN_CHARS = 20
@@ -40,6 +43,29 @@ class Notice:
     explanation: str
     reporter_name: str | None
     reporter_email: str | None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Report:
+    """A notice as recorded, about a statement or one of its passages.
+
+    Built from a cleaned ``Notice``: the good-faith declaration was made. The address of the
+    sender is held encrypted only; ``client_fingerprint_hash`` is a keyed hash of the network
+    address, all that is kept of it.
+    """
+
+    id: ReportId
+    target_type: ReportTargetType
+    target_id: UUID
+    category: ReportCategory
+    explanation: str
+    reporter_name: str | None = None
+    reporter_email_encrypted: bytes | None = None
+    status: ReportStatus = ReportStatus.RECEIVED
+    client_fingerprint_hash: str | None = None
+    created_at: datetime | None = None  # set by the database
+    acknowledged_at: datetime | None = None
+    decided_at: datetime | None = None
 
 
 def clean_notice(

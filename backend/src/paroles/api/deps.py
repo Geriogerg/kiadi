@@ -10,6 +10,7 @@ from typing import Protocol
 from fastapi import HTTPException, Request, Response
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from paroles.adapters.crypto import FernetCipher
 from paroles.adapters.db.health import database_is_up
 from paroles.adapters.db.locks import PgStreamLocks
 from paroles.adapters.db.session import create_session_factory
@@ -20,12 +21,14 @@ from paroles.application.passage_context import PassageContexts
 from paroles.application.person_profile import GetPersonProfile
 from paroles.application.search_claim import SearchClaim
 from paroles.application.search_passages import SearchPassages
+from paroles.application.send_report import SendReport
 from paroles.application.send_stance_feedback import SendStanceFeedback
 from paroles.application.statement_history import GetStatementHistory
 from paroles.application.statement_page import GetStatementPage, StatementPage
 from paroles.application.write_summary import WriteSummary
 from paroles.domain.claims import MethodVersion, client_fingerprint
 from paroles.domain.ids import StatementId
+from paroles.ports.mail import Mailer
 from paroles.ports.repositories import UnitOfWork
 from paroles.ports.reranker import Reranker
 from paroles.ports.search import Embedder
@@ -141,6 +144,33 @@ def build_search_claim(engine: AsyncEngine, settings: Settings, models: ClaimMod
         min_statement_words=settings.claim_min_statement_words,
         locks=PgStreamLocks(engine),
     )
+
+
+def build_send_report(engine: AsyncEngine, settings: Settings, mailer: Mailer) -> SendReport | None:
+    """The intake of notices, on the application role's engine; None without the key that
+    encrypts the address of their senders (``PAROLES_PII_KEY``)."""
+    if settings.pii_key is None:
+        return None
+    session_factory = create_session_factory(engine)
+    return SendReport(
+        lambda: SqlUnitOfWork(session_factory),
+        FernetCipher(settings.pii_key.get_secret_value()),
+        mailer,
+    )
+
+
+def get_send_report(request: Request) -> SendReport:
+    """The intake of notices of the app.
+
+    Raises:
+        HTTPException: 503 if the app was started without its key.
+    """
+    reports: SendReport | None = request.app.state.send_report
+    if reports is None:
+        raise HTTPException(
+            HTTPStatus.SERVICE_UNAVAILABLE, detail="Reports are not available on this server."
+        )
+    return reports
 
 
 def get_method_in_use(request: Request) -> MethodVersion | None:

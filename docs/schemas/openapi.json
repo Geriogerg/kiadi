@@ -779,6 +779,58 @@
         }
       }
     },
+    "/v1/reports": {
+      "post": {
+        "tags": [
+          "reports"
+        ],
+        "summary": "Send Report",
+        "description": "Record the notice and acknowledge it. It is never shown.",
+        "operationId": "send_report",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportReceiptOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/methodology": {
       "get": {
         "tags": [
@@ -2012,6 +2064,108 @@
           "topics"
         ],
         "title": "PersonTopicsOut"
+      },
+      "ReportCategory": {
+        "type": "string",
+        "enum": [
+          "defamation",
+          "wrong_attribution",
+          "out_of_context",
+          "not_a_quote",
+          "privacy",
+          "private_person",
+          "fake_or_deepfake",
+          "copyright",
+          "other_illegal",
+          "other"
+        ],
+        "title": "ReportCategory"
+      },
+      "ReportIn": {
+        "properties": {
+          "target_type": {
+            "$ref": "#/components/schemas/ReportTargetType"
+          },
+          "target_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Target Id"
+          },
+          "category": {
+            "$ref": "#/components/schemas/ReportCategory"
+          },
+          "explanation": {
+            "type": "string",
+            "maxLength": 20000,
+            "title": "Explanation"
+          },
+          "reporter_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 800
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reporter Name"
+          },
+          "reporter_email": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1016
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reporter Email"
+          },
+          "good_faith": {
+            "type": "boolean",
+            "title": "Good Faith"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "target_type",
+          "target_id",
+          "category",
+          "explanation",
+          "good_faith"
+        ],
+        "title": "ReportIn",
+        "description": "A notice about a statement or one of its passages.\n\nA notice of illegal content (defamation, privacy, private person, copyright, fake, other\nillegal content) needs the name and the e-mail address of its sender."
+      },
+      "ReportReceiptOut": {
+        "properties": {
+          "reference": {
+            "type": "string",
+            "title": "Reference"
+          },
+          "acknowledged": {
+            "type": "boolean",
+            "title": "Acknowledged"
+          }
+        },
+        "type": "object",
+        "required": [
+          "reference",
+          "acknowledged"
+        ],
+        "title": "ReportReceiptOut"
+      },
+      "ReportTargetType": {
+        "type": "string",
+        "enum": [
+          "statement",
+          "passage"
+        ],
+        "title": "ReportTargetType",
+        "description": "What a notice names: a whole statement, or one of its passages."
       },
       "RevisionOut": {
         "properties": {

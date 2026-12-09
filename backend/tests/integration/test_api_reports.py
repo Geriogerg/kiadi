@@ -1,0 +1,176 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""POST /v1/reports end to end (roadmap S15): a reader reports a statement or a passage.
+
+The fictional sitting of ``tests/fixtures/an`` through the import, as the application role; a
+mailer that records what it is asked to send; a key generated here. The reporter is fictional
+(example.org) and what is written is synthetic.
+"""
+
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
+from typing import Any
+
+import httpx
+import pytest
+from cryptography.fernet import Fernet
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from paroles.adapters.crypto import FernetCipher
+from paroles.api.app import create_app
+from paroles.settings import Settings
+
+from .conftest import load_an_sitting
+
+pytestmark = pytest.mark.integration
+
+KEY = Fernet.generate_key().decode("ascii")
+# ASCII on purpose: the JSON logs escape accented letters, which would hide a leak.
+EXPLANATION = "Explication temoin : cette phrase est attribuee a tort a cette personne."
+NAME = "Camille Exemple"
+EMAIL = "camille.temoin@example.org"
+
+Client = Callable[..., Any]
+
+
+@pytest.fixture
+async def sitting(session_factory: async_sessionmaker[AsyncSession]) -> Any:
+    """Import the fixture sitting; return the IDs of its statements by record ID."""
+    return await load_an_sitting(session_factory)
+
+
+@pytest.fixture
+def mailer(recording_mailer: Any) -> Any:
+    return recording_mailer()
+
+
+@pytest.fixture
+def api(migrated_url: str, app_url: str, mailer: Any) -> Client:
+    """``api(**settings)`` opens a client of an app that takes notices."""
+
+    @asynccontextmanager
+    async def open_api(**overrides: Any) -> AsyncIterator[httpx.AsyncClient]:
+        options: dict[str, Any] = {
+            "env": "test",
+            "database_url": migrated_url,
+            "app_database_url": app_url,
+            "fingerprint_salt": "not-a-real-salt",
+            "pii_key": KEY,
+        }
+        settings = Settings(_env_file=None, **(options | overrides))
+        app = create_app(settings, mailer=mailer)
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            yield client
+        await app.state.engine.dispose()
+
+    return open_api
+
+
+def report_body(statement_id: Any, **changes: Any) -> dict[str, Any]:
+    """A notice of illegal content about a statement, with its sender."""
+    body = {
+        "target_type": "statement",
+        "target_id": str(statement_id),
+        "category": "defamation",
+        "explanation": EXPLANATION,
+        "reporter_name": NAME,
+        "reporter_email": EMAIL,
+        "good_faith": True,
+    }
+    return {name: value for name, value in (body | changes).items() if value is not None}
+
+
+async def reports(session_factory: async_sessionmaker[AsyncSession]) -> list[Any]:
+    async with session_factory() as session:
+        return list(await session.execute(text("SELECT * FROM report ORDER BY created_at")))
+
+
+async def audit(session_factory: async_sessionmaker[AsyncSession]) -> list[Any]:
+    """The audit events of reports, oldest first."""
+    async with session_factory() as session:
+        found = await session.execute(
+            text(
+                "SELECT action, actor_id, target_type, target_id, details FROM audit_event"
+                " WHERE action LIKE 'report.%' ORDER BY created_at"
+            )
+        )
+        return list(found)
+
+
+# S15-A7
+async def test_a_report_creates_the_report_its_acknowledgment_and_an_audit_entry(
+    api: Client,
+    sitting: Any,
+    mailer: Any,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    statement_id = sitting["9000006"]
+    async with api() as client:
+        response = await client.post(
+            "/v1/reports",
+            json=report_body(
+                statement_id, explanation=f"  {EXPLANATION}\n", reporter_email=f" {EMAIL} "
+            ),
+        )
+
+    assert response.status_code == 201, response.text
+    assert response.headers["x-robots-tag"] == "noindex"
+    receipt = response.json()
+    assert set(receipt) == {"reference", "acknowledged"}
+    assert receipt["acknowledged"] is True
+
+    [report] = await reports(session_factory)
+    assert str(report.id) == receipt["reference"]
+    assert (report.target_type, report.target_id) == ("statement", statement_id)
+    assert (report.category, report.explanation) == ("defamation", EXPLANATION)
+    assert (report.reporter_name, report.good_faith_declared) == (NAME, True)
+    assert report.status == "acknowledged"
+    assert report.acknowledged_at is not None
+    assert report.acknowledged_at >= report.created_at
+    assert report.decided_at is None
+    # The address is stored encrypted: not readable as text, read back with the key only.
+    stored = bytes(report.reporter_email_encrypted)
+    assert b"camille" not in stored
+    assert b"example.org" not in stored
+    assert FernetCipher(KEY).decrypt(stored) == EMAIL
+
+    [mail] = mailer.sent
+    assert mail.to == EMAIL
+    assert receipt["reference"] in mail.body
+
+    received, acknowledged = await audit(session_factory)
+    assert (received.action, acknowledged.action) == ("report.received", "report.acknowledged")
+    for event in (received, acknowledged):
+        assert (event.actor_id, event.target_type, event.target_id) == (None, "report", report.id)
+    # Category and target only: nothing the reporter wrote, nothing about the reporter.
+    assert received.details == {
+        "category": "defamation",
+        "target_type": "statement",
+        "target_id": str(statement_id),
+    }
+    assert acknowledged.details == {}
+
+
+# Without the key, an address could not be stored encrypted: the server takes no notice at all.
+async def test_reports_are_refused_on_a_server_without_its_key(
+    api: Client,
+    sitting: Any,
+    mailer: Any,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    async with api(pii_key=None) as client:
+        named = await client.post("/v1/reports", json=report_body(sitting["9000006"]))
+        anonymous = await client.post(
+            "/v1/reports",
+            json=report_body(
+                sitting["9000006"], category="other", reporter_name=None, reporter_email=None
+            ),
+        )
+
+    for response in (named, anonymous):
+        assert response.status_code == 503, response.text
+        assert response.headers["content-type"] == "application/problem+json"
+        assert response.json()["detail"] == "Reports are not available on this server."
+    assert await reports(session_factory) == []
+    assert mailer.sent == []

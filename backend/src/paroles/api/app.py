@@ -11,13 +11,15 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.routing import APIRoute
 
 from paroles.adapters.db.session import create_engine
-from paroles.api import feedback, health, methodology, persons, statements
+from paroles.adapters.mail.build import build_mailer
+from paroles.api import feedback, health, methodology, persons, reports, statements
 from paroles.api.claims import router as claims_router
-from paroles.api.deps import ClaimModels, build_search_claim
+from paroles.api.deps import ClaimModels, build_search_claim, build_send_report
 from paroles.api.errors import register_error_handlers
 from paroles.api.middleware import REQUEST_ID_HEADER, log_requests
 from paroles.api.openapi import ContractApp
 from paroles.logging import configure_logging
+from paroles.ports.mail import Mailer
 from paroles.settings import Settings, get_settings
 
 
@@ -37,11 +39,17 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     await app.state.engine.dispose()
 
 
-def create_app(settings: Settings | None = None, *, claims: ClaimModels | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    *,
+    claims: ClaimModels | None = None,
+    mailer: Mailer | None = None,
+) -> FastAPI:
     """Build the API. ``settings`` defaults to the process-wide settings.
 
     ``claims`` are the models of the claim search, loaded by the composition root
-    (``paroles.asgi``); without them, the claim search answers 503.
+    (``paroles.asgi``); without them, the claim search answers 503. ``mailer`` defaults to the
+    one the settings name; without ``PAROLES_PII_KEY``, notices answer 503.
     """
     settings = settings or get_settings()
     configure_logging(settings.log_level)
@@ -58,6 +66,9 @@ def create_app(settings: Settings | None = None, *, claims: ClaimModels | None =
     app.state.claim_models = claims
     app.state.search_claim = (
         None if claims is None else build_search_claim(app.state.engine, settings, claims)
+    )
+    app.state.send_report = build_send_report(
+        app.state.engine, settings, build_mailer(settings) if mailer is None else mailer
     )
     salt = settings.fingerprint_salt
     app.state.fingerprint_salt = secrets.token_hex(32) if salt is None else salt.get_secret_value()
@@ -78,5 +89,6 @@ def create_app(settings: Settings | None = None, *, claims: ClaimModels | None =
     app.include_router(statements.router)
     app.include_router(claims_router)
     app.include_router(feedback.router)
+    app.include_router(reports.router)
     app.include_router(methodology.router)
     return app
