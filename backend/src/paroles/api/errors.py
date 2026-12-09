@@ -66,15 +66,20 @@ _HEADERS: dict[int, dict[str, Any]] = {
 }
 
 
-def problem_responses(*statuses: HTTPStatus) -> dict[int | str, dict[str, Any]]:
-    """The ``responses=`` of a route that answers these errors, as ``Problem`` documents."""
+def problem_responses(
+    *statuses: HTTPStatus, retry_after: bool = True
+) -> dict[int | str, dict[str, Any]]:
+    """The ``responses=`` of a route that answers these errors, as ``Problem`` documents.
+
+    ``retry_after=False``: its 429 is not a matter of time, and names no time to wait for.
+    """
     declared: dict[int | str, dict[str, Any]] = {}
     for status in statuses:
         declared[status] = {
             "description": status.phrase,
             "content": {PROBLEM_JSON: {"schema": {"$ref": PROBLEM_REF}}},
         }
-        if status in _HEADERS:
+        if retry_after and status in _HEADERS:
             declared[status]["headers"] = _HEADERS[status]
     return declared
 

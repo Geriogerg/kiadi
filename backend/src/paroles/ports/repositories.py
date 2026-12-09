@@ -38,7 +38,11 @@ from paroles.domain.ids import (
 )
 from paroles.ports.claims import ClaimQueryRepository
 from paroles.ports.search import LexicalIndex, VectorIndex
-from paroles.ports.stance import LlmUsageRepository, StanceJudgmentRepository
+from paroles.ports.stance import (
+    LlmUsageRepository,
+    StanceFeedbackRepository,
+    StanceJudgmentRepository,
+)
 from paroles.ports.summary import ClaimSummaryRepository
 
 
@@ -278,6 +282,7 @@ class UnitOfWork(Protocol):
     lexical_index: LexicalIndex
     vector_index: VectorIndex
     stance_judgments: StanceJudgmentRepository
+    stance_feedback: StanceFeedbackRepository
     llm_usage: LlmUsageRepository
     claim_queries: ClaimQueryRepository
     claim_summaries: ClaimSummaryRepository

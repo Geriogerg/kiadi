@@ -1,16 +1,23 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Stored stance judgments and the ledger of LLM spending (roadmap S10, migrations 0013, 0014)."""
+"""Stored stance judgments, the ledger of LLM spending (roadmap S10, migrations 0013, 0014) and
+readers' feedback on a label (roadmap S12, migration 0020)."""
 
 from collections.abc import Mapping, Sequence
 from datetime import datetime
 from decimal import Decimal
+from uuid import UUID
 
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from paroles.adapters.db.models import LlmUsageRow, PassageRow, StanceJudgmentRow
-from paroles.domain.enums import StanceFlag
+from paroles.adapters.db.models import (
+    LlmUsageRow,
+    PassageRow,
+    StanceFeedbackRow,
+    StanceJudgmentRow,
+)
+from paroles.domain.enums import StanceFlag, StanceLabel
 from paroles.domain.ids import PassageId
 from paroles.domain.stance import JudgmentKey, LlmSpending, Span, StanceResult
 
@@ -75,6 +82,45 @@ class SqlStanceJudgmentRepository:
             )
             .on_conflict_do_nothing(index_elements=list(_KEY))
         )
+
+
+class SqlStanceFeedbackRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def lock_judgment(self, passage_id: PassageId, key: JudgmentKey) -> UUID | None:
+        """The judgment's id, locked FOR NO KEY UPDATE: another feedback on the same label
+        waits for this transaction, a new feedback row (FOR KEY SHARE on its label) does not."""
+        found: UUID | None = await self._session.scalar(
+            select(StanceJudgmentRow.id)
+            .where(
+                StanceJudgmentRow.passage_id == passage_id,
+                StanceJudgmentRow.hypothesis_hash == key.hypothesis_hash,
+                StanceJudgmentRow.engine == key.engine,
+                StanceJudgmentRow.engine_version == key.engine_version,
+                StanceJudgmentRow.prompt_version == key.prompt_version,
+            )
+            .with_for_update(key_share=True)
+        )
+        return found
+
+    async def count(self, judgment_id: UUID) -> int:
+        counted = await self._session.scalar(
+            select(func.count())
+            .select_from(StanceFeedbackRow)
+            .where(StanceFeedbackRow.stance_judgment_id == judgment_id)
+        )
+        return int(counted or 0)
+
+    async def add(
+        self, judgment_id: UUID, suggested_label: StanceLabel, comment: str | None
+    ) -> None:
+        self._session.add(
+            StanceFeedbackRow(
+                stance_judgment_id=judgment_id, suggested_label=suggested_label, comment=comment
+            )
+        )
+        await self._session.flush()
 
 
 class SqlLlmUsageRepository:

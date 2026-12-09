@@ -53,6 +53,10 @@ class RateLimitedError(DomainError):
         self.retry_after_s = retry_after_s
 
 
+class FeedbackLimitError(DomainError):
+    """A stance label already holds as much feedback as it may (roadmap S12)."""
+
+
 @dataclass(frozen=True, slots=True)
 class RegistryIssue:
     """One problem in a registry file: where it is and what is wrong."""

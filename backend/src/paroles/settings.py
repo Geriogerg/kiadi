@@ -113,6 +113,9 @@ class Settings(BaseSettings):
     # Searches a client address may start in the window; over it, 429.
     claim_rate_limit: int = Field(default=30, ge=1)
     claim_rate_window_s: int = Field(default=3600, ge=1)
+    # Feedbacks one stance label may hold ("Ce classement me semble faux", S12); over it, 429.
+    # Nothing about the sender is kept, so the limit is the label's, not a client's.
+    feedback_per_label_limit: int = Field(default=50, ge=1)
     # Key of the hash of client addresses (the only trace of an address that is kept). Unset: a
     # random key per process, so a restart starts every client's count again.
     fingerprint_salt: SecretStr | None = None

@@ -163,6 +163,7 @@ def test_every_operation_has_a_short_id(document: dict[str, Any]) -> None:
         "search_claim",
         "stream_claim",
         "get_claim",
+        "send_stance_feedback",
     }
 
 
@@ -174,6 +175,7 @@ ERRORS = {
     "search_persons": {"422"},
     "get_person": {"404", "422"},
     "get_statement": {"404", "422"},
+    "send_stance_feedback": {"404", "409", "422", "429"},
 }
 
 
@@ -188,6 +190,14 @@ def test_every_claim_route_declares_its_errors(document: dict[str, Any], operati
         assert responses[status]["content"] == {
             "application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}
         }
+
+
+# S12: a label that holds its limit of feedback answers 429 with no time to wait for.
+def test_a_full_label_declares_no_retry_after(document: dict[str, Any]) -> None:
+    found = operations(document)
+
+    assert "headers" not in found["send_stance_feedback"]["responses"]["429"]
+    assert "Retry-After" in found["search_claim"]["responses"]["429"]["headers"]
 
 
 def test_the_problem_and_the_headers_are_declared(document: dict[str, Any]) -> None:

@@ -22,6 +22,14 @@ describe("the generated API client", () => {
     expectTypeOf<Schemas["ErrorOut"]["code"]>().toEqualTypeOf<"classifier_refused" | "internal">();
   });
 
+  it("types the feedback on a stance label", () => {
+    type Feedback = Schemas["StanceFeedbackIn"];
+    expectTypeOf<Feedback["suggested_label"]>().toEqualTypeOf<Schemas["StanceLabel"]>();
+    expectTypeOf<Feedback["query_id"]>().toEqualTypeOf<string>();
+    expectTypeOf<Feedback["passage_id"]>().toEqualTypeOf<string>();
+    expectTypeOf<Feedback["comment"]>().toEqualTypeOf<string | null | undefined>();
+  });
+
   it("types every error as a problem, with when to retry", () => {
     expectTypeOf<Schemas["Problem"]["status"]>().toEqualTypeOf<number>();
     expectTypeOf<NonNullable<Schemas["Problem"]["retry_after_s"]>>().toEqualTypeOf<number>();

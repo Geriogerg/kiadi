@@ -13,6 +13,7 @@ from sqlalchemy import text
 from paroles.adapters.db.session import create_engine, create_session_factory
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.domain.claims import ClaimQuery, LlmSystem, MethodVersion
+from paroles.domain.enums import StanceLabel
 from paroles.domain.hypothesis import hypothesis_hash, normalize_hypothesis
 from paroles.domain.ids import ClaimQueryId, PersonId
 from paroles.domain.search import SearchFilters
@@ -104,3 +105,26 @@ async def test_a_refused_row_is_not_quoted_in_the_logs(
     assert 'null value in column \\"person_id\\"' in logged  # what failed is still said
     assert HYPOTHESIS.casefold() not in logged.casefold(), logged[:3000]
     assert FINGERPRINT not in logged
+
+
+# S12: a reader's comment on a stance label is free text; a failing insert must not log it.
+async def test_a_failing_feedback_does_not_log_the_comment(
+    app_url: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    comment = "Commentaire temoin qui ne doit jamais apparaitre dans un journal"
+    engine = create_engine(Settings(database_url=app_url, app_database_url=app_url))
+    configure_logging("INFO")
+    capsys.readouterr()
+
+    try:
+        async with SqlUnitOfWork(create_session_factory(engine)) as uow:
+            # No such label: the insert fails on its foreign key.
+            await uow.stance_feedback.add(uuid4(), StanceLabel.NUANCED, comment)
+    except Exception:
+        structlog.get_logger("test").exception("request_failed")
+    finally:
+        await engine.dispose()
+
+    logged = capsys.readouterr().out
+    assert "ForeignKeyViolation" in logged
+    assert comment.casefold() not in logged.casefold()

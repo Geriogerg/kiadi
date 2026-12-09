@@ -4,7 +4,9 @@
 from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Protocol
+from uuid import UUID
 
+from paroles.domain.enums import StanceLabel
 from paroles.domain.ids import PassageId
 from paroles.domain.stance import (
     JudgmentKey,
@@ -64,6 +66,25 @@ class StanceJudgmentRepository(Protocol):
         """Store a judgment. One already stored for the passage under ``key`` is kept; a
         passage that no longer exists gets none, and the transaction goes on."""
         ...
+
+
+class StanceFeedbackRepository(Protocol):
+    """Readers' feedback on stance labels (``stance_feedback``): written once, purged after
+    12 months, gone with its label."""
+
+    async def lock_judgment(self, passage_id: PassageId, key: JudgmentKey) -> UUID | None:
+        """The id of the passage's judgment under exactly ``key``, or ``None``. Holds its lock
+        until the transaction ends: the feedbacks of one label are counted and recorded one at
+        a time, so two at once cannot both pass the limit."""
+        ...
+
+    async def count(self, judgment_id: UUID) -> int:
+        """How much feedback the judgment holds."""
+        ...
+
+    async def add(
+        self, judgment_id: UUID, suggested_label: StanceLabel, comment: str | None
+    ) -> None: ...
 
 
 class LlmUsageRepository(Protocol):

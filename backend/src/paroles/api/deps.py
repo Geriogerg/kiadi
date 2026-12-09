@@ -19,6 +19,7 @@ from paroles.application.find_persons import FindPersons
 from paroles.application.passage_context import PassageContexts
 from paroles.application.search_claim import SearchClaim
 from paroles.application.search_passages import SearchPassages
+from paroles.application.send_stance_feedback import SendStanceFeedback
 from paroles.application.statement_page import GetStatementPage, StatementPage
 from paroles.application.write_summary import WriteSummary
 from paroles.domain.claims import client_fingerprint
@@ -63,6 +64,15 @@ def get_statement_page(request: Request) -> StatementPageQuery:
     """The read model of a statement's page, on the application role's engine."""
     session_factory = create_session_factory(get_engine(request))
     return GetStatementPage(lambda: SqlUnitOfWork(session_factory))
+
+
+def get_send_feedback(request: Request) -> SendStanceFeedback:
+    """Feedback on a stance label, on the application role's engine: it needs no model."""
+    session_factory = create_session_factory(get_engine(request))
+    settings: Settings = request.app.state.settings
+    return SendStanceFeedback(
+        lambda: SqlUnitOfWork(session_factory), per_label_limit=settings.feedback_per_label_limit
+    )
 
 
 @dataclass(frozen=True, slots=True)
