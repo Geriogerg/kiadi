@@ -96,6 +96,23 @@ def test_a_notice_of_illegal_content_needs_a_name_and_an_email(category: ReportC
         "camille@example.org\ncc: autre@example.org",
         "c" * 243 + "@example.org",  # 255 characters
         "camille\u200b@example.org",
+        # What a mail header reads as something else than this one address: its acknowledgment
+        # would leave for other recipients.
+        "root,camille@example.org",
+        "postmaster,abuse,camille@example.org",
+        "camille@example.org,",
+        "camille;autre@example.org",
+        "<camille@example.org>",
+        "camille<autre@example.org>",
+        "camille@example.org>",
+        '"camille"@example.org',
+        "(camille)autre@example.org",
+        "groupe:camille@example.org;",
+        "camille:autre@example.org",
+        "camille\\@example.org",
+        "camille@[example.org",
+        "=?utf-8?q?autre?=@example.org",  # an encoded word: read as "autre@example.org"
+        "camille@=?utf-8?b?eA==?=.org",
     ],
 )
 def test_a_malformed_address_is_refused_without_being_quoted(email: str) -> None:
@@ -107,6 +124,8 @@ def test_a_malformed_address_is_refused_without_being_quoted(email: str) -> None
         assert "camille" not in str(error.value)
     assert len("c" * 242 + "@example.org") == 254
     assert notice(reporter_email="c" * 242 + "@example.org").reporter_email is not None
+    for plain in ("camille.exemple+tri@sous-domaine.example.org", "c_e-1@example.org"):
+        assert notice(reporter_email=plain).reporter_email == plain
 
 
 @pytest.mark.parametrize("name", ["N" * 201, "Camille\u202e Exemple"])

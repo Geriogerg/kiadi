@@ -21,6 +21,12 @@ EXPLANATION_MAX_CHARS = 5000
 NAME_MAX_CHARS = 200
 EMAIL_MAX_CHARS = 254
 _DOMAIN_MIN_LABELS = 2  # "example.org": a dot inside the domain
+# Besides letters and digits, what the part before the "@" may hold. None of the characters
+# that give a mail header its structure (, ; : < > ( ) [ ] \ "): an address that held one
+# would be read as a list, a group or a named mailbox, and its message would leave for
+# recipients other than the address stored.
+_LOCAL_PUNCTUATION = frozenset("!#$%&'*+-/=?^_`{|}~.")
+_ENCODED_WORD = "=?"  # "=?utf-8?q?...?=": a header decodes it into another address
 # A notice of illegal content names who sends it (docs/08-legal-checklist.md); the other
 # categories may stay anonymous.
 IDENTITY_REQUIRED = frozenset(
@@ -115,7 +121,8 @@ def clean_name(name: str | None) -> str | None:
 def clean_email(email: str | None) -> str | None:
     """The e-mail address as stored: trimmed, ``None`` when nothing is left.
 
-    Only its shape is checked: one ``@`` after something, no space, a dot inside the domain.
+    Only its shape is checked: one ``@`` after something, no space, a dot inside the domain,
+    and nothing a mail header would read as more than this one address.
 
     Raises:
         InvariantViolationError: If it is not an address. The message never holds it.
@@ -135,6 +142,9 @@ def clean_email(email: str | None) -> str | None:
         and "@" not in domain
         and len(labels) >= _DOMAIN_MIN_LABELS
         and all(labels)
+        and all(char.isalnum() or char in _LOCAL_PUNCTUATION for char in local)
+        and _ENCODED_WORD not in local
+        and all(char.isalnum() or char == "-" for label in labels for char in label)
     )
     if not well_formed:
         raise InvariantViolationError("The e-mail address is not valid.")
