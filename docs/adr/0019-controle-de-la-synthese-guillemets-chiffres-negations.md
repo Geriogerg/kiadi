@@ -1,6 +1,6 @@
 # 0019. Contrôle de la synthèse : guillemets de toutes sortes, aucun chiffre hors citation, pas de citation coupée après une négation
 
-- Statut : proposed
+- Statut : accepted
 - Date : 2026-12-08
 - Décideur(s) : mainteneur
 

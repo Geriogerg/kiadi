@@ -1,6 +1,6 @@
 # 0021. Contexte du classement : adjacence dans la source, interventions courtes écartées
 
-- Statut : proposed
+- Statut : accepted
 - Date : 2026-12-09
 - Décideur(s) : mainteneur (étape R11 de la feuille de route)
 

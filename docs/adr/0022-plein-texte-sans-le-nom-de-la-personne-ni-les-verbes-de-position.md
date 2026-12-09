@@ -1,6 +1,6 @@
 # 0022. Plein texte : ni le nom de la personne ni les verbes de position dans la requête
 
-- Statut : proposed
+- Statut : accepted
 - Date : 2026-12-09
 - Décideur(s) : mainteneur (étape R12 de la feuille de route)
 - Amende : [ADR-0013](0013-index-vectoriel-un-modele-recherche-hybride.md), décision D3
@@ -65,8 +65,9 @@ sont des hypothèses écrites pour ne pas être dans le corpus, pour lesquelles 
 (v1-043, « … est contre le nucléaire », ne trouvait avant que par le nom et « contre »). Parmi les 64 attendues, 12
 restent sans résultat : des requêtes de 6 à 10 mots de sujet dont aucun passage de cette petite base ne contient la
 moitié. La liste n'a pas été allongée pour atteindre le chiffre : ce serait régler la recherche sur le jeu
-d'évaluation. Proposition : compter le critère sur les hypothèses attendues dans le corpus (12 sur 64), et régler la
-règle de la moitié sur le split `dev` quand il existera (suivi d'ADR-0013). ⚠️ À trancher par le mainteneur.
+d'évaluation. Décision du mainteneur (9 décembre 2026) : le critère se compte sur les hypothèses attendues dans le
+corpus, 12 sur 64 ; il est atteint. La règle de la moitié sera réglée sur le split `dev` quand il existera (suivi
+d'ADR-0013), jamais sur le jeu d'évaluation entier.
 
 Les tests de qualité avec les vrais modèles (`tests/integration/test_search_quality.py`, marqueur `ml`, lancés en
 local) passent tous sous `hybrid-rrf@2` : Qwen3 et BGE-M3, avec et sans reranker.

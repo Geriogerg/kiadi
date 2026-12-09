@@ -1,6 +1,6 @@
 # 0020. Contrat d'API : document OpenAPI versionné, erreurs `Problem` et événements du flux typés
 
-- Statut : proposed
+- Statut : accepted
 - Date : 2026-12-08
 - Décideur(s) : mainteneur
 
