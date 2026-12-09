@@ -22,6 +22,7 @@ class PurgeCounts:
     feedback_deleted: int  # feedback on a stance label older than 12 months
     # Of the notices and the requests for a right of reply older than 30 days.
     moderation_fingerprints_erased: int
+    reports_deleted: int  # notices closed for more than 3 years; their decisions stay
 
 
 async def purge_expired(session: AsyncSession) -> PurgeCounts:
@@ -34,4 +35,5 @@ async def purge_expired(session: AsyncSession) -> PurgeCounts:
         openings_deleted=int(row.openings_deleted),
         feedback_deleted=int(row.feedback_deleted),
         moderation_fingerprints_erased=int(row.moderation_fingerprints_erased),
+        reports_deleted=int(row.reports_deleted),
     )

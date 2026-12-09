@@ -93,19 +93,54 @@ def feedback(engine: Engine, age: str, *, comment: str = "Avis synthétique.") -
     return found
 
 
-def report(engine: Engine, age: str) -> UUID:
-    """A notice received ``age`` ago (a PostgreSQL interval), still open."""
+def report(
+    engine: Engine,
+    age: str,
+    *,
+    status: str = "received",
+    closed: str | None = None,
+    statement: UUID | None = None,
+) -> UUID:
+    """A notice received ``age`` ago (a PostgreSQL interval), about ``statement`` if given;
+    open, or closed with ``status`` since ``closed`` (an interval too)."""
     with engine.begin() as connection:
         found: UUID = connection.execute(
             text(
-                "INSERT INTO report (target_type, target_id, category, explanation,"
-                " good_faith_declared, status, client_fingerprint_hash, created_at)"
-                " VALUES ('statement', uuidv7(), 'not_a_quote', 'Une explication synthétique.',"
-                " true, 'received', :client, now() - CAST(:age AS interval)) RETURNING id"
+                "INSERT INTO report (target_type, target_id, statement_id, category, explanation,"
+                " good_faith_declared, status, client_fingerprint_hash, created_at, decided_at)"
+                " VALUES ('statement', coalesce(:statement, uuidv7()), :statement, 'not_a_quote',"
+                " 'Une explication synthétique.', true, :status, :client,"
+                " now() - CAST(:age AS interval), now() - CAST(:closed AS interval)) RETURNING id"
             ),
-            {"client": FINGERPRINT, "age": age},
+            {
+                "statement": statement,
+                "status": status,
+                "client": FINGERPRINT,
+                "age": age,
+                "closed": closed,
+            },
         ).scalar_one()
     return found
+
+
+def decision(engine: Engine, report_id: UUID, statement: UUID) -> UUID:
+    """The decision of a moderator that answered a notice about ``statement``."""
+    with engine.begin() as connection:
+        found: UUID = connection.execute(
+            text(
+                "INSERT INTO moderation_action (report_id, target_type, target_id, action,"
+                " facts_and_circumstances, legal_or_policy_ground) VALUES (:report, 'statement',"
+                " :statement, 'hide', 'Des faits synthétiques.', 'Un fondement synthétique.')"
+                " RETURNING id"
+            ),
+            {"report": report_id, "statement": statement},
+        ).scalar_one()
+    return found
+
+
+def ids(engine: Engine, table: str) -> set[UUID]:
+    with engine.connect() as connection:
+        return set(connection.execute(text(f"SELECT id FROM {table}")).scalars())  # noqa: S608 (a constant)
 
 
 def reply(engine: Engine, person: UUID, age: str) -> UUID:
@@ -233,6 +268,32 @@ async def test_report_and_reply_fingerprints_older_than_30_days_are_erased(
     assert counts.moderation_fingerprints_erased == 2
     assert counts.fingerprints_erased == 0  # the searches are counted apart
     assert (await purge(session_factory)).moderation_fingerprints_erased == 0
+
+
+# S15-D2: a closed notice holds what its sender wrote and who they are: it goes 3 years after its
+# decision. The decision is a legal record of its own: it stays, and no longer names the notice.
+async def test_reports_closed_for_more_than_3_years_are_deleted_and_their_decisions_kept(
+    engine: Engine, sitting: Any, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    with engine.connect() as connection:
+        statement = connection.execute(text("SELECT id FROM statement LIMIT 1")).scalar_one()
+    statements = count(engine, "statement")
+    actioned = report(engine, "4 years", status="actioned", closed="37 months", statement=statement)
+    report(engine, "4 years", status="rejected", closed="37 months")
+    kept = report(engine, "4 years", status="rejected", closed="35 months", statement=statement)
+    answer = decision(engine, actioned, statement)
+
+    counts = await purge(session_factory)
+
+    assert ids(engine, "report") == {kept}
+    with engine.connect() as connection:
+        decisions = connection.execute(
+            text("SELECT id, report_id, target_id FROM moderation_action")
+        )
+        assert [tuple(row) for row in decisions] == [(answer, None, statement)]
+    assert count(engine, "statement") == statements  # the statement it was about is untouched
+    assert counts.reports_deleted == 2
+    assert (await purge(session_factory)).reports_deleted == 0
 
 
 # S12-B2: feedback is written once; only the purge (or the end of its label) removes it.
