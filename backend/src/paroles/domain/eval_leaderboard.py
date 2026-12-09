@@ -14,6 +14,7 @@ _QUALITY = (
     ("P@5", "precision@5"),
     ("MRR", "mrr"),
     ("judged@10", "judged@10"),
+    ("judged@20", "judged@20"),
 )
 _LATENCY = (("p50 (ms)", "p50"), ("p95 (ms)", "p95"))
 

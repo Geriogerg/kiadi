@@ -112,6 +112,7 @@ def test_report_averages_over_hypotheses_with_relevant_passages() -> None:
             "ndcg@10": (h1_ndcg + 1) / 2,
             "mrr": 0.75,
             "judged@10": 0.875,
+            "judged@20": 0.875,
         }
     )
     assert report.latency_ms["p50"].value == pytest.approx(200)
@@ -186,6 +187,25 @@ def result(
             per_hypothesis=(),
         ),
     )
+
+
+# R13
+def test_judged_is_reported_to_the_depth_of_the_headline_recall() -> None:
+    config = RetrievalConfig(name="l", retriever="lexical", ks=[20], resamples=10)
+    ranking = [p(n) for n in range(1, 21)]
+    qrels = {"h1": {p(n): 1 for n in range(1, 11)}}
+
+    report = measure_retrieval(config, {"h1": ranking}, qrels, {"h1": 0.1})
+
+    assert report.metrics["judged@10"].value == pytest.approx(1.0)
+    assert report.metrics["judged@20"].value == pytest.approx(0.5)
+
+
+def test_the_leaderboard_shows_judged_at_20() -> None:
+    page = render_leaderboard({"a.json": result("hybrid")})
+
+    header = next(line for line in page.splitlines() if line.startswith("| Configuration"))
+    assert "judged@20" in header
 
 
 # T13

@@ -2,8 +2,10 @@
 """The pool of candidate passages to annotate (roadmap S08, docs/07-evaluation.md §7.1).
 
 For each hypothesis, the union of the top ``k`` of the full-text index, the vector index and
-the hybrid search, without duplicates. Candidates are shuffled within their hypothesis, and
-which system proposed each one is returned apart (the origins), so that annotators cannot tell.
+the hybrid search, without duplicates; ``k`` is by default the depth of the headline recall,
+so that every passage it counts is judged (ADR-0016). Candidates are shuffled within their
+hypothesis, and which system proposed each one is returned apart (the origins), so that
+annotators cannot tell.
 
 The pool grows: candidates already in the pool are skipped, so a new system (another model, a
 reranker on top of the hybrid search) only adds the passages it is the first to propose. Each
@@ -20,6 +22,7 @@ from dataclasses import dataclass
 from paroles.application.hypothesis_persons import persons_by_qid
 from paroles.application.passage_context import passage_context
 from paroles.application.search_passages import SearchPassages
+from paroles.domain.eval_retrieval import HEADLINE_K
 from paroles.domain.eval_set import Hypothesis, JudgedItem, PoolOrigin
 from paroles.domain.ids import PassageId, PersonId
 from paroles.domain.search import SearchFilters
@@ -50,7 +53,7 @@ class BuildPool:
         uow_factory: Callable[[], UnitOfWork],
         embedder: Embedder,
         *,
-        k: int = 10,
+        k: int = HEADLINE_K,
         reranker: Reranker | None = None,
     ) -> None:
         self._uow_factory = uow_factory

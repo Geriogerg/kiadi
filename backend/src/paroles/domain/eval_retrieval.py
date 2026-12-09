@@ -42,7 +42,10 @@ from paroles.domain.ir_metrics import (
 )
 
 NDCG_K = 10
-JUDGED_K = 10
+# The headline recall (docs/07-evaluation.md §7.4): the annotation pool goes as deep (ADR-0016).
+HEADLINE_K = 20
+# The share of judged passages, at the depth of nDCG and at that of the headline recall.
+JUDGED_KS = (NDCG_K, HEADLINE_K)
 MAX_PRECISION_K = 10
 # The bar a reranker must clear to be switched on (ADR-0004): nDCG@10 and CPU latency.
 RERANKER_MIN_NDCG_GAIN = 0.02
@@ -180,8 +183,9 @@ def _metrics(
     }
     values[f"ndcg@{NDCG_K}"] = ndcg_at(ranking, grades, NDCG_K)
     values["mrr"] = reciprocal_rank(ranking, grades, min_relevance=level)
-    top = ranking[:JUDGED_K]
-    values[f"judged@{JUDGED_K}"] = sum(p in grades for p in top) / len(top) if top else 1.0
+    for k in JUDGED_KS:
+        top = ranking[:k]
+        values[f"judged@{k}"] = sum(p in grades for p in top) / len(top) if top else 1.0
     return values
 
 

@@ -25,6 +25,7 @@ from paroles.domain.enums import (
     SourceKind,
 )
 from paroles.domain.errors import NotFoundError
+from paroles.domain.eval_retrieval import HEADLINE_K
 from paroles.domain.eval_set import JudgedItem, dump_jsonl
 from paroles.domain.ids import PassageId, StatementId
 from paroles.domain.search import SearchFilters
@@ -222,6 +223,43 @@ async def test_pool_refuses_unknown_persons_before_any_search(
 
     with pytest.raises(NotFoundError, match="Q1"):
         await BuildPool(uow_factory, embedder, k=5).run([*hypotheses, *unknown], existing=())
+
+
+# R13: the headline metric is recall@20, so the pool is judged down to rank 20 of each system.
+async def test_the_pool_goes_as_deep_as_the_headline_metric(uow_factory: Any, sitting: Any) -> None:
+    hypotheses = sitting.hypotheses(2)
+    by_qid = {str(p.wikidata_qid): p for p in sitting.persons.values()}
+
+    pool = await BuildPool(uow_factory, sitting.embedder).run(hypotheses, existing=())
+
+    for hypothesis in hypotheses:
+        person = by_qid[hypothesis.person_qid]
+        pooled = {i.passage_id for i in pool.items if i.hypothesis_id == hypothesis.id}
+        deep = await systems_top(uow_factory, sitting.embedder, person, hypothesis.text, HEADLINE_K)
+        shallow = await systems_top(uow_factory, sitting.embedder, person, hypothesis.text, 10)
+        assert pooled == deep
+        assert shallow < deep
+
+
+async def test_the_cli_pool_goes_as_deep_as_the_headline_metric(
+    uow_factory: Any,
+    sitting: Any,
+    commands_use_test_database: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    commands_use_test_database.setattr(eval_cli, "load_embedder", lambda *_, **__: sitting.embedder)
+    dataset = tmp_path / "v1"
+    dataset.mkdir()
+    hypotheses = sitting.hypotheses(2)
+    (dataset / "hypotheses.jsonl").write_text("".join(dump_jsonl(hypotheses)), encoding="utf-8")
+
+    command = ["eval", "build-pool", "--dataset", str(dataset), "--seed", "1"]
+    result = await asyncio.to_thread(CliRunner().invoke, cli, command)
+
+    assert result.exit_code == 0, result.output
+    items = (dataset / "items.jsonl").read_text(encoding="utf-8").splitlines()
+    deep = await BuildPool(uow_factory, sitting.embedder, k=HEADLINE_K).run(hypotheses, existing=())
+    assert len(items) == len(deep.items)
 
 
 async def test_cli_build_pool_appends_items_and_origins(

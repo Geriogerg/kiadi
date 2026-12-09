@@ -58,6 +58,7 @@ from paroles.domain.eval_agreement import (
 from paroles.domain.eval_gold import settle_gold
 from paroles.domain.eval_passes import first_pass, merge_annotations, second_pass
 from paroles.domain.eval_retrieval import (
+    HEADLINE_K,
     RetrievalConfig,
     RetrievalResult,
     measure_retrieval,
@@ -297,7 +298,9 @@ def gold(*, dataset: DatasetOption) -> None:
 def build_pool(
     *,
     dataset: DatasetOption,
-    k: Annotated[int, typer.Option("--k", min=1, max=100, help="Top k of each system.")] = 10,
+    k: Annotated[
+        int, typer.Option("--k", min=1, max=100, help="Top k of each system.")
+    ] = HEADLINE_K,
     seed: Annotated[int, typer.Option("--seed", help="Order of the new candidates.")] = 42,
     reranker_name: Annotated[
         str | None,
