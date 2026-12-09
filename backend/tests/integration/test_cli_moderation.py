@@ -20,6 +20,7 @@ from typer.testing import CliRunner
 
 from paroles.adapters.crypto import FernetCipher
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
+from paroles.cli import moderation
 from paroles.cli.main import app as cli
 from paroles.domain.entities import AppUser
 from paroles.domain.enums import ReportCategory, ReportStatus, ReportTargetType, UserKind
@@ -389,3 +390,76 @@ async def test_showing_a_report_reveals_the_reporter_and_is_audited(
         str(named.id),
         str(anonymous.id),
     ]
+
+
+# The use case is the one of S15-A10; this is its command, for the notices whose
+# acknowledgment the mail server did not take.
+async def test_acknowledge_pending_sends_what_was_not_sent(
+    sitting: Any,
+    session_factory: async_sessionmaker[AsyncSession],
+    commands_use_test_database: pytest.MonkeyPatch,
+    recording_mailer: Any,
+) -> None:
+    mailer = recording_mailer()
+    commands_use_test_database.setattr(moderation, "build_mailer", lambda _settings: mailer)
+    commands_use_test_database.setenv("PAROLES_PUBLIC_SITE_URL", "https://paroles.example")
+    statement_id = sitting["9000006"]
+    address = FernetCipher(KEY).encrypt(EMAIL)
+    pending = await reported(
+        session_factory, statement_id, reporter_name=NAME, reporter_email_encrypted=address
+    )
+    anonymous = await reported(session_factory, statement_id)  # no address: nothing to send
+    acknowledged = await reported(
+        session_factory,
+        statement_id,
+        reporter_email_encrypted=address,
+        status=ReportStatus.ACKNOWLEDGED,
+    )
+    command = ("moderation", "acknowledge-pending")
+
+    use_key(commands_use_test_database, None)
+    without_key = await invoke(*command)
+    use_key(commands_use_test_database, KEY)
+    mailer.failing = True
+    down = await invoke(*command)
+
+    assert "PAROLES_PII_KEY" in refused(without_key)
+    assert "1 not taken by the mail server" in refused(down)  # to run again later
+    assert mailer.sent == []
+    assert (await statuses(session_factory))[pending.id] == "received"
+
+    mailer.failing = False
+    sent = await invoke(*command)
+    again = await invoke(*command)
+
+    assert sent.exit_code == 0, sent.output
+    assert "1 acknowledgment sent" in sent.stdout
+    [mail] = mailer.sent  # once, and only the one that was waiting
+    assert mail.to == EMAIL
+    assert str(pending.id) in mail.body
+    assert f"https://paroles.example/parole/{statement_id}\n" in mail.body
+    assert await statuses(session_factory) == {
+        pending.id: "acknowledged",
+        anonymous.id: "received",
+        acknowledged.id: "acknowledged",
+    }
+    [event] = await rows(
+        session_factory, "SELECT target_id FROM audit_event WHERE action = 'report.acknowledged'"
+    )
+    assert event.target_id == pending.id
+    assert again.exit_code == 0, again.output
+    assert "0 acknowledgments sent" in again.stdout
+
+    # An address stored under another key is counted and left as it is.
+    await reported(
+        session_factory,
+        statement_id,
+        reporter_email_encrypted=FernetCipher(Fernet.generate_key().decode("ascii")).encrypt(EMAIL),
+    )
+    unreadable = await invoke(*command)
+    assert "1 unreadable" in refused(unreadable)
+    assert len(mailer.sent) == 1
+    # No command prints an address.
+    for result in (without_key, down, sent, again, unreadable):
+        assert "example.org" not in result.output
+        assert "camille" not in result.output.casefold()

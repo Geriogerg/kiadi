@@ -18,6 +18,8 @@ import typer
 from paroles.adapters.crypto import FernetCipher
 from paroles.adapters.db.session import create_engine, create_session_factory
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
+from paroles.adapters.mail.build import build_mailer
+from paroles.application.acknowledge_reports import AcknowledgePending, PendingOutcome
 from paroles.application.moderate_statement import ModerateStatement
 from paroles.application.reject_report import RejectReport
 from paroles.application.review_reports import ReadReport, ReportQueue, ReportRead
@@ -25,6 +27,7 @@ from paroles.domain.enums import ModerationActionKind, ReportCategory, ReportSta
 from paroles.domain.errors import ConfigurationError, DomainError
 from paroles.domain.ids import ReportId, StatementId
 from paroles.domain.moderation import PRIORITY_CATEGORIES, Report
+from paroles.logging import configure_logging
 from paroles.ports.crypto import PiiCipher
 from paroles.ports.repositories import UnitOfWork
 from paroles.settings import get_settings
@@ -258,3 +261,29 @@ def reject(
         )
     )
     typer.echo(f"Report {report_id} is closed (rejected)")
+
+
+@moderation_app.command("acknowledge-pending")
+def acknowledge_pending() -> None:
+    """Send the acknowledgments that did not leave: those of the notices still ``received``
+    that hold an address, oldest first. Run it again after a mail server was down."""
+    settings = get_settings()
+    configure_logging(settings.log_level)
+
+    async def send(uow_factory: UowFactory) -> PendingOutcome:
+        pending = AcknowledgePending(
+            uow_factory, _cipher(), build_mailer(settings), site_url=settings.public_site_url
+        )
+        return await pending.run()
+
+    outcome = _run(send)
+    plural = "" if outcome.sent == 1 else "s"
+    summary = f"{outcome.sent} acknowledgment{plural} sent"
+    if outcome.failed or outcome.unreadable:
+        typer.echo(
+            f"{summary}, {outcome.failed} not taken by the mail server, "
+            f"{outcome.unreadable} unreadable with the key of this server",
+            err=True,
+        )
+        raise typer.Exit(code=1)
+    typer.echo(summary)
