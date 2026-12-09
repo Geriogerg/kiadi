@@ -58,6 +58,22 @@ class SqlReportRepository:
         )
         await self._session.flush()
 
+    async def lock(self, report_id: ReportId) -> Report | None:
+        row = await self._session.get(
+            ReportRow, report_id, with_for_update=True, populate_existing=True
+        )
+        return None if row is None else _report(row)
+
+    async def set_status(
+        self, report_id: ReportId, status: ReportStatus, *, decided_at: datetime | None = None
+    ) -> None:
+        values: dict[str, object] = {"status": status}
+        if decided_at is not None:
+            values["decided_at"] = decided_at
+        await self._session.execute(
+            update(ReportRow).where(ReportRow.id == report_id).values(**values)
+        )
+
     async def lock_client(self, fingerprint: str) -> None:
         # A transaction-level advisory lock, as the one of searches (adapters/db/claims.py)
         # with another seed: a client's notices do not wait for its searches.

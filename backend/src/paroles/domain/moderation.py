@@ -265,14 +265,28 @@ class ModerationAction:
     created_at: datetime | None = None  # set by the database
 
     def __post_init__(self) -> None:
-        for name in ("facts_and_circumstances", "legal_or_policy_ground"):
-            reason: str = getattr(self, name)
-            if not reason.strip():
-                raise InvariantViolationError(f"A moderation action needs its {name}.")
-            if len(reason) > REASON_MAX_CHARS:
-                raise InvariantViolationError(
-                    f"The {name} of a moderation action must hold at most {REASON_MAX_CHARS}"
-                    " characters."
-                )
+        _check_reason("facts_and_circumstances", self.facts_and_circumstances)
+        _check_reason("legal_or_policy_ground", self.legal_or_policy_ground)
         if self.automated:
             raise InvariantViolationError("No moderation action is automated: a person decides.")
+
+
+def clean_reasons(facts: str, ground: str) -> tuple[str, str]:
+    """The facts and the ground of a decision as stored: trimmed.
+
+    Raises:
+        InvariantViolationError: If one is blank or too long. The message never holds it.
+    """
+    facts, ground = facts.strip(), ground.strip()
+    _check_reason("facts_and_circumstances", facts)
+    _check_reason("legal_or_policy_ground", ground)
+    return facts, ground
+
+
+def _check_reason(name: str, reason: str) -> None:
+    if not reason.strip():
+        raise InvariantViolationError(f"A moderation decision needs its {name}.")
+    if len(reason) > REASON_MAX_CHARS:
+        raise InvariantViolationError(
+            f"The {name} of a moderation decision must hold at most {REASON_MAX_CHARS} characters."
+        )

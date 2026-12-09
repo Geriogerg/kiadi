@@ -6,12 +6,23 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import Protocol
 
+from paroles.domain.enums import ReportStatus
 from paroles.domain.ids import ReportId, StatementId
 from paroles.domain.moderation import ModerationAction, Report
 
 
 class ReportRepository(Protocol):
     async def add(self, report: Report) -> None: ...
+
+    async def lock(self, report_id: ReportId) -> Report | None:
+        """The report, and nobody else may change it until the transaction ends."""
+        ...
+
+    async def set_status(
+        self, report_id: ReportId, status: ReportStatus, *, decided_at: datetime | None = None
+    ) -> None:
+        """Move the report to ``status``; ``decided_at`` is when a decision closed it."""
+        ...
 
     async def lock_client(self, fingerprint: str) -> None:
         """Hold the client's lock until the transaction ends: the notices of one client are

@@ -19,22 +19,32 @@ from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.api.app import create_app
 from paroles.api.deps import ClaimModels
 from paroles.application.moderate_statement import ModerateStatement
+from paroles.application.reject_report import RejectReport
 from paroles.application.search_passages import SearchPassages
 from paroles.domain.entities import AppUser
-from paroles.domain.enums import ModerationActionKind, StanceLabel, UserKind
+from paroles.domain.enums import (
+    ModerationActionKind,
+    ReportCategory,
+    ReportTargetType,
+    StanceLabel,
+    UserKind,
+)
 from paroles.domain.errors import (
+    ConflictError,
     InvalidTransition,
     InvariantViolationError,
     ModerationRefusedError,
     NotFoundError,
 )
-from paroles.domain.ids import StatementId, UserId, uuid7
+from paroles.domain.ids import ReportId, StatementId, UserId, uuid7
+from paroles.domain.moderation import Report
 from paroles.domain.search import SearchFilters
 from paroles.settings import Settings
 
 pytestmark = pytest.mark.integration
 
 NOW = datetime(2026, 12, 9, 9, 0, tzinfo=UTC)
+DECIDED = datetime(2026, 12, 9, 15, 30, tzinfo=UTC)
 MODERATOR = "moderatrice-exemple"
 # ASCII on purpose: a leak of the reasons is looked for in JSON documents.
 FACTS = "Faits temoins : le compte rendu attribue cette phrase a une autre personne."
@@ -118,7 +128,7 @@ async def timeline(client: httpx.AsyncClient, person_id: Any) -> list[str]:
 
 
 def moderate(uow_factory: Any) -> ModerateStatement:
-    return ModerateStatement(uow_factory)
+    return ModerateStatement(uow_factory, clock=lambda: DECIDED)
 
 
 async def hide(uow_factory: Any, statement_id: Any, **changes: Any) -> Any:
@@ -408,3 +418,115 @@ async def test_a_refused_or_failed_action_changes_nothing(
         await hide(uow_factory, statement_id)
     visibility, revisions, actions, events = await written(session_factory, statement_id)
     assert (visibility, len(revisions), len(actions), len(events)) == ("hidden_moderated", 2, 1, 1)
+
+
+async def reported(uow_factory: Any, target_type: str, target_id: Any) -> Report:
+    """A notice about a statement or a passage, as the intake records it (synthetic)."""
+    report = Report(
+        id=ReportId(uuid7()),
+        target_type=ReportTargetType(target_type),
+        target_id=target_id,
+        category=ReportCategory.WRONG_ATTRIBUTION,
+        explanation="Explication temoin : cette phrase est attribuee a tort.",
+    )
+    async with uow_factory() as uow:
+        await uow.reports.add(report)
+        await uow.commit()
+    return report
+
+
+async def report_states(session_factory: async_sessionmaker[AsyncSession]) -> dict[Any, Any]:
+    """(status, decided_at) of every report, by ID."""
+    found = await rows(session_factory, "SELECT id, status, decided_at FROM report")
+    return {row.id: (row.status, row.decided_at) for row in found}
+
+
+# S15-B7
+async def test_an_action_on_a_report_closes_it(
+    sitting: Any,
+    uow_factory: Any,
+    moderator: AppUser,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    first, other = (
+        row.id
+        for row in await rows(
+            session_factory,
+            "SELECT id FROM statement WHERE person_id = :person ORDER BY id LIMIT 2",
+            person=sitting.persons["A"].id,
+        )
+    )
+    [passage] = await rows(
+        session_factory, "SELECT id FROM passage WHERE statement_id = :id LIMIT 1", id=first
+    )
+    on_statement = await reported(uow_factory, "statement", first)
+    on_passage = await reported(uow_factory, "passage", passage.id)
+    elsewhere = await reported(uow_factory, "statement", other)
+    reject = RejectReport(uow_factory, clock=lambda: DECIDED)
+    reasons = {"facts": f" {FACTS} ", "ground": f"{GROUND}\n", "moderator_handle": MODERATOR}
+
+    # A report of another statement, or one that does not exist, is refused: nothing changes.
+    with pytest.raises(ConflictError, match="another statement"):
+        await hide(uow_factory, first, report_id=elsewhere.id)
+    with pytest.raises(NotFoundError):
+        await hide(uow_factory, first, report_id=ReportId(uuid7()))
+    visibility, revisions, actions, events = await written(session_factory, first)
+    assert (visibility, len(revisions), actions, events) == ("public", 1, [], [])
+    assert set((await report_states(session_factory)).values()) == {("received", None)}
+
+    decided = await hide(uow_factory, first, report_id=on_passage.id)
+
+    states = await report_states(session_factory)
+    assert states[on_passage.id] == ("actioned", DECIDED)
+    # The other notice about the same statement stays open: each one gets its own decision.
+    assert states[on_statement.id] == ("received", None)
+    assert states[elsewhere.id] == ("received", None)
+    visibility, _, [action], [event] = await written(session_factory, first)
+    assert (visibility, action.id, action.report_id) == (
+        "hidden_moderated",
+        decided.id,
+        on_passage.id,
+    )
+    assert event.details == {"action_id": str(decided.id), "report_id": str(on_passage.id)}
+
+    # Rejecting takes no action on the statement, and needs its reasons as much.
+    for blank in ({"facts": " "}, {"ground": ""}):
+        with pytest.raises(InvariantViolationError):
+            await reject.run(elsewhere.id, **(reasons | blank))
+    with pytest.raises(ModerationRefusedError):
+        await reject.run(elsewhere.id, **(reasons | {"moderator_handle": "bot:exemple"}))
+    with pytest.raises(NotFoundError):
+        await reject.run(ReportId(uuid7()), **reasons)
+    assert (await report_states(session_factory))[elsewhere.id] == ("received", None)
+
+    await reject.run(elsewhere.id, **reasons)
+
+    assert (await report_states(session_factory))[elsewhere.id] == ("rejected", DECIDED)
+    visibility, revisions, _, _ = await written(session_factory, other)
+    assert (visibility, len(revisions)) == ("public", 1)
+    [rejected] = await rows(
+        session_factory,
+        "SELECT actor_id, target_type, target_id, details FROM audit_event"
+        " WHERE action = 'report.rejected'",
+    )
+    assert (rejected.actor_id, rejected.target_type, rejected.target_id) == (
+        moderator.id,
+        "report",
+        elsewhere.id,
+    )
+    # The one place where the words of a moderator go to the audit log.
+    assert rejected.details == {
+        "facts_and_circumstances": FACTS,
+        "legal_or_policy_ground": GROUND,
+    }
+    assert len((await written(session_factory, first))[2]) == 1  # no action was recorded
+
+    # A closed report never moves, and no decision is taken in its name.
+    with pytest.raises(InvalidTransition):
+        await reject.run(elsewhere.id, **reasons)
+    with pytest.raises(InvalidTransition):
+        await reject.run(on_passage.id, **reasons)
+    with pytest.raises(InvalidTransition):
+        await hide(uow_factory, other, report_id=elsewhere.id)
+    assert (await written(session_factory, other))[0] == "public"
+    assert (await report_states(session_factory))[on_passage.id] == ("actioned", DECIDED)
