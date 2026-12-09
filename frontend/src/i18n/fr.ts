@@ -328,6 +328,15 @@ export const fr = {
     historyTitle: "Historique des versions",
     historyLoading: "Chargement de l’historique…",
     historyError: "L’historique n’a pas pu être chargé.",
+    repliesTitle: "Réponse à ces propos",
+    repliesNote:
+      "Texte publié au titre du droit de réponse. Ce n’est pas une citation tirée de la source.",
+    replyBy: {
+      person: "Réponse de la personne à qui ces propos sont attribués",
+      representative:
+        "Réponse transmise par une personne qui représente celle à qui ces propos sont attribués",
+    },
+    replyPublished: ", publiée le ",
     actionsLabel: "Demandes",
     reply: "Droit de réponse",
     report: "Signaler",

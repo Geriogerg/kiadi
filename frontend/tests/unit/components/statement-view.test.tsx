@@ -168,4 +168,50 @@ describe("StatementView", () => {
       [fr.statement.report, `/signaler?parole=${STATEMENT_ID}`],
     ]);
   });
+
+  it("shows a published reply under its own heading, apart from the quote", () => {
+    const { container } = view({
+      replies: [
+        {
+          text: "Ce propos répondait à une question précise.\nIl ne portait pas sur les pensions.",
+          published_at: "2026-12-08T10:00:00Z",
+          capacity: "person",
+        },
+        {
+          text: "Seconde réponse, transmise plus tard.",
+          published_at: "2026-12-09T09:00:00Z",
+          capacity: "representative",
+        },
+      ],
+    });
+
+    const replies = section(fr.statement.repliesTitle);
+    expect(replies.textContent).toContain(fr.statement.repliesNote);
+    const items = within(replies).getAllByRole("listitem");
+    expect(items).toHaveLength(2);
+    expect(items[0]?.textContent).toContain(
+      `${fr.statement.replyBy.person}${fr.statement.replyPublished}8 décembre 2026`,
+    );
+    expect(items[0]?.textContent).toContain("Ce propos répondait à une question précise.");
+    expect(items[0]?.textContent).toContain("Il ne portait pas sur les pensions.");
+    const published = items.map((item) => item.querySelector("time"));
+    expect(published.map((time) => [time?.getAttribute("datetime"), time?.textContent])).toEqual([
+      ["2026-12-08T10:00:00Z", "8 décembre 2026"],
+      ["2026-12-09T09:00:00Z", "9 décembre 2026"],
+    ]);
+    expect(items[1]?.textContent).toContain(fr.statement.replyBy.representative);
+    // A reply is never presented as a quote: the only quotation holds the words of the source.
+    expect(replies.querySelector("blockquote, q, cite")).toBeNull();
+    const quotes = container.querySelectorAll("blockquote");
+    expect(quotes).toHaveLength(1);
+    expect(quotes[0]?.textContent).toBe("Premier passage. Deuxième passage. Troisième passage.");
+    expect(section(fr.statement.textTitle).contains(replies)).toBe(false);
+    expect(section(fr.statement.textTitle).textContent).not.toContain("question précise");
+  });
+
+  it("has no reply section when no reply is published", () => {
+    view();
+
+    expect(screen.queryByRole("region", { name: fr.statement.repliesTitle })).toBeNull();
+  });
 });

@@ -140,10 +140,35 @@ function Verification({ statement }: { statement: Statement }) {
 }
 
 /**
+ * The replies published for this statement (right of reply), oldest first. A reply is the text
+ * of who asked for it, not words found in the source: it is never marked up as a quotation.
+ */
+function Replies({ statement }: { statement: Statement }) {
+  if (statement.replies.length === 0) return null;
+  return (
+    <Section title={fr.statement.repliesTitle}>
+      <p className={muted}>{fr.statement.repliesNote}</p>
+      <ul className="flex list-none flex-col gap-4">
+        {statement.replies.map((reply, index) => (
+          <li key={`${reply.published_at}-${index}`} className={`${panel} flex flex-col gap-2`}>
+            <p className="whitespace-pre-line [overflow-wrap:anywhere]">{reply.text}</p>
+            <p className={muted}>
+              {fr.statement.replyBy[reply.capacity]}
+              {fr.statement.replyPublished}
+              <time dateTime={reply.published_at}>{formatDay(reply.published_at)}</time>
+            </p>
+          </li>
+        ))}
+      </ul>
+    </Section>
+  );
+}
+
+/**
  * Everything about one statement: the person's own words in their language, what surrounds
  * them, where they come from, the archived copies of the source and how far they were verified
- * (roadmap S13). `target` is the passage a link points to; `children` (the history) come before
- * the requests a reader can make.
+ * (roadmap S13), then the replies published for it (S15). `target` is the passage a link points
+ * to; `children` (the history) come before the requests a reader can make.
  */
 export function StatementView({
   statement,
@@ -182,6 +207,7 @@ export function StatementView({
         <Archives statement={statement} />
         <Verification statement={statement} />
       </div>
+      <Replies statement={statement} />
       {children}
       <nav aria-label={fr.statement.actionsLabel} className="flex flex-wrap gap-2">
         <Link href={`/droit-de-reponse?parole=${statement.id}`} className={quietButton}>
