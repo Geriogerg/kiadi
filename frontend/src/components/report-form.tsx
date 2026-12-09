@@ -8,6 +8,7 @@ import {
   addressId,
   EMAIL_MAX_CHARS,
   NAME_MAX_CHARS,
+  NoTarget,
   Receipted,
   refusal,
   useAddressQuery,
@@ -236,14 +237,5 @@ export function ReportForm() {
   if (query === null) return null;
   const target = readTarget(query);
   if (target !== null) return <Notice target={target} />;
-  return (
-    <>
-      <p>{fr.report.noTarget}</p>
-      <p>
-        <Link href="/recherche" className={link}>
-          {fr.report.start}
-        </Link>
-      </p>
-    </>
-  );
+  return <NoTarget text={fr.report.noTarget} start={fr.report.start} />;
 }

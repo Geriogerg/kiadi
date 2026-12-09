@@ -3,9 +3,11 @@
 // What the two forms a reader can send share (roadmap S15): the report and the request for a
 // right of reply both name their content by the address of the page, are refused in the same
 // ways and are answered by a receipt.
+import Link from "next/link";
 import { useSyncExternalStore } from "react";
 import { fr } from "@/i18n/fr";
 import { ApiError, type Receipt } from "@/lib/paroles";
+import { link } from "@/components/styles";
 
 // The bounds of a name and of an address in the API (domain/moderation.py).
 export const NAME_MAX_CHARS = 200;
@@ -74,5 +76,19 @@ export function Receipted({
       </p>
       <p>{acknowledgment}</p>
     </div>
+  );
+}
+
+/** A form opened without the content it is about: where to start from. */
+export function NoTarget({ text, start }: { text: string; start: string }) {
+  return (
+    <>
+      <p>{text}</p>
+      <p>
+        <Link href="/recherche" className={link}>
+          {start}
+        </Link>
+      </p>
+    </>
   );
 }

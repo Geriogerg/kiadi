@@ -419,6 +419,45 @@ export const fr = {
   },
   reply: {
     title: "Droit de réponse",
+    target: "Vous demandez un droit de réponse à une prise de parole.",
+    targetLink: "Relire cette prise de parole",
+    noTarget:
+      "Aucune prise de parole n’est indiquée. Ouvrez la page de la prise de parole concernée, puis suivez son lien « Droit de réponse ».",
+    start: "Tester une hypothèse",
+    nameLabel: "Votre nom",
+    capacityLegend: "Vous êtes",
+    capacities: {
+      person: "La personne à qui ces propos sont attribués",
+      representative: "Une personne qui la représente",
+    },
+    emailLabel: "Votre adresse électronique",
+    emailHint:
+      "Elle sert à vous répondre et à vérifier qui fait la demande. Elle n’est jamais publiée.",
+    textLabel: "Votre réponse",
+    textHint: (max: number) =>
+      `${max} caractères au plus. Une fois publiée, la réponse est affichée sur la page de la prise de parole, à part des propos cités.`,
+    submit: "Envoyer la demande",
+    sending: "Envoi…",
+    sent: "Votre demande est enregistrée. Avant toute publication, une personne de l’équipe vérifie qui la fait.",
+    acknowledged: "Un accusé de réception vient d’être envoyé à votre adresse.",
+    acknowledgedLater:
+      "L’accusé de réception n’a pas pu être envoyé, mais votre demande est bien enregistrée. Conservez cette référence.",
+    errors: {
+      name: "Indiquez votre nom.",
+      capacity: "Indiquez si ces propos vous sont attribués ou si vous représentez la personne.",
+      email: "Indiquez votre adresse électronique.",
+      text: (max: number) => `Écrivez votre réponse, en ${max} caractères au plus.`,
+      invalid:
+        "Cette demande n’a pas pu être lue. Vérifiez l’adresse électronique et la longueur de la réponse, et retirez les caractères invisibles.",
+      gone: "Cette prise de parole n’existe pas ou n’est plus publique.",
+      limited: (minutes: number) =>
+        minutes <= 1
+          ? "Trop de demandes envoyées depuis votre connexion. Réessayez dans une minute."
+          : `Trop de demandes envoyées depuis votre connexion. Réessayez dans ${minutes} minutes.`,
+      unavailable:
+        "Les demandes de droit de réponse ne sont pas disponibles sur ce serveur pour le moment.",
+      other: "Votre demande n’a pas pu être envoyée. Vérifiez votre connexion, puis réessayez.",
+    },
     placeholder:
       "Le formulaire de droit de réponse n’est pas encore en ligne. Il sera disponible avant l’ouverture du site au public.",
     back: "Retour à la recherche",
