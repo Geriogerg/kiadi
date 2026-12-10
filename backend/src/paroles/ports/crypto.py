@@ -20,3 +20,11 @@ class PiiCipher(Protocol):
                 was altered. The error holds neither the value nor what was stored.
         """
         ...
+
+    def rotated(self, stored: bytes) -> bytes | None:
+        """The value rewritten under the current key; None if it is under it already.
+
+        Raises:
+            PiiCipherError: If no key of the server reads it.
+        """
+        ...

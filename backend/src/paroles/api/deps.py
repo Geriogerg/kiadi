@@ -10,7 +10,7 @@ from typing import Protocol
 from fastapi import HTTPException, Request, Response
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from paroles.adapters.crypto import FernetCipher
+from paroles.adapters.crypto import settings_cipher
 from paroles.adapters.db.health import database_is_up
 from paroles.adapters.db.locks import PgStreamLocks
 from paroles.adapters.db.session import create_session_factory
@@ -158,14 +158,14 @@ class Intake:
 def build_intake(engine: AsyncEngine, settings: Settings, mailer: Mailer) -> Intake | None:
     """The intake of the forms, on the application role's engine; None without the key that
     encrypts the address of their senders (``PAROLES_PII_KEY``)."""
-    if settings.pii_key is None:
+    cipher = settings_cipher(settings)
+    if cipher is None:
         return None
     session_factory = create_session_factory(engine)
 
     def uow_factory() -> UnitOfWork:
         return SqlUnitOfWork(session_factory)
 
-    cipher = FernetCipher(settings.pii_key.get_secret_value())
     site_url = settings.public_site_url
     # One limit for both forms, each counted apart.
     rate_limit, rate_window_s = settings.report_rate_limit, settings.report_rate_window_s

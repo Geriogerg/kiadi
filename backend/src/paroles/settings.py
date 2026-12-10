@@ -146,6 +146,9 @@ class Settings(BaseSettings):
     # Notices and replies (S15). The Fernet key that encrypts e-mail addresses at rest; without
     # it the server takes no notice (503) and the moderation commands that read one stop.
     pii_key: SecretStr | None = None
+    # The keys PAROLES_PII_KEY replaced: they still read what they wrote, and write nothing.
+    # `paroles ops rotate-pii-key` rewrites it under the current key; then empty this list.
+    pii_old_keys: list[SecretStr] = []
     # Mail (acknowledgments of notices and of requests for a right of reply). "console" sends
     # nothing and logs that a message would leave, without its address nor its body; "smtp"
     # needs smtp_host and mail_from.

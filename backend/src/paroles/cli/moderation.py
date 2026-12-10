@@ -17,7 +17,7 @@ from uuid import UUID
 
 import typer
 
-from paroles.adapters.crypto import FernetCipher
+from paroles.adapters.crypto import settings_cipher
 from paroles.adapters.db.session import create_engine, create_session_factory
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.adapters.mail.build import build_mailer
@@ -155,12 +155,12 @@ def _cipher() -> PiiCipher:
     Raises:
         ConfigurationError: Without the key, or with one that is not a key.
     """
-    key = get_settings().pii_key
-    if key is None:
+    cipher = settings_cipher(get_settings())
+    if cipher is None:
         raise ConfigurationError(
             "PAROLES_PII_KEY is not set: the address of a sender cannot be read without it"
         )
-    return FernetCipher(key.get_secret_value())
+    return cipher
 
 
 def _address_line(address: str | None, *, unreadable: bool) -> str:

@@ -6,6 +6,7 @@ one public read is the published replies of a statement."""
 from collections.abc import Sequence
 from datetime import datetime
 from typing import Protocol
+from uuid import UUID
 
 from paroles.domain.enums import ReportCategory, ReportStatus
 from paroles.domain.ids import ReplyId, ReportId, StatementId
@@ -26,7 +27,19 @@ class ClientLog(Protocol):
         ...
 
 
-class ReportRepository(ClientLog, Protocol):
+class AddressStore(Protocol):
+    """The encrypted e-mail addresses a table holds, for the change of their key (S16)."""
+
+    async def encrypted_addresses(self) -> Sequence[tuple[UUID, bytes]]:
+        """Every stored address with the id of its row, locked until the transaction ends."""
+        ...
+
+    async def set_encrypted_address(self, row_id: UUID, stored: bytes) -> None:
+        """Replace the stored address of a row by the same address under another key."""
+        ...
+
+
+class ReportRepository(ClientLog, AddressStore, Protocol):
     async def add(self, report: Report) -> None: ...
 
     async def lock(self, report_id: ReportId) -> Report | None:
@@ -75,7 +88,7 @@ class ModerationActionRepository(Protocol):
     async def add(self, action: ModerationAction) -> None: ...
 
 
-class ReplyRepository(ClientLog, Protocol):
+class ReplyRepository(ClientLog, AddressStore, Protocol):
     async def add(self, reply: Reply) -> None: ...
 
     async def lock(self, reply_id: ReplyId) -> Reply | None:

@@ -9,11 +9,13 @@ from typing import Annotated, Any
 import structlog
 import typer
 
+from paroles.adapters.crypto import settings_cipher
 from paroles.adapters.db.retention import PurgeCounts, purge_expired
 from paroles.adapters.db.session import create_engine, create_session_factory
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.adapters.mail.build import build_mailer
 from paroles.application.budget_alert import AlertOnBudget, BudgetAlert
+from paroles.application.rotate_pii_key import KeyRotation, RotatePiiKey
 from paroles.domain.errors import ConfigurationError, DomainError, InvariantViolationError
 from paroles.domain.stance import LlmDayCost, month_span
 from paroles.logging import configure_logging
@@ -187,3 +189,49 @@ def budget_alert() -> None:
         typer.echo(f"Alert already sent for {found.month} ({spending})")
     else:
         typer.echo(f"Under the alert threshold in {found.month} ({spending})")
+
+
+@ops_app.command("rotate-pii-key")
+def rotate_pii_key(
+    *,
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="Count what would be rewritten, and change nothing.")
+    ] = False,
+) -> None:
+    """Rewrite under the current key (PAROLES_PII_KEY) every e-mail address a former key
+    (PAROLES_PII_OLD_KEYS) encrypted. To change the key: generate a new one, move the present
+    one to PAROLES_PII_OLD_KEYS, restart the server, run this, then empty PAROLES_PII_OLD_KEYS.
+    Ends in error when an address is read by no key of the server: it is left as it is."""
+    settings = get_settings()
+    configure_logging(settings.log_level)
+    try:
+        cipher = settings_cipher(settings)
+    except ConfigurationError as exc:
+        typer.echo(f"Stopped: {exc}", err=True)
+        raise typer.Exit(code=1) from None
+    if cipher is None:
+        typer.echo(
+            "Stopped: PAROLES_PII_KEY is not set: there is no key to rewrite under", err=True
+        )
+        raise typer.Exit(code=1)
+
+    async def rotate(uow_factory: Callable[[], UnitOfWork]) -> KeyRotation:
+        return await RotatePiiKey(uow_factory, cipher).run(dry_run=dry_run)
+
+    done = _run(rotate)
+    structlog.get_logger("paroles.ops").info(
+        "pii_key_rotated",
+        dry_run=dry_run,
+        rewritten=done.rewritten,
+        current=done.current,
+        unreadable=done.unreadable,
+    )
+    verb = "to rewrite" if dry_run else "rewritten"
+    typer.echo(
+        f"{done.rewritten} addresses {verb} under the current key, {done.current} already"
+        f" under it, {done.unreadable} unreadable"
+        + (" (dry run: nothing changed)" if dry_run else ""),
+        err=bool(done.unreadable),
+    )
+    if done.unreadable:
+        raise typer.Exit(code=1)

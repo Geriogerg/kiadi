@@ -41,6 +41,8 @@ class _SqlClientLog:
     _client: ClassVar[tuple[InstrumentedAttribute[Any], InstrumentedAttribute[Any]]]
     # The seed of the client's lock: a form does not wait for another, nor for the searches.
     _lock_seed: ClassVar[int]
+    # The id of a row and the encrypted address of who sent it (a pair, as above).
+    _address: ClassVar[tuple[InstrumentedAttribute[Any], InstrumentedAttribute[Any]]]
 
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
@@ -67,6 +69,19 @@ class _SqlClientLog:
         ).one()
         return int(count), oldest
 
+    async def encrypted_addresses(self) -> Sequence[tuple[UUID, bytes]]:
+        row_id, address = self._address
+        rows = await self._session.execute(
+            select(row_id, address).where(address.is_not(None)).order_by(row_id).with_for_update()
+        )
+        return [(found, bytes(stored)) for found, stored in rows]
+
+    async def set_encrypted_address(self, row_id: UUID, stored: bytes) -> None:
+        key, address = self._address
+        await self._session.execute(
+            update(key.class_).where(key == row_id).values({address.key: stored})
+        )
+
 
 def _report(row: ReportRow) -> Report:
     return Report(
@@ -89,6 +104,7 @@ def _report(row: ReportRow) -> Report:
 class SqlReportRepository(_SqlClientLog):
     _client = (ReportRow.client_fingerprint_hash, ReportRow.created_at)
     _lock_seed = 1
+    _address = (ReportRow.id, ReportRow.reporter_email_encrypted)
 
     async def add(self, report: Report) -> None:
         self._session.add(
@@ -241,6 +257,7 @@ def _reply(row: RightOfReplyRow) -> Reply:
 class SqlReplyRepository(_SqlClientLog):
     _client = (RightOfReplyRow.client_fingerprint_hash, RightOfReplyRow.received_at)
     _lock_seed = 2
+    _address = (RightOfReplyRow.id, RightOfReplyRow.requester_email_encrypted)
 
     async def add(self, reply: Reply) -> None:
         self._session.add(
