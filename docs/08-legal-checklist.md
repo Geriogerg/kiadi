@@ -34,10 +34,23 @@ Légende : **[MVP]** à régler avant la mise en ligne publique ; **[Audio]** av
 
 | Donnée | Durée proposée | Mécanisme |
 |---|---|---|
-| Empreinte IP hachée (anti-abus) | 30 jours | `paroles ops purge`, quotidienne (R15 : empreintes à NULL après 30 jours, ouvertures de flux supprimées ; recherches et synthèses supprimées après 12 mois) ; planification à mettre en place au déploiement (S17) |
+| Empreinte IP hachée (anti-abus) | 30 jours | `paroles ops purge`, quotidienne (R15 : empreintes à NULL après 30 jours, ouvertures de flux supprimées ; recherches et synthèses supprimées après 12 mois ; S15 : empreintes des signalements et des demandes de droit de réponse) ; planification à mettre en place au déploiement (S17) |
 | `claim_query` (hypothèses saisies) | 12 mois, puis suppression (rien n'est gardé, pas même agrégé) | `paroles ops purge`, avec la synthèse (R15) ; aucun lien vers un utilisateur au MVP |
 | Journaux applicatifs | 90 jours | Sans adresse ni hypothèse (R14) ; rotation Docker / Loki |
-| Signalements et décisions de modération | 3 ans après clôture (prescription, preuve) ⚠️ | Archivage puis purge |
+| Signalements | 3 ans après la décision qui les clôt (prescription, preuve) ⚠️ | `paroles ops purge` (S15) : supprimés avec le nom, l'adresse chiffrée et l'explication de leur auteur ; un signalement ouvert n'est jamais purgé |
+| Décisions de modération (exposé des motifs) | Sans limite pour l'instant ⚠️ | Conservées quand leur signalement est purgé (S15) |
+| Demandes de droit de réponse | À fixer ⚠️ | Aucune purge pour l'instant, sauf l'empreinte (S15) ; une réponse publiée reste avec la prise de parole |
 | Comptes supprimés | Anonymisation immédiate ; contributions conservées sous pseudonyme | Procédure `delete_account` |
 | Instantanés internes de sources (V2) | À fixer avec le juriste | Purge planifiée |
 | Audio téléchargé pour transcription | Supprimé immédiatement après la transcription | CLI + test |
+
+### Où en est le code après S15 (ADR-0027)
+
+Ce qui existe, à faire relire avec les points 2, 4, 7, 9 et 10 :
+
+- **Pages légales** (points 2 et 9) : `/mentions-legales`, `/confidentialite`, `/cgu` et `/contact-dsa`, rendues depuis `docs/legal/pages/*.md`. Ce sont des **projets de texte** : chacun le dit sous son titre. L'éditeur, le directeur de la publication, l'hébergeur et l'adresse de contact viennent de la configuration (`SITE_PUBLISHER`, `SITE_PUBLICATION_DIRECTOR`, `SITE_HOST`, `SITE_CONTACT_EMAIL`, lues à la construction du site) ; une valeur absente s'affiche « [à compléter] ». Aucune durée de conservation n'y est citée.
+- **Signalement** (points 4 et 9) : formulaire `/signaler` et `POST /v1/reports` ; motif, explication de 20 caractères au moins, nom et adresse exigés pour les six catégories de contenu illicite, déclaration de bonne foi toujours exigée ; accusé de réception par e-mail avec une référence. Les catégories `wrong_attribution`, `out_of_context`, `fake_or_deepfake` et `private_person` passent en tête de file.
+- **Décision motivée** (point 9, DSA art. 17) : `paroles moderation hide | restore | remove-legal`, refusées sans les faits et le fondement ; le masquage est une commande, et le contenu quitte la recherche dans la même transaction. Aucune décision n'est automatisée. **Pas encore fait** : l'envoi de la décision à l'auteur du signalement et la notification au contributeur (la page `/contact-dsa` le dit).
+- **Droit de réponse** (point 10) : formulaire `/droit-de-reponse` et `POST /v1/replies` ; un modérateur vérifie le demandeur, puis publie ou refuse ; la réponse publiée s'affiche sous son propre titre sur la page de la prise de parole. La file marque une demande ouverte depuis deux jours. Il n'y a pas d'interface d'administration : tout se fait en ligne de commande.
+- **Droits des personnes** (point 7) : le gel conservatoire existe (`hide`) ; `docs/legal/droits.md` n'est pas écrit.
+- **Retrait pour raison légale** : la prise de parole n'est plus visible nulle part, mais son texte reste en base (visibilité `removed_legal`) ; son effacement des instantanés n'est pas construit. À confirmer avec le juriste : est-ce suffisant ?

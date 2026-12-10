@@ -45,13 +45,17 @@ Config lives in `.env` (copy of `.env.example`; app variables prefixed `PAROLES_
 `PAROLES_DATABASE_URL`. Two database roles, also in dev: `PAROLES_DATABASE_URL` is the owner (migrations, seed only);
 `PAROLES_APP_DATABASE_URL` is the restricted role `paroles_app` used by the API, the worker, the imports and the tests.
 There is no fallback to the owner: without it the application refuses to start. `make migrate` applies the migrations
-and lets the role log in. Busy ports: `POSTGRES_PORT` / `API_PORT` in `.env`, `make api API_PORT=8001`. Native API via
+and lets the role log in. Reports and reply requests need `PAROLES_PII_KEY` (a Fernet key; without it `POST /v1/reports`
+and `POST /v1/replies` answer 503); mail is `PAROLES_MAIL_BACKEND=console` in dev (nothing is sent); production also
+needs smtp and `PAROLES_PUBLIC_SITE_URL` in https. The legal pages read
+`SITE_PUBLISHER`, `SITE_PUBLICATION_DIRECTOR`, `SITE_HOST`, `SITE_CONTACT_EMAIL` at build. Busy ports: `POSTGRES_PORT` / `API_PORT` in `.env`, `make api API_PORT=8001`. Native API via
 `make api`. `make api` and `make up-full` are alternatives, not both on the same port. Real data stays out of git: `data/raw/` (archives), `data/seed/` (converted
 seed dataset), `data/cache/` (Wikidata responses).
 
 ## Stack (versions pinned by `backend/uv.lock` and `frontend/pnpm-lock.yaml`)
 
-- Python 3.13, uv, FastAPI, Pydantic v2, SQLAlchemy 2 (async) + Alembic, psycopg 3, Procrastinate (Postgres task queue; planned, ADR-0006, not installed yet), Typer CLI, structlog
+- Python 3.13, uv, FastAPI, Pydantic v2, SQLAlchemy 2 (async) + Alembic, psycopg 3, Procrastinate (Postgres task queue; planned, ADR-0006, not installed yet), Typer CLI, structlog,
+  cryptography (Fernet: e-mail addresses encrypted at rest, ADR-0027); mail through stdlib smtplib behind a port
 - PostgreSQL 18 + pgvector (halfvec 1024, HNSW) + French FTS (`paroles_fr` config, unaccent)
 - ML (behind ports): Qwen3-Embedding-0.6B / BGE-M3, bge-reranker-v2-m3, Mistral Small (stance and summary, structured
   output), NLI baseline; after the MVP: Voxtral (ASR + diarization, Mistral API) for audio sources (ADR-0011)
@@ -63,7 +67,7 @@ seed dataset), `data/cache/` (Wikidata responses).
 ## Repository map
 
 ```
-backend/src/paroles/{domain,ports,application,adapters/{db,ml,sources},api,cli}
+backend/src/paroles/{domain,ports,application,adapters/{db,ml,sources,mail,crypto.py},api,cli}
   (planned, not created yet: adapters/{archive,queue}, pipelines, worker, community; docs/03-architecture.md §3.2)
 backend/tests/{unit,integration,contract,fixtures,live,ml}   backend/migrations/
 frontend/src/{app,components,lib/api (GENERATED),i18n/fr.ts}   frontend/tests/{unit,e2e}   backend/tests/e2e_server.py (test API for e2e)
@@ -71,6 +75,7 @@ data/registry/{persons,publishers,topics}.yaml   data/{raw,seed,cache}/ (git-ign
 notebooks/ (exploration only, never imported by src, committed without outputs)
 docs/ (architecture, roadmap, adr/, ops/, legal/, schemas/ …)   docs/prompts/phase-0.md (session prompts)
 docs/methodology.md (PUBLIC text of the site's /methodologie page, rendered at build; French, plain words)
+docs/legal/pages/*.md (PUBLIC text of /mentions-legales, /confidentialite, /cgu, /contact-dsa, rendered at build; drafts for a lawyer)
 evals/datasets/<version>/ (eval set, test.jsonl locked)   evals/annotation/{GUIDE.md,label_studio.xml}   data/annotation/ (git-ignored)
 evals/configs/{*.yaml,stance/,topics/} (one system each)   evals/results/ (dated JSON runs, LEADERBOARD.md generated)
 Later: data/demo/ (S17)
@@ -95,6 +100,7 @@ entry of this format through `paroles import`; a source is an adapter that produ
 | Eval | Retrieval (S09): `uv run paroles eval retrieval --config ../evals/configs/<x>.yaml --dataset ../evals/datasets/v1 [--split dev]` → `evals/results/` + `LEADERBOARD.md` (`docs/ops/eval-retrieval.md`) · `uv run paroles eval leaderboard --results ../evals/results` · Stance (S10): `uv run paroles eval stance --config ../evals/configs/stance/<x>.yaml (--dataset ../evals/datasets/v1 [--split dev] \| --cases tests/fixtures/stance/smoke.jsonl [--cassette F [--record]])` (`docs/ops/eval-stance.md`; Mistral runs are paid, NLI needs `--extra ml`) · Themes (S14): `uv run paroles eval topics-sample \| topics-import \| topics --dataset ../evals/datasets/topics_v1` (`docs/ops/eval-topics.md`) |
 | Registry | `cd backend && uv run paroles registry validate` (checks `data/registry/*.yaml`) · `uv run paroles registry sync [--dry-run] [--refresh]` (persons.yaml + Wikidata → database; needs `make migrate` and `make seed`) |
 | Vectors, search | `uv sync --all-groups --extra ml` (torch, transformers; not in CI) · `uv run paroles index embed [--model] [--device auto] [--replace]` · GPU machine: `index export-texts` → `index embed-file` → `index import-vectors` (`docs/ops/gpu-batch.md`) · `uv run paroles search Q… "hypothesis"` · `uv run pytest -m ml` (real models, local) · `uv run python ../scripts/explain_search.py` · themes: `uv run paroles topics assign [--threshold] [--arbitrate --budget-eur N]` (after each import; labels the passages from their stored vectors; `--arbitrate` is paid) |
+| Moderation (S15) | `uv run paroles admin add-moderator HANDLE` (once) · `uv run paroles moderation queue [--status] [--category]` · `moderation show REPORT --as HANDLE` · `moderation hide\|restore\|remove-legal STATEMENT --as HANDLE --facts "…" --ground "…" [--report ID]` (refused without both reasons) · `moderation reject REPORT --as … --facts … --ground …` · `moderation acknowledge-pending` · `moderation reply show\|verify --means "…"\|publish\|refuse --reason "…" REPLY --as HANDLE` (`docs/ops/dev.md`) |
 | Import | `uv run paroles import FILE --as bot:an [--dry-run]` (maintainer only; validates the whole file, then the persons) · `uv run paroles export --out FILE` · `uv run paroles data schema` (JSON Schema of the format) · from S04: `uv run paroles adapt an --zip PATH --out ../data/seed/an-17.jsonl` · `uv run paroles segment` (cuts into passages the statements that lack current ones; the import cuts those it writes) |
 
 ## Code conventions
@@ -113,6 +119,10 @@ entry of this format through `paroles import`; a source is an adapter that produ
 - A date known to the year or the month is stored with its precision. Never output `start_date` / `end_date` directly:
   use `start_display()` / `end_display()` (`domain/dates.py`), which return `2016`, `2016-04` or `2016-04-01`.
 - New ML engine = new adapter + contract test + eval run + ADR. Prompts live in `adapters/ml/prompts/*.md`, versioned.
+- Personal data of whoever sends a report or a reply request (name, e-mail, explanation, reply text before publication)
+  is never logged, never echoed in an error, never written to `audit_event.details`; only the `moderation show` and
+  `moderation reply show` commands print it, and record that they did. A moderation decision always carries its facts
+  and its ground, and changes a statement's visibility through the repository (a revision with a fixed public reason).
 - A public history never sends a stored snapshot (`revision.data`): only the difference of the fields a reader sees,
   and nothing about a version that was not public (`domain/revisions.py`, ADR-0024).
 - Frontend: every UI string lives in `src/i18n/fr.ts` (eslint `react/jsx-no-literals` refuses text in a component);
@@ -139,6 +149,8 @@ entry of this format through `paroles import`; a source is an adapter that produ
 - Do not modify `evals/datasets/*/test.jsonl` (locked) or tune prompts/thresholds on the test split.
 - Do not download media from YouTube on the server, nor store audio/video files (temp only, deleted after transcription).
 - Do not store full press articles publicly; only the person's direct quote + link (+ private snapshot in V2).
+- Do not let an import or any other code lift a moderation decision: only `moderation restore` makes a hidden statement
+  public again, and nothing does for a `removed_legal` one.
 - Do not bypass the Contribution pipeline to insert statements (bulk imports are bot contributions), nor write statements
   from anything but a validated `paroles.statement/1` entry. An entry never sets `verification_level`, `layer` or `visibility`.
 - Do not put invented words of a real person anywhere (fixtures, examples, demos): synthetic text uses fictional persons.

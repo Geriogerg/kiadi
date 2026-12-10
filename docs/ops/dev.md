@@ -100,7 +100,7 @@ Le développement utilise les mêmes droits que la production : l'application ne
 | Rôle | Variable | Utilisé par | Peut |
 |---|---|---|---|
 | Propriétaire (`POSTGRES_USER`) | `PAROLES_DATABASE_URL` | `make migrate`, `make seed` | tout |
-| `paroles_app` | `PAROLES_APP_DATABASE_URL` | `make api`, `paroles registry sync`, `paroles import`, `paroles ops purge`, le worker, les tests | lire et écrire ; jamais modifier `revision` ni `audit_event`, ni le texte d'un passage, ni modifier ou supprimer une recherche (`claim_query`), ni créer de table |
+| `paroles_app` | `PAROLES_APP_DATABASE_URL` | `make api`, `paroles registry sync`, `paroles import`, `paroles ops purge`, `paroles moderation …`, `paroles admin add-moderator`, le worker, les tests | lire et écrire ; jamais modifier `revision` ni `audit_event`, ni le texte d'un passage, ni modifier ou supprimer une recherche (`claim_query`), ni réécrire une décision de modération, ni supprimer un signalement ou une demande de droit de réponse, ni créer de table |
 
 Dans `.env` :
 
@@ -123,16 +123,83 @@ POSTGRES_APP_PASSWORD=<le même mot de passe>
 
 ```bash
 cd backend && uv run paroles ops purge --dry-run   # compte ce qui partirait, ne change rien
-cd backend && uv run paroles ops purge             # empreintes > 30 jours effacées, recherches et retours > 12 mois supprimés
+cd backend && uv run paroles ops purge             # empreintes > 30 jours effacées, recherches et retours > 12 mois supprimés,
+                                                   # signalements clos depuis plus de 3 ans supprimés (leurs décisions restent)
 ```
 
 La commande tourne avec `paroles_app` et appelle la fonction `purge_expired_client_data()` du propriétaire
-(migrations 0018 et 0020) : les durées de `docs/legal/retention.md` et l'horloge sont celles de la base, la commande ne choisit
+(migrations 0018, 0020 et 0026) : les durées de `docs/legal/retention.md` et l'horloge sont celles de la base, la commande ne choisit
 rien. En production, la lancer chaque jour (S17). Tout se fait dans une transaction : une première purge sur une base
 qui a déjà des mois de recherches en supprime beaucoup d'un coup et verrouille ces lignes jusqu'à la fin ; la lancer
 en heure creuse, puis `VACUUM ANALYZE claim_query`.
 
 `make help` liste toutes les cibles.
+
+## Signalements, droit de réponse et modération (S15, ADR-0027)
+
+### Réglages
+
+- **Clé de chiffrement** `PAROLES_PII_KEY` : elle chiffre l'adresse e-mail de l'auteur d'un signalement ou d'une
+  demande de réponse. Sans elle, `POST /v1/reports` et `POST /v1/replies` répondent 503 et les formulaires du site
+  disent que le service n'est pas disponible. La créer une fois, la mettre dans `.env`, ne jamais la committer :
+
+  ```bash
+  cd backend && uv run python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+  ```
+
+  La perdre, ou la changer, rend illisibles les adresses déjà enregistrées : `show` affiche alors le reste de la
+  demande avec « Address: unreadable with the key of this server ». Il n'y a pas encore de rotation de clé.
+- **E-mails** `PAROLES_MAIL_BACKEND` : `console` (défaut) n'envoie rien et journalise seulement qu'un message
+  partirait, sans adresse ni contenu ; la demande est alors notée comme accusée. `smtp` demande `PAROLES_SMTP_HOST` et
+  `PAROLES_MAIL_FROM`. Les liens des messages partent de `PAROLES_PUBLIC_SITE_URL`. La production exige la clé,
+  `smtp`, l'hôte, l'expéditeur et l'adresse du site en `https`, et refuse un compte SMTP sans TLS. Une configuration
+  refusée dit ce qui manque sans jamais afficher une valeur lue.
+- **Limite** : 5 signalements et 5 demandes de réponse par heure et par client (`PAROLES_REPORT_RATE_LIMIT`,
+  `PAROLES_REPORT_RATE_WINDOW_S`).
+- **Pages légales** : `/mentions-legales`, `/confidentialite`, `/cgu` et `/contact-dsa` affichent
+  `docs/legal/pages/*.md`, lus **à la construction** du site comme la méthodologie. Les marques `{{SITE_PUBLISHER}}`,
+  `{{SITE_PUBLICATION_DIRECTOR}}`, `{{SITE_HOST}}` et `{{SITE_CONTACT_EMAIL}}` sont remplacées par les variables
+  d'environnement du même nom, lues à la construction (`make web` les prend dans le shell ; l'image `web` les reçoit
+  en arguments de construction) ; une variable absente s'affiche « [à compléter] ». Ces textes sont des projets, à
+  faire relire par un juriste.
+
+### Traiter la file
+
+Toutes les commandes tournent avec `paroles_app` et nomment le modérateur par `--as`.
+
+```bash
+cd backend
+uv run paroles admin add-moderator <pseudonyme>             # une fois : crée le compte de modération
+uv run paroles moderation queue                             # signalements ouverts (prioritaires d'abord), puis demandes de réponse
+uv run paroles moderation queue --status rejected --category defamation   # filtres ; alors sans les demandes de réponse
+uv run paroles moderation show <id du signalement> --as <pseudonyme>      # explication, nom, adresse ; lecture notée dans l'audit
+uv run paroles moderation hide <id de la prise de parole> --as <pseudonyme> \
+    --facts "<ce qui a été constaté>" --ground "<la règle ou la loi>" [--report <id du signalement>]
+uv run paroles moderation restore <id de la prise de parole> --as … --facts … --ground …
+uv run paroles moderation remove-legal <id de la prise de parole> --as … --facts … --ground … [--report …]
+uv run paroles moderation reject <id du signalement> --as … --facts … --ground …
+uv run paroles moderation acknowledge-pending               # renvoie les accusés de réception qui ne sont pas partis
+uv run paroles moderation reply show <id de la demande> --as <pseudonyme>
+uv run paroles moderation reply verify <id> --as … --means "<comment le demandeur a été vérifié>"
+uv run paroles moderation reply publish <id> --as …
+uv run paroles moderation reply refuse <id> --as … --reason "<pourquoi>"
+```
+
+- `hide`, `restore` et `remove-legal` sont refusées sans `--facts` et `--ground` : rien n'est écrit. Une prise de
+  parole masquée quitte aussitôt la recherche, les listes, sa page et son historique ; `restore` la remet en ligne.
+  `remove-legal` est définitif pour l'application : `restore` ne le lève pas, et un nouvel import ne touche plus la
+  prise de parole (l'entrée est comptée `withheld`), ni ne recrée les mêmes mots de la même personne sous un autre
+  identifiant ou depuis une autre source.
+- Après un `restore`, si la prise de parole a été corrigée par un import pendant qu'elle était masquée, ses passages
+  n'ont ni vecteur ni thème : lancer `paroles index embed`, puis `paroles topics assign` (la commande le rappelle).
+- `reply publish` est refusée si la prise de parole n'est plus publique : la remettre en ligne d'abord, ou refuser la
+  réponse.
+- `--report` clôt le signalement nommé avec la décision. Les autres signalements du même contenu se clôturent un par
+  un avec `reject`.
+- `acknowledge-pending` sort avec le code 1 s'il reste un accusé non envoyé ou une adresse illisible (clé changée).
+- Les faits, le fondement, le moyen de vérification et le motif d'un refus ne sont jamais publics. L'historique public
+  d'une prise de parole dit seulement qu'elle a été modérée, avec le pseudonyme du modérateur.
+- Dans la file, une demande de réponse ouverte depuis deux jours est marquée en retard.
 
 ## Deux façons de lancer l'API : l'une **ou** l'autre
 
@@ -230,8 +297,8 @@ l'adresse `NEXT_PUBLIC_API_URL` : `make web` la fixe à `http://localhost:$(API_
 
 Pages : `/recherche` (formulaire), `/recherche/<id>` (résultat ; l'adresse se partage, la page n'est pas indexable
 et son titre ne contient jamais l'hypothèse), `/parole/<id>` (une prise de parole : texte, contexte, source, copies
-archivées, vérification, historique ; S13), `/personne/<id>` (profil : identité, thèmes, chronologie ; S14), `/methodologie`, `/signaler` et `/droit-de-reponse` (pages d'attente
-jusqu'à S15). Tous les
+archivées, vérification, historique ; S13), `/personne/<id>` (profil : identité, thèmes, chronologie ; S14), `/methodologie`, `/signaler` et `/droit-de-reponse` (les deux formulaires, S15), `/mentions-legales`, `/confidentialite`,
+`/cgu` et `/contact-dsa` (S15) ; un pied de page mène aux pages légales depuis toutes les pages. Tous les
 textes sont dans `frontend/src/i18n/fr.ts` : eslint refuse un texte écrit dans un composant.
 
 `/personne/<id>` est rendue **par le serveur** du site, qui appelle lui-même l'API : à l'adresse `API_INTERNAL_URL`
@@ -257,7 +324,8 @@ make e2e                                             # Docker lancé ; construit
 ```
 
 `make e2e` n'utilise ni la base de développement ni `.env` : Playwright démarre `backend/tests/e2e_server.py`
-(PostgreSQL en conteneur, migrations, séance fictive, modèles factices, port 8010) et le site construit (port 3010),
+(PostgreSQL en conteneur, migrations, séance fictive, modèles factices, une clé de chiffrement créée au démarrage, un
+envoi d'e-mails qui n'envoie rien, une réponse publiée au titre du droit de réponse, port 8010) et le site construit (port 3010),
 puis les arrête. Le rapport d'un échec est dans `frontend/test-results/`. Pour regarder ce site de test à la main,
 lancer les deux commandes `webServer` de `frontend/playwright.config.ts`.
 

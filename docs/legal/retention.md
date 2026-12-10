@@ -20,11 +20,14 @@ Règle du projet : aucun nouveau champ contenant une donnée personnelle n'est a
 | Synthèses générées pour une recherche | `claim_summary` (texte généré qui porte sur une personne et répond à l'hypothèse d'un tiers) | Comme la recherche : 12 mois | Supprimée avec sa `claim_query` (`ON DELETE CASCADE`, migration 0015), donc par la purge des recherches ; jamais agrégée | Purge construite (R15) ; lancement quotidien en production à planifier (S17) |
 | Retours sur un classement | `stance_feedback` : étiquette proposée, commentaire libre (`comment`, peut contenir des données personnelles), compte de l'auteur (`user_id`, vide tant qu'il n'y a pas de comptes) | 12 mois ⚠️ ; plus tôt si le classement disparaît | La purge supprime les retours de plus de 12 mois (migration 0020). Supprimé aussi avec son classement (`ON DELETE CASCADE`, migration 0019) : un nouveau découpage de la prise de parole supprime les classements de ses passages, et leurs retours avec eux. L'application peut lire et ajouter un retour, jamais le modifier ni le supprimer. Écrit depuis S12 par `POST /v1/stance-feedback` : aucune donnée du client n'est stockée (ni adresse, ni empreinte) ; le commentaire fait 500 caractères au plus, n'est jamais renvoyé ni journalisé ; 50 retours au plus par classement (ADR-0023) ; jamais public | Purge construite (S12) ; lancement quotidien en production à planifier (S17) |
 | Journaux applicatifs | sortie des conteneurs | 90 jours | Aucune adresse IP, aucune hypothèse, aucune ligne de la base : journal d'accès d'uvicorn coupé, paramètres SQL masqués, détail des erreurs SQL retiré, erreurs d'uvicorn passées par structlog (R14) ; rotation Docker / Loki | Contenu en place (R14 : `test_a_failing_insert_does_not_log_the_hypothesis`, `test_a_refused_row_is_not_quoted_in_the_logs`, `test_the_server_commands_disable_the_access_log`) ; rotation à construire (S16-S17) |
-| Signalements et décisions de modération | `report`, `moderation_action` | 3 ans après clôture (prescription, preuve) ⚠️ | Archivage puis purge | À construire (S15) |
+| Signalements | `report` (catégorie, cible, statut, dates) | 3 ans après la décision qui le clôt (prescription, preuve) ⚠️ ; un signalement encore ouvert n'est jamais purgé | La purge supprime les signalements clos (`actioned`, `rejected`) dont `decided_at` a plus de 3 ans (migration 0026) ; l'application ne peut pas en supprimer un elle-même | Purge construite (S15) ; lancement quotidien en production à planifier (S17) |
+| Décisions de modération | `moderation_action` (action, faits, fondement, modérateur) : les faits et le fondement sont écrits par le modérateur et peuvent citer le signalement | Sans limite pour l'instant ⚠️ (exposé des motifs, DSA art. 17) | Conservées quand leur signalement est purgé (`report_id` vidé, `ON DELETE SET NULL`) ; l'application ajoute une décision et n'en réécrit aucune ; jamais publiques | En place (S15) ; durée à fixer avec le juriste |
+| Empreinte IP hachée des deux formulaires (anti-abus) | `report.client_fingerprint_hash`, `right_of_reply.client_fingerprint_hash` : la même empreinte à clé que pour une recherche | 30 jours | La purge met l'empreinte à NULL après 30 jours (migration 0026) | Purge construite (S15) ; lancement quotidien en production à planifier (S17) |
 | Comptes supprimés | `app_user` | Anonymisation immédiate ; contributions conservées sous pseudonyme | Procédure `delete_account` | À construire (V2, S19) |
 | Adresse e-mail des contributeurs | `app_user.email_encrypted`, `app_user.email_hash` | Durée de vie du compte ⚠️ | Chiffrée au repos ; effacée à la suppression du compte | À construire (V2, S19) |
-| Identité de l'auteur d'un signalement | `report.reporter_name`, `report.reporter_email_encrypted` | Comme le signalement ⚠️ | E-mail chiffré au repos ; purgés avec le signalement | À construire (S15) |
-| Texte libre d'un signalement | `report.explanation` (peut contenir des données personnelles) | Comme le signalement ⚠️ | Purgé avec le signalement ; jamais public | À construire (S15) |
+| Identité de l'auteur d'un signalement | `report.reporter_name` (en clair), `report.reporter_email_encrypted` (Fernet, clé `PAROLES_PII_KEY`) ; exigés pour les six catégories de contenu illicite, facultatifs sinon | Comme le signalement ⚠️ | Supprimés avec le signalement ; lus seulement par `paroles moderation show`, qui l'écrit dans l'audit (`report.identity_read`) ; jamais journalisés, jamais publics | En place (S15) |
+| Texte libre d'un signalement | `report.explanation` (peut contenir des données personnelles) | Comme le signalement ⚠️ | Supprimé avec le signalement ; jamais public, jamais journalisé, jamais renvoyé dans une erreur | En place (S15) |
+| Demandes de droit de réponse | `right_of_reply` : `requester_name` (en clair), `requester_email_encrypted` (Fernet), `text`, `identity_check` (moyen de vérification noté par le modérateur), `refusal_reason` | **À fixer** ⚠️ : aucune durée n'est proposée. Une réponse publiée est un contenu public, gardé avec la prise de parole ; pour une demande refusée ou restée sans suite, et pour le nom et l'adresse d'une demande traitée, rien n'est décidé | Aucune purge pour l'instant, sauf l'empreinte (ligne ci-dessus) ; l'application ne peut pas supprimer une demande ; identité lue seulement par `paroles moderation reply show` (`reply.identity_read`) | Purge à construire une fois la durée décidée |
 | Instantanés internes de sources | stockage privé (V2) | À fixer avec le juriste | Purge planifiée | À construire (V2, S21) |
 | Audio téléchargé pour transcription | fichier temporaire | Supprimé immédiatement après la transcription | CLI + test | À construire (S05, après le MVP) |
 
@@ -36,19 +39,24 @@ elles couvrent des champs déjà présents dans le schéma, avec une durée déd
 
 ## La purge (R15)
 
-`paroles ops purge` appelle la fonction `purge_expired_client_data()` (migrations 0018 et 0020) et affiche ce qu'elle a fait ;
+`paroles ops purge` appelle la fonction `purge_expired_client_data()` (migrations 0018, 0020 et 0026) et affiche ce qu'elle a fait ;
 `--dry-run` compte sans rien changer (`docs/ops/dev.md`). La fonction appartient au propriétaire de la base
 (`SECURITY DEFINER`) : le rôle de l'application peut seulement l'exécuter. En une transaction, elle :
 - met à NULL l'empreinte des recherches de plus de 30 jours ;
 - supprime les ouvertures de flux de plus de 30 jours ;
 - supprime les recherches de plus de 12 mois, avec leur synthèse et leurs ouvertures de flux ;
-- supprime les retours sur un classement de plus de 12 mois (S12).
+- supprime les retours sur un classement de plus de 12 mois (S12) ;
+- met à NULL l'empreinte des signalements et des demandes de droit de réponse de plus de 30 jours (S15) ;
+- supprime les signalements clos dont la décision a plus de 3 ans ; leurs décisions de modération restent (S15).
 
 Relancée, elle ne refait rien. Tests : `tests/integration/test_retention_purge.py`
 (`test_fingerprints_older_than_30_days_are_erased`, `test_searches_older_than_12_months_are_deleted_with_their_summary`,
-`test_a_recent_search_is_kept`, `test_the_app_role_purges_without_deleting_searches_itself`,
+`test_a_recent_search_is_kept`, `test_the_app_role_purges_without_deleting_searches_or_reports_itself`,
 `test_a_dry_run_purge_counts_and_changes_nothing`, `test_only_the_application_role_may_run_the_purge`,
-`test_feedback_older_than_12_months_is_deleted`, `test_the_app_role_cannot_change_or_delete_feedback`).
+`test_feedback_older_than_12_months_is_deleted`, `test_the_app_role_cannot_change_or_delete_feedback`,
+`test_report_and_reply_fingerprints_older_than_30_days_are_erased`,
+`test_reports_closed_for_more_than_3_years_are_deleted_and_their_decisions_kept`,
+`test_an_open_report_is_never_purged`, `test_the_purge_logs_every_count_it_prints`).
 En production, elle doit tourner chaque jour : la planification est à mettre en place au déploiement (S17).
 
 ## Ce qui n'a pas de durée limitée (et pourquoi)
@@ -56,8 +64,8 @@ En production, elle doit tourner chaque jour : la planification est à mettre en
 | Donnée | Raison | Question ouverte |
 |---|---|---|
 | Prises de parole publiques, sources, affiliations des personnalités | Objet même du service : propos publics de personnalités publiques (question 5 de la liste : base légale) | Droit d'opposition et d'effacement des personnalités (question 7) |
-| Historique des versions (`revision`) | Traçabilité : en ajout seul, jamais réécrit par l'application | Retrait pour raison légale : caviardage par une opération d'administration distincte (`docs/03-architecture.md` §3.6) |
-| Journal d'audit (`audit_event`) | Preuve des actions sensibles | Durée maximale à fixer avec le juriste |
+| Historique des versions (`revision`) | Traçabilité : en ajout seul, jamais réécrit par l'application | Retrait pour raison légale : depuis S15 c'est une visibilité (`removed_legal`), qui sort le texte de toute page publique ; le caviardage des instantanés par une opération d'administration distincte n'est pas construit (`docs/03-architecture.md` §3.4.9, ADR-0027) |
+| Journal d'audit (`audit_event`) | Preuve des actions sensibles. Depuis S15, l'événement `report.rejected` garde les faits et le fondement écrits par le modérateur, y compris après la purge du signalement ; aucun autre événement ne contient de texte libre, ni le nom ou l'adresse de l'auteur d'une demande | Durée maximale à fixer avec le juriste |
 | Pseudonyme public d'un contributeur (`app_user.handle`) | Attribution des contributions publiées | Voir « Comptes supprimés » |
 
 ## Données du registre des personnalités
@@ -67,8 +75,11 @@ fonctions, identifiant de député) concernent des personnalités publiques et p
 licence CC0. Elles sont mises à jour à chaque synchronisation ; l'historique des changements est conservé dans
 `revision`. Les alias de Wikidata (`person.search_aliases`) ne sont pas filtrés : ils servent uniquement à la recherche.
 
-## À faire avant la mise en ligne (S15)
+## À faire avant la mise en ligne
 
 - Faire valider chaque ligne du premier tableau, en priorité celles marquées ⚠️.
-- Remplacer « À construire » par le nom de la tâche et du test qui prouvent la purge.
-- Reporter les durées validées dans la page `/confidentialite`.
+- Fixer la durée de conservation des demandes de droit de réponse, puis construire leur purge.
+- Reporter les durées validées dans la page `/confidentialite` (`docs/legal/pages/confidentialite.md`, qui dit
+  aujourd'hui qu'elles sont en cours de validation) et accorder `docs/methodology.md` (section « Vos données »,
+  qui cite déjà douze mois et trente jours).
+- Les lignes encore marquées « À construire » relèvent de la V2 (comptes, instantanés) ou de l'audio.

@@ -960,7 +960,7 @@ Tests (written first): the four tests of roadmap step R16, plus head -> base -> 
     - Lighthouse accessibilité : 100 sur le formulaire et sur une page de résultat, mobile et bureau (Lighthouse 13.7.0, lancé à la main) ; axe : aucune violation WCAG 2.2 A ou AA.
   - **Suites** :
     - **S13** : ~~`/methodologie` complète et `/parole/[id]` ; la carte de passage y renverra~~ (fait) ;
-    - **S15** : formulaire de signalement à la place de `/signaler` ; limite de retours par compte ;
+    - **S15** : formulaire de signalement à la place de `/signaler` (fait) ; limite de retours par compte (reportée à S19, avec les comptes) ;
     - **avant la clé Mistral** : un flux dont tous les passages sont classés mais dont la synthèse a échoué (`invalid`, `error`) redemande la synthèse à chaque ouverture de la page, sans que R07 compte ces ouvertures : borner les nouvelles tentatives ;
     - les bornes de l'hypothèse (3 à 300) et du commentaire (500) sont écrites dans l'API et dans le frontend : les servir par l'API (`/v1/methodology`, qui existe depuis S13 mais ne les sert pas) ou les lire dans le contrat ;
     - **S17** : test de fumée contre la pile Docker quand l'image a les modèles ; proxy et `NEXT_PUBLIC_API_URL` vide.
@@ -1004,7 +1004,7 @@ with the fake classifier and summary writer.
     - chaque révision avec son motif : `test_api_statement_history.py`, `revision-history.test.tsx` et « the history shows each version with its reason and what changed ».
   - **Suites** :
     - **S08b** : mesures publiées dans `/v1/methodology` et dans le document ;
-    - **S15** : caviardage d'une version, formulaires de signalement et de droit de réponse ;
+    - **S15** : formulaires de signalement et de droit de réponse (faits) ; caviardage d'une version (non fait : le retrait légal est une visibilité, ADR-0027) ;
     - **S18** : `docs/methodology.md` finalisée (le texte actuel est à relire par le mainteneur) ;
     - **S21** : archives réelles, puis revoir le critère de S13 sur de vraies sources ;
     - **V2, avant les comptes** : une seule règle pour montrer ou non un pseudonyme (profil non public, compte supprimé) ; les motifs de correction sont publics ;
@@ -1052,6 +1052,31 @@ Pas de mise en ligne publique avant que S08b soit faite et que les mesures de S0
 - **Tâches** : formulaire de notification DSA (catégories, explication motivée, nom et e-mail si requis, déclaration de bonne foi) ; accusé de réception par e-mail ; file d'administration ; `moderation_action` avec exposé des motifs ; masquage conservatoire en un clic ; formulaire de droit de réponse ; pages Mentions légales, Confidentialité, CGU, Point de contact (DSA), Méthodologie ; journal d'audit.
 - **Critères d'acceptation** : un signalement crée `report` + accusé de réception + entrée d'audit ; une action de modération exige un motif ; le contenu masqué disparaît de la recherche immédiatement (test).
 - **Durée** : 5 h. **Faire relire les textes par un juriste** (voir `08-legal-checklist.md`).
+- **Code fait (10 décembre 2026)** (ADR-0027, proposé) :
+  - **Constats au départ** : les tables `report`, `moderation_action` et `right_of_reply` existaient depuis la migration `0001`, vides ; aucun compte de modération, aucun envoi d'e-mail, aucun chiffrement ; `/signaler` et `/droit-de-reponse` étaient des pages d'attente.
+  - **Décisions validées par le mainteneur** (9 décembre 2026) :
+    - la file d'administration est en ligne de commande (`paroles moderation …`) ; pas de route `/admin` avant les comptes (S19) ;
+    - trois actions : `hide`, `restore`, `remove_legal` ; `relabel` et `correct_attribution` sont refusées (S25) ;
+    - nouvelle dépendance `cryptography` (Fernet) : l'adresse e-mail de l'auteur d'une demande est chiffrée au repos, clé `PAROLES_PII_KEY` ;
+    - nom et adresse exigés pour les six catégories de contenu illicite, facultatifs pour les quatre autres ; déclaration de bonne foi toujours exigée ;
+    - le retrait pour raison légale est une visibilité (`removed_legal`), sans effacement ; un import ne lève jamais une décision de modération ;
+    - la purge est construite avec des durées non validées : empreintes 30 jours, signalements clos 3 ans après leur décision, décisions conservées.
+  - **Backend** : `domain/moderation.py` (règles d'un signalement, d'une décision, d'une demande de réponse) ; ports `Mailer` et `PiiCipher`, adaptateurs `adapters/mail/` (console, SMTP) et `adapters/crypto.py` ; `POST /v1/reports` et `POST /v1/replies` (201 avec une référence, accusé de réception par e-mail, limite de 5 par heure et par client) ; `replies` dans `GET /v1/statements/{id}` ; commandes `paroles moderation queue | show | hide | restore | remove-legal | reject | acknowledge-pending | reply show | verify | publish | refuse` et `paroles admin add-moderator` ; migrations `0022` à `0026` ; purge étendue.
+  - **Frontend** : formulaires `/signaler` et `/droit-de-reponse` ; réponse publiée sous son propre titre sur la page d'une prise de parole ; `/mentions-legales`, `/confidentialite`, `/cgu`, `/contact-dsa` rendues depuis `docs/legal/pages/*.md` (projets de texte ; éditeur lu dans `SITE_*` à la construction) ; pied de page sur toutes les pages.
+  - **Critères** :
+    - un signalement crée `report`, un accusé de réception et une entrée d'audit : `test_api_reports.py::test_a_report_creates_the_report_its_acknowledgment_and_an_audit_entry` ;
+    - une action de modération exige ses motifs : `test_moderation.py::test_a_moderation_action_needs_its_facts_and_its_ground`, `test_migrations.py::test_a_report_or_an_action_without_its_required_text_is_refused_by_the_database`, `test_cli_moderation.py::test_hide_is_one_command_and_refuses_to_run_without_reasons` ;
+    - le contenu masqué quitte la recherche immédiatement : `test_moderation.py::test_a_hidden_statement_leaves_the_search_at_once` (même transaction ; recherche hybride, recherche incluant les non vérifiables, page, historique, chronologie).
+  - **Trouvé en chemin et corrigé** : un nouvel import rendait publique une prise de parole masquée dont l'entrée avait changé ; les mots d'une prise de parole retirée pouvaient revenir sous un autre identifiant d'enregistrement ; une erreur 422 nommait un champ inconnu envoyé par le client ; un message de configuration refusée affichait la fin de la dernière valeur lue, qui pouvait être la clé de chiffrement ; ce qu'écrit l'auteur d'une demande pouvait imiter des lignes de `show` (nom avec saut de ligne ou écrit comme une adresse, retour chariot dans le texte) ; une réponse pouvait être publiée sur une prise de parole masquée ou retirée ; après un envoi, les formulaires gardaient leur état pour un autre contenu de la même visite (`cacheComponents`), et le formulaire de recherche restait « en cours » au retour.
+  - **Relecture** : `schema-reviewer` (aucun point bloquant) et quatre relectures (sécurité et données personnelles, backend, frontend, tests) ; aucun point bloquant ; les points retenus sont corrigés, les autres sont dans les suites.
+  - **Non fait, par décision** : envoi de la décision à l'auteur du signalement ; notification au contributeur ; caviardage des instantanés (le texte d'une prise de parole retirée reste en base) ; limite de retours par compte (S19) ; `docs/legal/droits.md`.
+  - **Suites** :
+    - **juriste** : textes des quatre pages légales ; durées de conservation, dont celle des demandes de droit de réponse, qui n'en ont pas ; le retrait par la visibilité suffit-il ; nom de l'auteur en clair ;
+    - **mainteneur** : le pseudonyme du modérateur est public dans l'historique d'une prise de parole (auteur de la révision) : le garder ou écrire un auteur fixe ; `/methodologie` cite des durées que `/confidentialite` dit en cours de validation ;
+    - **S16** : borner la taille du corps des requêtes au proxy (un corps refusé n'est pas compté par la limite) ;
+    - **S17** : `PAROLES_PII_KEY`, les réglages d'e-mail et `PAROLES_PUBLIC_SITE_URL` dans `docker-compose.yml` et en production ; envoi SMTP réel à vérifier à la main ; `acknowledge-pending` et la purge planifiés ;
+    - **migration de durcissement** (une seule, plus tard) : `CHECK` « clos si et seulement si `decided_at` est renseigné » sur `report` (sinon un signalement clos sans date ne serait jamais purgé ; aucun code n'en écrit) ; purge des demandes de droit de réponse une fois leur durée décidée ; `decided_by` obligatoire tant qu'aucune décision n'est automatisée ;
+    - **plus tard** : rotation de la clé de chiffrement (une seule clé aujourd'hui : après un changement, les adresses déjà enregistrées ne se lisent plus) ; abandon d'un accusé de réception qui ne partira jamais (`acknowledge-pending` le retente et sort en erreur à chaque passage) ; clôture de plusieurs signalements du même contenu par une seule décision ; rattrapage de l'accusé de réception d'une demande de réponse ; délai de grâce contre un accusé envoyé deux fois ; routes d'administration avec les comptes (S19).
 
 **Prompt Claude Code :**
 ```
@@ -1342,7 +1367,7 @@ Goal: bridging-based validation of contributions.
 - [x] S12 (code ; `EventSource` et shadcn/ui écartés, ADR-0023) · [x] S13 (code ; le critère « archive en deux clics » n'est prouvé que sur des données fictives : aucune source réelle n'a d'archive avant S21 ; mesures de la méthodologie à S08b ; ADR-0024) · [x] R16 · [x] S14 (code ; le critère « F1 micro ≥ 0,75 » n'est pas démontré : l'échantillon `topics_v1` est annoté à S08b ; liste de 28 thèmes à relire, seuil 0,55 provisoire, arbitre Mistral jamais appelé ; ADR-0025 et ADR-0026)
 - Revue du backend, avant S08b : [x] R09 (base reconstruite le 2026-12-09 : 2 436 prises de parole, 5 083 passages, `docs/ops/dev.md`) · [x] R11 · [x] R12 (22 hypothèses sur 78 sans résultat plein texte au lieu de 60, inchangé après R09 ; le critère se compte sur les 64 attendues dans le corpus : 12, décision du mainteneur du 2026-12-09, ADR-0022) · [x] R13 (pool à 20 : 1 729 candidats au lieu de 936 sur la base reconstruite après R09 ; révision d'ADR-0016)
 - Revue du backend, sous condition : [ ] R08 (si les mesures de R06 montrent une cible de latence manquée) · [ ] R10 (si l'adaptateur change après l'annotation)
-- [ ] S15 · [x] R07 · [x] R14 · [x] R15 (`docs/legal/retention.md` à jour le 2026-12-09 ; reste la purge quotidienne en production, S17) · [ ] S16 · [ ] S17 · [ ] S08b (annotation, puis mesures de S09, S10, S14) · [ ] S18 → **Démo MVP**
+- [x] S15 · [x] R07 · [x] R14 · [x] R15 (`docs/legal/retention.md` à jour le 2026-12-09 ; reste la purge quotidienne en production, S17) · [ ] S16 · [ ] S17 · [ ] S08b (annotation, puis mesures de S09, S10, S14) · [ ] S18 → **Démo MVP**
 - [ ] S19 … S25 → **V2**
 - [ ] S26 … S29 → **V3**
 - [ ] S30 → **international**

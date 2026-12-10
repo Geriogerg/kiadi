@@ -65,8 +65,10 @@ Trois processus applicatifs (`web`, `api`, `worker`) et une seule base. `api` et
 paroles/
 ├── domain/        # Entités, objets valeur, règles métier pures, énumérations. AUCUN import d'infra.
 ├── ports/         # Protocoles (typing.Protocol) : Transcriber, Embedder, Reranker, StanceClassifier,
-│                  # TopicAssigner, LexicalIndex, VectorIndex, Archiver, Fetcher, TaskQueue, Clock, Repositories…
-├── application/   # Cas d'usage (services) : SearchClaim, IngestSource, SubmitContribution, VerifyContribution…
+│                  # TopicAssigner, LexicalIndex, VectorIndex, Archiver, Fetcher, TaskQueue, Clock, Repositories,
+│                  # Mailer, PiiCipher (S15)…
+├── application/   # Cas d'usage (services) : SearchClaim, IngestSource, SubmitContribution, VerifyContribution,
+│                  # SendReport, RequestReply, ModerateStatement, RejectReport, HandleReply, AcknowledgePending (S15)…
 │                  # Orchestration du domaine via les ports. Pas de SQL, pas de HTTP.
 ├── adapters/      # Implémentations concrètes des ports
 │   ├── db/        #   SQLAlchemy (modèles ORM, dépôts), requêtes de recherche hybride
@@ -74,6 +76,8 @@ paroles/
 │   │              #   majority_stance.py, cassettes.py (rejeu des appels d'API en CI), prompts/*.md versionnés
 │   ├── sources/   #   an_syceron.py (adaptateur AN), jsonl_reader.py (lecture du format d'entrée), wikidata.py,
 │   │              #   registry_files.py (lecture de data/registry) ; après le MVP : vie_publique.py, rss_podcast.py
+│   ├── mail/      #   console.py (développement : rien ne part), smtp.py (smtplib), build.py (choix par configuration) (S15)
+│   ├── crypto.py  #   FernetCipher : adresses e-mail chiffrées au repos, clé PAROLES_PII_KEY (S15)
 │   ├── archive/   #   wayback.py, internal_snapshot.py (après le MVP, S21 ; pas encore créé)
 │   └── queue/     #   procrastinate_queue.py (à venir : Procrastinate n'est pas encore installé ; pas encore créé)
 ├── pipelines/     # Étapes idempotentes : fetch → parse → segment → attribute → embed → index → classify_topics (pas encore créé)
@@ -84,7 +88,7 @@ paroles/
 ├── worker/        # Point d'entrée Procrastinate, déclaration des tâches (fines enveloppes autour d'application/) (pas encore créé)
 ├── community/     # (V3) bridging.py, reputation.py (pas encore créé)
 ├── cli/           # Typer : `paroles registry …`, `paroles adapt …`, `paroles import` / `export`, `paroles data schema`,
-│                  # `paroles admin …`, `paroles eval …`, `paroles index …` ; plus tard `paroles media fetch …` (après le MVP)
+│                  # `paroles admin …`, `paroles moderation …` (S15), `paroles eval …`, `paroles index …` ; plus tard `paroles media fetch …` (après le MVP)
 ├── settings.py    # pydantic-settings : toute la configuration, variables préfixées `PAROLES_` (+ fichier `.env`)
 └── logging.py     # structlog en JSON, masquage des champs contenant key/token/password/secret
 ```
@@ -107,7 +111,7 @@ Conséquence : changer de transcripteur, d'embedder ou de LLM se fait par un ada
 | `api` (FastAPI) | Lecture, recherche hybride, orchestration de la classification de position à la volée (avec cache), réception des signalements, contributions et droits de réponse | Pas d'ingestion lourde ni d'ASR |
 | `worker` | Ingestion, segmentation, embeddings, thèmes, archivage, vérifications automatiques, scoring communautaire (nocturne) | Pas de rendu |
 | PostgreSQL | Source de vérité unique : données, versions, index plein texte et vectoriel, file de tâches | — |
-| CLI | Opérations du mainteneur : imports, récupération locale des médias, évaluation, administration | — |
+| CLI | Opérations du mainteneur : imports, récupération locale des médias, évaluation, administration, modération (file des signalements et des droits de réponse, décisions motivées ; S15) | — |
 
 ## 3.3 Flux de données
 
@@ -133,7 +137,7 @@ sequenceDiagram
 ```
 
 Points clés :
-- **Idempotence** : une source est reconnue par `(source_kind, external_id)` (ou son URL), une prise de parole par son identifiant d'origine (ou l'empreinte de son texte) ; on relance sans doublon, et une entrée modifiée à la source crée une nouvelle `revision` (`docs/11-format-entree.md` §11.5).
+- **Idempotence** : une source est reconnue par `(source_kind, external_id)` (ou son URL), une prise de parole par son identifiant d'origine (ou l'empreinte de son texte) ; on relance sans doublon, et une entrée modifiée à la source crée une nouvelle `revision` (`docs/11-format-entree.md` §11.5). Un import ne lève jamais une décision de modération (S15) : une prise de parole masquée (`hidden_moderated`) reçoit sa correction et reste masquée ; une prise de parole retirée pour raison légale (`removed_legal`) n'est pas touchée et l'entrée est comptée `withheld`.
 - **Tours de parole** : une source à plusieurs intervenants (entretien, débat) mélange les mots de la personne et ceux des autres. C'est l'**adaptateur** qui sépare les tours (`Turn(speaker_raw, text)`) : seuls les tours de la personne deviennent des entrées ; les autres (questions, interruptions, présidence de séance) ne sont jamais des prises de parole.
 
 ### 3.3.2 Transcription (audio, après le MVP)
@@ -547,33 +551,58 @@ reputation (user_id PK FK, contributor_score real, rater_helpfulness real, privi
 
 ### 3.4.7 Signalements, modération et droit de réponse
 
+Écrites depuis S15 (migrations `0022` à `0026`, ADR-0027).
+
 ```sql
 report (                                  -- notification de contenu (DSA art. 16) ou signalement simple
-  id uuid PK, target_type text, target_id uuid,
+  id uuid PK,
+  target_type text,                       -- statement | passage (CHECK)
+  target_id uuid,
+  statement_id FK NULL,                   -- la prise de parole visée, même si le passage est redécoupé depuis (0024)
   category report_category,               -- defamation | wrong_attribution | out_of_context | not_a_quote
                                           -- | privacy | private_person | fake_or_deepfake | copyright
                                           -- | other_illegal | other
-  explanation text NOT NULL,
-  reporter_name text, reporter_email_encrypted bytea,   -- requis pour certaines catégories (DSA art. 16.2)
-  good_faith_declared boolean,
+  explanation text NOT NULL,              -- CHECK non vide ; jamais public, jamais journalisé
+  reporter_name text,                     -- sur une seule ligne ; requis pour les six catégories de contenu illicite
+  reporter_email_encrypted bytea,         -- Fernet, clé PAROLES_PII_KEY ; requis pour les mêmes catégories
+  good_faith_declared boolean,            -- CHECK : toujours vrai
   status report_status,                   -- received | acknowledged | in_review | actioned | rejected
-  created_at, acknowledged_at, decided_at
+  client_fingerprint_hash text,           -- empreinte à clé de l'adresse (limite de débit) ; effacée après 30 jours
+  created_at, acknowledged_at, decided_at -- decided_at : la purge supprime le signalement 3 ans après
 )
-moderation_action (                        -- exposé des motifs (DSA art. 17)
-  id uuid PK, report_id FK NULL, target_type, target_id,
-  action moderation_action_kind,          -- hide | restore | remove_legal | relabel | correct_attribution
-  facts_and_circumstances text, legal_or_policy_ground text,
+moderation_action (                        -- exposé des motifs (DSA art. 17) ; jamais public
+  id uuid PK,
+  report_id FK NULL ON DELETE SET NULL,   -- la décision reste quand son signalement est purgé (0026)
+  target_type text,                       -- toujours 'statement' (CHECK) : les passages suivent leur prise de parole
+  target_id uuid,
+  action moderation_action_kind,          -- hide | restore | remove_legal (écrits) | relabel | correct_attribution (refusés, S25)
+  facts_and_circumstances text,           -- CHECK non vide
+  legal_or_policy_ground text,            -- CHECK non vide
   automated boolean, decided_by FK app_user, created_at,
-  notified_at timestamptz                 -- notification au contributeur concerné
+  notified_at timestamptz                 -- notification au contributeur concerné (pas encore écrite)
 )
 right_of_reply (
-  id uuid PK, person_id FK, target_type text, target_id uuid NULL,
-  requester_name text, requester_capacity text,  -- la personne ou son représentant mandaté
-  identity_check jsonb,                   -- moyen de vérification (e-mail officiel, courrier signé…)
-  text text NOT NULL, status reply_status,   -- received | verified | published | refused
-  received_at, published_at, refusal_reason text
+  id uuid PK, person_id FK,
+  target_type text, target_id uuid,       -- toujours une prise de parole (CHECK)
+  requester_name text NOT NULL,           -- CHECK non vide ; sur une seule ligne
+  requester_capacity text,                -- person | representative (la personne ou son représentant mandaté)
+  requester_email_encrypted bytea,        -- Fernet, clé PAROLES_PII_KEY
+  identity_check jsonb,                   -- moyen de vérification noté par le modérateur (jamais public)
+  text text NOT NULL,                     -- CHECK non vide ; public seulement une fois publié
+  status reply_status,                    -- received | verified | published | refused
+  client_fingerprint_hash text,           -- comme pour un signalement
+  received_at,
+  published_at,                           -- CHECK : renseigné si et seulement si le statut est published
+  refusal_reason text                     -- CHECK : exigé quand le statut est refused ; jamais public
 )
 ```
+
+- **Réception** (`POST /v1/reports`, `POST /v1/replies`) : la ligne et son événement d'audit (`report.received`, `reply.received`) sont écrits dans une seule transaction, puis l'accusé de réception part par e-mail. Si l'envoi échoue, la demande reste enregistrée et la réponse le dit (`acknowledged: false`) ; `paroles moderation acknowledge-pending` renvoie les accusés des signalements restés sans (`acknowledged_at IS NULL`). Le nom, l'adresse, l'explication et le texte d'une réponse non publiée ne sont ni journalisés, ni renvoyés dans une erreur, ni écrits dans `audit_event.details`. Limite par client : 5 demandes par heure et par formulaire (`PAROLES_REPORT_RATE_LIMIT`, `PAROLES_REPORT_RATE_WINDOW_S`), comptées sur l'empreinte.
+- **File de modération** : en ligne de commande seulement (`paroles moderation …`, pas de route `/admin`). `queue` liste les signalements ouverts, catégories prioritaires d'abord (`wrong_attribution`, `out_of_context`, `fake_or_deepfake`, `private_person`), puis les demandes de réponse, avec une marque à partir de J+2. `show` et `reply show` déchiffrent l'identité et écrivent `report.identity_read` ou `reply.identity_read` dans l'audit ; si la clé du serveur ne lit plus l'adresse, le reste de la demande s'affiche quand même.
+- **Décision** (`hide`, `restore`, `remove-legal`) : exige les faits et le fondement (domaine, commande et base). Une seule transaction : verrou de la prise de parole, nouvelle visibilité (`hidden_moderated`, `public`, `removed_legal`) par le dépôt, donc une révision au motif public fixe, ligne `moderation_action`, clôture du signalement nommé par `--report`, événement d'audit. Les passages suivent par la clé étrangère composite : `is_searchable` passe à faux dans la même transaction et la prise de parole quitte la recherche, les listes, sa page et son historique. `reject` clôt un signalement sans toucher au contenu (`report.rejected`).
+- **Suppression pour raison légale** : c'est une visibilité (`removed_legal`), pas un effacement. `restore` ne la lève pas. Un nouvel import ne rend jamais publique une prise de parole masquée et ne touche pas une prise de parole retirée (résultat `withheld`) ; les mêmes mots de la même personne, sous un autre identifiant d'enregistrement ou depuis une autre source, ne sont pas recréés (`withheld` aussi).
+- **Droit de réponse** : `reply verify --means …`, puis `reply publish` ou `reply refuse --reason …`. La publication exige que la prise de parole soit publique à ce moment-là. Une réponse publiée est renvoyée par `GET /v1/statements/{id}` (`replies` : texte, qualité, date) et affichée sous son propre titre, à côté des propos. Ce n'est ni une prise de parole ni un passage : jamais cherchée, jamais classée.
+- **Modérateurs** : comptes `app_user` de rôle `moderator`, créés par `paroles admin add-moderator HANDLE`.
 
 ### 3.4.8 Ingestion et exploitation
 
@@ -586,12 +615,13 @@ pipeline_step (id uuid PK, entity_type text, entity_id uuid, step text, status t
 ### 3.4.9 Historique des versions et audit
 
 - **`revision`** (en ajout seul) : `(entity_type, entity_id, revision, data jsonb, author_id, contribution_id NULL, reason text, created_at)`, avec `PRIMARY KEY (entity_type, entity_id, revision)`. Chaque écriture sur une table 🕓 passe par le dépôt applicatif, qui écrit l'instantané **dans la même transaction**. Pourquoi pas des déclencheurs SQL : on garde l'auteur et le motif, et on teste plus facilement en Python.
-- **`audit_event`** (en ajout seul) : `(id, actor_id NULL, action, target_type, target_id, details jsonb, created_at)` ; actions sensibles (connexions d'administrateur, modération, changements de configuration ML, exports).
+- **`audit_event`** (en ajout seul) : `(id, actor_id NULL, action, target_type, target_id, details jsonb, created_at)` ; actions sensibles (connexions d'administrateur, modération, changements de configuration ML, exports). Écrites depuis S15 : `report.received`, `report.acknowledged`, `report.identity_read`, `report.rejected` (seule à porter les faits et le fondement, écrits par le modérateur), `moderation.hide`, `moderation.restore`, `moderation.remove_legal`, `reply.received`, `reply.identity_read`, `reply.verified`, `reply.published`, `reply.refused`, et `app_user.created` pour un compte de modération. Les détails ne contiennent que des identifiants : jamais le nom, l'adresse ni le texte de l'auteur d'une demande.
 - **Écriture** : un dépôt d'entité versionnée exige un `ChangeContext` (auteur, motif, contribution éventuelle) ; sans auteur ou sans motif, l'écriture est refusée. L'entité et sa révision sont envoyées ensemble dans la transaction de l'unité de travail (`SqlUnitOfWork`), qui n'enregistre rien sans `commit()` explicite. Une mise à jour qui ne change rien n'écrit pas de révision. La ligne est verrouillée et relue avant comparaison : deux mises à jour simultanées reçoivent des numéros consécutifs. Pour une prise de parole, une mise à jour préparée à partir d'une version périmée (`current_revision` différent de celui en base) est refusée ; pour les autres entités, la dernière écriture l'emporte.
 - **Lecture publique** (S13, ADR-0024) : `GET /v1/statements/{id}/revisions` lit les instantanés d'une prise de parole (le long de la clé primaire) et n'en sort que la différence des champs visibles ; une version qui n'était pas publique ne dit rien de son contenu. Un instantané plus ancien qu'un champ ne le contient pas : son absence n'est pas un changement.
 - **Limite assumée** : cette garantie repose sur le passage par les dépôts. La base n'empêche pas une écriture SQL directe sur une table versionnée sans révision ; aucun code applicatif n'écrit ces tables en dehors des dépôts.
-- **Droits SQL** (migration `0002`) : l'API, le worker, les imports (`paroles registry sync`) et les tests d'intégration se connectent avec le rôle `paroles_app` (`PAROLES_APP_DATABASE_URL`), en développement comme en production. Il n'y a **pas de repli** sur le propriétaire : sans cette URL, ou si elle nomme un autre rôle que `paroles_app`, l'application refuse de démarrer (R15). Seules les migrations, `paroles admin seed` et `paroles admin enable-app-role` utilisent l'URL du propriétaire (`PAROLES_DATABASE_URL`). Ce rôle peut lire, insérer et modifier les tables ordinaires ; sur `revision` et `audit_event` il peut seulement **insérer et lire** (ni `UPDATE`, ni `DELETE`, ni `TRUNCATE`) ; il ne supprime que dans `pipeline_step`, dans `person_affiliation` (projection de la personne, migration `0004`), dans `passage` (passages refaits d'une prise de parole, migration `0011`) et dans `stance_judgment` (étiquettes d'un passage redécoupé, migration `0017`) ; il ne modifie un passage que dans les colonnes qu'un redécoupage, une prise de parole révisée ou l'index vectoriel changent (droits par colonne, migration `0018`) : jamais son texte, sa prise de parole ni les copies des champs de celle-ci, qui suivent la prise de parole par la clé étrangère composite ; il enregistre et lit les recherches (`claim_query`) sans les modifier ni les supprimer : la purge de rétention passe par la fonction `purge_expired_client_data()` du propriétaire (`SECURITY DEFINER`, migration `0018`), lancée par `paroles ops purge`, qui choisit seule les durées (30 jours pour les empreintes et les ouvertures de flux, 12 mois pour les recherches et leurs synthèses) et l'horloge ; sur `llm_usage` (journal des coûts, migration `0014`) il peut seulement **lire et insérer** ; il ne peut ni créer ni supprimer de table. Le rôle est créé sans mot de passe et sans droit de connexion : `paroles admin enable-app-role` (lancée par `make migrate`, avec le propriétaire) lui donne le mot de passe de `PAROLES_APP_DATABASE_URL`. Le mot de passe est haché côté client (SCRAM-SHA-256) : il ne circule pas en clair. Si le serveur journalise les instructions (`log_statement = ddl` ou `all`), son journal contient ce hachage, pas le mot de passe : traiter ce journal comme sensible. Toute migration qui crée une table doit lui donner ses droits (un test le vérifie).
-- Suppression pour raison légale (`removed_legal`) : on retire le texte des instantanés publics, mais on garde une trace minimale (identifiant, motif, date) pour justifier la décision. Comme l'application ne peut jamais réécrire l'historique, ce caviardage de `revision.data` sera une opération d'administration distincte, exécutée avec le rôle propriétaire et elle-même consignée dans `audit_event` (livrée avec la modération, S15).
+- **Droits SQL** (migration `0002`) : l'API, le worker, les imports (`paroles registry sync`) et les tests d'intégration se connectent avec le rôle `paroles_app` (`PAROLES_APP_DATABASE_URL`), en développement comme en production. Il n'y a **pas de repli** sur le propriétaire : sans cette URL, ou si elle nomme un autre rôle que `paroles_app`, l'application refuse de démarrer (R15). Seules les migrations, `paroles admin seed` et `paroles admin enable-app-role` utilisent l'URL du propriétaire (`PAROLES_DATABASE_URL`). Ce rôle peut lire, insérer et modifier les tables ordinaires ; sur `revision` et `audit_event` il peut seulement **insérer et lire** (ni `UPDATE`, ni `DELETE`, ni `TRUNCATE`) ; il ne supprime que dans `pipeline_step`, dans `person_affiliation` (projection de la personne, migration `0004`), dans `passage` (passages refaits d'une prise de parole, migration `0011`) et dans `stance_judgment` (étiquettes d'un passage redécoupé, migration `0017`) ; il ne modifie un passage que dans les colonnes qu'un redécoupage, une prise de parole révisée ou l'index vectoriel changent (droits par colonne, migration `0018`) : jamais son texte, sa prise de parole ni les copies des champs de celle-ci, qui suivent la prise de parole par la clé étrangère composite ; il enregistre et lit les recherches (`claim_query`) sans les modifier ni les supprimer : la purge de rétention passe par la fonction `purge_expired_client_data()` du propriétaire (`SECURITY DEFINER`, migration `0018`), lancée par `paroles ops purge`, qui choisit seule les durées (30 jours pour les empreintes et les ouvertures de flux, 12 mois pour les recherches et leurs synthèses) et l'horloge ; sur `llm_usage` (journal des coûts, migration `0014`) il peut seulement **lire et insérer** ; sur `moderation_action` il peut **lire et insérer**, et ne modifier que `notified_at` (migration `0023`) : une décision ne se réécrit pas ; il lit, insère et modifie `report` et `right_of_reply` sans jamais en supprimer une ligne : la même fonction de purge efface les empreintes des deux formulaires après 30 jours et supprime les signalements clos depuis plus de 3 ans, leurs décisions restant (migration `0026`) ; il ne peut ni créer ni supprimer de table. Le rôle est créé sans mot de passe et sans droit de connexion : `paroles admin enable-app-role` (lancée par `make migrate`, avec le propriétaire) lui donne le mot de passe de `PAROLES_APP_DATABASE_URL`. Le mot de passe est haché côté client (SCRAM-SHA-256) : il ne circule pas en clair. Si le serveur journalise les instructions (`log_statement = ddl` ou `all`), son journal contient ce hachage, pas le mot de passe : traiter ce journal comme sensible. Toute migration qui crée une table doit lui donner ses droits (un test le vérifie).
+- Suppression pour raison légale (`removed_legal`) : on retire le texte des instantanés publics, mais on garde une trace minimale (identifiant, motif, date) pour justifier la décision. Comme l'application ne peut jamais réécrire l'historique, ce caviardage de `revision.data` sera une opération d'administration distincte, exécutée avec le rôle propriétaire et elle-même consignée dans `audit_event`. Elle n'est pas encore construite : depuis S15 (ADR-0027), le retrait légal est une visibilité (`removed_legal`), qui suffit à sortir le texte de toute page et de tout historique public ; les instantanés restent en base.
+- Comptes de modération : `paroles admin add-moderator HANDLE` crée un compte `app_user` de rôle `moderator` (avec le rôle applicatif ; relancée, elle ne change rien). Toute commande `paroles moderation …` nomme son modérateur par `--as`.
 - Comptes robots : `paroles admin seed` crée `bot:vie-publique`, `bot:an`, `bot:podcast` et `bot:registry` s'ils n'existent pas (commande relançable sans effet).
 - **Registre → base** (`paroles registry sync`) : pour chaque entrée de `persons.yaml`, le nom affiché et le périmètre viennent du registre ; Wikidata apporte les autres noms (libellés et alias en français, en anglais et sous le code `mul`, rangés dans `search_aliases` ; `match_aliases` ne vient que du registre), la nationalité (P27 → code ISO), les partis (P102) et fonctions (P39) avec leurs dates et la précision de chacune (P580, P582), et l'identifiant de député (P4123, d'où `an_actor_ref` = « PA » + valeur, seulement si Wikidata en donne un seul). Chaque personne créée ou modifiée est une contribution `add_person` de `bot:registry`, publiée d'office (entrée du registre validé, avec fiche Wikidata), et référencée par la révision. Il n'y a pas de type distinct pour une mise à jour : une contribution `add_person` **avec une cible** (`target_type = 'person'`) est une mise à jour d'une personne existante par le registre ; son contenu (`origin = registry_sync`, `changed_fields`) permet de la distinguer d'une création. Une personne inchangée n'écrit rien : ni contribution, ni révision. Tout le lot est écrit dans une seule transaction ; `--dry-run` fait le même travail puis l'annule. Les réponses brutes de Wikidata sont gardées 24 h dans `data/cache/wikidata/` (hors dépôt) ; `--refresh` force une nouvelle requête.
 
@@ -606,12 +636,12 @@ pipeline_step (id uuid PK, entity_type text, entity_id uuid, step text, status t
 | `POST /v1/claims/search` | `{person_id, hypothesis, filters{include_unverifiable, spoken_from, spoken_to, source_kinds, topic_ids}}` → `202 {query_id, stream_url, result_url, method_version}` et `Location` ; 404 (personne inconnue ou inactive), 422 (hypothèse de moins de 3 ou de plus de 300 caractères, ou qui contient un caractère invisible ; jamais renvoyée), 429 + `Retry-After` (et `retry_after_s` dans le corps), 503 (modèles absents, index vide) | MVP (fait, S11) |
 | `GET /v1/claims/{query_id}/stream` | SSE : `passage_classified` (lots de 5), `progress`, `conclusion` (ou `null`), `summary`, `done` (statistiques, méthode) ou `error`, qui termine le flux (`classifier_refused` : le fournisseur refuse toute requête ; `internal` : toute autre panne, sans son texte) ; 404 ou 409 (méthode changée) avant le flux. Chaque événement est typé dans le contrat (`ClaimStreamEvent`, R05) ; une carte de passage porte la licence de sa source (`source.license`) | MVP (fait, S11 ; contrat, R05) |
 | `GET /v1/claims/{query_id}` | Résultat stocké, sous la méthode de la recherche, sans rien classer (pour un partage par lien opaque) | MVP (fait, S11) |
-| `GET /v1/statements/{id}` | Prise de parole, ses passages, personne, source et éditeur, archives publiques (copie Wayback seulement), contributeur, niveau de vérification, contexte (2 passages avant et après, §3.3.3). Une prise de parole masquée, ou d'une personne inactive, renvoie 404 ; une non vérifiable s'affiche avec son étiquette (ADR-0009) | MVP (fait, S06) |
+| `GET /v1/statements/{id}` | Prise de parole, ses passages, personne, source et éditeur, archives publiques (copie Wayback seulement), contributeur, niveau de vérification, contexte (2 passages avant et après, §3.3.3). Une prise de parole masquée, ou d'une personne inactive, renvoie 404 ; une non vérifiable s'affiche avec son étiquette (ADR-0009). Depuis S15 : `replies`, les réponses publiées au titre du droit de réponse (texte, qualité du demandeur, date), les plus anciennes d'abord | MVP (fait, S06) |
 | `GET /v1/statements/{id}/revisions` | Historique public (`application/statement_history.py`, ADR-0024) : `{revisions: [{revision, created_at, reason, author{handle, kind: bot \| human}, created, text_diff, changes, technical, withheld}]}`, de la version la plus récente à la plus ancienne. `text_diff` : suites de mots `equal`, `insert`, `delete` (`domain/revisions.py`, `difflib`) ; `changes` : date des propos (avec sa précision), niveau de vérification, langue, ancienne et nouvelle valeur ; `technical` : un champ interne a changé, sans détail. Aucun instantané ni identifiant interne n'est envoyé. `withheld` : la version, ou celle d'avant, n'était pas publique : rien n'est dit de ce qui a changé. 404 comme la page (prise de parole masquée, personne inactive, identifiant inconnu) | MVP (fait, S13) |
 | `GET /v1/sources/{id}` | Métadonnées de la source, archives, prises de parole liées | MVP |
 | `POST /v1/stance-feedback` | « Ce classement me semble faux » (`application/send_stance_feedback.py`) : `{query_id, passage_id, suggested_label, comment?}` → `204` sans corps. Le serveur retrouve le classement du passage sous la méthode de la recherche : aucun identifiant de classement n'est exposé. 404 (recherche inconnue, ou passage hors de la recherche), 409 (passage sans classement), 422 (étiquette inconnue ; commentaire de plus de 500 caractères ou avec un caractère invisible, jamais renvoyé ni journalisé), 429 sans `Retry-After` (50 retours déjà reçus pour ce classement, `PAROLES_FEEDBACK_PER_LABEL_LIMIT`). Aucune donnée du client n'est stockée (ADR-0023) | MVP (fait, S12) |
-| `POST /v1/reports` | Notification DSA (formulaire structuré) | MVP |
-| `POST /v1/replies` | Demande de droit de réponse | MVP (traitement manuel) |
+| `POST /v1/reports` | Signalement d'une prise de parole ou d'un passage (`application/send_report.py`) : `{target_type, target_id, category, explanation, reporter_name?, reporter_email?, good_faith}` → `201 {reference, acknowledged}` ; jamais affiché. Explication de 20 à 5 000 caractères ; nom et adresse exigés pour les six catégories de contenu illicite (`defamation`, `privacy`, `private_person`, `copyright`, `fake_or_deepfake`, `other_illegal`), facultatifs pour les autres ; `good_faith` doit être vrai. `acknowledged` dit si l'accusé de réception est parti. 404 (contenu inconnu ou non public, sans distinction), 422 (jamais le texte reçu, ni le nom d'un champ inconnu), 429 + `Retry-After` (5 par heure et par client), 503 (pas de clé `PAROLES_PII_KEY`) | MVP (fait, S15) |
+| `POST /v1/replies` | Demande de droit de réponse (`application/request_reply.py`) : `{statement_id, requester_name, requester_capacity (person \| representative), requester_email, text}` → `201 {reference, acknowledged}`. Rien n'est affiché avant qu'un modérateur ait vérifié le demandeur et publié la réponse (`paroles moderation reply …`). Texte de 5 000 caractères au plus (`PAROLES_REPLY_MAX_CHARS`). Mêmes erreurs que `POST /v1/reports`, avec sa propre limite par client | MVP (fait, S15 ; traitement en ligne de commande) |
 | `GET /v1/methodology` | `{method_version, method}` : la méthode qu'une recherche lancée maintenant enregistrerait (modèles, versions des prompts, seuils, §3.3.5) et son empreinte ; les deux `null` sur un serveur sans modèles de recherche. Les mesures publiées viendront avec le premier résultat (S08b, ADR-0024) | MVP (fait, S13 ; mesures : S08b) |
 | `POST /v1/contributions` | Soumettre une contribution (source, prise de parole, correction) | V2 |
 | `GET /v1/contributions/{id}` | État, vérifications, historique | V2 |
@@ -619,7 +649,7 @@ pipeline_step (id uuid PK, entity_type text, entity_id uuid, step text, status t
 | `POST /v1/contributions/{id}/votes` | Vote utile / pas utile, avec motifs | V3 |
 | `/admin/*` | Modération, annotation ; transcriptions et validation des attributions (avec l'audio, après le MVP) | MVP (admin) |
 
-Conventions : pagination par curseur ; limitation de débit par IP sur `POST /v1/claims/search` ; en-têtes `X-Method-Version` et `X-Robots-Tag: noindex` sur toutes les réponses de recherche, sur les fiches de personnes et sur toute erreur ; CORS laisse lire `X-Request-ID`, `Retry-After`, `X-Method-Version` et `Location` aux origines autorisées. Erreurs au format `application/problem+json` (RFC 9457), toutes construites par le modèle `Problem` (`type`, `title`, `status`, `instance`, `detail`, `request_id` ; `errors` pour un 422, sans jamais la valeur envoyée ; `retry_after_s` pour un 429).
+Conventions : pagination par curseur ; limitation de débit par IP sur `POST /v1/claims/search`, `POST /v1/reports` et `POST /v1/replies` (un compteur par route) ; en-têtes `X-Method-Version` et `X-Robots-Tag: noindex` sur toutes les réponses de recherche, sur les fiches de personnes et sur toute erreur ; CORS laisse lire `X-Request-ID`, `Retry-After`, `X-Method-Version` et `Location` aux origines autorisées. Erreurs au format `application/problem+json` (RFC 9457), toutes construites par le modèle `Problem` (`type`, `title`, `status`, `instance`, `detail`, `request_id` ; `errors` pour un 422, sans jamais la valeur envoyée ; `retry_after_s` pour un 429).
 
 **Contrat (R05, ADR-0020).** Le document OpenAPI est versionné dans `docs/schemas/openapi.json` ; `make gen-api` l'exporte (`python -m paroles.api.contract`), puis génère les types du frontend (`frontend/src/lib/api/schema.d.ts`, openapi-typescript). Deux contrôles : un test compare le document au code (`test_the_openapi_document_matches_its_snapshot`), la CI régénère le client et refuse toute différence. Dans le document :
 - chaque route `/v1` déclare ses erreurs (404, 409, 422, 429, 503 selon la route) en `application/problem+json` vers `Problem`, et ses en-têtes (`Location`, `X-Method-Version`, `Retry-After`) ;
@@ -648,6 +678,8 @@ stateDiagram-v2
     auto_rejected --> [*]
     rejected --> [*]
 ```
+
+Depuis S15, la modération agit sur la **visibilité de la prise de parole** (`public` → `hidden_moderated` → `public`, ou → `removed_legal`), pas sur le statut de la contribution : `under_dispute` n'est écrit par aucun code ; il reste réservé aux contributions de la V2.
 
    Implémentation : `domain/contribution.py`. `transition(statut, événement)` applique le diagramme (événements `start_auto_checks`, `withdraw`, `auto_reject`, `auto_publish`, `send_to_review`, `approve`, `reject`, `dispute`, `dismiss_dispute`, `hide`) et lève `InvalidTransition` sinon. `decide_publication(layer, trust_tier, vérifications)` applique la matrice de l'ADR-0009 et renvoie le statut, le niveau de vérification et la visibilité. Règles, la première qui s'applique l'emporte :
    1. `schema_valid`, `public_figure` ou `duplicate` en échec → refusée ;
