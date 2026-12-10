@@ -208,6 +208,10 @@ class ImportStatements:
             )
             if settled is not None:
                 return settled
+        # The removal is about the words, not about one record of one file: the same words of
+        # the person stay out under another record ID or from another source.
+        elif await uow.statements.has_removed_text(person.id, _sha256(entry.text)):
+            return Outcome.WITHHELD
 
         contribution, checks = self._contribution(entry, bot, existing, publisher_id)
         decision = decide_publication(

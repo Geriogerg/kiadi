@@ -400,6 +400,54 @@ async def test_a_reimport_does_not_lift_a_moderation_decision(
     ]
 
 
+# S15 review: the legal removal is about the words of the person, not about a record of one
+# file. The same words arriving under another record ID, or from another source, stay out.
+async def test_words_removed_for_a_legal_reason_do_not_come_back_under_another_record(
+    importer: ImportStatements, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    await importer.run(numbered(entry()), contributor_handle="bot:an")
+    async with SqlUnitOfWork(session_factory) as uow:
+        await uow.users.add(
+            AppUser(
+                id=uuid7(),
+                kind=UserKind.ADMIN,
+                handle="moderatrice-exemple",
+                created_at=NOW,
+                roles=("moderator",),
+            )
+        )
+        await uow.commit()
+    [removed] = await _rows(session_factory, StatementRow)
+    await ModerateStatement(lambda: SqlUnitOfWork(session_factory)).run(
+        removed.id,
+        ModerationActionKind.REMOVE_LEGAL,
+        facts="Faits inventés pour le test.",
+        ground="Fondement inventé pour le test.",
+        moderator_handle="moderatrice-exemple",
+    )
+    contributions = await _count(session_factory, "contribution")
+    elsewhere = {"url": "https://exemple.example/compte-rendu/43", "external_id": "CR-43"}
+
+    report = await importer.run(
+        numbered(
+            entry(provenance={"source_record_id": "4239899-bis"}),  # another record, same source
+            entry(source=elsewhere),  # the same record ID in another source
+            entry(source=elsewhere, provenance={"source_record_id": None}),  # no record ID
+            entry(text="D'autres mots inventés, jamais retirés.", source=elsewhere),
+        ),
+        contributor_handle="bot:an",
+    )
+
+    assert (report.entries, report.withheld, report.created) == (4, 3, 1)
+    stored = await _rows(session_factory, StatementRow)
+    assert sorted((row.visibility, row.text == removed.text) for row in stored) == [
+        (Visibility.PUBLIC, False),
+        (Visibility.REMOVED_LEGAL, True),
+    ]
+    # Only the entry that was written made a contribution.
+    assert await _count(session_factory, "contribution") == contributions + 1
+
+
 async def test_an_entry_without_record_id_is_found_again_by_its_text(
     importer: ImportStatements, session_factory: async_sessionmaker[AsyncSession]
 ) -> None:

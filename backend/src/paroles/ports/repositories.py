@@ -149,6 +149,10 @@ class StatementRepository(Protocol):
         """The statement of a source with this record ID, else (no record ID) with this text."""
         ...
 
+    async def has_removed_text(self, person_id: PersonId, text_sha256: str) -> bool:
+        """Whether these words of the person were removed for a legal reason, in any source."""
+        ...
+
     async def add(self, statement: Statement, context: ChangeContext) -> Statement: ...
     async def update(self, statement: Statement, context: ChangeContext) -> Statement:
         """Store the new state and return it with its new ``current_revision``.

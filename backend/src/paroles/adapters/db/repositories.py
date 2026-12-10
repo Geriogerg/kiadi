@@ -429,6 +429,18 @@ class SqlStatementRepository(_VersionedRepository[Statement, StatementRow]):
             StatementRow.text_sha256 == text_sha256,
         )
 
+    async def has_removed_text(self, person_id: PersonId, text_sha256: str) -> bool:
+        found = await self._session.scalar(
+            select(
+                exists().where(
+                    StatementRow.person_id == person_id,
+                    StatementRow.text_sha256 == text_sha256,
+                    StatementRow.visibility == Visibility.REMOVED_LEGAL,
+                )
+            )
+        )
+        return bool(found)
+
     async def add(self, statement: Statement, context: ChangeContext) -> Statement:
         return await self._add(statement, statement.id, context)
 
