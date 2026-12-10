@@ -145,6 +145,24 @@ async def test_an_address_no_key_reads_is_counted_and_left(
         assert secret not in output
 
 
+# Review of S16: the dry run locked every row it read, as the real run must.
+async def test_a_dry_run_does_not_wait_for_a_decision_in_progress(
+    engine: Engine, commands_use_test_database: pytest.MonkeyPatch
+) -> None:
+    old, current = new_key(), new_key()
+    env = commands_use_test_database
+    env.setenv("PAROLES_PII_KEY", current)
+    env.setenv("PAROLES_PII_OLD_KEYS", json.dumps([old]))
+    noticed = report(engine, FernetCipher(old).encrypt(EMAIL))
+
+    with engine.connect() as moderator:  # a moderator is deciding on the notice: its row is held
+        moderator.execute(text("SELECT id FROM report WHERE id = :id FOR UPDATE"), {"id": noticed})
+        code, output = await asyncio.wait_for(rotate("--dry-run"), timeout=5)
+
+    assert code == 0
+    assert "1 addresses to rewrite under the current key" in output
+
+
 async def test_rotating_needs_the_key(commands_use_test_database: pytest.MonkeyPatch) -> None:
     commands_use_test_database.delenv("PAROLES_PII_KEY", raising=False)
 

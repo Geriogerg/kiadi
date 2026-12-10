@@ -30,8 +30,9 @@ class ClientLog(Protocol):
 class AddressStore(Protocol):
     """The encrypted e-mail addresses a table holds, for the change of their key (S16)."""
 
-    async def encrypted_addresses(self) -> Sequence[tuple[UUID, bytes]]:
-        """Every stored address with the id of its row, locked until the transaction ends."""
+    async def encrypted_addresses(self, *, lock: bool) -> Sequence[tuple[UUID, bytes]]:
+        """Every stored address with the id of its row; with ``lock``, nobody else may change
+        them until the transaction ends (to rewrite them), else they are only read."""
         ...
 
     async def set_encrypted_address(self, row_id: UUID, stored: bytes) -> None:

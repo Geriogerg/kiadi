@@ -69,11 +69,10 @@ class _SqlClientLog:
         ).one()
         return int(count), oldest
 
-    async def encrypted_addresses(self) -> Sequence[tuple[UUID, bytes]]:
+    async def encrypted_addresses(self, *, lock: bool) -> Sequence[tuple[UUID, bytes]]:
         row_id, address = self._address
-        rows = await self._session.execute(
-            select(row_id, address).where(address.is_not(None)).order_by(row_id).with_for_update()
-        )
+        query = select(row_id, address).where(address.is_not(None)).order_by(row_id)
+        rows = await self._session.execute(query.with_for_update() if lock else query)
         return [(found, bytes(stored)) for found, stored in rows]
 
     async def set_encrypted_address(self, row_id: UUID, stored: bytes) -> None:

@@ -61,7 +61,8 @@ class RotatePiiKey:
 
     async def _rotate(self, store: AddressStore, *, write: bool) -> KeyRotation:
         rewritten = current = unreadable = 0
-        for row_id, stored in await store.encrypted_addresses():
+        # A dry run holds no row: a decision in progress is not made to wait for a count.
+        for row_id, stored in await store.encrypted_addresses(lock=write):
             try:
                 rotated = self._cipher.rotated(stored)
             except PiiCipherError:
