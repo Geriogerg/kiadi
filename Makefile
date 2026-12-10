@@ -8,7 +8,7 @@ CI_TESTS := not ml and not live
 API_PORT ?= 8000
 WEB_PORT ?= 3000
 
-.PHONY: help db db-down migrate seed api web worker up-full down logs psql test test-int e2e lint fmt typecheck gen-api annotate annotate-down
+.PHONY: help db db-down migrate seed api web worker up-full down logs psql test test-int e2e lint audit fmt typecheck gen-api annotate annotate-down
 
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  %-10s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -68,6 +68,10 @@ e2e: ## End-to-end tests of the web app in a browser (needs Docker; first: pnpm 
 lint: ## Backend: ruff, mypy --strict, import-linter. Frontend: eslint, tsc, prettier --check
 	cd backend && uv run ruff check . && uv run ruff format --check . && uv run mypy src && uv run lint-imports
 	cd frontend && pnpm lint && pnpm typecheck && pnpm format:check
+
+audit: ## Known vulnerabilities of the locked dependencies (asks OSV and the npm registry)
+	cd backend && uv audit --locked --preview-features audit-command
+	cd frontend && pnpm audit --prod
 
 fmt: ## Format and autofix
 	cd backend && uv run ruff format . && uv run ruff check --fix .

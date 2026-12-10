@@ -181,3 +181,29 @@ def test_the_bertopic_notebook_is_exploration_only() -> None:
     assert not [source for source in sources if "bertopic" in source.lower()]
     assert "bertopic" not in project.lower()
     assert "jupyter" not in project.lower()
+
+
+# S16-G1: a process that escapes its container is not root on the machine.
+@pytest.mark.parametrize("folder", ["backend", "frontend"])
+def test_every_image_runs_as_a_user_that_is_not_root(folder: str) -> None:
+    lines = (ROOT / folder / "Dockerfile").read_text(encoding="utf-8").splitlines()
+    final_stage = max(number for number, line in enumerate(lines) if line.startswith("FROM "))
+    users = [line.split()[1] for line in lines[final_stage:] if line.startswith("USER ")]
+
+    assert users, f"{folder}/Dockerfile: its final stage names no user, so it runs as root"
+    assert users[-1].split(":")[0] not in {"root", "0"}, folder
+
+
+# S16-G2: known vulnerabilities of both lock files are looked up at each push. The job does
+# not block yet (docs/04-quality.md §4.6): it will before the site is public.
+def test_the_ci_audits_both_lockfiles_without_blocking() -> None:
+    workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text("utf-8"))
+    makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
+
+    job = workflow["jobs"]["audit"]
+    commands = [step.get("run", "") for step in job["steps"]]
+    assert job["continue-on-error"] is True
+    for audit in ("uv audit --locked", "pnpm audit --prod"):
+        assert any(audit in command for command in commands), audit
+        assert audit in makefile, f"`make audit` runs the same: {audit}"
+    assert "\naudit:" in makefile

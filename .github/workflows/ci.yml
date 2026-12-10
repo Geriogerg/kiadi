@@ -87,6 +87,25 @@ jobs:
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm e2e
 
+  # Known vulnerabilities of the locked dependencies (roadmap S16). Not blocking yet: a red
+  # job here is to be read, and will block before the site is public (docs/04-quality.md §4.6).
+  audit:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0 # this action publishes no floating major tag
+      - name: Python dependencies (uv.lock, against OSV)
+        run: uv audit --locked --preview-features audit-command
+        working-directory: backend
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: frontend/package.json
+      - name: JavaScript dependencies of the built app (pnpm-lock.yaml)
+        if: always()
+        run: pnpm audit --prod
+        working-directory: frontend
+
   gitleaks:
     runs-on: ubuntu-latest
     steps:
