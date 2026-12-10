@@ -12,6 +12,7 @@ from fastapi.routing import APIRoute
 
 from paroles.adapters.db.session import create_engine
 from paroles.adapters.mail.build import build_mailer
+from paroles.adapters.observability.errors import ErrorTracker
 from paroles.api import feedback, health, methodology, persons, replies, reports, statements
 from paroles.api.claims import router as claims_router
 from paroles.api.deps import ClaimModels, build_intake, build_search_claim
@@ -37,6 +38,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
             if client is not None:
                 await client.aclose()
     await app.state.engine.dispose()
+    app.state.errors.close()
 
 
 def create_app(
@@ -44,13 +46,15 @@ def create_app(
     *,
     claims: ClaimModels | None = None,
     mailer: Mailer | None = None,
+    errors: ErrorTracker | None = None,
 ) -> FastAPI:
     """Build the API. ``settings`` defaults to the process-wide settings.
 
     ``claims`` are the models of the claim search, loaded by the composition root
     (``paroles.asgi``); without them, the claim search answers 503. ``mailer`` defaults to the
     one the settings name; without ``PAROLES_PII_KEY``, notices and requests for a right of
-    reply answer 503.
+    reply answer 503. ``errors`` defaults to the tracker the settings name (none without
+    ``PAROLES_SENTRY_DSN``).
     """
     settings = settings or get_settings()
     configure_logging(settings.log_level)
@@ -62,6 +66,9 @@ def create_app(
         generate_unique_id_function=_operation_id,
     )
     app.state.settings = settings
+    app.state.errors = errors or ErrorTracker(
+        settings.sentry_dsn, environment=settings.env, release=f"paroles@{version('paroles')}"
+    )
     # The engine connects lazily: creating it here opens no connection.
     app.state.engine = create_engine(settings)
     app.state.claim_models = claims

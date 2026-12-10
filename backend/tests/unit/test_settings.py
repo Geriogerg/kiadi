@@ -343,3 +343,16 @@ def test_a_reply_holds_5000_characters_unless_the_server_says_otherwise(
     for refused in (0, -1, 20001):
         with pytest.raises(ValidationError, match="reply_max_chars"):
             Settings(_env_file=None, reply_max_chars=refused)
+
+
+# S16-B5: the address of the error tracker holds its key.
+def test_the_error_tracking_address_is_hidden(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PAROLES_DATABASE_URL", DB_URL)
+    assert Settings(_env_file=None).sentry_dsn is None  # type: ignore[call-arg]  # read from the environment
+
+    monkeypatch.setenv("PAROLES_SENTRY_DSN", "https://not-a-real-key@errors.example.org/1")
+    settings = Settings(_env_file=None)  # type: ignore[call-arg]  # read from the environment
+
+    assert settings.sentry_dsn is not None
+    assert "not-a-real-key" not in repr(settings)
+    assert "not-a-real-key" not in settings.model_dump_json()

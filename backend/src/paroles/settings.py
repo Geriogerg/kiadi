@@ -162,6 +162,10 @@ class Settings(BaseSettings):
     # Where the site is served: the links of the messages it sends lead there.
     public_site_url: str = Field(default="http://localhost:3000", pattern=r"^https?://\S+$")
 
+    # Observability (S16, ADR-0028). The address (DSN) of the project in the error tracker
+    # (GlitchTip, which speaks the protocol of Sentry); it holds a key. Unset: nothing is sent.
+    sentry_dsn: SecretStr | None = None
+
     @model_validator(mode="after")
     def _production_needs_its_keys(self) -> Self:
         """In production, a key per process would reset every client's count at each restart;

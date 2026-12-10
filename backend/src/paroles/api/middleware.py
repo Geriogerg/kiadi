@@ -35,8 +35,9 @@ async def log_requests(request: Request, call_next: RequestResponseEndpoint) -> 
     start = time.perf_counter()
     try:
         response = await call_next(request)
-    except Exception:
+    except Exception as error:
         logger.exception("request_failed", method=method, path=path, duration_ms=_elapsed_ms(start))
+        request.app.state.errors.report(error, request_id=request_id)
         raise
     response.headers[REQUEST_ID_HEADER] = request_id
     logger.info(
