@@ -224,6 +224,12 @@ def _decide(
     typer.echo(
         f"Decision {decided.id} recorded: {action.value} on statement {statement_id}{closed}"
     )
+    if action is ModerationActionKind.RESTORE:
+        # Vectors and themes are computed for public passages only.
+        typer.echo(
+            "If the statement was corrected while it was hidden, its passages have no vector and "
+            "no theme yet: run `paroles index embed`, then `paroles topics assign`."
+        )
 
 
 @moderation_app.command()

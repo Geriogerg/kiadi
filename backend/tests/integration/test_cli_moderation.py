@@ -198,6 +198,11 @@ async def test_a_decision_from_the_command_line_closes_the_report_it_answers(
         assert done.exit_code == 0, done.output
         assert "temoin" not in done.output
     assert f"report {first.id}" in hidden.stdout
+    # A statement corrected while it was hidden comes back with passages that have neither a
+    # vector nor a theme (both are computed for public passages only): restoring says what to run.
+    for command in ("paroles index embed", "paroles topics assign"):
+        assert command in restored.stdout
+        assert command not in hidden.stdout + removed.stdout
     assert str(elsewhere.id) in rejected.stdout
     assert "another statement" in refused(wrong)
     assert "removed_legal" in refused(back)  # a legal removal is never restored
