@@ -242,7 +242,7 @@ Les hooks locaux appellent `uv run --directory backend …` directement ; pnpm p
 - **Secrets** : `.env` local (ignoré par git), `.env.example` exhaustif. En production, fichier `.env` sur le VPS en `chmod 600`, déposé par Ansible ou à la main, **ou** chiffré dans le dépôt avec **SOPS + age** (recommandé : il est versionné et auditable). Secrets GitHub Actions uniquement pour SSH et GHCR.
 - Les secrets sont lus **uniquement** par `Settings` (`SecretStr`) et jamais journalisés (filtre structlog qui masque `*_KEY`, `*_TOKEN` et `password`).
 - `gitleaks` en pre-commit et en CI ; hook Claude Code `PreToolUse` qui bloque l'écriture dans `.env*` (voir `.claude/`).
-- **Dépendances** : `uv.lock` et `pnpm-lock.yaml` versionnés ; **Renovate** avec regroupement hebdomadaire (à venir, aucune configuration dans le dépôt) ; `pip-audit` et `pnpm audit` en CI (à venir, S16 ; non bloquants au début, bloquants avant la mise en ligne publique). Toute nouvelle dépendance doit être justifiée dans la PR ou le commit, avec un ADR si elle est structurante.
+- **Dépendances** : `uv.lock` et `pnpm-lock.yaml` versionnés ; **Renovate** avec regroupement hebdomadaire (à venir, aucune configuration dans le dépôt) ; `uv audit` (base OSV ; commande expérimentale d'uv, préférée à `pip-audit` pour ne pas ajouter d'outil) et `pnpm audit --prod` en CI et par `make audit` (S16 ; non bloquants pour l'instant, bloquants avant la mise en ligne publique). Les images tournent sans utilisateur root (`test_tooling.py::test_every_image_runs_as_a_user_that_is_not_root`). Toute nouvelle dépendance doit être justifiée dans la PR ou le commit, avec un ADR si elle est structurante.
 
 ## 4.7 Versionnement des données et des modèles
 

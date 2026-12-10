@@ -220,10 +220,10 @@ Seuils initiaux (à calibrer sur le jeu d'évaluation V2) : `text_match ≥ 95` 
 | Besoin | Choix | Alternative |
 |---|---|---|
 | Logs | **structlog** en JSON vers stdout, collecté par Docker | Loki + Grafana (plus tard) |
-| Erreurs | **GlitchTip** auto-hébergé (compatible avec le SDK Sentry, léger) ou Sentry SaaS (région UE ⚠️) | — |
-| Traces LLM, coûts, versions de prompts | **Langfuse** : le cloud Langfuse a une région UE en Irlande (AWS eu-west-1), et le même code sous licence MIT peut être auto-hébergé | L'auto-hébergement exige ClickHouse : trop lourd pour un VPS de 8 Go, donc **cloud UE, offre gratuite** au MVP |
+| Erreurs | **GlitchTip** auto-hébergé (compatible avec le SDK Sentry, léger) ou Sentry SaaS (région UE ⚠️). Depuis S16 : `sentry-sdk` en simple client, sans collecte (ADR-0028) | — |
+| Traces LLM, coûts, versions de prompts | **Langfuse** : le cloud Langfuse a une région UE en Irlande (AWS eu-west-1), et le même code sous licence MIT peut être auto-hébergé | L'auto-hébergement exige ClickHouse : trop lourd pour un VPS de 8 Go, donc **cloud UE, offre gratuite** au MVP. Depuis S16 : traces envoyées par OTLP/HTTP, sans le SDK et sans texte (ADR-0028) |
 | Disponibilité | **Uptime Kuma** (ou un service gratuit externe) | — |
-| Métriques | Endpoint `/metrics` (prometheus-client), branché plus tard | — |
+| Métriques | Endpoint `/metrics` (prometheus-client), derrière un jeton (fait, S16) ; branché à un collecteur plus tard | — |
 
 **Hébergement** : un VPS de **4 vCPU / 8 Go dans l'UE**. Point d'attention 2026 : Hetzner a relevé ses prix cloud le 1er avril puis le 15 juin 2026 ; selon les gammes, la hausse va de +31 à +38 % (CX) jusqu'à +144 à +175 % (CPX), et depuis le 26 juin 2026, la page de statut de Hetzner signale une disponibilité limitée des instances cloud pour les nouveaux clients. Côté Scaleway, la PLAY2-MICRO (4 vCPU, 8 Go) est à environ 40,20 € par mois, plus l'IPv4 et le stockage : trop cher pour notre budget. ⚠️ **Compare au moment de commander** : Hetzner CX/CAX (si disponible), Netcup VPS, OVH VPS. Cible : **≤ 20 € HT/mois** pour le serveur.
 

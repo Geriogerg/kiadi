@@ -418,7 +418,7 @@ Tests: metric functions on hand-computed examples; reranker contract.
     - S08b : les cinq mesures sur dev ; l'étiquette de la classe majoritaire, les seuils NLI et le plancher de confiance réglés sur dev ; la borne d'inversion sur la valeur ou sur la borne haute de son intervalle ; les exemples du prompt remplacés par des cas de dev (retirés de la mesure) ; la mesure finale sur test et la révision d'ADR-0005 avec les 10 pires erreurs ;
     - S11 : le flux SSE appelle `ClassifyStance` et réutilise `normalize_hypothesis` ;
     - S12 : ~~`stance_feedback.stance_judgment_id` n'est pas en cascade : un jugement qui a reçu un retour bloquera la resegmentation de sa prise de parole~~ (cascade depuis R16, migration 0019) ; ~~avant que le bouton « Ce classement me semble faux » n'écrive un retour, ajouter à la fonction de purge la suppression des retours de plus de 12 mois (`docs/legal/retention.md`)~~ (fait en S12, migration 0020) ;
-    - S16 : Langfuse pour chaque appel LLM ; tableau de bord et alerte à 80 % sur `llm_usage`.
+    - S16 : ~~Langfuse pour chaque appel LLM ; tableau de bord et alerte à 80 % sur `llm_usage`~~ (fait en S16 pour les appels de l'API ; les commandes ne sont pas tracées).
 - **Tests** : validation du JSON (sortie invalide → nouvelle tentative, puis `error`) ; span hors du passage → rejet ; cassettes pour le *smoke eval* de la CI.
 - **Risques** : surapprentissage du prompt sur dev ; dérive du modèle d'API (version datée épinglée, réévaluation à chaque changement).
 - **Durée** : 10 h.
@@ -489,7 +489,7 @@ Iterate on dev only. When I say "final", run once on test and write ADR-0005 wit
   - **Suites** :
     - **clé Mistral** : mesurer la latence (S17), vérifier les limites du compte (`PAROLES_STANCE_CONCURRENCY`), lire de vraies synthèses et ajouter des exemples au prompt (depuis dev, après S08b) ;
     - **S12** : un verrou par recherche si deux flux paient deux fois ; `GET /v1/persons` pour afficher le nom sur un lien de partage ; client généré depuis l'OpenAPI ;
-    - **S16** : ~~droits étroits de la purge (`purge_fingerprints`, suppression des `claim_query`)~~ (fait en R15) ; un plafond en mémoire des recherches simultanées d'un même client (le premier compte ne les arrête pas) ;
+    - **S16** : ~~droits étroits de la purge (`purge_fingerprints`, suppression des `claim_query`)~~ (fait en R15) ; ~~un plafond en mémoire des recherches simultanées d'un même client (le premier compte ne les arrête pas)~~ (fait en S16) ;
     - **S17** : `--proxy-headers --forwarded-allow-ips` derrière Caddy ; l'extra `ml` et les poids des modèles dans l'image (sans eux, la recherche répond 503) ;
     - **avec `GET /v1/methodology`** : la formule et les versions.
 - **Durée** : 10 h.
@@ -1073,10 +1073,10 @@ Pas de mise en ligne publique avant que S08b soit faite et que les mesures de S0
   - **Suites** :
     - **juriste** : textes des quatre pages légales ; durées de conservation, dont les 3 ans des demandes de droit de réponse closes (fixés par le mainteneur) ; le retrait par la visibilité suffit-il ; nom de l'auteur en clair ;
     - **mainteneur** (décidé le 2026-12-10) : l'historique public signe une décision « la modération », sans pseudonyme ; l'alerte J+2 reste jusqu'à la publication ou au refus ; les durées de conservation ne sont données que par `/confidentialite` ; les demandes de droit de réponse closes sont supprimées 3 ans après leur décision ;
-    - **S16** : borner la taille du corps des requêtes au proxy (un corps refusé n'est pas compté par la limite) ;
+    - **S16** : ~~borner la taille du corps des requêtes au proxy (un corps refusé n'est pas compté par la limite)~~ (fait en S16, dans l'API et au proxy) ;
     - **S17** : `PAROLES_PII_KEY`, les réglages d'e-mail et `PAROLES_PUBLIC_SITE_URL` dans `docker-compose.yml` et en production ; envoi SMTP réel à vérifier à la main ; `acknowledge-pending` et la purge planifiés ;
     - **migration de durcissement** (une seule, plus tard) : `CHECK` « clos si et seulement si `decided_at` est renseigné » sur `report` (sinon un signalement clos sans date ne serait jamais purgé ; aucun code n'en écrit) ; `decided_by` obligatoire tant qu'aucune décision n'est automatisée ;
-    - **plus tard** : rotation de la clé de chiffrement (une seule clé aujourd'hui : après un changement, les adresses déjà enregistrées ne se lisent plus) ; abandon d'un accusé de réception qui ne partira jamais (`acknowledge-pending` le retente et sort en erreur à chaque passage) ; clôture de plusieurs signalements du même contenu par une seule décision ; rattrapage de l'accusé de réception d'une demande de réponse ; délai de grâce contre un accusé envoyé deux fois ; routes d'administration avec les comptes (S19).
+    - **plus tard** : ~~rotation de la clé de chiffrement (une seule clé aujourd'hui : après un changement, les adresses déjà enregistrées ne se lisent plus)~~ (fait en S16, `paroles ops rotate-pii-key`) ; abandon d'un accusé de réception qui ne partira jamais (`acknowledge-pending` le retente et sort en erreur à chaque passage) ; clôture de plusieurs signalements du même contenu par une seule décision ; rattrapage de l'accusé de réception d'une demande de réponse ; délai de grâce contre un accusé envoyé deux fois ; routes d'administration avec les comptes (S19).
 
 **Prompt Claude Code :**
 ```
@@ -1098,6 +1098,34 @@ Tests: report lifecycle, moderation requires reasons, hidden statement not retur
 - **Repris de S10** (ADR-0017) : Langfuse, reporté de S10 (l'ancienne API d'ingestion de Langfuse Cloud est refusée depuis le 16 novembre 2026 : passer par l'API actuelle, et justifier toute dépendance) ; le journal des coûts existe déjà (table `llm_usage`, une ligne par appel payé) : le tableau de bord et l'alerte à 80 % le lisent.
 - **Critères d'acceptation** : une erreur volontaire apparaît dans GlitchTip avec l'identifiant de requête ; le budget LLM simulé à 80 % déclenche l'alerte ; Mozilla Observatory ≥ B+.
 - **Durée** : 4 h.
+- **Code fait (10 décembre 2026)** (ADR-0028, proposé) :
+  - **Constats au départ** : les journaux structlog portaient déjà l'identifiant de requête et masquaient les secrets (R14) ; `llm_usage` gardait déjà le coût de chaque appel ; aucune erreur ne quittait les journaux, aucun appel au modèle n'était tracé, aucun en-tête de sécurité n'était posé, ni par l'API ni par le site ; il n'y a pas de `worker` : rien à propager vers lui.
+  - **Décisions validées par le mainteneur** (10 décembre 2026) :
+    - Langfuse ne reçoit aucun texte : modèle, version du prompt, jetons, durée, issue, coût, identifiant de requête ;
+    - deux nouvelles dépendances : `sentry-sdk` (erreurs vers GlitchTip) et `prometheus-client` (`/metrics`) ;
+    - les applications posent la politique de contenu et les autres en-têtes ; Caddy n'ajoute que HSTS et la limite du corps ;
+    - la rotation de `PAROLES_PII_KEY` et le plafond de recherches simultanées par client sont faits ici.
+  - **Backend** :
+    - erreurs : `adapters/observability/errors.py` (`sentry-sdk` en simple client, aucune collecte, liste blanche des champs envoyés) ; l'intergiciel signale toute erreur non prévue avec l'identifiant de requête ; `PAROLES_SENTRY_DSN` ;
+    - traces : port `LlmTracer`, `adapters/observability/langfuse.py` (OTLP/HTTP par `httpx`, hors du chemin de la requête, sans texte) ; les trois clients Mistral tracent chaque appel, réussi ou non ; l'API branche le traceur pour la position et la synthèse ;
+    - coûts : `paroles ops costs [--month]` et `paroles ops budget-alert` (`application/budget_alert.py` : un e-mail à partir de 80 % du budget du mois, une fois par mois, inscrit au journal d'audit) ; `PAROLES_ALERT_EMAIL`, exigée en production ;
+    - mesures : `GET /metrics` (Prometheus), fermée sans `PAROLES_METRICS_TOKEN`, hors du contrat OpenAPI ;
+    - sécurité : en-têtes sur chaque réponse, documentation interactive coupée en production, CORS réduit (méthodes, en-têtes, origines https en production), corps limité à 128 Kio (`PAROLES_MAX_BODY_BYTES`), deux flux ouverts au plus par client (`PAROLES_CLAIM_CONCURRENT_STREAMS`) ;
+    - clé des adresses : `PAROLES_PII_OLD_KEYS` et `paroles ops rotate-pii-key [--dry-run]`.
+    - Aucune migration.
+  - **Frontend** : `src/lib/security-headers.ts` et `next.config.ts` : politique de contenu statique (le site et l'API seulement ; scripts en ligne permis, `cacheComponents` interdisant les nonces), `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Cross-Origin-Opener-Policy`, `Permissions-Policy`.
+  - **Déploiement et CI** : `deploy/security.caddy` (HSTS deux ans, limite du corps, pas de `/metrics` public), essayé dans un vrai Caddy ; tâche `audit` de la CI et `make audit` (`uv audit`, `pnpm audit --prod`), non bloquants ; un test refuse une image qui tournerait en root.
+  - **Critères** :
+    - une erreur volontaire part avec l'identifiant de requête : `test_error_tracking.py::test_an_unhandled_error_is_reported_with_its_request_id` (ce que le service recevrait, lu sur un transport de test) et `test_a_reported_error_holds_nothing_of_the_request_or_its_sender` ; ⚠️ **l'affichage dans un vrai GlitchTip reste à vérifier à la main** (aucune instance avant S17) ;
+    - un budget à 80 % déclenche l'alerte : `test_llm_costs.py::test_a_budget_spent_at_80_percent_sends_one_alert`, `test_the_alert_is_sent_once_a_month`, `test_under_80_percent_nothing_is_sent`, `test_ops_budget_alert_mails_the_operator_and_says_what_it_did` (vraie base, e-mail lu sur un faux serveur) ;
+    - ⚠️ **Mozilla Observatory ≥ B+ : non mesuré** (il faut un site en https sur un nom public, S17). Les en-têtes qu'il note sont testés : `test_api.py::test_every_answer_forbids_sniffing_and_framing`, `frontend/tests/e2e/security-headers.spec.ts` (site construit ; aucune page ne viole sa politique), `test_deploy.py::test_the_proxy_tells_browsers_to_come_back_in_https_for_two_years`.
+  - **Relecture** : `schema-reviewer`, aucun point bloquant. Corrigé : l'essai à blanc de la rotation verrouillait les lignes qu'il ne faisait que lire (`test_rotate_pii_key.py::test_a_dry_run_does_not_wait_for_a_decision_in_progress`). Dans les suites : deux passages simultanés de `budget-alert` peuvent envoyer deux e-mails.
+  - **Non fait, par décision ou faute de moyen** : traces Langfuse des commandes (`paroles eval`, `topics assign --arbitrate` ; leur coût est dans `llm_usage`) ; rotation des journaux (S17) ; audits bloquants ; propagation de l'identifiant vers un `worker` (il n'existe pas).
+  - **Suites** :
+    - **S17** : installer GlitchTip et y vérifier une erreur volontaire et la recherche par `request_id` ; créer le projet Langfuse UE et vérifier l'authentification OTLP et les jetons affichés (⚠️ tirés de la documentation, jamais essayés sur un compte) ; mesurer Mozilla Observatory ; importer `deploy/security.caddy` dans le Caddyfile ; `--forwarded-allow-ips` ; lancer chaque jour `ops budget-alert` et `ops purge` ; réglages `PAROLES_SENTRY_DSN`, `PAROLES_LANGFUSE_*`, `PAROLES_METRICS_TOKEN`, `PAROLES_ALERT_EMAIL` en production ; rotation des journaux ;
+    - **juriste** : `/confidentialite` ne nomme aucun sous-traitant ; Langfuse (cloud UE) reçoit des données techniques sans texte ni adresse, GlitchTip sera auto-hébergé : faut-il les citer ;
+    - **avant la mise en ligne publique** : rendre les audits de dépendances bloquants ;
+    - **plus tard** : retirer `'unsafe-inline'` de `script-src` quand Next saura signer les scripts des pages rendues à la construction ; un verrou consultatif contre un double envoi de l'alerte ; compteur des flux ouverts partagé si l'API tourne en plusieurs processus ; index sur `audit_event (action, created_at)` si la table grossit.
 
 **Prompt Claude Code :**
 ```
@@ -1367,7 +1395,7 @@ Goal: bridging-based validation of contributions.
 - [x] S12 (code ; `EventSource` et shadcn/ui écartés, ADR-0023) · [x] S13 (code ; le critère « archive en deux clics » n'est prouvé que sur des données fictives : aucune source réelle n'a d'archive avant S21 ; mesures de la méthodologie à S08b ; ADR-0024) · [x] R16 · [x] S14 (code ; le critère « F1 micro ≥ 0,75 » n'est pas démontré : l'échantillon `topics_v1` est annoté à S08b ; liste de 28 thèmes à relire, seuil 0,55 provisoire, arbitre Mistral jamais appelé ; ADR-0025 et ADR-0026)
 - Revue du backend, avant S08b : [x] R09 (base reconstruite le 2026-12-09 : 2 436 prises de parole, 5 083 passages, `docs/ops/dev.md`) · [x] R11 · [x] R12 (22 hypothèses sur 78 sans résultat plein texte au lieu de 60, inchangé après R09 ; le critère se compte sur les 64 attendues dans le corpus : 12, décision du mainteneur du 2026-12-09, ADR-0022) · [x] R13 (pool à 20 : 1 729 candidats au lieu de 936 sur la base reconstruite après R09 ; révision d'ADR-0016)
 - Revue du backend, sous condition : [ ] R08 (si les mesures de R06 montrent une cible de latence manquée) · [ ] R10 (si l'adaptateur change après l'annotation)
-- [x] S15 · [x] R07 · [x] R14 · [x] R15 (`docs/legal/retention.md` à jour le 2026-12-09 ; reste la purge quotidienne en production, S17) · [ ] S16 · [ ] S17 · [ ] S08b (annotation, puis mesures de S09, S10, S14) · [ ] S18 → **Démo MVP**
+- [x] S15 · [x] R07 · [x] R14 · [x] R15 (`docs/legal/retention.md` à jour le 2026-12-09 ; reste la purge quotidienne en production, S17) · [x] S16 (code fait le 2026-12-10 ; restent à vérifier sur le serveur, S17 : l'erreur dans GlitchTip, le compte Langfuse, la note Observatory) · [ ] S17 · [ ] S08b (annotation, puis mesures de S09, S10, S14) · [ ] S18 → **Démo MVP**
 - [ ] S19 … S25 → **V2**
 - [ ] S26 … S29 → **V3**
 - [ ] S30 → **international**

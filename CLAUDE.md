@@ -55,19 +55,21 @@ seed dataset), `data/cache/` (Wikidata responses).
 ## Stack (versions pinned by `backend/uv.lock` and `frontend/pnpm-lock.yaml`)
 
 - Python 3.13, uv, FastAPI, Pydantic v2, SQLAlchemy 2 (async) + Alembic, psycopg 3, Procrastinate (Postgres task queue; planned, ADR-0006, not installed yet), Typer CLI, structlog,
-  cryptography (Fernet: e-mail addresses encrypted at rest, ADR-0027); mail through stdlib smtplib behind a port
+  cryptography (Fernet: e-mail addresses encrypted at rest, ADR-0027); mail through stdlib smtplib behind a port;
+  sentry-sdk (errors to GlitchTip, as a plain client that collects nothing) and prometheus-client (`/metrics`), ADR-0028
 - PostgreSQL 18 + pgvector (halfvec 1024, HNSW) + French FTS (`paroles_fr` config, unaccent)
 - ML (behind ports): Qwen3-Embedding-0.6B / BGE-M3, bge-reranker-v2-m3, Mistral Small (stance and summary, structured
   output), NLI baseline; after the MVP: Voxtral (ASR + diarization, Mistral API) for audio sources (ADR-0011)
 - Data sources: MVP = Assemblée nationale plenary records only (17th legislature, ADR-0011); vie-publique and audio after the MVP
 - Frontend: Next.js 16 (App Router), React 19, TypeScript strict, Tailwind (shadcn/ui planned, not installed: ADR-0023),
   types generated from OpenAPI; Vitest + Testing Library, Playwright + axe
-- Ops: Docker Compose, GitHub Actions (CI only, `ci.yml`); planned (S16–S17): Caddy, GHCR, EU VPS, Langfuse (EU), GlitchTip
+- Ops: Docker Compose, GitHub Actions (CI only, `ci.yml`); error reports to GlitchTip and LLM traces to Langfuse (EU) when
+  their settings are set (S16, ADR-0028; no text ever leaves); planned (S17): Caddy (`deploy/security.caddy` is ready), GHCR, EU VPS
 
 ## Repository map
 
 ```
-backend/src/paroles/{domain,ports,application,adapters/{db,ml,sources,mail,crypto.py},api,cli}
+backend/src/paroles/{domain,ports,application,adapters/{db,ml,sources,mail,observability,crypto.py},api,cli}
   (planned, not created yet: adapters/{archive,queue}, pipelines, worker, community; docs/03-architecture.md §3.2)
 backend/tests/{unit,integration,contract,fixtures,live,ml}   backend/migrations/
 frontend/src/{app,components,lib/api (GENERATED),i18n/fr.ts}   frontend/tests/{unit,e2e}   backend/tests/e2e_server.py (test API for e2e)
@@ -80,6 +82,7 @@ evals/datasets/<version>/ (eval set, test.jsonl locked)   evals/annotation/{GUID
 evals/configs/{*.yaml,stance/,topics/} (one system each)   evals/results/ (dated JSON runs, LEADERBOARD.md generated)
 Later: data/demo/ (S17)
 Makefile   docker-compose.yml (db by default; api/worker under profile "full")   backend/Dockerfile
+deploy/security.caddy (what the proxy adds: HSTS, body cap, no public /metrics; tested in a real Caddy)
 ```
 Details: `docs/03-architecture.md` (data model §3.4, API §3.5), `docs/04-quality.md`.
 Data entry contract: `docs/11-format-entree.md` (format `paroles.statement/1`, ADR-0011). Every statement enters as one
@@ -101,6 +104,7 @@ entry of this format through `paroles import`; a source is an adapter that produ
 | Registry | `cd backend && uv run paroles registry validate` (checks `data/registry/*.yaml`) · `uv run paroles registry sync [--dry-run] [--refresh]` (persons.yaml + Wikidata → database; needs `make migrate` and `make seed`) |
 | Vectors, search | `uv sync --all-groups --extra ml` (torch, transformers; not in CI) · `uv run paroles index embed [--model] [--device auto] [--replace]` · GPU machine: `index export-texts` → `index embed-file` → `index import-vectors` (`docs/ops/gpu-batch.md`) · `uv run paroles search Q… "hypothesis"` · `uv run pytest -m ml` (real models, local) · `uv run python ../scripts/explain_search.py` · themes: `uv run paroles topics assign [--threshold] [--arbitrate --budget-eur N]` (after each import; labels the passages from their stored vectors; `--arbitrate` is paid) |
 | Moderation (S15) | `uv run paroles admin add-moderator HANDLE` (once) · `uv run paroles moderation queue [--status] [--category]` · `moderation show REPORT --as HANDLE` · `moderation hide\|restore\|remove-legal STATEMENT --as HANDLE --facts "…" --ground "…" [--report ID]` (refused without both reasons) · `moderation reject REPORT --as … --facts … --ground …` · `moderation acknowledge-pending` · `moderation reply show\|verify --means "…"\|publish\|refuse --reason "…" REPLY --as HANDLE` (`docs/ops/dev.md`) |
+| Ops (S16) | `uv run paroles ops costs [--month YYYY-MM]` (LLM spend from `llm_usage`) · `ops budget-alert` (one mail a month from 80 % of the budget; daily in production) · `ops rotate-pii-key [--dry-run]` (after moving the former key to `PAROLES_PII_OLD_KEYS`) · `ops purge [--dry-run]` (retention) · `make audit` (known vulnerabilities of both lock files) (`docs/ops/dev.md`) |
 | Import | `uv run paroles import FILE --as bot:an [--dry-run]` (maintainer only; validates the whole file, then the persons) · `uv run paroles export --out FILE` · `uv run paroles data schema` (JSON Schema of the format) · from S04: `uv run paroles adapt an --zip PATH --out ../data/seed/an-17.jsonl` · `uv run paroles segment` (cuts into passages the statements that lack current ones; the import cuts those it writes) |
 
 ## Code conventions
@@ -123,6 +127,10 @@ entry of this format through `paroles import`; a source is an adapter that produ
   is never logged, never echoed in an error, never written to `audit_event.details`; only the `moderation show` and
   `moderation reply show` commands print it, and record that they did. A moderation decision always carries its facts
   and its ground, and changes a statement's visibility through the repository (a revision with a fixed public reason).
+- Nothing sent to an outside service holds text or personal data (ADR-0028): an error report holds the error and the
+  request id, never the request; an LLM trace holds model, prompt version, tokens, duration and cost, never the
+  hypothesis, a passage or the answer. Security headers are set by the applications (`api/security.py`,
+  `frontend/src/lib/security-headers.ts`); the proxy only adds HSTS and the body cap.
 - A public history never sends a stored snapshot (`revision.data`): only the difference of the fields a reader sees,
   and nothing about a version that was not public (`domain/revisions.py`, ADR-0024).
 - Frontend: every UI string lives in `src/i18n/fr.ts` (eslint `react/jsx-no-literals` refuses text in a component);

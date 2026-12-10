@@ -66,9 +66,10 @@ paroles/
 ├── domain/        # Entités, objets valeur, règles métier pures, énumérations. AUCUN import d'infra.
 ├── ports/         # Protocoles (typing.Protocol) : Transcriber, Embedder, Reranker, StanceClassifier,
 │                  # TopicAssigner, LexicalIndex, VectorIndex, Archiver, Fetcher, TaskQueue, Clock, Repositories,
-│                  # Mailer, PiiCipher (S15)…
+│                  # Mailer, PiiCipher (S15), LlmTracer (S16)…
 ├── application/   # Cas d'usage (services) : SearchClaim, IngestSource, SubmitContribution, VerifyContribution,
-│                  # SendReport, RequestReply, ModerateStatement, RejectReport, HandleReply, AcknowledgePending (S15)…
+│                  # SendReport, RequestReply, ModerateStatement, RejectReport, HandleReply, AcknowledgePending (S15),
+│                  # AlertOnBudget, RotatePiiKey (S16)…
 │                  # Orchestration du domaine via les ports. Pas de SQL, pas de HTTP.
 ├── adapters/      # Implémentations concrètes des ports
 │   ├── db/        #   SQLAlchemy (modèles ORM, dépôts), requêtes de recherche hybride
@@ -77,18 +78,21 @@ paroles/
 │   ├── sources/   #   an_syceron.py (adaptateur AN), jsonl_reader.py (lecture du format d'entrée), wikidata.py,
 │   │              #   registry_files.py (lecture de data/registry) ; après le MVP : vie_publique.py, rss_podcast.py
 │   ├── mail/      #   console.py (développement : rien ne part), smtp.py (smtplib), build.py (choix par configuration) (S15)
-│   ├── crypto.py  #   FernetCipher : adresses e-mail chiffrées au repos, clé PAROLES_PII_KEY (S15)
+│   ├── crypto.py  #   FernetCipher : adresses e-mail chiffrées au repos, clé PAROLES_PII_KEY (S15) ; anciennes clés encore lues (S16)
+│   ├── observability/ # errors.py (erreurs vers GlitchTip, sans rien de la requête), langfuse.py (traces des appels au
+│   │              #   modèle par OTLP, sans texte), metrics.py (compteurs Prometheus) (S16, ADR-0028)
 │   ├── archive/   #   wayback.py, internal_snapshot.py (après le MVP, S21 ; pas encore créé)
 │   └── queue/     #   procrastinate_queue.py (à venir : Procrastinate n'est pas encore installé ; pas encore créé)
 ├── pipelines/     # Étapes idempotentes : fetch → parse → segment → attribute → embed → index → classify_topics (pas encore créé)
 ├── api/           # FastAPI : routeurs, schémas Pydantic (DTO), dépendances (`deps.py`, et `app.py` qui crée le
 │                  # moteur de base : seuls endroits où l'API branche des adaptateurs), erreurs
 │                  # `application/problem+json` (RFC 9457, modèle `Problem`), journal des requêtes,
-│                  # contrat OpenAPI (`openapi.py`, export par `contract.py`, `make gen-api`)
+│                  # contrat OpenAPI (`openapi.py`, export par `contract.py`, `make gen-api`), en-têtes de sécurité,
+│                  # limite du corps et places des flux ouverts (`security.py`), `GET /metrics` (`metrics.py`) (S16)
 ├── worker/        # Point d'entrée Procrastinate, déclaration des tâches (fines enveloppes autour d'application/) (pas encore créé)
 ├── community/     # (V3) bridging.py, reputation.py (pas encore créé)
 ├── cli/           # Typer : `paroles registry …`, `paroles adapt …`, `paroles import` / `export`, `paroles data schema`,
-│                  # `paroles admin …`, `paroles moderation …` (S15), `paroles eval …`, `paroles index …` ; plus tard `paroles media fetch …` (après le MVP)
+│                  # `paroles admin …`, `paroles moderation …` (S15), `paroles ops …` (purge, coûts, alerte de budget, clé des adresses), `paroles eval …`, `paroles index …` ; plus tard `paroles media fetch …` (après le MVP)
 ├── settings.py    # pydantic-settings : toute la configuration, variables préfixées `PAROLES_` (+ fichier `.env`)
 └── logging.py     # structlog en JSON, masquage des champs contenant key/token/password/secret
 ```
@@ -636,7 +640,7 @@ pipeline_step (id uuid PK, entity_type text, entity_id uuid, step text, status t
 | `GET /v1/persons/{id}/topics` | `{topics: [{slug, label, definition, passages}]}`, du thème le plus présent au moins présent ; 404 comme la fiche | MVP (fait, S14) |
 | `GET /v1/persons/{id}/timeline?topic=&from=&to=&source_kind=&cursor=&limit=` | Chronologie des prises de parole (§3.3.7) : `{items: [{statement_id, spoken_date, excerpt{text, cut_before, cut_after}, verification_level, layer, contributor, source{…}, topics[{slug, label}]}], next_cursor}` ; `limit` de 1 à 50 (20 par défaut) ; 422 pour un curseur illisible, une période à l'envers ou un thème inconnu ; 404 comme la fiche | MVP (fait, S14) |
 | `POST /v1/claims/search` | `{person_id, hypothesis, filters{include_unverifiable, spoken_from, spoken_to, source_kinds, topic_ids}}` → `202 {query_id, stream_url, result_url, method_version}` et `Location` ; 404 (personne inconnue ou inactive), 422 (hypothèse de moins de 3 ou de plus de 300 caractères, ou qui contient un caractère invisible ; jamais renvoyée), 429 + `Retry-After` (et `retry_after_s` dans le corps), 503 (modèles absents, index vide) | MVP (fait, S11) |
-| `GET /v1/claims/{query_id}/stream` | SSE : `passage_classified` (lots de 5), `progress`, `conclusion` (ou `null`), `summary`, `done` (statistiques, méthode) ou `error`, qui termine le flux (`classifier_refused` : le fournisseur refuse toute requête ; `internal` : toute autre panne, sans son texte) ; 404 ou 409 (méthode changée) avant le flux. Chaque événement est typé dans le contrat (`ClaimStreamEvent`, R05) ; une carte de passage porte la licence de sa source (`source.license`) | MVP (fait, S11 ; contrat, R05) |
+| `GET /v1/claims/{query_id}/stream` | SSE : `passage_classified` (lots de 5), `progress`, `conclusion` (ou `null`), `summary`, `done` (statistiques, méthode) ou `error`, qui termine le flux (`classifier_refused` : le fournisseur refuse toute requête ; `internal` : toute autre panne, sans son texte) ; 404, 409 (méthode changée) ou 429 avant le flux (limite horaire, ou plus de deux flux ouverts à la fois par client : `Retry-After` de quelques secondes, S16). Chaque événement est typé dans le contrat (`ClaimStreamEvent`, R05) ; une carte de passage porte la licence de sa source (`source.license`) | MVP (fait, S11 ; contrat, R05) |
 | `GET /v1/claims/{query_id}` | Résultat stocké, sous la méthode de la recherche, sans rien classer (pour un partage par lien opaque) | MVP (fait, S11) |
 | `GET /v1/statements/{id}` | Prise de parole, ses passages, personne, source et éditeur, archives publiques (copie Wayback seulement), contributeur, niveau de vérification, contexte (2 passages avant et après, §3.3.3). Une prise de parole masquée, ou d'une personne inactive, renvoie 404 ; une non vérifiable s'affiche avec son étiquette (ADR-0009). Depuis S15 : `replies`, les réponses publiées au titre du droit de réponse (texte, qualité du demandeur, date), les plus anciennes d'abord | MVP (fait, S06) |
 | `GET /v1/statements/{id}/revisions` | Historique public (`application/statement_history.py`, ADR-0024) : `{revisions: [{revision, created_at, reason, author{handle, kind: bot \| human \| moderation}, created, text_diff, changes, technical, withheld}]}`, de la version la plus récente à la plus ancienne. `text_diff` : suites de mots `equal`, `insert`, `delete` (`domain/revisions.py`, `difflib`) ; `changes` : date des propos (avec sa précision), niveau de vérification, langue, ancienne et nouvelle valeur ; `technical` : un champ interne a changé, sans détail. Aucun instantané ni identifiant interne n'est envoyé. `withheld` : la version, ou celle d'avant, n'était pas publique : rien n'est dit de ce qui a changé. Une version écrite par un compte de modérateur est signée `{handle: null, kind: moderation}` : le modérateur n'est jamais nommé en public (ADR-0027). 404 comme la page (prise de parole masquée, personne inactive, identifiant inconnu) | MVP (fait, S13) |
@@ -651,7 +655,7 @@ pipeline_step (id uuid PK, entity_type text, entity_id uuid, step text, status t
 | `POST /v1/contributions/{id}/votes` | Vote utile / pas utile, avec motifs | V3 |
 | `/admin/*` | Modération, annotation ; transcriptions et validation des attributions (avec l'audio, après le MVP) | MVP (admin) |
 
-Conventions : pagination par curseur ; limitation de débit par IP sur `POST /v1/claims/search`, `POST /v1/reports` et `POST /v1/replies` (un compteur par route) ; en-têtes `X-Method-Version` et `X-Robots-Tag: noindex` sur toutes les réponses de recherche, sur les fiches de personnes et sur toute erreur ; CORS laisse lire `X-Request-ID`, `Retry-After`, `X-Method-Version` et `Location` aux origines autorisées. Erreurs au format `application/problem+json` (RFC 9457), toutes construites par le modèle `Problem` (`type`, `title`, `status`, `instance`, `detail`, `request_id` ; `errors` pour un 422, sans jamais la valeur envoyée ; `retry_after_s` pour un 429).
+Conventions : chaque réponse porte `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` et une politique de contenu `default-src 'none'` ; un corps de plus de 128 Kio est refusé (413) ; `GET /metrics` (hors contrat) ne répond qu'avec le jeton `PAROLES_METRICS_TOKEN` (S16, ADR-0028) ; pagination par curseur ; limitation de débit par IP sur `POST /v1/claims/search`, `POST /v1/reports` et `POST /v1/replies` (un compteur par route) ; en-têtes `X-Method-Version` et `X-Robots-Tag: noindex` sur toutes les réponses de recherche, sur les fiches de personnes et sur toute erreur ; CORS laisse lire `X-Request-ID`, `Retry-After`, `X-Method-Version` et `Location` aux origines autorisées. Erreurs au format `application/problem+json` (RFC 9457), toutes construites par le modèle `Problem` (`type`, `title`, `status`, `instance`, `detail`, `request_id` ; `errors` pour un 422, sans jamais la valeur envoyée ; `retry_after_s` pour un 429).
 
 **Contrat (R05, ADR-0020).** Le document OpenAPI est versionné dans `docs/schemas/openapi.json` ; `make gen-api` l'exporte (`python -m paroles.api.contract`), puis génère les types du frontend (`frontend/src/lib/api/schema.d.ts`, openapi-typescript). Deux contrôles : un test compare le document au code (`test_the_openapi_document_matches_its_snapshot`), la CI régénère le client et refuse toute différence. Dans le document :
 - chaque route `/v1` déclare ses erreurs (404, 409, 422, 429, 503 selon la route) en `application/problem+json` vers `Problem`, et ses en-têtes (`Location`, `X-Method-Version`, `Retry-After`) ;

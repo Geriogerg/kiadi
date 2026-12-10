@@ -29,3 +29,4 @@
 | 0025 | [Thèmes des passages : similarité aux centroïdes d'une taxonomie contrôlée, arbitrage LLM facultatif (S14)](0025-themes-des-passages-similarite-aux-centroides-arbitrage-llm-facultatif.md) | proposed | 2026-12-09 |
 | 0026 | [Page de profil : rendue en entier par le serveur, filtres et pagination dans l'adresse (S14)](0026-page-de-profil-rendue-par-le-serveur-filtres-dans-l-adresse.md) | proposed | 2026-12-09 |
 | 0027 | [Signalements, modération et droit de réponse : file en ligne de commande, identité chiffrée, retrait légal par la visibilité (S15)](0027-signalements-moderation-et-droit-de-reponse.md) | proposed | 2026-12-10 |
+| 0028 | [Observabilité, coûts et sécurité : erreurs vers GlitchTip sans collecte, traces Langfuse sans texte, en-têtes posés par les applications (S16)](0028-observabilite-couts-et-securite.md) | proposed | 2026-12-10 |

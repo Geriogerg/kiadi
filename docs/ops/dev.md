@@ -204,6 +204,88 @@ uv run paroles moderation reply refuse <id> --as … --reason "<pourquoi>"
 - Dans la file, une demande de réponse reçue depuis plus de deux jours est marquée `J+2`, vérifiée ou non, jusqu'à sa
   publication ou son refus : la réponse est due dans les trois jours de sa réception ⚠️ (à confirmer par le juriste).
 
+## Observabilité, coûts et sécurité (S16, ADR-0028)
+
+Rien de tout cela n'est nécessaire en local : sans réglage, rien ne part vers un service extérieur.
+
+### Réglages
+
+| Variable | Effet | Sans elle |
+|---|---|---|
+| `PAROLES_SENTRY_DSN` | Les erreurs non prévues de l'API partent vers GlitchTip, avec l'identifiant de requête (étiquette `request_id`) | Rien n'est envoyé |
+| `PAROLES_LANGFUSE_SECRET_KEY` et `PAROLES_LANGFUSE_PROJECT_ID` (les deux, ou aucune) ; `PAROLES_LANGFUSE_BASE_URL` (https, région UE par défaut) | Chaque appel à Mistral de l'API laisse une trace dans Langfuse : modèle, version du prompt, jetons, durée, issue, coût. **Aucun texte** | Rien n'est envoyé |
+| `PAROLES_METRICS_TOKEN` | `GET /metrics` répond à `Authorization: Bearer <jeton>` | `/metrics` répond 404 |
+| `PAROLES_ALERT_EMAIL` | Destinataire de l'alerte de budget ; exigée en production | `ops budget-alert` s'arrête en erreur |
+| `PAROLES_MAX_BODY_BYTES` (131072) | Taille maximale du corps d'une requête ; au-delà, 413 | — |
+| `PAROLES_CLAIM_CONCURRENT_STREAMS` (2) | Flux de résultats qu'un même client garde ouverts à la fois ; au-delà, 429 avec `Retry-After: 5` | — |
+| `PAROLES_PII_OLD_KEYS` | Anciennes clés des adresses e-mail, encore lues (liste JSON) | Seule `PAROLES_PII_KEY` lit |
+
+Ce qui part vers GlitchTip est ce que les journaux contiennent déjà : le type de l'erreur, son message, sa pile
+d'appels sans la valeur des variables, la version, l'environnement et l'identifiant de requête. Jamais l'adresse du
+client, les en-têtes, la chaîne de requête ni le corps. L'identifiant de requête (`X-Request-ID` de la réponse) se
+retrouve dans les journaux structlog.
+
+### Coûts et alerte de budget
+
+```bash
+cd backend && uv run paroles ops costs                   # le mois en cours : par jour, usage et modèle ; total et part du budget
+cd backend && uv run paroles ops costs --month 2026-11   # un autre mois
+cd backend && uv run paroles ops budget-alert            # à partir de 80 % du budget du mois : un e-mail, une seule fois par mois
+```
+
+Les deux commandes lisent `llm_usage` (une ligne par appel payé) ; les jours sont en UTC. `budget-alert` envoie
+l'e-mail, puis l'inscrit au journal d'audit (`llm_budget_alert_sent`) : un envoi qui échoue n'est pas inscrit, le
+passage suivant le retente. En production, la lancer chaque jour (S17). Le budget lui-même est appliqué à chaque
+appel, sans attendre l'alerte (`PAROLES_LLM_MONTHLY_BUDGET_EUR`).
+
+### Mesures
+
+```bash
+PAROLES_METRICS_TOKEN=un-jeton make api
+curl -s -H 'Authorization: Bearer un-jeton' 127.0.0.1:8000/metrics
+```
+
+Deux mesures au format Prometheus : `paroles_http_requests_total` et `paroles_http_request_duration_seconds`, par
+méthode, route (le gabarit, jamais l'adresse réelle) et statut. Elles valent pour le processus qui répond. Le proxy
+ne sert pas `/metrics` au public (`deploy/security.caddy`).
+
+### En-têtes de sécurité
+
+- **API** : chaque réponse porte `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` et
+  `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`. `/docs` et `/redoc` n'existent pas en
+  production. CORS : `GET` et `POST`, en-tête `Content-Type`, origines de `PAROLES_API_CORS_ORIGINS` (en https en
+  production).
+- **Site** : `frontend/src/lib/security-headers.ts`, posés par `next.config.ts` sur chaque page. La politique de
+  contenu n'autorise que le site lui-même et l'API (`NEXT_PUBLIC_API_URL`) ; les scripts en ligne restent permis
+  (`cacheComponents` interdit les nonces, ADR-0028). En développement seulement, `next dev` a besoin de
+  `'unsafe-eval'` et des styles en ligne.
+- **Proxy** : `deploy/security.caddy` ajoute HSTS (deux ans), la limite du corps (128 Kio, comme l'API) et le refus
+  de `/metrics`. Le Caddyfile de S17 l'importe.
+- Vérifier après un changement : `make e2e` (`security-headers.spec.ts` charge les pages et échoue si une page viole
+  sa propre politique) et `uv run pytest tests/integration/test_deploy.py` (un vrai Caddy, par testcontainers).
+
+### Changer la clé des adresses e-mail
+
+`PAROLES_PII_KEY` chiffre l'adresse de l'auteur d'un signalement ou d'une demande de droit de réponse. Pour la changer
+sans perdre les adresses déjà enregistrées :
+
+1. générer une clé : `uv run python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"` ;
+2. mettre la clé actuelle dans `PAROLES_PII_OLD_KEYS` (`["<ancienne clé>"]`) et la nouvelle dans `PAROLES_PII_KEY` ;
+3. redémarrer **tous** les processus (API, commandes planifiées) : un processus resté sur l'ancienne clé écrirait encore
+   avec elle ;
+4. `uv run paroles ops rotate-pii-key --dry-run` (compte, ne change rien, ne verrouille rien), puis sans `--dry-run` ;
+5. relancer la commande : quand elle annonce `0 addresses rewritten`, vider `PAROLES_PII_OLD_KEYS` et redémarrer.
+
+La commande réécrit tout dans une seule transaction et verrouille les lignes jusqu'à la fin : une décision de
+modération lancée au même moment attend. Elle sort en erreur si une adresse n'est lue par aucune clé (elle la laisse
+telle quelle), et n'affiche jamais ni adresse ni clé.
+
+### Dépendances
+
+`make audit` interroge OSV (`uv audit`, commande expérimentale d'uv) et le registre npm (`pnpm audit --prod`) sur les
+deux fichiers de verrouillage. La CI le fait à chaque poussée, sans bloquer pour l'instant ; l'audit devient bloquant
+avant la mise en ligne publique.
+
 ## Deux façons de lancer l'API : l'une **ou** l'autre
 
 | Mode | Commandes | L'API tourne | Usage |
@@ -274,6 +356,9 @@ curl -s 127.0.0.1:8000/v1/claims/<query_id>              # le résultat stocké 
   adresses à volonté, R14). Le compteur se remet à zéro au redémarrage tant que `PAROLES_FINGERPRINT_SALT` n'est
   pas réglé ; en production (`PAROLES_ENV=prod`), l'application refuse de démarrer sans cette clé, sans
   `PAROLES_API_CORS_ORIGINS` et sans `PAROLES_APP_DATABASE_URL`.
+- Deux flux ouverts à la fois par client (`PAROLES_CLAIM_CONCURRENT_STREAMS`, S16) : le troisième reçoit un 429 avec
+  `Retry-After: 5`, sans compter dans les 30 recherches. La place est rendue quand le flux finit ou que le client
+  part. Le compte vit dans la mémoire du processus.
 - Derrière un proxy (Caddy, S17), l'adresse du client vient de `X-Forwarded-For`. uvicorn ne lit cet en-tête que
   s'il vient d'une adresse de confiance : `--forwarded-allow-ips` (127.0.0.1 par défaut). Dans Compose, le proxy
   n'est pas en 127.0.0.1 : ajouter `--forwarded-allow-ips <adresse du proxy sur le réseau Compose>` à la commande
