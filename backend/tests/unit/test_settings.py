@@ -213,6 +213,7 @@ PRODUCTION = {
     "mail_backend": "smtp",
     "smtp_host": "smtp.example.org",
     "mail_from": "ne-pas-repondre@example.org",
+    "public_site_url": "https://paroles.example",
 }
 
 
@@ -238,6 +239,34 @@ def test_prod_refuses_to_start_without_the_pii_key_and_the_mail_settings() -> No
         console = {n: v for n, v in PRODUCTION.items() if n != "mail_backend"} | backend
         with pytest.raises(ValidationError, match="mail_backend"):
             Settings(_env_file=None, **console)  # type: ignore[arg-type]  # parsed
+
+
+# S15 review: an acknowledgment links to the site. With the development default, a production
+# server would mail links to the reader's own machine.
+def test_prod_refuses_to_start_without_the_https_address_of_the_site() -> None:
+    unset = {name: value for name, value in PRODUCTION.items() if name != "public_site_url"}
+    for address in ({}, {"public_site_url": "http://paroles.example"}):
+        with pytest.raises(ValidationError, match="public_site_url"):
+            Settings(_env_file=None, **(unset | address))  # type: ignore[arg-type]  # parsed
+    served = Settings(_env_file=None, **PRODUCTION)  # type: ignore[arg-type]  # parsed
+    assert served.public_site_url == "https://paroles.example"
+
+
+def test_the_settings_of_notices_refuse_values_that_cannot_work(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("PAROLES_DATABASE_URL", DB_URL)
+    refused: dict[str, tuple[object, ...]] = {
+        "public_site_url": ("paroles.example", "ftp://paroles.example", "https://a b"),
+        "smtp_port": (0, 65536),
+        "mail_timeout_s": (0, -1),
+        "report_rate_limit": (0,),
+        "report_rate_window_s": (0,),
+    }
+    for name, values in refused.items():
+        for value in values:
+            with pytest.raises(ValidationError, match=name):
+                Settings(_env_file=None, **{name: value})  # type: ignore[arg-type]  # parsed
 
 
 def test_mail_settings_have_safe_defaults_and_hide_their_secrets(

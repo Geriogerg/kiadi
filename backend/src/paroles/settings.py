@@ -163,7 +163,8 @@ class Settings(BaseSettings):
     def _production_needs_its_keys(self) -> Self:
         """In production, a key per process would reset every client's count at each restart;
         the site needs its CORS origin and the restricted role (roadmap R14); a notice needs
-        the key that encrypts its address and a mail server for its acknowledgment (S15)."""
+        the key that encrypts its address, a mail server for its acknowledgment and the address
+        of the site its links lead to (S15)."""
         if self.env != "prod":
             return self
         missing = [
@@ -181,6 +182,9 @@ class Settings(BaseSettings):
         problems = [f"{name} (PAROLES_{name.upper()})" for name in missing]
         if self.mail_backend != "smtp":
             problems.append("mail_backend=smtp (PAROLES_MAIL_BACKEND)")
+        # The development default would mail links to the reader's own machine.
+        if not self.public_site_url.startswith("https://"):
+            problems.append("public_site_url in https (PAROLES_PUBLIC_SITE_URL)")
         if problems:
             raise ValueError(f"production (env=prod) needs {', '.join(problems)}")
         return self
