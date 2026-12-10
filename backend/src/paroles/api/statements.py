@@ -11,6 +11,7 @@ from pydantic import BaseModel
 
 from paroles.api.deps import StatementPageQuery, get_statement_history, get_statement_page
 from paroles.api.errors import problem_responses
+from paroles.application.moderate_statement import signs_as_moderation
 from paroles.application.statement_history import GetStatementHistory, HistoryEntry
 from paroles.application.statement_page import ContextPassage, StatementPage
 from paroles.domain.entities import AppUser, Person, SourceArchive
@@ -101,8 +102,9 @@ class StatementOut(BaseModel):
 
 
 class AuthorOut(BaseModel):
-    handle: str
-    kind: Literal["bot", "human"]
+    # None for the moderation: a moderator is never named in public (ADR-0027).
+    handle: str | None
+    kind: Literal["bot", "human", "moderation"]
 
 
 class DiffRunOut(BaseModel):
@@ -139,6 +141,8 @@ def _kind(user: AppUser) -> Literal["bot", "human"]:
 
 
 def _author(user: AppUser) -> AuthorOut:
+    if signs_as_moderation(user):
+        return AuthorOut(handle=None, kind="moderation")
     return AuthorOut(handle=user.handle, kind=_kind(user))
 
 

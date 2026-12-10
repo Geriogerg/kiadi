@@ -17,7 +17,9 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.api.app import create_app
-from paroles.domain.enums import DatePrecision, PersonStatus, Visibility
+from paroles.application.add_moderator import add_moderator
+from paroles.application.moderate_statement import ModerateStatement
+from paroles.domain.enums import DatePrecision, ModerationActionKind, PersonStatus, Visibility
 from paroles.domain.ids import uuid7
 from paroles.ports.repositories import ChangeContext
 from paroles.settings import Settings
@@ -165,6 +167,33 @@ async def test_versions_that_were_not_public_keep_their_words_private(
         assert (version["reason"], version["withheld"]) == (reason, True)
         assert (version["text_diff"], version["changes"], version["technical"]) == (None, [], False)
     assert (created["created"], created["withheld"]) == (True, False)
+
+
+async def test_a_moderation_decision_is_signed_by_the_moderation_not_by_its_moderator(
+    client: httpx.AsyncClient,
+    sitting: Any,
+    uow: SqlUnitOfWork,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    statement_id = sitting["9000006"]
+    assert await add_moderator(uow, "modo-exemple", now=lambda: datetime.now(UTC))
+    moderate = ModerateStatement(lambda: SqlUnitOfWork(session_factory))
+    for action in (ModerationActionKind.HIDE, ModerationActionKind.RESTORE):
+        await moderate.run(
+            statement_id,
+            action,
+            facts="Des faits constatés.",
+            ground="La règle appliquée.",
+            moderator_handle="modo-exemple",
+        )
+
+    response = await client.get(f"/v1/statements/{statement_id}/revisions")
+    restored, hidden, created = response.json()["revisions"]
+
+    assert "modo-exemple" not in response.text
+    for version in (restored, hidden):
+        assert version["author"] == {"handle": None, "kind": "moderation"}
+    assert created["author"] == {"handle": "bot:an", "kind": "bot"}
 
 
 async def test_the_history_of_a_hidden_or_unknown_statement_is_not_found(

@@ -5,6 +5,12 @@ import { muted } from "@/components/styles";
 
 type Change = Revision["changes"][number];
 
+/** Who made a version: an import bot, a person, or the moderation, which names no one. */
+function author({ handle, kind }: Revision["author"]): string {
+  if (kind === "moderation" || handle === null) return fr.history.author.moderation;
+  return fr.history.author[kind](handle);
+}
+
 /** A changed value as the page writes it elsewhere: a date in words, a level by its label. */
 function shown(field: Change["field"], value: string | null): string {
   if (field === "spoken_date") return formatSpoken(value);
@@ -49,7 +55,7 @@ function Version({ revision }: { revision: Revision }) {
         {fr.separator}
         <time dateTime={revision.created_at}>{formatDay(revision.created_at)}</time>
         {fr.separator}
-        {fr.history.author[revision.author.kind](revision.author.handle)}
+        {author(revision.author)}
       </p>
       <p className="text-sm">
         {fr.history.reason}

@@ -331,12 +331,12 @@ export interface components {
         /** AuthorOut */
         AuthorOut: {
             /** Handle */
-            handle: string;
+            handle: string | null;
             /**
              * Kind
              * @enum {string}
              */
-            kind: "bot" | "human";
+            kind: "bot" | "human" | "moderation";
         };
         /** ClaimOut */
         ClaimOut: {

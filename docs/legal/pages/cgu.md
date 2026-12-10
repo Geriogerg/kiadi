@@ -51,7 +51,7 @@ Après lecture, cette personne peut :
 Chaque décision est enregistrée avec les faits retenus et la règle ou le texte sur lequel elle s’appuie. Une prise
 de parole masquée ou retirée disparaît aussitôt de la recherche, de sa page et des résultats déjà enregistrés.
 L’historique public d’une prise de parole indique qu’une décision de modération a eu lieu, sans en donner le
-détail.
+détail ni nommer la personne qui l’a prise.
 
 La page [Signalements et point de contact](/contact-dsa) décrit la marche à suivre.
 

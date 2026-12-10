@@ -109,7 +109,8 @@ tous les propos viennent de comptes rendus officiels.
 
 La page d’une prise de parole donne son texte complet, ce qui a été dit juste avant et juste après, sa source et,
 quand elle existe, une copie archivée de cette source. Elle montre aussi son historique : chaque version, sa date,
-son auteur (un robot d’import ou une personne), son motif et ce qui a changé dans le texte. Rien n’est corrigé en
+son auteur (un robot d’import, une personne, ou « la modération » pour une décision de modération, qui ne nomme
+pas la personne qui l’a prise), son motif et ce qui a changé dans le texte. Rien n’est corrigé en
 silence. Une version écrite quand la prise de parole n’était pas publiée est listée sans son détail.
 
 ## La page d’une personne et ses thèmes {#themes}

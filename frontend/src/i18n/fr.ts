@@ -414,6 +414,7 @@ export const fr = {
     author: {
       bot: (handle: string) => `par le robot d’import ${handle}`,
       human: (handle: string) => `par @${handle}`,
+      moderation: "par la modération",
     },
     reason: "Motif",
     textChanged: "Texte modifié",

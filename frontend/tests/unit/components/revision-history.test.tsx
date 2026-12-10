@@ -56,6 +56,16 @@ describe("RevisionHistory", () => {
     expect(versions()[0]?.textContent).toContain(fr.history.author.human("alice"));
   });
 
+  it("signs a moderation decision by the moderation, naming no one", () => {
+    render(
+      <RevisionHistory
+        revisions={[revision(2, { author: { handle: null, kind: "moderation" } }), revision(1)]}
+      />,
+    );
+
+    expect(versions()[0]?.textContent).toContain(fr.history.author.moderation);
+  });
+
   it("shows the words added and removed by a correction, also to a screen reader", () => {
     render(<RevisionHistory revisions={[CORRECTION, revision(1)]} />);
 

@@ -69,7 +69,9 @@ Contraintes :
    routes répondent 503 ; la production refuse de démarrer sans la clé, sans serveur de messagerie ou sans l'adresse
    du site en `https`. Un message de configuration refusée ne contient jamais une valeur lue.
 3. **Modération en ligne de commande**, sans route `/admin`. Un modérateur est un compte `app_user` de rôle
-   `moderator`, créé par `paroles admin add-moderator`.
+   `moderator`, créé par `paroles admin add-moderator`. Dans l'historique public, ce qu'il change est signé « la
+   modération » (`kind: moderation`, sans pseudonyme), même après la suppression du compte : le public sait qu'une
+   décision a été prise et pourquoi, pas par qui ; `audit_event` garde le compte (décision du mainteneur, 2026-12-10).
 4. **Trois actions** : `hide`, `restore`, `remove_legal`. Chacune exige les faits et le fondement : le domaine, la
    commande et la base (contraintes `CHECK`) le refusent sinon. `relabel` et `correct_attribution` restent dans
    l'énumération et sont refusées (S25). Aucune décision n'est automatisée.
@@ -114,7 +116,6 @@ Preuves (tests d'intégration, PostgreSQL en conteneur) :
   - perdre ou changer `PAROLES_PII_KEY` rend les adresses illisibles (le reste d'une demande se lit toujours) ; il
     n'y a pas de rotation de clé ;
   - le texte d'une prise de parole retirée reste en base : le caviardage des instantanés reste à construire ;
-  - le pseudonyme du modérateur est public dans l'historique, comme auteur de la révision ;
   - un `hide` ne clôt que le signalement nommé ; les doublons se rejettent un par un ;
   - la décision n'est pas envoyée à l'auteur du signalement, ni notifiée au contributeur ;
   - un accusé de réception peut partir deux fois si `acknowledge-pending` tourne pendant une requête ; un accusé qui

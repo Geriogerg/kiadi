@@ -36,6 +36,12 @@ def is_moderator(user: AppUser) -> bool:
     return user.kind is UserKind.ADMIN and MODERATOR_ROLE in user.roles and user.deleted_at is None
 
 
+def signs_as_moderation(user: AppUser) -> bool:
+    """A moderator account, even deleted: what it changed is signed by the moderation, never by
+    its handle, in a public history (ADR-0027)."""
+    return user.kind is UserKind.ADMIN and MODERATOR_ROLE in user.roles
+
+
 async def moderator_account(uow: UnitOfWork, handle: str) -> AppUser:
     """The account that moderates under ``handle``.
 
