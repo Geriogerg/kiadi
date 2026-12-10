@@ -11,6 +11,9 @@ function page(name: LegalPage): HTMLElement {
   return container;
 }
 
+const DURATION = /\d+\s+(jours?|mois|ans?|années?|heures?|semaines?)\b/i;
+const DURATION_IN_WORDS =
+  /\b(un|deux|trois|six|douze|trente)\s+(jours?|mois|ans?|années?|heures?|semaines?)\b/i;
 const DRAFT = "Projet de texte, à relire par un juriste avant la mise en ligne";
 const SITE_PAGES = [
   ...LEGAL_PAGES.map((name) => `/${name}`),
@@ -68,15 +71,43 @@ describe("the legal documents", () => {
     expect(ids).not.toContain("contenu");
   });
 
-  it.each(LEGAL_PAGES)("%s cites no duration and names nobody", (name) => {
+  it.each(LEGAL_PAGES)("%s names nobody", (name) => {
     const text = page(name).textContent ?? "";
 
-    expect(text).not.toMatch(/\d+\s+(jours?|mois|ans?|années?|heures?|semaines?)\b/i);
-    expect(text).not.toMatch(
-      /\b(un|deux|trois|six|douze|trente)\s+(jours?|mois|ans?|années?|heures?|semaines?)\b/i,
-    );
     expect(text).not.toContain("@");
     expect(text).not.toMatch(/https?:\/\//);
+  });
+
+  // The retention periods are given by one page only (docs/legal/retention.md): elsewhere, a
+  // second copy could say something else.
+  it.each(LEGAL_PAGES.filter((name) => name !== "confidentialite"))(
+    "%s gives no retention period",
+    (name) => {
+      const text = page(name).textContent ?? "";
+
+      expect(text).not.toMatch(DURATION);
+      expect(text).not.toMatch(DURATION_IN_WORDS);
+    },
+  );
+
+  it("confidentialite gives the proposed periods of the register, in its section only", () => {
+    const html = page("confidentialite");
+    const heading = html.querySelector("#durees");
+    const nodes: Element[] = [];
+    for (let node = heading?.nextElementSibling; node && node.tagName !== "H2";) {
+      nodes.push(node);
+      node = node.nextElementSibling;
+    }
+    const section = nodes.map((node) => node.textContent ?? "").join(" ");
+    for (const node of nodes) node.remove();
+    const elsewhere = html.textContent ?? "";
+
+    expect(heading?.tagName).toBe("H2");
+    expect(section).toContain("proposées et en cours de validation");
+    // docs/legal/retention.md: fingerprints, searches and feedback, closed reports.
+    for (const period of ["30 jours", "12 mois", "3 ans"]) expect(section).toContain(period);
+    expect(elsewhere).not.toMatch(DURATION);
+    expect(elsewhere).not.toMatch(DURATION_IN_WORDS);
   });
 
   it("puts who publishes the site in place of the marks, and says what is missing", () => {

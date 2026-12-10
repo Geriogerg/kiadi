@@ -27,18 +27,29 @@ describe("the methodology document", () => {
 
   it("links only to sections it holds, to pages of the site or to other sites", () => {
     const html = page();
-    const pages = ["/recherche", "/signaler", "/droit-de-reponse"];
+    const pages = ["/recherche", "/signaler", "/droit-de-reponse", "/confidentialite"];
 
     for (const link of html.querySelectorAll("a")) {
       const href = link.getAttribute("href") ?? "";
       if (href.startsWith("#")) {
         expect(html.querySelector(`[id="${href.slice(1)}"]`), href).not.toBeNull();
       } else if (href.startsWith("/")) {
-        expect(pages, href).toContain(href);
+        expect(pages, href).toContain(href.split("#")[0]);
       } else {
         expect(link.getAttribute("rel"), href).toBe("noopener noreferrer external");
       }
     }
+  });
+
+  // The retention periods are given by one page only, /confidentialite (docs/legal/retention.md).
+  it("gives no retention period and sends to the page that gives them", () => {
+    const html = page();
+    const text = html.textContent ?? "";
+
+    expect(text).not.toMatch(/\d+\s+(jours?|mois|ans?|années?)\b/i);
+    expect(text).not.toMatch(/\b(un|deux|trois|six|douze|trente)\s+(jours?|mois|ans?|années?)\b/i);
+    const data = html.querySelector("#donnees")?.nextElementSibling;
+    expect(data?.querySelector("a[href='/confidentialite#durees']")).not.toBeNull();
   });
 
   // The report and reply forms exist since S15: the document sends to them as they are.

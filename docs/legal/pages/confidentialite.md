@@ -69,8 +69,18 @@ Une personne concernée peut [signaler un contenu](/signaler), demander un [droi
 
 ## Combien de temps les données sont gardées {#durees}
 
-Les durées de conservation sont en cours de validation. Elles seront indiquées ici avant l’ouverture du site au
-public. Une purge efface les empreintes, les recherches et les signalements clos quand ils atteignent l’âge prévu.
+Ces durées sont proposées et en cours de validation par un juriste : elles peuvent changer avant l’ouverture du
+site au public. Cette page est la seule à les indiquer.
+
+- **Empreinte de votre adresse IP** (recherches et formulaires) : effacée après 30 jours.
+- **Hypothèse saisie**, avec son résultat et sa synthèse : supprimée après 12 mois.
+- **Retour sur un classement** : supprimé après 12 mois.
+- **Signalement**, avec le nom, l’adresse et l’explication de son auteur : supprimé 3 ans après la décision qui le
+  clôt. Un signalement en cours d’examen n’est jamais supprimé.
+- **Décision de modération** (les faits retenus et la règle appliquée) : gardée après la suppression du
+  signalement, pour pouvoir en rendre compte ; sa durée reste à fixer.
+
+Une purge efface ou supprime chaque donnée quand elle atteint l’âge prévu.
 
 ## Vos demandes {#demandes}
 

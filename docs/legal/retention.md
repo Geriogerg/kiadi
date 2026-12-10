@@ -2,7 +2,9 @@
 
 > **À valider par un juriste.** Ce document reprend les durées *proposées* dans `docs/08-legal-checklist.md`
 > (questions 8 et 22). Aucune n'a encore été validée. Tant qu'il porte cette mention, il décrit une intention
-> technique, pas un engagement juridique : ne pas le citer dans les pages légales du site.
+> technique, pas un engagement juridique. Seule la page `/confidentialite` (`docs/legal/pages/confidentialite.md`)
+> en reprend les durées, présentées comme proposées et en cours de validation ; aucune autre page du site ne les
+> répète (décision du mainteneur, 2026-12-10). Toute durée changée ici se change aussi là.
 
 Ce fichier est la **référence unique** des durées de conservation des données personnelles ou sensibles.
 Règle du projet : aucun nouveau champ contenant une donnée personnelle n'est ajouté au schéma sans une ligne ici

@@ -152,10 +152,10 @@ avant l’ouverture du site au public.
 
 ## Vos données {#donnees}
 
-Le site fonctionne sans compte. Une hypothèse saisie est conservée douze mois avec son résultat, puis supprimée.
-Votre adresse IP n’est jamais enregistrée : seule une empreinte chiffrée sert à limiter les abus, et elle est
-effacée après trente jours. Un retour sur un classement est conservé douze mois, sans aucune information sur son
-auteur.
+Le site fonctionne sans compte. Votre adresse IP n’est jamais enregistrée : seule une empreinte chiffrée sert à
+limiter les abus. Une hypothèse saisie est gardée avec son résultat, puis supprimée. Un retour sur un classement est
+gardé sans aucune information sur son auteur. La page [Confidentialité](/confidentialite#durees) dit combien de
+temps chaque donnée est gardée.
 
 Le titre d’une page de résultat ne contient jamais l’hypothèse, et ces pages ne sont pas proposées aux moteurs de
 recherche.
