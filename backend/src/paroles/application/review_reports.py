@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 from paroles.application.acknowledge_reports import AUDIT_TARGET
 from paroles.application.moderate_statement import moderator_account, open_report
 from paroles.domain.enums import ReportCategory, ReportStatus
+from paroles.domain.errors import PiiCipherError
 from paroles.domain.ids import ReportId, StatementId
 from paroles.domain.moderation import REPORT_TRANSITIONS, Report, ReportEvent
 from paroles.ports.crypto import PiiCipher
@@ -38,6 +39,9 @@ class ReportRead:
     report: Report
     reporter_email: str | None
     statement_id: StatementId | None
+    # An address is stored and the key of this server does not read it (the key changed):
+    # the rest of the notice is read all the same.
+    email_unreadable: bool = False
 
 
 class ReadReport:
@@ -55,13 +59,11 @@ class ReadReport:
         Raises:
             ModerationRefusedError: If the account is not a moderator.
             NotFoundError: If there is no such report.
-            PiiCipherError: If the address cannot be read with the key of this server.
         """
         async with self._uow_factory() as uow:
             moderator = await moderator_account(uow, moderator_handle)
             report = await open_report(uow, report_id)
-            encrypted = report.reporter_email_encrypted
-            email = None if encrypted is None else self._cipher.decrypt(encrypted)
+            email, unreadable = stored_address(self._cipher, report.reporter_email_encrypted)
             in_review = REPORT_TRANSITIONS.get((report.status, ReportEvent.REVIEW))
             if in_review is not None:
                 await uow.reports.set_status(report.id, in_review)
@@ -74,4 +76,19 @@ class ReadReport:
             )
             statement_id = await uow.reports.target_statement(report)
             await uow.commit()
-        return ReportRead(report=report, reporter_email=email, statement_id=statement_id)
+        return ReportRead(
+            report=report,
+            reporter_email=email,
+            statement_id=statement_id,
+            email_unreadable=unreadable,
+        )
+
+
+def stored_address(cipher: PiiCipher, encrypted: bytes | None) -> tuple[str | None, bool]:
+    """The stored address in clear, and whether one is stored that the key cannot read."""
+    if encrypted is None:
+        return None, False
+    try:
+        return cipher.decrypt(encrypted), False
+    except PiiCipherError:
+        return None, True

@@ -161,6 +161,13 @@ def _cipher() -> PiiCipher:
     return FernetCipher(key.get_secret_value())
 
 
+def _address_line(address: str | None, *, unreadable: bool) -> str:
+    """What `show` prints for an address: a key that changed loses the address, not the rest."""
+    if unreadable:
+        return "unreadable with the key of this server"
+    return address or "not given"
+
+
 def _print_report(read: ReportRead) -> None:
     report = read.report
     received = "" if report.created_at is None else f"{report.created_at:%Y-%m-%d %H:%M %Z}"
@@ -172,7 +179,7 @@ def _print_report(read: ReportRead) -> None:
     typer.echo(f"Statement: {read.statement_id or 'no longer known'}")
     # Each on its own line: a name written as an address cannot pass for one.
     typer.echo(f"Name: {report.reporter_name or 'not given'}")
-    typer.echo(f"Address: {read.reporter_email or 'not given'}")
+    typer.echo(f"Address: {_address_line(read.reporter_email, unreadable=read.email_unreadable)}")
     typer.echo("Explanation:")
     typer.echo(report.explanation)
 
@@ -332,7 +339,7 @@ def _print_reply(read: ReplyRead) -> None:
     typer.echo(f"Statement: {reply.statement_id}")
     typer.echo(f"Person: {reply.person_id}")
     typer.echo(f"Name: {reply.requester_name}")
-    typer.echo(f"Address: {read.requester_email or 'not given'}")
+    typer.echo(f"Address: {_address_line(read.requester_email, unreadable=read.email_unreadable)}")
     typer.echo(f"Capacity: {reply.requester_capacity.value}")
     if check is None:
         typer.echo("Identity check: not done")

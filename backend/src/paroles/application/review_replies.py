@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from paroles.application.handle_reply import open_reply
 from paroles.application.moderate_statement import moderator_account
 from paroles.application.request_reply import AUDIT_TARGET
+from paroles.application.review_reports import stored_address
 from paroles.domain.ids import ReplyId
 from paroles.domain.moderation import Reply, reply_is_late
 from paroles.ports.crypto import PiiCipher
@@ -51,6 +52,9 @@ class ReplyRead:
 
     reply: Reply
     requester_email: str | None
+    # The address is stored and the key of this server does not read it (the key changed):
+    # the rest of the request is read all the same.
+    email_unreadable: bool = False
 
 
 class ReadReply:
@@ -68,13 +72,11 @@ class ReadReply:
         Raises:
             ModerationRefusedError: If the account is not a moderator.
             NotFoundError: If there is no such request.
-            PiiCipherError: If the address cannot be read with the key of this server.
         """
         async with self._uow_factory() as uow:
             moderator = await moderator_account(uow, moderator_handle)
             reply = await open_reply(uow, reply_id)
-            encrypted = reply.requester_email_encrypted
-            email = None if encrypted is None else self._cipher.decrypt(encrypted)
+            email, unreadable = stored_address(self._cipher, reply.requester_email_encrypted)
             await uow.audit.record(
                 "reply.identity_read",
                 actor_id=moderator.id,
@@ -82,4 +84,4 @@ class ReadReply:
                 target_id=reply.id,
             )
             await uow.commit()
-        return ReplyRead(reply=reply, requester_email=email)
+        return ReplyRead(reply=reply, requester_email=email, email_unreadable=unreadable)

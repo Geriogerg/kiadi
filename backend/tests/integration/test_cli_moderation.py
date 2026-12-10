@@ -358,12 +358,9 @@ async def test_showing_a_report_reveals_the_reporter_and_is_audited(
     of_nothing = await invoke("moderation", "show", uuid4(), "--as", MODERATOR)
     use_key(commands_use_test_database, None)
     without_key = await invoke(*show, MODERATOR)
-    use_key(commands_use_test_database, Fernet.generate_key().decode("ascii"))
-    with_another_key = await invoke(*show, MODERATOR)
     assert "bot:an is not a moderator account" in refused(as_a_bot)
     assert "no report" in refused(of_nothing)
     assert "PAROLES_PII_KEY" in refused(without_key)
-    assert "cannot be read" in refused(with_another_key)
     assert await identity_reads(session_factory) == []
     assert (await statuses(session_factory))[named.id] == "acknowledged"
 
@@ -405,6 +402,21 @@ async def test_showing_a_report_reveals_the_reporter_and_is_audited(
         str(named.id),
         str(anonymous.id),
     ]
+
+    # The key of the server changed since: the address is lost, the notice is not. A moderator
+    # still reads what was written and by whom, and the reading is recorded all the same.
+    use_key(commands_use_test_database, Fernet.generate_key().decode("ascii"))
+    with_another_key = await invoke(*show, MODERATOR)
+    assert with_another_key.exit_code == 0, with_another_key.output
+    for printed in (
+        f"Name: {NAME}\n",
+        "Address: unreadable with the key of this server\n",
+        named.explanation,
+    ):
+        assert printed in with_another_key.stdout
+    assert "example.org" not in with_another_key.output
+    assert (await identity_reads(session_factory))[-1] == (named.id, MODERATOR, "report", {})
+    assert len(await identity_reads(session_factory)) == 4
 
 
 # The use case is the one of S15-A10; this is its command, for the notices whose
@@ -773,8 +785,6 @@ async def test_a_reply_is_verified_then_published_from_the_command_line(  # noqa
     read_of_nothing = await invoke(*command, "show", uuid4(), *who)
     use_key(commands_use_test_database, None)
     read_without_key = await invoke(*command, "show", reply.id, *who)
-    use_key(commands_use_test_database, Fernet.generate_key().decode("ascii"))
-    read_with_another_key = await invoke(*command, "show", reply.id, *who)
 
     assert "'publish' is not allowed in status 'received'" in refused(unchecked)
     assert "means" in refused(without_means)
@@ -785,7 +795,6 @@ async def test_a_reply_is_verified_then_published_from_the_command_line(  # noqa
     assert "bot:an is not a moderator account" in refused(read_by_a_bot)
     assert "no request for a right of reply" in refused(read_of_nothing)
     assert "PAROLES_PII_KEY" in refused(read_without_key)
-    assert "cannot be read" in refused(read_with_another_key)
     assert await reply_states(session_factory) == untouched
     assert await reply_events(session_factory) == []
 
@@ -855,3 +864,21 @@ async def test_a_reply_is_verified_then_published_from_the_command_line(  # noqa
     assert "example.org" not in str(details)
     # A published or refused request left the queue.
     assert reply_lines(await invoke("moderation", "queue")) == {}
+
+    # The key of the server changed since: the address is lost, the request is not.
+    use_key(commands_use_test_database, Fernet.generate_key().decode("ascii"))
+    with_another_key = await invoke(*command, "show", reply.id, *who)
+    assert with_another_key.exit_code == 0, with_another_key.output
+    for printed in (
+        f"Name: {NAME}\n",
+        "Address: unreadable with the key of this server\n",
+        REPLY,
+    ):
+        assert printed in with_another_key.stdout
+    assert "example.org" not in with_another_key.output
+    assert (await reply_events(session_factory))[-1] == (
+        "reply.identity_read",
+        reply.id,
+        MODERATOR,
+        "right_of_reply",
+    )
