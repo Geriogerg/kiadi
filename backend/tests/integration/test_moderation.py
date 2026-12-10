@@ -576,13 +576,13 @@ async def test_restoring_brings_the_statement_back_and_its_history_tells_nothing
     assert history.status_code == 200, history.text
     third, second, first = history.json()["revisions"]
     assert [item["revision"] for item in (third, second, first)] == [3, 2, 1]
-    # Fixed words, with who decided; neither the facts nor the ground of the decisions.
+    # Fixed words, signed by the moderation; neither the facts, the ground nor who decided.
     assert (second["reason"], third["reason"]) == (
         "moderation: hidden pending review",
         "moderation: restored",
     )
     for moderated in (second, third):
-        assert moderated["author"] == {"handle": MODERATOR, "kind": "human"}
+        assert moderated["author"] == {"handle": None, "kind": "moderation"}
         # A version that was not public, or a change from one: nothing else is told.
         assert moderated["withheld"] is True
         assert (moderated["text_diff"], moderated["changes"], moderated["technical"]) == (
