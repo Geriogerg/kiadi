@@ -20,7 +20,9 @@ from paroles.domain.stance import (
     Span,
     StanceOutcome,
     StanceResult,
+    budget_alert_due,
     locate_evidence,
+    month_span,
     month_start,
     nli_label,
     parse_stance_output,
@@ -535,3 +537,41 @@ def test_a_missing_space_before_high_punctuation_is_tolerated(passage: str, quot
     assert span is not None
     assert span.start == 0
     assert passage[span.end - 1] in "!n"  # the passage's own last character of the quote
+
+
+# S16-D3: the operator is warned before the budget stops the classification, not after.
+@pytest.mark.parametrize(
+    ("spent", "budget", "due"),
+    [
+        (7.99, 10.0, False),
+        (8.0, 10.0, True),
+        (7.999999999, 10.0, True),  # a sum a hair under the threshold is the threshold
+        (12.0, 10.0, True),
+        (0.0, 0.0, False),  # no budget: nothing is ever classified, nothing to warn about
+        (0.0, 10.0, False),
+    ],
+)
+def test_the_alert_is_due_from_80_percent_of_the_budget(
+    spent: float, budget: float, *, due: bool
+) -> None:
+    assert budget_alert_due(spent, budget) is due
+
+
+# S16-D1: the costs of a month are those of its UTC days, up to the first instant of the next.
+@pytest.mark.parametrize(
+    ("month", "start", "end"),
+    [
+        ("2026-12", datetime(2026, 12, 1, tzinfo=UTC), datetime(2027, 1, 1, tzinfo=UTC)),
+        ("2027-02", datetime(2027, 2, 1, tzinfo=UTC), datetime(2027, 3, 1, tzinfo=UTC)),
+    ],
+)
+def test_a_budget_month_runs_to_the_first_instant_of_the_next(
+    month: str, start: datetime, end: datetime
+) -> None:
+    assert month_span(month) == (start, end)
+
+
+@pytest.mark.parametrize("month", ["2026-13", "2026-00", "décembre", "2026-1", "26-12", ""])
+def test_a_month_that_is_not_one_is_refused(month: str) -> None:
+    with pytest.raises(InvariantViolationError, match="YYYY-MM"):
+        month_span(month)

@@ -214,6 +214,7 @@ PRODUCTION = {
     "smtp_host": "smtp.example.org",
     "mail_from": "ne-pas-repondre@example.org",
     "public_site_url": "https://paroles.example",
+    "alert_email": "exploitation@example.org",
 }
 
 
@@ -376,3 +377,12 @@ def test_langfuse_needs_its_key_and_its_project_together(monkeypatch: pytest.Mon
     assert settings.langfuse_base_url == "https://cloud.langfuse.com"  # the EU region
     assert "not-a-real-key" not in repr(settings)
     assert "not-a-real-key" not in settings.model_dump_json()
+
+
+# S16-D8: a budget nobody is warned about stops the classification without notice.
+def test_prod_refuses_to_start_without_the_alert_address() -> None:
+    unset = {name: value for name, value in PRODUCTION.items() if name != "alert_email"}
+    with pytest.raises(ValidationError, match="alert_email"):
+        Settings(_env_file=None, **unset)  # type: ignore[arg-type]  # parsed
+    assert Settings(_env_file=None, **PRODUCTION).alert_email == "exploitation@example.org"  # type: ignore[arg-type]  # parsed
+    assert Settings(_env_file=None, database_url=DB_URL).alert_email is None  # type: ignore[arg-type]  # parsed

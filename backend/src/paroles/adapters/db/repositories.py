@@ -845,3 +845,11 @@ class SqlAuditLog:
             )
         )
         await _flush(self._session)
+
+    async def happened(self, action: str, *, details: Mapping[str, object]) -> bool:
+        found = await self._session.scalar(
+            select(AuditEventRow.id)
+            .where(AuditEventRow.action == action, AuditEventRow.details.contains(dict(details)))
+            .limit(1)
+        )
+        return found is not None

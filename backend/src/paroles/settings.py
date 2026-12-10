@@ -162,6 +162,10 @@ class Settings(BaseSettings):
     # Where the site is served: the links of the messages it sends lead there.
     public_site_url: str = Field(default="http://localhost:3000", pattern=r"^https?://\S+$")
 
+    # Where `paroles ops budget-alert` writes when the month's LLM spending reaches 80 % of
+    # llm_monthly_budget_eur: an address of the operator, never committed.
+    alert_email: str | None = None
+
     # Observability (S16, ADR-0028). The address (DSN) of the project in the error tracker
     # (GlitchTip, which speaks the protocol of Sentry); it holds a key. Unset: nothing is sent.
     sentry_dsn: SecretStr | None = None
@@ -187,7 +191,7 @@ class Settings(BaseSettings):
         """In production, a key per process would reset every client's count at each restart;
         the site needs its CORS origin and the restricted role (roadmap R14); a notice needs
         the key that encrypts its address, a mail server for its acknowledgment and the address
-        of the site its links lead to (S15)."""
+        of the site its links lead to (S15); the operator is warned of the LLM budget (S16)."""
         if self.env != "prod":
             return self
         missing = [
@@ -199,6 +203,7 @@ class Settings(BaseSettings):
                 ("pii_key", self.pii_key),
                 ("smtp_host", self.smtp_host),
                 ("mail_from", self.mail_from),
+                ("alert_email", self.alert_email),
             )
             if not value
         ]

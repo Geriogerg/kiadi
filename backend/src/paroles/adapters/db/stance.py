@@ -19,7 +19,7 @@ from paroles.adapters.db.models import (
 )
 from paroles.domain.enums import StanceFlag, StanceLabel
 from paroles.domain.ids import PassageId
-from paroles.domain.stance import JudgmentKey, LlmSpending, Span, StanceResult
+from paroles.domain.stance import JudgmentKey, LlmDayCost, LlmSpending, Span, StanceResult
 
 _KEY = ("passage_id", "hypothesis_hash", "engine", "engine_version", "prompt_version")
 
@@ -153,3 +153,32 @@ class SqlLlmUsageRepository:
             )
         )
         return float(total or 0)
+
+    async def by_day(self, since: datetime, until: datetime) -> list[LlmDayCost]:
+        day = func.date(func.timezone("UTC", LlmUsageRow.created_at))
+        rows = await self._session.execute(
+            select(
+                day,
+                LlmUsageRow.purpose,
+                LlmUsageRow.engine_version,
+                func.count(),
+                func.sum(LlmUsageRow.input_tokens),
+                func.sum(LlmUsageRow.output_tokens),
+                func.sum(LlmUsageRow.cost_eur),
+            )
+            .where(LlmUsageRow.created_at >= since, LlmUsageRow.created_at < until)
+            .group_by(day, LlmUsageRow.purpose, LlmUsageRow.engine_version)
+            .order_by(day, LlmUsageRow.purpose, LlmUsageRow.engine_version)
+        )
+        return [
+            LlmDayCost(
+                day=found,
+                purpose=purpose,
+                model=model,
+                calls=calls,
+                input_tokens=int(tokens_in),
+                output_tokens=int(tokens_out),
+                cost_eur=float(euros),
+            )
+            for found, purpose, model, calls, tokens_in, tokens_out, euros in rows
+        ]

@@ -10,7 +10,7 @@ import math
 import re
 import unicodedata
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from enum import StrEnum
 
 from paroles.domain.enums import LlmOutcome, LlmPurpose, StanceFlag, StanceLabel
@@ -133,6 +133,49 @@ _BUDGET_TOLERANCE_EUR = 1e-8
 def over_budget(spent_eur: float, budget_eur: float) -> bool:
     """Whether the month's spending has reached the budget: no further paid call is made."""
     return spent_eur >= budget_eur - _BUDGET_TOLERANCE_EUR
+
+
+# The operator is warned when the month's spending reaches this share of the budget.
+BUDGET_ALERT_SHARE = 0.8
+
+
+def budget_alert_due(spent_eur: float, budget_eur: float) -> bool:
+    """Whether the month's spending has reached the share of the budget that warns the operator.
+    Never without a budget: nothing is classified then, and nothing is spent."""
+    if budget_eur <= 0:
+        return False
+    return spent_eur >= BUDGET_ALERT_SHARE * budget_eur - _BUDGET_TOLERANCE_EUR
+
+
+_MONTH = re.compile(r"^(\d{4})-(0[1-9]|1[0-2])$")
+_DECEMBER = 12
+
+
+def month_span(month: str) -> tuple[datetime, datetime]:
+    """The first instant of the UTC month ``YYYY-MM`` and the first instant of the next.
+
+    Raises:
+        InvariantViolationError: If ``month`` is not a month written ``YYYY-MM``.
+    """
+    written = _MONTH.fullmatch(month)
+    if written is None:
+        raise InvariantViolationError(f"a month is written YYYY-MM, not {month!r}")
+    year, number = int(written[1]), int(written[2])
+    following = (year + 1, 1) if number == _DECEMBER else (year, number + 1)
+    return datetime(year, number, 1, tzinfo=UTC), datetime(*following, 1, tzinfo=UTC)
+
+
+@dataclass(frozen=True, slots=True)
+class LlmDayCost:
+    """What the calls of one UTC day cost, for one purpose and one model (``llm_usage``)."""
+
+    day: date
+    purpose: LlmPurpose
+    model: str
+    calls: int
+    input_tokens: int
+    output_tokens: int
+    cost_eur: float
 
 
 @dataclass(frozen=True, slots=True)

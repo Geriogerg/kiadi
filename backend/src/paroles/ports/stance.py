@@ -10,6 +10,7 @@ from paroles.domain.enums import StanceLabel
 from paroles.domain.ids import PassageId
 from paroles.domain.stance import (
     JudgmentKey,
+    LlmDayCost,
     LlmSpending,
     StanceInput,
     StanceOutcome,
@@ -94,4 +95,9 @@ class LlmUsageRepository(Protocol):
 
     async def spent_since(self, since: datetime) -> float:
         """Euros of the calls recorded at or after ``since``."""
+        ...
+
+    async def by_day(self, since: datetime, until: datetime) -> list[LlmDayCost]:
+        """What the calls recorded from ``since`` to before ``until`` cost, by UTC day, purpose
+        and model, in that order."""
         ...

@@ -281,6 +281,10 @@ class AuditLog(Protocol):
         """Append one event for a sensitive action. Events are never changed or deleted."""
         ...
 
+    async def happened(self, action: str, *, details: Mapping[str, object]) -> bool:
+        """Whether an event of this action holds these details (among others)."""
+        ...
+
 
 class UnitOfWork(Protocol):
     """One transaction. Nothing is kept unless ``commit`` is called before leaving the block."""
