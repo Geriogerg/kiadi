@@ -132,6 +132,8 @@ class Settings(BaseSettings):
     # Searches a client address may start in the window; over it, 429.
     claim_rate_limit: int = Field(default=30, ge=1)
     claim_rate_window_s: int = Field(default=3600, ge=1)
+    # Streams of results a client address may have open at once in one process; over it, 429.
+    claim_concurrent_streams: int = Field(default=2, ge=1)
     # Feedbacks one stance label may hold ("Ce classement me semble faux", S12); over it, 429.
     # Nothing about the sender is kept, so the limit is the label's, not a client's.
     feedback_per_label_limit: int = Field(default=50, ge=1)

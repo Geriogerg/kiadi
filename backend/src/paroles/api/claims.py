@@ -8,19 +8,20 @@ for a share link. No response is to be indexed, and the hypothesis is never echo
 """
 
 import time
-from collections.abc import AsyncIterable
+from collections.abc import AsyncIterable, AsyncIterator
 from datetime import date, datetime
 from http import HTTPStatus
 from typing import Annotated, Any, Literal, Self
 from uuid import UUID
 
 import structlog
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import BaseModel, ConfigDict, Field, RootModel, model_validator
 
 from paroles.api.deps import get_client_fingerprint, get_search_claim, get_settings_of, no_index
 from paroles.api.errors import RetryLaterError, problem_responses
+from paroles.api.security import ClientSlots
 from paroles.application.search_claim import (
     ClaimDone,
     ClaimEvent,
@@ -450,11 +451,30 @@ async def search_claim(
     )
 
 
+# What a client refused for its open streams is told to wait: one of them soon ends.
+_BUSY_RETRY_S = 5
+
+
+async def _stream_place(
+    request: Request, fingerprint: Annotated[str, Depends(get_client_fingerprint)]
+) -> AsyncIterator[None]:
+    """One of the client's places for an open stream, held until the stream ends or the client
+    leaves (roadmap S16): a stream keeps a database connection and pays a model."""
+    places: ClientSlots = request.app.state.stream_slots
+    if not places.take(fingerprint):
+        raise RetryLaterError("Too many searches at once: wait for one to end.", _BUSY_RETRY_S)
+    try:
+        yield
+    finally:
+        places.release(fingerprint)
+
+
 async def _streamable(
     query_id: UUID,
     response: Response,
     claims: Annotated[SearchClaim, Depends(get_search_claim)],
     fingerprint: Annotated[str, Depends(get_client_fingerprint)],
+    _place: Annotated[None, Depends(_stream_place)],  # first: a refused stream counts nowhere
 ) -> ClaimQuery:
     """The search to stream, checked before the stream starts: once started, it is a 200.
     Opened again while passages are left to classify, it counts as a search (roadmap R07)."""

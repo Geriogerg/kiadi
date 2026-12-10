@@ -29,7 +29,7 @@ from paroles.api.deps import ClaimModels, build_intake, build_search_claim
 from paroles.api.errors import register_error_handlers
 from paroles.api.middleware import REQUEST_ID_HEADER, log_requests
 from paroles.api.openapi import ContractApp
-from paroles.api.security import LimitBody
+from paroles.api.security import ClientSlots, LimitBody
 from paroles.logging import configure_logging
 from paroles.ports.mail import Mailer
 from paroles.settings import Settings, get_settings
@@ -96,6 +96,7 @@ def create_app(
     )
     salt = settings.fingerprint_salt
     app.state.fingerprint_salt = secrets.token_hex(32) if salt is None else salt.get_secret_value()
+    app.state.stream_slots = ClientSlots(settings.claim_concurrent_streams)
 
     # Added from the innermost to the outermost: the body limit answers inside the request log.
     app.add_middleware(LimitBody, max_bytes=settings.max_body_bytes)

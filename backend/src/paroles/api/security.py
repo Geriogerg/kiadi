@@ -1,11 +1,13 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Guards of every answer and every request body (roadmap S16, ADR-0028).
+"""Guards of every answer, every request body and the open streams (roadmap S16, ADR-0028).
 
 Every answer carries the security headers of ``paroles.api.errors.ANSWER_HEADERS``. A request
 body is bounded: uvicorn sets no limit of its own, and a body the routes refuse is not counted
-by the rate limits.
+by the rate limits. A client holds few streams at once: each one keeps a database connection
+and pays a model for as long as it runs.
 """
 
+from collections import Counter
 from http import HTTPStatus
 
 from fastapi import HTTPException
@@ -61,3 +63,25 @@ class LimitBody:
             return message
 
         await self._app(scope, bounded, send)
+
+
+class ClientSlots:
+    """The places each client holds at once, ``limit`` at most. Kept in this process's memory:
+    with several processes, each one counts its own."""
+
+    def __init__(self, limit: int) -> None:
+        self._limit = limit
+        self._held: Counter[str] = Counter()
+
+    def take(self, client: str) -> bool:
+        """Hold one more place for ``client``, unless it holds them all."""
+        if self._held[client] >= self._limit:
+            return False
+        self._held[client] += 1
+        return True
+
+    def release(self, client: str) -> None:
+        """Give back a place ``client`` took."""
+        self._held[client] -= 1
+        if self._held[client] <= 0:
+            del self._held[client]  # a client that left leaves nothing behind

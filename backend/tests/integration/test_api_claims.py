@@ -444,6 +444,62 @@ async def test_stream_openings_count_towards_the_client_limit(api: Client, sitti
     assert 3500 <= int(refused.headers["retry-after"]) <= 3600
 
 
+# S16: every open stream holds a database connection and pays a model, so a client has few.
+async def test_a_client_streams_at_most_two_searches_at_once(
+    api: Client, sitting: Any, classifier: Any
+) -> None:
+    classifier.yields = 5  # a call takes time: the streams overlap
+    async with api() as client:
+        query_id = await searched(client, sitting)
+        url = f"/v1/claims/{query_id}/stream"
+        at_once = await asyncio.gather(client.get(url), client.get(url), client.get(url))
+        later = await client.get(url)  # the streams ended: their places are free
+
+    assert sorted(response.status_code for response in at_once) == [200, 200, 429]
+    refused = next(response for response in at_once if response.status_code == 429)
+    assert refused.headers["content-type"] == "application/problem+json"
+    assert 1 <= int(refused.headers["retry-after"]) <= 30  # seconds, not the hour of the limit
+    assert later.status_code == 200
+
+
+async def test_a_stream_refused_for_its_number_is_not_counted_as_a_search(
+    api: Client, sitting: Any, classifier: Any
+) -> None:
+    classifier.yields = 5
+    # Over the budget, nothing is ever stored: every opening counts towards the hourly limit.
+    async with api(
+        claim_concurrent_streams=1, claim_rate_limit=3, llm_monthly_budget_eur=0
+    ) as client:
+        query_id = await searched(client, sitting)  # 1
+        url = f"/v1/claims/{query_id}/stream"
+        await client.get(url)  # part of the search
+        at_once = await asyncio.gather(client.get(url), client.get(url))  # 2, and one refused
+        last = await client.get(url)  # 3: the refused one took nothing from the limit
+
+    assert sorted(response.status_code for response in at_once) == [200, 429]
+    assert last.status_code == 200
+
+
+async def test_a_client_that_leaves_gives_its_place_back(
+    api: Client, sitting: Any, classifier: Any
+) -> None:
+    classifier.yields = 1000  # a stream long enough to be left before it ends
+    async with api(claim_concurrent_streams=1) as client:
+        query_id = await searched(client, sitting)
+        url = f"/v1/claims/{query_id}/stream"
+        open_stream = asyncio.create_task(client.get(url))
+        await classifier.called.wait()  # the stream is classifying: it holds the place
+        meanwhile = await client.get(url)
+        open_stream.cancel()  # the client goes away: the server stops the stream
+        with pytest.raises(asyncio.CancelledError):
+            await open_stream
+        classifier.yields = 0
+        after = await client.get(url)
+
+    assert meanwhile.status_code == 429
+    assert after.status_code == 200
+
+
 async def said_by_a(
     uow_factory: Any, sitting: Any, session_factory: async_sessionmaker[AsyncSession], words: str
 ) -> Any:
