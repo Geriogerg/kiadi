@@ -68,7 +68,21 @@ export function refusal(error: unknown, messages: Refusals): string {
   return messages.other;
 }
 
-/** The answer to a form that was sent: its reference, and what became of the acknowledgment. */
+/** Put the keyboard on the control a form refuses: its error is then read with its label. */
+export function focusControl(controlId: string): void {
+  document.getElementById(controlId)?.focus();
+}
+
+// A stable callback: React calls it when the receipt appears, not at each render.
+function focusOnMount(node: HTMLElement | null): void {
+  node?.focus();
+}
+
+/**
+ * The answer to a form that was sent: its reference, and what became of the acknowledgment.
+ * It takes the place of the form, so it takes the keyboard too: a screen reader reads it, and
+ * the next Tab starts from it.
+ */
 export function Receipted({
   receipt,
   sent,
@@ -79,7 +93,7 @@ export function Receipted({
   acknowledgment: string;
 }) {
   return (
-    <div role="status" className="flex flex-col gap-2">
+    <div role="status" tabIndex={-1} ref={focusOnMount} className="flex flex-col gap-2">
       <p>{sent}</p>
       <p>
         {fr.intake.reference}

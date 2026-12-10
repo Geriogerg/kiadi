@@ -441,6 +441,7 @@ export const fr = {
     noTarget:
       "Aucune prise de parole n’est indiquée. Ouvrez la page de la prise de parole concernée, puis suivez son lien « Droit de réponse ».",
     start: "Tester une hypothèse",
+    required: "Tous les champs sont obligatoires.",
     nameLabel: "Votre nom",
     capacityLegend: "Vous êtes",
     capacities: {
@@ -528,7 +529,10 @@ export const fr = {
       `De ${min} à ${max} caractères. Dites ce qui pose problème et pourquoi, le plus précisément possible.`,
     nameLabel: "Votre nom",
     emailLabel: "Votre adresse électronique",
+    required: "Le motif, l’explication et la déclaration sont obligatoires.",
     identityHint: {
+      unknown:
+        "Selon le motif choisi, votre nom et votre adresse électronique sont nécessaires ou facultatifs.",
       required: "Pour ce motif, votre nom et votre adresse électronique sont nécessaires.",
       optional:
         "Facultatifs pour ce motif. Avec une adresse électronique, vous recevez un accusé de réception.",

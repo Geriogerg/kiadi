@@ -198,4 +198,30 @@ describe("ReplyForm", () => {
       expect(sent).toEqual([]);
     },
   );
+
+  it("moves the keyboard to the receipt once the request is sent", async () => {
+    stubFetch(received(true));
+    show();
+
+    fill();
+    send();
+
+    const receipt = await screen.findByRole("status");
+    expect(document.activeElement).toBe(receipt);
+  });
+
+  it("says that every field is required, and moves the keyboard to the one it refuses", () => {
+    stubFetch(received(true));
+    show();
+
+    expect(screen.getByText(fr.reply.required)).toBeDefined();
+    send();
+    expect(document.activeElement).toBe(screen.getByRole("textbox", { name: fr.reply.nameLabel }));
+
+    type(fr.reply.nameLabel, "Personne A");
+    send();
+    expect(document.activeElement).toBe(
+      screen.getByRole("radio", { name: fr.reply.capacities.person }),
+    );
+  });
 });

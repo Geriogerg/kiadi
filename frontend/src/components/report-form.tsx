@@ -7,6 +7,7 @@ import { sendReport, type Receipt, type Report, type ReportCategory } from "@/li
 import {
   addressId,
   EMAIL_MAX_CHARS,
+  focusControl,
   NAME_MAX_CHARS,
   NoScript,
   NoTarget,
@@ -54,30 +55,47 @@ function Notice({ target }: { target: Target }) {
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [error, setError] = useState<{ field: Field; message: string } | null>(null);
 
+  // The control each refusal is about takes the keyboard.
+  const controls: Record<Exclude<Field, null>, string> = {
+    category: `${id}-category`,
+    explanation: `${id}-explanation`,
+    name: `${id}-name`,
+    email: `${id}-email`,
+    goodFaith: `${id}-good-faith`,
+  };
+  function refuse(field: Exclude<Field, null>, message: string): void {
+    setError({ field, message });
+    focusControl(controls[field]);
+  }
+  function choose(chosen: ReportCategory | null): void {
+    setCategory(chosen);
+    // A refusal about the motif, or about who reports, was about the motif that just changed.
+    if (error?.field === "category" || error?.field === "name" || error?.field === "email") {
+      setError(null);
+    }
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (sending) return;
     const text = explanation.trim();
     if (category === null) {
-      setError({ field: "category", message: fr.report.errors.category });
+      refuse("category", fr.report.errors.category);
       return;
     }
     if (text.length < EXPLANATION_MIN_CHARS || text.length > EXPLANATION_MAX_CHARS) {
-      setError({
-        field: "explanation",
-        message: fr.report.errors.explanation(EXPLANATION_MIN_CHARS, EXPLANATION_MAX_CHARS),
-      });
+      refuse(
+        "explanation",
+        fr.report.errors.explanation(EXPLANATION_MIN_CHARS, EXPLANATION_MAX_CHARS),
+      );
       return;
     }
     if (IDENTITY_REQUIRED.has(category) && (name.trim() === "" || email.trim() === "")) {
-      setError({
-        field: name.trim() === "" ? "name" : "email",
-        message: fr.report.errors.identity,
-      });
+      refuse(name.trim() === "" ? "name" : "email", fr.report.errors.identity);
       return;
     }
     if (!goodFaith) {
-      setError({ field: "goodFaith", message: fr.report.errors.goodFaith });
+      refuse("goodFaith", fr.report.errors.goodFaith);
       return;
     }
     setSending(true);
@@ -125,6 +143,7 @@ function Notice({ target }: { target: Target }) {
           </>
         )}
       </p>
+      <p className={muted}>{fr.report.required}</p>
       <div className="flex flex-col gap-1">
         <label htmlFor={`${id}-category`} className="font-medium">
           {fr.report.categoryLabel}
@@ -136,7 +155,7 @@ function Notice({ target }: { target: Target }) {
           aria-describedby={error?.field === "category" ? errorId : undefined}
           aria-invalid={error?.field === "category" || undefined}
           value={category ?? ""}
-          onChange={(event) => setCategory((event.target.value as ReportCategory) || null)}
+          onChange={(event) => choose((event.target.value as ReportCategory) || null)}
         >
           <option value="">{fr.report.categoryChoose}</option>
           {CATEGORIES.map((item) => (
@@ -166,7 +185,11 @@ function Notice({ target }: { target: Target }) {
         />
       </div>
       <p id={`${id}-identity-hint`} className={muted}>
-        {identityRequired ? fr.report.identityHint.required : fr.report.identityHint.optional}
+        {category === null
+          ? fr.report.identityHint.unknown
+          : identityRequired
+            ? fr.report.identityHint.required
+            : fr.report.identityHint.optional}
       </p>
       <div className="flex flex-col gap-1">
         <label htmlFor={`${id}-name`} className="font-medium">
@@ -204,6 +227,7 @@ function Notice({ target }: { target: Target }) {
       </div>
       <label className="flex items-start gap-2">
         <input
+          id={`${id}-good-faith`}
           type="checkbox"
           className="mt-1"
           required

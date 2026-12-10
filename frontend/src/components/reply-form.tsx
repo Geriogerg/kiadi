@@ -7,6 +7,7 @@ import { sendReplyRequest, type Receipt, type ReplyCapacity } from "@/lib/parole
 import {
   addressId,
   EMAIL_MAX_CHARS,
+  focusControl,
   NAME_MAX_CHARS,
   NoScript,
   NoTarget,
@@ -52,6 +53,14 @@ function Request({ statementId }: { statementId: string }) {
     const refused = missing();
     if (refused !== null || capacity === null) {
       setError(refused);
+      // The control the refusal is about takes the keyboard (the first choice, for the capacity).
+      if (refused !== null && refused.field !== null) {
+        focusControl(
+          refused.field === "capacity"
+            ? `${id}-capacity-${CAPACITIES[0]}`
+            : `${id}-${refused.field}`,
+        );
+      }
       return;
     }
     setSending(true);
@@ -94,6 +103,7 @@ function Request({ statementId }: { statementId: string }) {
           {fr.reply.targetLink}
         </Link>
       </p>
+      <p className={muted}>{fr.reply.required}</p>
       <div className="flex flex-col gap-1">
         <label htmlFor={`${id}-name`} className="font-medium">
           {fr.reply.nameLabel}
@@ -124,6 +134,7 @@ function Request({ statementId }: { statementId: string }) {
         {CAPACITIES.map((item) => (
           <label key={item} className="flex items-center gap-2">
             <input
+              id={`${id}-capacity-${item}`}
               type="radio"
               name={`${id}-capacity`}
               value={item}

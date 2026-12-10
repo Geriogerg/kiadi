@@ -349,4 +349,61 @@ describe("ReportForm", () => {
     expect(screen.getByText(fr.report.explanationHint(20, 5000))).toBeDefined();
     expect(sent).toEqual([]);
   });
+
+  // The form is replaced by its receipt: without this, the keyboard and a screen reader are
+  // left on nothing, and the reference the reader must keep may never be read out.
+  it("moves the keyboard to the receipt once the notice is sent", async () => {
+    stubFetch(received(false));
+    show(`?passage=${passageId(4)}`);
+
+    fill("out_of_context");
+    declareGoodFaith();
+    send();
+
+    const receipt = await screen.findByRole("status");
+    expect(document.activeElement).toBe(receipt);
+  });
+
+  it("moves the keyboard to the field it refuses", () => {
+    stubFetch(received(false));
+    show(`?passage=${passageId(4)}`);
+
+    send();
+    expect(document.activeElement).toBe(
+      screen.getByRole("combobox", { name: fr.report.categoryLabel }),
+    );
+
+    fill("defamation");
+    send();
+    expect(document.activeElement).toBe(screen.getByRole("textbox", { name: fr.report.nameLabel }));
+
+    identify("Camille Exemple", "camille@example.org");
+    send();
+    expect(document.activeElement).toBe(
+      screen.getByRole("checkbox", { name: fr.report.goodFaith }),
+    );
+  });
+
+  it("says which fields are required, and nothing of who reports before a motif is chosen", () => {
+    show(`?passage=${passageId(4)}`);
+
+    expect(screen.getByText(fr.report.required)).toBeDefined();
+    expect(screen.getByText(fr.report.identityHint.unknown)).toBeDefined();
+    expect(screen.queryByText(fr.report.identityHint.optional)).toBeNull();
+  });
+
+  it("drops a refusal about who reports when the motif no longer asks for it", () => {
+    stubFetch(received(false));
+    show(`?passage=${passageId(4)}`);
+    const name = screen.getByRole("textbox", { name: fr.report.nameLabel });
+
+    fill("defamation");
+    declareGoodFaith();
+    send();
+    expect(screen.getByRole("alert").textContent).toBe(fr.report.errors.identity);
+
+    fill("other");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(name.getAttribute("aria-invalid")).toBeNull();
+  });
 });
