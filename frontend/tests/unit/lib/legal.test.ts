@@ -59,6 +59,15 @@ describe("the legal documents", () => {
   );
 
   // Drafts: the durations are not validated (docs/legal/retention.md), and nobody is named.
+  // The layout already holds `id="contenu"`, the target of its "Aller au contenu" link
+  // (app/layout.tsx): a heading with the same anchor would make the page hold it twice.
+  it.each(LEGAL_PAGES)("%s gives each anchor once, and none the layout already uses", (name) => {
+    const ids = [...page(name).querySelectorAll("[id]")].map((element) => element.id);
+
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids).not.toContain("contenu");
+  });
+
   it.each(LEGAL_PAGES)("%s cites no duration and names nobody", (name) => {
     const text = page(name).textContent ?? "";
 

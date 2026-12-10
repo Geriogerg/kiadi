@@ -15,7 +15,7 @@ numérique (LCEN).
 
 - Hébergeur : {{SITE_HOST}}
 
-## Ce que le site publie {#contenu}
+## Ce que le site publie {#publication}
 
 Le site publie des propos tenus en public par des personnalités publiques, mot pour mot, chacun avec sa source.
 Aujourd’hui, tous les propos sont ajoutés par nos propres imports, à partir des comptes rendus des séances
