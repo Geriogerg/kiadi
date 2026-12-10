@@ -14,7 +14,9 @@ from paroles.api.errors import RetryLaterError, problem_responses
 from paroles.domain.errors import InvariantViolationError, NotFoundError, RateLimitedError
 
 # The longest texts accepted before they are trimmed, in times their bound once trimmed:
-# bounds the work of reading them.
+# bounds the work of cleaning them. It does not bound the size of a request: the body is
+# read whole before this check, and a refused request is not counted by the rate limit. The
+# proxy in front of the API bounds the body (roadmap S16).
 RAW = 4
 
 # The errors a form answers: unknown or hidden content, a broken rule, too many from one

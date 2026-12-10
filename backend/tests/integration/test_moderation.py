@@ -5,10 +5,12 @@ The fictional sitting of ``tests/fixtures/search`` with its hashing embedder, as
 role. The moderator is fictional and the reasons are synthetic.
 """
 
+import asyncio
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from typing import Any
+from uuid import UUID
 
 import httpx
 import pytest
@@ -16,15 +18,21 @@ from sqlalchemy import text
 from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from paroles.adapters.crypto import FernetCipher
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.api.app import create_app
 from paroles.api.deps import ClaimModels
+from paroles.application.handle_reply import HandleReply
 from paroles.application.moderate_statement import ModerateStatement
 from paroles.application.reject_report import RejectReport
+from paroles.application.request_reply import RequestReply
+from paroles.application.review_reports import ReadReport
 from paroles.application.search_passages import SearchPassages
+from paroles.application.send_report import SendReport
 from paroles.domain.entities import AppUser
 from paroles.domain.enums import (
     ModerationActionKind,
+    ReplyCapacity,
     ReportCategory,
     ReportTargetType,
     StanceLabel,
@@ -37,10 +45,12 @@ from paroles.domain.errors import (
     ModerationRefusedError,
     NotFoundError,
 )
-from paroles.domain.ids import ReportId, StatementId, UserId, uuid7
+from paroles.domain.ids import ReplyId, ReportId, StatementId, UserId, uuid7
 from paroles.domain.moderation import Report
 from paroles.domain.search import SearchFilters
 from paroles.settings import Settings
+
+from .conftest import PII_KEY
 
 pytestmark = pytest.mark.integration
 
@@ -626,3 +636,103 @@ async def test_the_app_role_cannot_rewrite_a_moderation_action(
     assert (action.facts_and_circumstances, action.legal_or_policy_ground) == (FACTS, GROUND)
     assert (action.action, action.decided_by) == ("hide", moderator.id)
     assert action.notified_at is not None
+
+
+# S15 review: each form counts what a client sent under the client's own lock, so that two
+# requests at once cannot both pass the limit; a form never waits for the other one.
+async def test_one_client_is_locked_while_its_notice_or_its_request_is_counted(
+    uow_factory: Any,
+) -> None:
+    client, other = "a" * 64, "b" * 64
+    async with uow_factory() as holder:
+        await holder.reports.lock_client(client)
+        async with uow_factory() as elsewhere:
+            await asyncio.wait_for(elsewhere.reports.lock_client(other), timeout=5)
+            # The same client asks for a right of reply meanwhile: counted apart.
+            await asyncio.wait_for(elsewhere.replies.lock_client(client), timeout=5)
+        async with uow_factory() as same_client:
+            waiting = asyncio.ensure_future(same_client.reports.lock_client(client))
+            await asyncio.sleep(0.3)
+            assert not waiting.done()  # its second notice waits for the first one
+            await holder.commit()  # the transaction ends: the lock goes with it
+            await asyncio.wait_for(waiting, timeout=5)
+
+
+# S15 review: what a request or a decision writes is one transaction. When the audit log
+# refuses its entry (the last write), nothing of the request or of the decision stays.
+async def test_nothing_stays_of_a_request_or_a_decision_whose_audit_entry_fails(
+    sitting: Any,
+    uow_factory: Any,
+    moderator: AppUser,
+    recording_mailer: Any,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    statement_id = await a_statement(session_factory, sitting.persons["A"])
+    mailer, cipher = recording_mailer(), FernetCipher(PII_KEY)
+    limits: dict[str, Any] = {
+        "site_url": "https://paroles.example",
+        "rate_limit": 5,
+        "rate_window_s": 3600,
+    }
+    notice = {
+        "target_type": ReportTargetType.STATEMENT,
+        "target_id": statement_id,
+        "category": ReportCategory.DEFAMATION,
+        "explanation": "Explication temoin : cette phrase est attribuee a tort.",
+        "reporter_name": "Camille Exemple",
+        "reporter_email": "camille.temoin@example.org",
+        "good_faith": True,
+        "fingerprint": "empreinte-temoin",
+    }
+    request = {
+        "statement_id": StatementId(statement_id),
+        "requester_name": "Personne A",
+        "requester_capacity": ReplyCapacity.PERSON,
+        "requester_email": "personne.a@example.org",
+        "text": "Reponse temoin : ce propos repondait a une question precise.",
+        "fingerprint": "empreinte-temoin",
+    }
+
+    def down() -> AuditDown:
+        return AuditDown(session_factory)
+
+    async def stored() -> tuple[Any, ...]:
+        """Every notice and every request with its status, and their audit events."""
+        return (
+            await rows(session_factory, "SELECT id, status, decided_at FROM report ORDER BY id"),
+            await rows(
+                session_factory,
+                "SELECT id, status, identity_check, published_at FROM right_of_reply ORDER BY id",
+            ),
+            await rows(
+                session_factory,
+                "SELECT action FROM audit_event WHERE action LIKE 'report.%'"
+                " OR action LIKE 'reply.%' ORDER BY created_at, id",
+            ),
+        )
+
+    # Receiving: neither the notice nor the request is kept, and no acknowledgment leaves.
+    with pytest.raises(RuntimeError, match="audit log is down"):
+        await SendReport(down, cipher, mailer, **limits).run(**notice)
+    with pytest.raises(RuntimeError, match="audit log is down"):
+        await RequestReply(down, cipher, mailer, max_chars=5000, **limits).run(**request)
+    assert await stored() == ([], [], [])
+    assert mailer.sent == []
+
+    report = await SendReport(uow_factory, cipher, mailer, **limits).run(**notice)
+    reply = await RequestReply(uow_factory, cipher, mailer, max_chars=5000, **limits).run(**request)
+    report_id, reply_id = ReportId(UUID(report.reference)), ReplyId(UUID(reply.reference))
+    before = await stored()
+    who = {"moderator_handle": MODERATOR}
+
+    # Reading who sent a notice would put it in review: it stays as it was.
+    with pytest.raises(RuntimeError, match="audit log is down"):
+        await ReadReport(down, cipher).run(report_id, **who)
+    # Rejecting a notice, checking who asks for a reply, refusing it: the same.
+    with pytest.raises(RuntimeError, match="audit log is down"):
+        await RejectReport(down).run(report_id, facts=FACTS, ground=GROUND, **who)
+    with pytest.raises(RuntimeError, match="audit log is down"):
+        await HandleReply(down).verify(reply_id, means="Courriel officiel temoin.", **who)
+    with pytest.raises(RuntimeError, match="audit log is down"):
+        await HandleReply(down).refuse(reply_id, reason="Motif temoin.", **who)
+    assert await stored() == before

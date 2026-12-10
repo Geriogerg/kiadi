@@ -117,8 +117,8 @@ async def test_a_report_creates_the_report_its_acknowledgment_and_an_audit_entry
     assert (report.category, report.explanation) == ("defamation", EXPLANATION)
     assert (report.reporter_name, report.good_faith_declared) == (NAME, True)
     assert report.status == "acknowledged"
+    # Not compared with created_at: one is dated by the server, the other by the database.
     assert report.acknowledged_at is not None
-    assert report.acknowledged_at >= report.created_at
     assert report.decided_at is None
     # The address is stored encrypted: not readable as text, read back with the key only.
     stored = bytes(report.reporter_email_encrypted)
@@ -266,26 +266,69 @@ async def test_a_failed_acknowledgment_keeps_the_report_and_can_be_sent_again(
     assert (still_down.sent, still_down.failed) == (0, 2)
     assert [report.status for report in await reports(session_factory)] == ["received"] * 3
 
+    # The notice sent last was in fact received five weeks ago: "oldest first" is the order of
+    # the dates of receipt, not that of the identifiers.
+    async with session_factory() as session, session.begin():
+        await session.execute(
+            text("UPDATE report SET created_at = '2026-11-02 08:05+00' WHERE id = :id"),
+            {"id": last.json()["reference"]},
+        )
     mailer.failing = False
     outcome = await pending.run()
 
     assert (outcome.sent, outcome.failed) == (2, 0)
-    assert [mail.to for mail in mailer.sent] == [EMAIL, other_email]  # oldest first
-    assert first.json()["reference"] in mailer.sent[0].body
-    assert f"https://paroles.example/parole/{sitting['9000012']}\n" in mailer.sent[1].body
-    stored = await reports(session_factory)
-    assert [report.status for report in stored] == ["acknowledged", "received", "acknowledged"]
-    assert [report.acknowledged_at is not None for report in stored] == [True, False, True]
+    assert [mail.to for mail in mailer.sent] == [other_email, EMAIL]  # oldest first
+    assert first.json()["reference"] in mailer.sent[1].body
+    assert f"https://paroles.example/parole/{sitting['9000012']}\n" in mailer.sent[0].body
+    # A late acknowledgment is dated by the day the notice was received, not the day it leaves.
+    assert "reçu le 2 novembre 2026 à 8 h 05 (UTC)" in mailer.sent[0].body
+    assert "novembre" not in mailer.sent[1].body
+    stored = {str(report.id): report for report in await reports(session_factory)}
+    sent_first, without_address, sent_last = (
+        stored[response.json()["reference"]] for response in (first, unnamed, last)
+    )
+    assert [report.status for report in (sent_first, without_address, sent_last)] == [
+        "acknowledged",
+        "received",
+        "acknowledged",
+    ]
+    assert sent_first.acknowledged_at is not None
+    assert sent_last.acknowledged_at is not None
+    assert without_address.acknowledged_at is None
     acknowledged = [
         event.target_id
         for event in await audit(session_factory)
         if event.action == "report.acknowledged"
     ]
-    assert acknowledged == [stored[0].id, stored[2].id]
+    assert acknowledged == [sent_last.id, sent_first.id]
     # Nothing is sent twice.
     again = await pending.run()
     assert (again.sent, again.failed) == (0, 0)
     assert len(mailer.sent) == 2
+
+
+# S15 review: without a mailer given, the app builds the one of its settings. In development
+# that is the console backend: nothing leaves the machine, the log says so with the subject
+# only, and the notice is recorded as acknowledged.
+async def test_the_app_takes_a_notice_with_the_mail_backend_of_its_settings(
+    migrated_url: str,
+    app_url: str,
+    sitting: Any,
+    session_factory: async_sessionmaker[AsyncSession],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure_logging("INFO")
+    async with intake_api(migrated_url, app_url, None)() as client:
+        capsys.readouterr()
+        response = await client.post("/v1/reports", json=report_body(sitting["9000006"]))
+    logged = capsys.readouterr().out
+
+    assert response.status_code == 201, response.text
+    assert response.json()["acknowledged"] is True
+    assert [report.status for report in await reports(session_factory)] == ["acknowledged"]
+    assert "mail_not_sent" in logged
+    for written in (EMAIL, "camille", "explication temoin"):
+        assert written not in logged.casefold()
 
 
 # S15-A11: a notice is about what a reader can see. Anything else answers as if it did not
@@ -515,6 +558,14 @@ async def test_reports_are_limited_per_client_address(
     body = report_body(sitting["9000006"])
     async with api() as client:  # five per hour by default
         taken = [await client.post("/v1/reports", json=body) for _ in range(5)]
+        # The first of the five was sent half an hour ago: it leaves the window first.
+        async with session_factory() as session, session.begin():
+            await session.execute(
+                text(
+                    "UPDATE report SET created_at = created_at - interval '30 minutes' "
+                    "WHERE id = (SELECT min(id::text)::uuid FROM report)"
+                )
+            )
         sixth = await client.post("/v1/reports", json=body)
         refused_anyway = await client.post("/v1/reports", json=body | {"good_faith": False})
     async with api(client_address="203.0.113.7") as elsewhere:
@@ -524,7 +575,9 @@ async def test_reports_are_limited_per_client_address(
     assert sixth.status_code == 429, sixth.text
     assert sixth.headers["content-type"] == "application/problem+json"
     wait = int(sixth.headers["retry-after"])
-    assert 3590 <= wait <= 3600  # until the oldest of the five leaves the window
+    # Until the oldest of the five leaves the window, not a whole window from now. The bounds
+    # are wide: the notices are dated by the database, the request by the server.
+    assert 1700 <= wait <= 1810
     assert sixth.json()["retry_after_s"] == wait
     assert refused_anyway.status_code == 422  # what is wrong with a notice is still said
     assert other.status_code == 201, other.text  # the limit is each client's own

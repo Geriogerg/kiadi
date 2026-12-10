@@ -184,7 +184,8 @@ def test_cli_adds_a_moderator_account(
     def stored() -> tuple[list[Any], list[Any]]:
         with engine.connect() as connection:
             users = connection.execute(
-                text("SELECT id, handle, kind, roles, deleted_at FROM app_user ORDER BY created_at")
+                # By handle: one account is dated by the database, the other by the command.
+                text("SELECT id, handle, kind, roles, deleted_at FROM app_user ORDER BY handle")
             ).all()
             events = connection.execute(
                 text("SELECT action, actor_id, target_type, target_id, details FROM audit_event")

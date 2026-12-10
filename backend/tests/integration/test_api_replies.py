@@ -270,6 +270,14 @@ async def test_reply_requests_are_limited_per_client_address_apart_from_its_noti
     }
     async with api(report_rate_limit=2) as client:
         taken = [await client.post("/v1/replies", json=body) for _ in range(2)]
+        # The first of the two was sent half an hour ago: it leaves the window first.
+        async with session_factory() as session, session.begin():
+            await session.execute(
+                text(
+                    "UPDATE right_of_reply SET received_at = received_at - interval '30 minutes' "
+                    "WHERE id = (SELECT min(id::text)::uuid FROM right_of_reply)"
+                )
+            )
         third = await client.post("/v1/replies", json=body)
         refused_anyway = await client.post("/v1/replies", json=body | {"text": " "})
         notices = [await client.post("/v1/reports", json=notice) for _ in range(2)]
@@ -281,7 +289,9 @@ async def test_reply_requests_are_limited_per_client_address_apart_from_its_noti
     assert third.status_code == 429, third.text
     assert third.headers["content-type"] == "application/problem+json"
     wait = int(third.headers["retry-after"])
-    assert 3590 <= wait <= 3600  # until the oldest of the two leaves the window
+    # Until the oldest of the two leaves the window, not a whole window from now. The bounds
+    # are wide: the requests are dated by the database, the request by the server.
+    assert 1700 <= wait <= 1810
     assert third.json()["retry_after_s"] == wait
     assert refused_anyway.status_code == 422  # what is wrong with a request is still said
     # A client's notices are counted on their own: the requests took none of their limit.
@@ -396,15 +406,17 @@ async def test_a_published_reply_is_shown_next_to_its_statement(  # noqa: PLR091
         sent = [
             await client.post("/v1/replies", json=reply_body(target, **change))
             for target, change in (
-                (statement_id, {}),
                 (statement_id, {"text": second_text, "requester_capacity": "person"}),
+                (statement_id, {}),
                 (statement_id, {"text": "Reponse temoin a refuser."}),
                 (statement_id, {"text": "Reponse temoin jamais examinee."}),
                 (other, {"text": "Reponse temoin a une autre prise de parole."}),
             )
         ]
         assert [response.status_code for response in sent] == [201] * 5
-        first, second, refused, waiting, elsewhere = (
+        # The request published first was sent second: the order shown is that of the
+        # publications, not that of the requests.
+        second, first, refused, waiting, elsewhere = (
             ReplyId(UUID(response.json()["reference"])) for response in sent
         )
 
