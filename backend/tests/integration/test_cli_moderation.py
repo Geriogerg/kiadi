@@ -235,7 +235,7 @@ async def test_the_queue_lists_open_reports_priority_categories_first(
     sitting: Any, session_factory: async_sessionmaker[AsyncSession]
 ) -> None:
     statement_id = sitting["9000006"]
-    # In the order they were received; the priority categories are those of the legal
+    # The priority categories are those of the legal
     # checklist (wrong attribution, out of context, private person, fake).
     received = {
         "other": await reported(
@@ -257,14 +257,17 @@ async def test_the_queue_lists_open_reports_priority_categories_first(
         "private": await reported(session_factory, statement_id, ReportCategory.PRIVATE_PERSON),
     }
     ids = {name: str(report.id) for name, report in received.items()}
+    # Their ages in days, out of the order they were created in: "oldest first" is not the
+    # order of the identifiers.
+    ages = {"other": 1, "defamation": 5, "wrong": 2, "fake": 4, "context": 3, "private": 0}
     async with session_factory() as session, session.begin():
-        for age, report in enumerate(reversed(received.values())):
+        for name, report in received.items():
             await session.execute(
                 text(
                     "UPDATE report SET created_at = now() - make_interval(days => :age)"
                     " WHERE id = :id"
                 ),
-                {"age": age, "id": report.id},
+                {"age": ages[name], "id": report.id},
             )
     closed = await invoke("moderation", "reject", ids["private"], "--as", MODERATOR, *REASONS)
     assert closed.exit_code == 0, closed.output
@@ -281,7 +284,7 @@ async def test_the_queue_lists_open_reports_priority_categories_first(
 
     # The open ones: priority categories first, then the others, oldest first in each.
     assert listed(queue) == [
-        ids[name] for name in ("wrong", "fake", "context", "other", "defamation")
+        ids[name] for name in ("fake", "context", "wrong", "defamation", "other")
     ]
     assert listed(of_category) == [ids["defamation"]]
     assert listed(of_status) == [ids["fake"]]
@@ -374,14 +377,16 @@ async def test_showing_a_report_reveals_the_reporter_and_is_audited(
         str(named.id),
         "defamation",
         f"statement {statement_id}",
-        NAME,
-        EMAIL,
+        # The name and the address each on their own line: a name cannot pass for an address.
+        f"Name: {NAME}\n",
+        f"Address: {EMAIL}\n",
         named.explanation,
         "in_review",
     ):
         assert printed in shown.stdout
     assert unsigned.exit_code == 0, unsigned.output
     assert f"passage {passage.id}" in unsigned.stdout
+    assert "Name: not given\nAddress: not given\n" in unsigned.stdout
     assert f"Statement: {statement_id}" in unsigned.stdout  # the one to decide about
     assert anonymous.explanation in unsigned.stdout
     assert "example.org" not in unsigned.stdout
@@ -817,13 +822,15 @@ async def test_a_reply_is_verified_then_published_from_the_command_line(  # noqa
         f"Reply request {reply.id}",
         "Status: verified",
         f"Statement: {statement_id}",
-        f"Sender: {NAME} <{EMAIL}> (person)",
+        f"Name: {NAME}\n",
+        f"Address: {EMAIL}\n",
+        "Capacity: person\n",
         f"Identity check: {MEANS}",
         REPLY,
     ):
         assert printed in shown.stdout
     assert closed.exit_code == 0, closed.output
-    for printed in ("Status: refused", "(representative)", f"Refusal reason: {REFUSAL}"):
+    for printed in ("Status: refused", "Capacity: representative", f"Refusal reason: {REFUSAL}"):
         assert printed in closed.stdout
 
     assert await reply_states(session_factory) == {

@@ -164,21 +164,15 @@ def _cipher() -> PiiCipher:
 def _print_report(read: ReportRead) -> None:
     report = read.report
     received = "" if report.created_at is None else f"{report.created_at:%Y-%m-%d %H:%M %Z}"
-    sender = " ".join(
-        part
-        for part in (
-            report.reporter_name,
-            None if read.reporter_email is None else f"<{read.reporter_email}>",
-        )
-        if part
-    )
     typer.echo(f"Report {report.id}")
     typer.echo(f"Received: {received}")
     typer.echo(f"Status: {report.status.value}")
     typer.echo(f"Category: {report.category.value}")
     typer.echo(f"About: {report.target_type.value} {report.target_id}")
     typer.echo(f"Statement: {read.statement_id or 'no longer known'}")
-    typer.echo(f"Sender: {sender or 'not given'}")
+    # Each on its own line: a name written as an address cannot pass for one.
+    typer.echo(f"Name: {report.reporter_name or 'not given'}")
+    typer.echo(f"Address: {read.reporter_email or 'not given'}")
     typer.echo("Explanation:")
     typer.echo(report.explanation)
 
@@ -331,14 +325,15 @@ def acknowledge_pending() -> None:
 def _print_reply(read: ReplyRead) -> None:
     reply = read.reply
     received = "" if reply.received_at is None else f"{reply.received_at:%Y-%m-%d %H:%M %Z}"
-    address = "" if read.requester_email is None else f" <{read.requester_email}>"
     check = reply.identity_check
     typer.echo(f"Reply request {reply.id}")
     typer.echo(f"Received: {received}")
     typer.echo(f"Status: {reply.status.value}")
     typer.echo(f"Statement: {reply.statement_id}")
     typer.echo(f"Person: {reply.person_id}")
-    typer.echo(f"Sender: {reply.requester_name}{address} ({reply.requester_capacity.value})")
+    typer.echo(f"Name: {reply.requester_name}")
+    typer.echo(f"Address: {read.requester_email or 'not given'}")
+    typer.echo(f"Capacity: {reply.requester_capacity.value}")
     if check is None:
         typer.echo("Identity check: not done")
     else:
