@@ -14,6 +14,7 @@ reply: a text shown next to the statement once a moderator checked who asks. Wha
 personal data too, until the reply is published.
 """
 
+import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -44,6 +45,8 @@ from paroles.domain.ids import (
 # The explanation of a notice, in characters once trimmed: enough to say what is wrong.
 EXPLANATION_MIN_CHARS = 20
 EXPLANATION_MAX_CHARS = 5000
+# Controls and line or paragraph separators (Unicode categories): see _has_console_controls.
+_CONSOLE_CONTROLS = frozenset({"Cc", "Zl", "Zp"})
 NAME_MAX_CHARS = 200
 EMAIL_MAX_CHARS = 254
 # The facts and the ground of a decision, the means of a check of identity and the reason of a
@@ -199,8 +202,23 @@ def clean_email(email: str | None) -> str | None:
     return trimmed
 
 
+def _unix_line_breaks(text: str) -> str:
+    """The line breaks of any system as line feeds. A moderator reads the text on a console,
+    where a carriage return kept in it would overwrite the start of a line."""
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _has_console_controls(text: str) -> bool:
+    """Whether ``text`` holds a control or a line separator other than a line break and a
+    tab: nothing a reader sees, and a console may act on it."""
+    return any(
+        char not in "\n\t" and unicodedata.category(char) in _CONSOLE_CONTROLS for char in text
+    )
+
+
 def _explanation(explanation: str) -> str:
-    if has_hidden_characters(explanation):
+    explanation = _unix_line_breaks(explanation)
+    if has_hidden_characters(explanation) or _has_console_controls(explanation):
         raise InvariantViolationError("The explanation holds invisible or unassigned characters.")
     trimmed = explanation.strip()
     if not EXPLANATION_MIN_CHARS <= len(trimmed) <= EXPLANATION_MAX_CHARS:
@@ -316,9 +334,10 @@ def clean_reply_request(
 
 
 def _reply_text(text: str, max_chars: int) -> str:
+    text = _unix_line_breaks(text)
     if not text.strip():
         raise InvariantViolationError("A request for a right of reply needs its text.")
-    if has_hidden_characters(text):
+    if has_hidden_characters(text) or _has_console_controls(text):
         raise InvariantViolationError(
             "The text of a reply holds invisible or unassigned characters."
         )

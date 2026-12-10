@@ -408,3 +408,24 @@ def test_the_means_of_an_identity_check_are_given_and_bounded() -> None:
             clean_means(blank_or_long)
         # The message names the rule, never what the moderator wrote.
         assert "temoin" not in str(refusal.value)
+
+
+# S15 review: a moderator reads the explanation of a notice and the text of a reply on a
+# console. A carriage return would let who wrote them overwrite the start of a line there,
+# and the other controls a console acts on have no place in a text: the line breaks of any
+# system become "\n", the rest is refused.
+def test_free_text_keeps_only_the_line_breaks_and_tabs_a_reader_sees() -> None:
+    typed = f"{EXPLANATION}\r\nSecond point.\rTroisième\tpoint."
+    kept = f"{EXPLANATION}\nSecond point.\nTroisième\tpoint."
+    assert notice(explanation=typed).explanation == kept
+    assert reply_request(text=typed).text == kept
+    # A no-break space is French typography, not a control.
+    no_break_space = chr(0x00A0)
+    assert notice(explanation=f"{EXPLANATION}{no_break_space}!").explanation[-2] == no_break_space
+
+    # Vertical tab, form feed, the four separators, next line, line and paragraph separators.
+    for control in map(chr, (0x0B, 0x0C, 0x1C, 0x1D, 0x1E, 0x1F, 0x85, 0x2028, 0x2029)):
+        with pytest.raises(InvariantViolationError, match="explanation"):
+            notice(explanation=f"{EXPLANATION}{control}Suite du texte.")
+        with pytest.raises(InvariantViolationError, match="reply"):
+            reply_request(text=f"{EXPLANATION}{control}Suite du texte.")
