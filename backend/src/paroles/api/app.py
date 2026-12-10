@@ -29,6 +29,7 @@ from paroles.api.deps import ClaimModels, build_intake, build_search_claim
 from paroles.api.errors import register_error_handlers
 from paroles.api.middleware import REQUEST_ID_HEADER, log_requests
 from paroles.api.openapi import ContractApp
+from paroles.api.security import LimitBody
 from paroles.logging import configure_logging
 from paroles.ports.mail import Mailer
 from paroles.settings import Settings, get_settings
@@ -69,11 +70,15 @@ def create_app(
     settings = settings or get_settings()
     configure_logging(settings.log_level)
 
+    # The interactive documentation is a page with scripts from elsewhere: development only.
+    pages = settings.env != "prod"
     app = ContractApp(
         title="paroles API",
         version=version("paroles"),
         lifespan=_lifespan,
         generate_unique_id_function=_operation_id,
+        docs_url="/docs" if pages else None,
+        redoc_url="/redoc" if pages else None,
     )
     app.state.settings = settings
     app.state.metrics = HttpMetrics()
@@ -92,12 +97,16 @@ def create_app(
     salt = settings.fingerprint_salt
     app.state.fingerprint_salt = secrets.token_hex(32) if salt is None else salt.get_secret_value()
 
+    # Added from the innermost to the outermost: the body limit answers inside the request log.
+    app.add_middleware(LimitBody, max_bytes=settings.max_body_bytes)
     app.middleware("http")(log_requests)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.api_cors_origins,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        # What the site uses, and no more: it reads, and it posts JSON. No credentials: the
+        # API knows no cookie and no account.
+        allow_methods=["GET", "POST"],
+        allow_headers=["Content-Type"],
         # What a browser page of another origin may read: the request id, when to retry,
         # the method of a search and where its result lives.
         expose_headers=[REQUEST_ID_HEADER, "Retry-After", "X-Method-Version", "Location"],

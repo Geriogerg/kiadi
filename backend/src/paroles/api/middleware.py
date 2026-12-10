@@ -11,6 +11,8 @@ from starlette.middleware.base import RequestResponseEndpoint
 from starlette.requests import Request
 from starlette.responses import Response
 
+from paroles.api.security import protect
+
 REQUEST_ID_HEADER = "X-Request-ID"
 _SAFE_REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 
@@ -53,6 +55,7 @@ async def log_requests(request: Request, call_next: RequestResponseEndpoint) -> 
         _count(request, HTTPStatus.INTERNAL_SERVER_ERROR, start)
         raise
     response.headers[REQUEST_ID_HEADER] = request_id
+    protect(response.headers, path)
     _count(request, response.status_code, start)
     logger.info(
         "request",

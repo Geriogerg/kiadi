@@ -19,6 +19,8 @@ EmbeddingDevice = Literal["cpu", "mps", "cuda", "auto"]
 RerankerName = Literal["none", "bge-reranker-v2-m3", "qwen3-reranker-0.6b"]
 MailBackend = Literal["console", "smtp"]
 _COMMIT = r"^[0-9a-f]{40}$"
+# The most bytes one character takes in UTF-8.
+_BYTES_PER_CHAR = 4
 
 
 class Settings(BaseSettings):
@@ -46,6 +48,10 @@ class Settings(BaseSettings):
     app_database_url: SecretStr | None = None
     log_level: LogLevel = "INFO"
     api_cors_origins: list[str] = []
+    # The longest request body, in bytes; over it, 413 (roadmap S16). It must let the longest
+    # reply through (reply_max_chars, 4 bytes a character at most). The reverse proxy sets
+    # the same limit (deploy/security.caddy).
+    max_body_bytes: int = Field(default=128 * 1024, ge=1024)
     # Folder of persons.yaml and publishers.yaml, relative to the current directory (backend/).
     registry_dir: Path = Path("../data/registry")
     # Raw responses of external services (Wikidata), relative to the current directory.
@@ -180,6 +186,16 @@ class Settings(BaseSettings):
     metrics_token: SecretStr | None = None
 
     @model_validator(mode="after")
+    def _a_body_holds_the_longest_reply(self) -> Self:
+        needed = _BYTES_PER_CHAR * self.reply_max_chars
+        if self.max_body_bytes < needed:
+            raise ValueError(
+                f"max_body_bytes must be at least {needed}: a reply of reply_max_chars "
+                "characters would be refused (PAROLES_MAX_BODY_BYTES)"
+            )
+        return self
+
+    @model_validator(mode="after")
     def _langfuse_is_whole(self) -> Self:
         """A key without its project, or a project without its key, would trace nothing."""
         if (self.langfuse_secret_key is None) != (self.langfuse_project_id is None):
@@ -216,6 +232,10 @@ class Settings(BaseSettings):
         # With an account and without TLS, its password and every address travel in clear.
         if self.smtp_password is not None and not self.smtp_starttls:
             problems.append("smtp_starttls with an account (PAROLES_SMTP_STARTTLS)")
+        # "*" lets any page read the API from a reader's browser; a page in plain http may be
+        # rewritten on its way.
+        if not all(origin.startswith("https://") for origin in self.api_cors_origins):
+            problems.append("api_cors_origins in https, none being * (PAROLES_API_CORS_ORIGINS)")
         # The development default would mail links to the reader's own machine.
         if not self.public_site_url.startswith("https://"):
             problems.append("public_site_url in https (PAROLES_PUBLIC_SITE_URL)")

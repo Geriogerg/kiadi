@@ -386,3 +386,30 @@ def test_prod_refuses_to_start_without_the_alert_address() -> None:
         Settings(_env_file=None, **unset)  # type: ignore[arg-type]  # parsed
     assert Settings(_env_file=None, **PRODUCTION).alert_email == "exploitation@example.org"  # type: ignore[arg-type]  # parsed
     assert Settings(_env_file=None, database_url=DB_URL).alert_email is None  # type: ignore[arg-type]  # parsed
+
+
+# S16-F3: "*" would let any page read the API from a reader's browser, and an origin in plain
+# http is a page anyone on the way may rewrite.
+def test_prod_refuses_a_wildcard_or_a_plain_http_origin() -> None:
+    for origins in (["*"], ["https://paroles.example", "*"], ["http://paroles.example"]):
+        with pytest.raises(ValidationError, match="api_cors_origins"):
+            Settings(_env_file=None, **(PRODUCTION | {"api_cors_origins": origins}))  # type: ignore[arg-type]  # parsed
+    development = Settings(
+        _env_file=None,
+        database_url=DB_URL,  # type: ignore[arg-type]  # parsed
+        api_cors_origins=["http://localhost:3000"],
+    )
+    assert development.api_cors_origins == ["http://localhost:3000"]
+
+
+# S16-F4: the limit of a request body must let the longest reply through, whatever its letters
+# (4 bytes at most each).
+def test_the_body_limit_holds_the_longest_reply() -> None:
+    settings = Settings(_env_file=None, database_url=DB_URL)  # type: ignore[arg-type]  # parsed
+    assert settings.max_body_bytes == 131072
+    with pytest.raises(ValidationError, match="max_body_bytes"):
+        Settings(_env_file=None, database_url=DB_URL, max_body_bytes=19_999)  # type: ignore[arg-type]  # parsed
+    small = Settings(
+        _env_file=None, database_url=DB_URL, max_body_bytes=20_000, reply_max_chars=1000
+    )  # type: ignore[arg-type]  # parsed
+    assert small.max_body_bytes == 20_000

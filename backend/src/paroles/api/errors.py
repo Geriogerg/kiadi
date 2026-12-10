@@ -14,6 +14,14 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+# What every data answer carries (roadmap S16, ADR-0028): the API answers data, never a page.
+# Nothing it sends may be run, framed, sniffed for another type, nor named as a referrer.
+DATA_POLICY = "default-src 'none'; frame-ancestors 'none'"
+ANSWER_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "Content-Security-Policy": DATA_POLICY,
+}
 PROBLEM_JSON = "application/problem+json"
 PROBLEM_REF = "#/components/schemas/Problem"
 
@@ -104,12 +112,14 @@ def problem_response(
         errors=errors,
         retry_after_s=retry_after_s,
     )
-    # An error is never worth indexing, wherever it comes from (roadmap R05).
+    # An error is never worth indexing, wherever it comes from (roadmap R05). It carries the
+    # security headers of every answer itself: the one of an unhandled error is built outside
+    # the middleware that adds them (roadmap S16).
     return JSONResponse(
         problem.model_dump(mode="json", exclude_none=True),
         status_code=status,
         media_type=PROBLEM_JSON,
-        headers={**(headers or {}), "X-Robots-Tag": "noindex"},
+        headers={**(headers or {}), "X-Robots-Tag": "noindex", **ANSWER_HEADERS},
     )
 
 

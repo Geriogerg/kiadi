@@ -4,6 +4,7 @@ from collections.abc import AsyncIterator
 import httpx
 import pytest
 import structlog
+from cryptography.fernet import Fernet
 from fastapi import FastAPI
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict
@@ -182,3 +183,152 @@ async def test_cors_allows_configured_origin_only(client: httpx.AsyncClient) -> 
 
     assert allowed.headers["access-control-allow-origin"] == ORIGIN
     assert "access-control-allow-origin" not in refused.headers
+
+
+# --- S16-F: security headers, strict CORS, bounded bodies (ADR-0028) ---
+
+API_POLICY = "default-src 'none'; frame-ancestors 'none'"
+
+
+# S16-F1: the API answers data, never a page: nothing it sends may be run, framed or sniffed.
+async def test_every_answer_forbids_sniffing_and_framing(client: httpx.AsyncClient) -> None:
+    answers = [
+        await client.get("/healthz"),
+        await client.get("/nowhere"),
+        await client.post("/_notes", json={"unknown": 1}),
+        await client.get("/_boom"),
+        await client.get("/openapi.json"),
+    ]
+
+    assert [answer.status_code for answer in answers] == [200, 404, 422, 500, 200]
+    for answer in answers:
+        assert answer.headers["x-content-type-options"] == "nosniff"
+        assert answer.headers["content-security-policy"] == API_POLICY
+        assert answer.headers["referrer-policy"] == "no-referrer"
+
+
+# S16-F1: the interactive documentation is a page with scripts: a development tool only.
+async def test_the_interactive_documentation_is_not_served_in_production() -> None:
+    def served(env: str) -> FastAPI:
+        return create_app(
+            Settings(
+                _env_file=None,
+                env=env,  # type: ignore[arg-type]  # parsed
+                database_url="postgresql+psycopg://user:unused@localhost:1/unused",
+                app_database_url="postgresql+psycopg://paroles_app:unused@localhost:1/unused",
+                api_cors_origins=["https://paroles.example"],
+                fingerprint_salt="not-a-real-salt",
+                pii_key=Fernet.generate_key().decode(),  # made for this test
+                mail_backend="smtp",
+                smtp_host="smtp.example.org",
+                mail_from="ne-pas-repondre@example.org",
+                public_site_url="https://paroles.example",
+                alert_email="exploitation@example.org",
+            )
+        )
+
+    async def get(app: FastAPI, path: str) -> httpx.Response:
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            return await client.get(path)
+
+    production, development = served("prod"), served("dev")
+
+    assert [(await get(production, path)).status_code for path in ("/docs", "/redoc")] == [404] * 2
+    assert (await get(production, "/openapi.json")).status_code == 200
+    page = await get(development, "/docs")
+    assert page.status_code == 200
+    # Its scripts come from elsewhere: the policy of the data answers would leave it blank.
+    assert "content-security-policy" not in page.headers
+    assert page.headers["x-content-type-options"] == "nosniff"
+
+
+# S16-F2
+async def test_cors_allows_only_the_methods_and_headers_the_site_uses(
+    client: httpx.AsyncClient,
+) -> None:
+    def preflight(method: str, headers: str = "content-type") -> dict[str, str]:
+        return {
+            "Origin": ORIGIN,
+            "Access-Control-Request-Method": method,
+            "Access-Control-Request-Headers": headers,
+        }
+
+    post = await client.options("/_notes", headers=preflight("POST"))
+    get = await client.options("/healthz", headers=preflight("GET"))
+    delete = await client.options("/_notes", headers=preflight("DELETE"))
+    put = await client.options("/_notes", headers=preflight("PUT"))
+    with_account = await client.options("/_notes", headers=preflight("POST", "authorization"))
+    elsewhere = await client.options(
+        "/_notes", headers=preflight("POST") | {"Origin": "http://elsewhere.example"}
+    )
+
+    assert [answer.status_code for answer in (post, get)] == [200, 200]
+    assert post.headers["access-control-allow-origin"] == ORIGIN
+    assert sorted(post.headers["access-control-allow-methods"].split(", ")) == ["GET", "POST"]
+    assert [answer.status_code for answer in (delete, put, with_account, elsewhere)] == [400] * 4
+    # No cookie, no account: a page of another origin never calls the API as its reader.
+    assert "access-control-allow-credentials" not in post.headers
+
+
+def _limited(app: FastAPI) -> httpx.AsyncClient:
+    transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+    return httpx.AsyncClient(transport=transport, base_url="http://test")
+
+
+@pytest.fixture
+def small_bodies() -> FastAPI:
+    app = create_app(
+        Settings(
+            _env_file=None,
+            env="test",
+            database_url="postgresql+psycopg://user:unused@localhost:1/unused",
+            app_database_url="postgresql+psycopg://paroles_app:unused@localhost:1/unused",
+            max_body_bytes=1024,
+            reply_max_chars=200,
+        )
+    )
+    app.state.read = 0
+
+    @app.post("/_notes")
+    async def note(note: _Note) -> dict[str, int]:
+        app.state.read += 1
+        return {"length": len(note.text)}
+
+    return app
+
+
+# S16-F4: a body is refused on what it declares, before a byte of it is read.
+async def test_a_body_over_the_limit_is_refused_before_it_is_read(small_bodies: FastAPI) -> None:
+    async with _limited(small_bodies) as client:
+        fits = await client.post("/_notes", json={"text": "a" * 900})
+        too_large = await client.post("/_notes", json={"text": "a" * 2000})
+
+    assert fits.status_code == 200
+    assert too_large.status_code == 413
+    assert too_large.headers["content-type"] == PROBLEM_JSON
+    problem = too_large.json()
+    assert problem["title"] == "Content Too Large"
+    assert problem["request_id"] == too_large.headers["X-Request-ID"]
+    assert "1024" in problem["detail"]
+    assert small_bodies.state.read == 1
+
+
+# S16-F5: a body sent in pieces declares no length: it is cut when it passes the limit.
+async def test_a_body_that_hides_its_length_is_cut_at_the_limit(small_bodies: FastAPI) -> None:
+    async def pieces(total: int) -> AsyncIterator[bytes]:
+        yield b'{"text": "'
+        for _ in range(total // 100):
+            yield b"a" * 100
+        yield b'"}'
+
+    json_body = {"Content-Type": "application/json"}
+    async with _limited(small_bodies) as client:
+        fits = await client.post("/_notes", content=pieces(900), headers=json_body)
+        too_large = await client.post("/_notes", content=pieces(5000), headers=json_body)
+
+    assert fits.status_code == 200
+    assert "content-length" not in fits.request.headers
+    assert too_large.status_code == 413
+    assert too_large.headers["content-type"] == PROBLEM_JSON
+    assert small_bodies.state.read == 1
