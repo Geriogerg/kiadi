@@ -106,7 +106,7 @@ class HandleReply:
             reply_id,
             ReplyEvent.PUBLISH,
             moderator_handle,
-            lambda reply, _moderator, now: replace(reply, published_at=now),
+            lambda reply, _moderator, now: replace(reply, published_at=now, decided_at=now),
         )
 
     async def refuse(self, reply_id: ReplyId, *, reason: str, moderator_handle: str) -> Reply:
@@ -123,7 +123,7 @@ class HandleReply:
             reply_id,
             ReplyEvent.REFUSE,
             moderator_handle,
-            lambda reply, _moderator, _now: replace(reply, refusal_reason=reason),
+            lambda reply, _moderator, now: replace(reply, refusal_reason=reason, decided_at=now),
         )
 
     async def _decide(

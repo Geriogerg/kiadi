@@ -559,3 +559,30 @@ async def test_a_reply_is_published_only_next_to_a_public_statement(
     await moderate.run(hidden_then_restored, ModerationActionKind.RESTORE, **reasons)
     published = await handle.publish(first, **who)
     assert published.status == "published"
+
+
+# S15, maintainer's decision of 2026-12-10: a closed request is kept 3 years after its decision.
+# The purge counts from the time of the decision, published or refused; an open request has none.
+async def test_a_published_or_refused_request_keeps_the_time_it_was_decided(
+    api: Client, sitting: Any, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    await moderator(session_factory)
+    handle = HandleReply(lambda: SqlUnitOfWork(session_factory), clock=lambda: NOW)
+    who = {"moderator_handle": MODERATOR}
+    async with api() as client:
+        sent = [
+            await client.post("/v1/replies", json=reply_body(sitting["9000006"])) for _ in range(3)
+        ]
+    published, refused, waiting = (ReplyId(UUID(answer.json()["reference"])) for answer in sent)
+    for reply_id in (published, waiting):
+        await handle.verify(reply_id, means=MEANS, **who)
+
+    assert (await handle.publish(published, **who)).decided_at == NOW
+    assert (await handle.refuse(refused, reason=REASON, **who)).decided_at == NOW
+
+    stored = await rows(session_factory, "SELECT id, decided_at FROM right_of_reply")
+    assert {row.id: row.decided_at for row in stored} == {
+        published: NOW,
+        refused: NOW,
+        waiting: None,
+    }

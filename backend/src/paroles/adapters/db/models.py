@@ -989,6 +989,11 @@ class RightOfReplyRow(Base):
             "status <> 'refused' OR refusal_reason IS NOT NULL",
             name="refusal_reason_when_refused",
         ),
+        # A closed request is kept 3 years after its decision (migration 0027).
+        CheckConstraint(
+            "(status IN ('published', 'refused')) = (decided_at IS NOT NULL)",
+            name="decided_at_when_closed",
+        ),
     )
 
     id: Mapped[UuidPk]
@@ -1005,6 +1010,7 @@ class RightOfReplyRow(Base):
     received_at: Mapped[CreatedAt]
     published_at: Mapped[datetime | None]
     refusal_reason: Mapped[str | None]
+    decided_at: Mapped[datetime | None] = mapped_column(index=True)
 
 
 # --- Ingestion and operations ------------------------------------------------------------------

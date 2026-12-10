@@ -288,6 +288,7 @@ class Reply:
     received_at: datetime | None = None  # set by the database
     published_at: datetime | None = None
     refusal_reason: str | None = None
+    decided_at: datetime | None = None  # when it was published or refused
 
 
 @dataclass(frozen=True, slots=True)

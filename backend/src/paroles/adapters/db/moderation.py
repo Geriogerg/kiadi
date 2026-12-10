@@ -234,6 +234,7 @@ def _reply(row: RightOfReplyRow) -> Reply:
         received_at=row.received_at,
         published_at=row.published_at,
         refusal_reason=row.refusal_reason,
+        decided_at=row.decided_at,
     )
 
 
@@ -274,6 +275,7 @@ class SqlReplyRepository(_SqlClientLog):
                 identity_check=_check_to_json(reply.identity_check),
                 published_at=reply.published_at,
                 refusal_reason=reply.refusal_reason,
+                decided_at=reply.decided_at,
             )
         )
 

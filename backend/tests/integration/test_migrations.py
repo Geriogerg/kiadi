@@ -836,9 +836,9 @@ _ACTION = (
 _AN_ACTION = {"target": "statement", "facts": "Des faits.", "ground": "Un fondement."}
 _REPLY = (
     "INSERT INTO right_of_reply (person_id, target_type, target_id, requester_name,"
-    " requester_capacity, text, status, published_at, refusal_reason) VALUES ("
+    " requester_capacity, text, status, published_at, refusal_reason, decided_at) VALUES ("
     "(SELECT id FROM person LIMIT 1), {target}, {target_id}, '{name}', '{capacity}', '{text}',"
-    " '{status}', {published_at}, {reason})"
+    " '{status}', {published_at}, {reason}, {decided_at})"
 )
 _A_REPLY = {
     "target": "'statement'",
@@ -849,9 +849,12 @@ _A_REPLY = {
     "status": "received",
     "published_at": "NULL",
     "reason": "NULL",
+    "decided_at": "NULL",
 }
-_A_PUBLISHED_REPLY = _A_REPLY | {"status": "published", "published_at": "now()"}
-_A_REFUSED_REPLY = _A_REPLY | {"status": "refused", "reason": "'Un motif.'"}
+_DECIDED = {"decided_at": "now()"}
+_A_PUBLISHED_REPLY = _A_REPLY | _DECIDED | {"status": "published", "published_at": "now()"}
+_A_REFUSED_REPLY = _A_REPLY | _DECIDED | {"status": "refused", "reason": "'Un motif.'"}
+_REPLY_DECIDED = "ck_right_of_reply_decided_at_when_closed"
 _REPLY_TARGET = "ck_right_of_reply_target_is_statement"
 _REPLY_PUBLISHED = "ck_right_of_reply_published_at_when_published"
 
@@ -883,12 +886,15 @@ _REPLY_PUBLISHED = "ck_right_of_reply_published_at_when_published"
         (_REPLY.format(**_A_REPLY | {"target": "'passage'"}), _REPLY_TARGET),
         (_REPLY.format(**_A_REPLY | {"target": "NULL"}), _REPLY_TARGET),
         (_REPLY.format(**_A_REPLY | {"target_id": "NULL"}), _REPLY_TARGET),
-        (_REPLY.format(**_A_REPLY | {"status": "published"}), _REPLY_PUBLISHED),
+        (_REPLY.format(**_A_REPLY | _DECIDED | {"status": "published"}), _REPLY_PUBLISHED),
         (_REPLY.format(**_A_REPLY | {"published_at": "now()"}), _REPLY_PUBLISHED),
         (
-            _REPLY.format(**_A_REPLY | {"status": "refused"}),
+            _REPLY.format(**_A_REPLY | _DECIDED | {"status": "refused"}),
             "ck_right_of_reply_refusal_reason_when_refused",
         ),
+        (_REPLY.format(**_A_PUBLISHED_REPLY | {"decided_at": "NULL"}), _REPLY_DECIDED),
+        (_REPLY.format(**_A_REFUSED_REPLY | {"decided_at": "NULL"}), _REPLY_DECIDED),
+        (_REPLY.format(**_A_REPLY | _DECIDED), _REPLY_DECIDED),
     ],
     ids=[
         "report-blank-explanation",
@@ -906,6 +912,9 @@ _REPLY_PUBLISHED = "ck_right_of_reply_published_at_when_published"
         "reply-published-without-its-time",
         "reply-with-a-publication-time-but-not-published",
         "reply-refused-without-a-reason",
+        "reply-published-without-the-time-of-its-decision",
+        "reply-refused-without-the-time-of-its-decision",
+        "reply-open-with-a-time-of-decision",
     ],
 )
 def test_a_report_or_an_action_without_its_required_text_is_refused_by_the_database(
