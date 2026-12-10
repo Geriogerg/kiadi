@@ -13,7 +13,17 @@ from fastapi.routing import APIRoute
 from paroles.adapters.db.session import create_engine
 from paroles.adapters.mail.build import build_mailer
 from paroles.adapters.observability.errors import ErrorTracker
-from paroles.api import feedback, health, methodology, persons, replies, reports, statements
+from paroles.adapters.observability.metrics import HttpMetrics
+from paroles.api import (
+    feedback,
+    health,
+    methodology,
+    metrics,
+    persons,
+    replies,
+    reports,
+    statements,
+)
 from paroles.api.claims import router as claims_router
 from paroles.api.deps import ClaimModels, build_intake, build_search_claim
 from paroles.api.errors import register_error_handlers
@@ -66,6 +76,7 @@ def create_app(
         generate_unique_id_function=_operation_id,
     )
     app.state.settings = settings
+    app.state.metrics = HttpMetrics()
     app.state.errors = errors or ErrorTracker(
         settings.sentry_dsn, environment=settings.env, release=f"paroles@{version('paroles')}"
     )
@@ -100,4 +111,5 @@ def create_app(
     app.include_router(reports.router)
     app.include_router(replies.router)
     app.include_router(methodology.router)
+    app.include_router(metrics.router)
     return app

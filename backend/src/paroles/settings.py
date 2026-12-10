@@ -175,6 +175,9 @@ class Settings(BaseSettings):
     langfuse_secret_key: SecretStr | None = None
     langfuse_project_id: str | None = None
     langfuse_base_url: str = Field(default="https://cloud.langfuse.com", pattern=r"^https://\S+$")
+    # GET /metrics (counts and durations of the requests, for a Prometheus scraper) answers
+    # only to this bearer token; unset: the page does not exist (404).
+    metrics_token: SecretStr | None = None
 
     @model_validator(mode="after")
     def _langfuse_is_whole(self) -> Self:
