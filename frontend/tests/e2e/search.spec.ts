@@ -46,6 +46,19 @@ test("after a search, the form of the header link is ready for another one", asy
   await expect(page.getByRole("button", { name: fr.search.submitting })).toHaveCount(0);
 });
 
+// The page is sent built: a name typed while its script still loads must bring the list.
+test("a name typed while the page loads brings the list of persons", async ({ page }) => {
+  await page.route(/\/_next\/static\/chunks\/.*\.js$/, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+    await route.continue();
+  });
+  await page.goto("/recherche", { waitUntil: "commit" });
+
+  await page.getByRole("combobox", { name: fr.search.personLabel }).fill("personne");
+
+  await expect(page.getByRole("option", { name: "Personne B" })).toBeVisible();
+});
+
 test("the two columns have the same width, even when one is empty", async ({ page }) => {
   await search(page, "Personne B", "Il faut baisser les frais bancaires");
 

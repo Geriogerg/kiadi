@@ -1,5 +1,7 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Activity } from "react";
+import { hydrateRoot, type Root } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SearchForm } from "@/components/search-form";
 import { fr } from "@/i18n/fr";
@@ -75,6 +77,32 @@ describe("SearchForm", () => {
 
     expect(screen.getByRole("alert").textContent).toBe(fr.search.errors.hypothesis(3, 300));
     expect(searches(sent)).toEqual([]);
+  });
+
+  // The page is sent built (static): what is typed before its script runs would show in a field
+  // the form does not read. The fields take typing only once the form reads them.
+  it("takes no typing before its script runs in the browser", async () => {
+    api();
+    const page = document.createElement("div");
+    page.innerHTML = renderToString(<SearchForm />);
+    document.body.append(page);
+    const fields = () => [
+      within(page).getByRole("combobox", { name: fr.search.personLabel }),
+      within(page).getByRole("textbox", { name: fr.search.hypothesisLabel }),
+      within(page).getByRole("button", { name: fr.search.submit }),
+    ];
+    try {
+      for (const field of fields()) expect(field.matches(":disabled")).toBe(true);
+
+      let root: Root | undefined;
+      await act(async () => {
+        root = hydrateRoot(page, <SearchForm />);
+      });
+      for (const field of fields()) expect(field.matches(":disabled")).toBe(false);
+      act(() => root?.unmount());
+    } finally {
+      page.remove();
+    }
   });
 
   it("bounds the hypothesis and counts its characters", () => {

@@ -1,7 +1,14 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useLayoutEffect, useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useState,
+  useSyncExternalStore,
+  type FormEvent,
+} from "react";
 import { fr } from "@/i18n/fr";
 import { ApiError, getPerson, searchClaim, type PersonCard } from "@/lib/paroles";
 import { PersonCombobox } from "@/components/person-combobox";
@@ -24,6 +31,22 @@ function refusal(error: unknown): string {
   return fr.search.errors.network;
 }
 
+function nothingToWatch(): () => void {
+  return () => undefined;
+}
+
+/**
+ * `false` in the page the server sends, `true` once the script of the form runs in the browser.
+ * The page is sent built: until then, what is typed shows in a field the form does not read.
+ */
+function useInBrowser(): boolean {
+  return useSyncExternalStore(
+    nothingToWatch,
+    () => true,
+    () => false,
+  );
+}
+
 /** Choose a person, write a hypothesis, search: the result page of the search opens. */
 export function SearchForm() {
   const router = useRouter();
@@ -34,6 +57,7 @@ export function SearchForm() {
   const [error, setError] = useState<{ field: Field; message: string } | null>(null);
   // The person a profile sent here (`?personne=<id>`), once the API has confirmed them.
   const [preselected, setPreselected] = useState<string | null>(null);
+  const inBrowser = useInBrowser();
 
   useEffect(() => {
     // Read from the address once the page is in the browser: the page itself stays static.
@@ -84,55 +108,58 @@ export function SearchForm() {
   const describes = (field: Field, hintId: string) =>
     error?.field === field ? `${hintId} ${errorId}` : hintId;
   return (
-    <form onSubmit={submit} noValidate className="flex flex-col gap-6">
-      <div className="flex flex-col gap-1">
-        <label htmlFor={`${id}-person`} className="font-medium">
-          {fr.search.personLabel}
-        </label>
-        <p id={`${id}-person-hint`} className={muted}>
-          {fr.search.personHint}
-        </p>
-        <PersonCombobox
-          // The field shows the name it starts with: start it again when that person arrives.
-          key={preselected ?? "none"}
-          inputId={`${id}-person`}
-          value={person}
-          onChange={setPerson}
-          describedBy={describes("person", `${id}-person-hint`)}
-          invalid={error?.field === "person"}
-        />
-      </div>
-      <div className="flex flex-col gap-1">
-        <label htmlFor={`${id}-hypothesis`} className="font-medium">
-          {fr.search.hypothesisLabel}
-        </label>
-        <p id={`${id}-hypothesis-hint`} className={muted}>
-          {fr.search.hypothesisHint(HYPOTHESIS_MIN_CHARS, HYPOTHESIS_MAX_CHARS)}
-        </p>
-        <textarea
-          id={`${id}-hypothesis`}
-          className={control}
-          rows={3}
-          maxLength={HYPOTHESIS_MAX_CHARS}
-          aria-describedby={describes("hypothesis", `${id}-hypothesis-hint`)}
-          aria-invalid={error?.field === "hypothesis" || undefined}
-          value={hypothesis}
-          onChange={(event) => setHypothesis(event.target.value)}
-        />
-        <p className={muted}>
-          {fr.search.hypothesisCount(hypothesis.length, HYPOTHESIS_MAX_CHARS)}
-        </p>
-      </div>
-      {error !== null && (
-        <p id={errorId} role="alert" className="font-medium">
-          {error.message}
-        </p>
-      )}
-      <div>
-        <button type="submit" className={button} aria-disabled={submitting}>
-          {submitting ? fr.search.submitting : fr.search.submit}
-        </button>
-      </div>
+    <form onSubmit={submit} noValidate>
+      {/* Disabled until the form reads its fields: nothing typed is lost. */}
+      <fieldset disabled={!inBrowser} className="flex min-w-0 flex-col gap-6">
+        <div className="flex flex-col gap-1">
+          <label htmlFor={`${id}-person`} className="font-medium">
+            {fr.search.personLabel}
+          </label>
+          <p id={`${id}-person-hint`} className={muted}>
+            {fr.search.personHint}
+          </p>
+          <PersonCombobox
+            // The field shows the name it starts with: start it again when that person arrives.
+            key={preselected ?? "none"}
+            inputId={`${id}-person`}
+            value={person}
+            onChange={setPerson}
+            describedBy={describes("person", `${id}-person-hint`)}
+            invalid={error?.field === "person"}
+          />
+        </div>
+        <div className="flex flex-col gap-1">
+          <label htmlFor={`${id}-hypothesis`} className="font-medium">
+            {fr.search.hypothesisLabel}
+          </label>
+          <p id={`${id}-hypothesis-hint`} className={muted}>
+            {fr.search.hypothesisHint(HYPOTHESIS_MIN_CHARS, HYPOTHESIS_MAX_CHARS)}
+          </p>
+          <textarea
+            id={`${id}-hypothesis`}
+            className={control}
+            rows={3}
+            maxLength={HYPOTHESIS_MAX_CHARS}
+            aria-describedby={describes("hypothesis", `${id}-hypothesis-hint`)}
+            aria-invalid={error?.field === "hypothesis" || undefined}
+            value={hypothesis}
+            onChange={(event) => setHypothesis(event.target.value)}
+          />
+          <p className={muted}>
+            {fr.search.hypothesisCount(hypothesis.length, HYPOTHESIS_MAX_CHARS)}
+          </p>
+        </div>
+        {error !== null && (
+          <p id={errorId} role="alert" className="font-medium">
+            {error.message}
+          </p>
+        )}
+        <div>
+          <button type="submit" className={button} aria-disabled={submitting}>
+            {submitting ? fr.search.submitting : fr.search.submit}
+          </button>
+        </div>
+      </fieldset>
     </form>
   );
 }
