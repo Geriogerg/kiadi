@@ -278,7 +278,8 @@ class Reply:
     id: ReplyId
     statement_id: StatementId
     person_id: PersonId
-    requester_name: str
+    # None once the purge erased who sent a reply published more than 3 years ago.
+    requester_name: str | None
     requester_capacity: ReplyCapacity
     requester_email_encrypted: bytes | None = None
     text: str

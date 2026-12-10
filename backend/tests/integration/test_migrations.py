@@ -837,13 +837,13 @@ _AN_ACTION = {"target": "statement", "facts": "Des faits.", "ground": "Un fondem
 _REPLY = (
     "INSERT INTO right_of_reply (person_id, target_type, target_id, requester_name,"
     " requester_capacity, text, status, published_at, refusal_reason, decided_at) VALUES ("
-    "(SELECT id FROM person LIMIT 1), {target}, {target_id}, '{name}', '{capacity}', '{text}',"
+    "(SELECT id FROM person LIMIT 1), {target}, {target_id}, {name}, '{capacity}', '{text}',"
     " '{status}', {published_at}, {reason}, {decided_at})"
 )
 _A_REPLY = {
     "target": "'statement'",
     "target_id": "uuidv7()",
-    "name": "Camille Exemple",
+    "name": "'Camille Exemple'",
     "capacity": "person",
     "text": "Une réponse.",
     "status": "received",
@@ -855,6 +855,8 @@ _DECIDED = {"decided_at": "now()"}
 _A_PUBLISHED_REPLY = _A_REPLY | _DECIDED | {"status": "published", "published_at": "now()"}
 _A_REFUSED_REPLY = _A_REPLY | _DECIDED | {"status": "refused", "reason": "'Un motif.'"}
 _REPLY_DECIDED = "ck_right_of_reply_decided_at_when_closed"
+# Only the purge empties it, and only for a published reply (migration 0028).
+_REPLY_NAMED = "ck_right_of_reply_requester_named_unless_published"
 _REPLY_TARGET = "ck_right_of_reply_target_is_statement"
 _REPLY_PUBLISHED = "ck_right_of_reply_published_at_when_published"
 
@@ -878,7 +880,9 @@ _REPLY_PUBLISHED = "ck_right_of_reply_published_at_when_published"
             "ck_moderation_action_target_is_statement",
         ),
         (_REPLY.format(**_A_REPLY | {"text": "  "}), "ck_right_of_reply_text_not_empty"),
-        (_REPLY.format(**_A_REPLY | {"name": " "}), "ck_right_of_reply_requester_name_not_empty"),
+        (_REPLY.format(**_A_REPLY | {"name": "' '"}), "ck_right_of_reply_requester_name_not_empty"),
+        (_REPLY.format(**_A_REPLY | {"name": "NULL"}), _REPLY_NAMED),
+        (_REPLY.format(**_A_REFUSED_REPLY | {"name": "NULL"}), _REPLY_NAMED),
         (
             _REPLY.format(**_A_REPLY | {"capacity": "journalist"}),
             "ck_right_of_reply_requester_capacity_enum",
@@ -905,6 +909,8 @@ _REPLY_PUBLISHED = "ck_right_of_reply_published_at_when_published"
         "action-not-on-a-statement",
         "reply-blank-text",
         "reply-blank-name",
+        "reply-open-without-a-name",
+        "reply-refused-without-a-name",
         "reply-unknown-capacity",
         "reply-not-on-a-statement",
         "reply-without-a-kind-of-target",
@@ -929,7 +935,9 @@ def test_a_report_or_an_action_without_its_required_text_is_refused_by_the_datab
                 " VALUES ('Personne Exemple', 'other', 'community', 'proposed')"
             )
         )
-        for complete in (_A_REPLY, _A_PUBLISHED_REPLY, _A_REFUSED_REPLY):
+        # A published reply whose sender the purge erased is complete too.
+        erased = _A_PUBLISHED_REPLY | {"name": "NULL"}
+        for complete in (_A_REPLY, _A_PUBLISHED_REPLY, _A_REFUSED_REPLY, erased):
             connection.execute(text(_REPLY.format(**complete)))
 
     with pytest.raises(IntegrityError, match=constraint), engine.begin() as connection:
@@ -1010,3 +1018,46 @@ def test_expected_indexes_exist(engine: Engine) -> None:
         target = indexes["ix_contribution_target_type_target_id"]
         assert "(target_type, target_id) WHERE (target_id IS NOT NULL)" in target
         assert list(unindexed_foreign_keys) == []
+
+
+def test_a_published_reply_whose_sender_was_erased_survives_a_downgrade(database_url: str) -> None:
+    """Migration 0028: only the purge empties the name, of a published reply; going back to a
+    name that may not be empty gives it a fixed one, and the reply is kept."""
+    config = alembic_config(database_url)
+    command.upgrade(config, "0028")
+    engine = create_engine(database_url)
+    try:
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    "INSERT INTO person (display_name, kind, layer, status)"
+                    " VALUES ('Personne Exemple', 'other', 'community', 'proposed')"
+                )
+            )
+            connection.execute(text(_REPLY.format(**_A_PUBLISHED_REPLY | {"name": "NULL"})))
+
+        command.downgrade(config, "0027")
+        with engine.begin() as connection:
+            kept = connection.execute(
+                text("SELECT requester_name, text, status FROM right_of_reply")
+            ).one()
+            nullable = connection.execute(
+                text(
+                    "SELECT is_nullable FROM information_schema.columns"
+                    " WHERE table_name = 'right_of_reply' AND column_name = 'requester_name'"
+                )
+            ).scalar_one()
+        assert tuple(kept) == ("[effacé]", "Une réponse.", "published")
+        assert nullable == "NO"
+
+        command.downgrade(config, "0026")
+        with engine.connect() as connection:
+            columns = connection.execute(
+                text(
+                    "SELECT column_name FROM information_schema.columns"
+                    " WHERE table_name = 'right_of_reply' AND column_name = 'decided_at'"
+                )
+            ).all()
+        assert columns == []
+    finally:
+        engine.dispose()

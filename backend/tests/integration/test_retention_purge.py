@@ -145,20 +145,45 @@ def ids(engine: Engine, table: str) -> set[UUID]:
         return set(connection.execute(text(f"SELECT id FROM {table}")).scalars())  # noqa: S608 (a constant)
 
 
-def reply(engine: Engine, person: UUID, age: str) -> UUID:
-    """A request for a right of reply received ``age`` ago, not handled yet."""
+def reply(
+    engine: Engine, person: UUID, age: str, *, status: str = "received", closed: str | None = None
+) -> UUID:
+    """A request for a right of reply received ``age`` ago, by someone whose identity was
+    checked; open, or ``published`` or ``refused`` since ``closed`` (an interval too)."""
     with engine.begin() as connection:
         found: UUID = connection.execute(
             text(
                 "INSERT INTO right_of_reply (person_id, target_type, target_id, requester_name,"
-                " requester_capacity, text, status, client_fingerprint_hash, received_at)"
-                " VALUES (:person, 'statement', uuidv7(), 'Camille Exemple', 'person',"
-                " 'Une réponse synthétique.', 'received', :client,"
-                " now() - CAST(:age AS interval)) RETURNING id"
+                " requester_capacity, requester_email_encrypted, identity_check, text, status,"
+                " client_fingerprint_hash, received_at, decided_at, published_at,"
+                " refusal_reason) VALUES (:person, 'statement', uuidv7(), 'Camille Exemple',"
+                " 'person', 'chiffré', CAST(:check AS jsonb), 'Une réponse synthétique.', :status,"
+                " :client, now() - CAST(:age AS interval), now() - CAST(:closed AS interval),"
+                " CASE WHEN :status = 'published' THEN now() - CAST(:closed AS interval) END,"
+                " CASE WHEN :status = 'refused' THEN 'Un motif synthétique.' END) RETURNING id"
             ),
-            {"person": person, "client": FINGERPRINT, "age": age},
+            {
+                "person": person,
+                "client": FINGERPRINT,
+                "age": age,
+                "status": status,
+                "closed": closed,
+                "check": json.dumps({"means": "Un moyen synthétique."}),
+            },
         ).scalar_one()
     return found
+
+
+def requesters(engine: Engine) -> dict[UUID, tuple[Any, ...]]:
+    """What each stored request keeps of who asked, and of what is shown once published."""
+    with engine.connect() as connection:
+        rows = connection.execute(
+            text(
+                "SELECT id, requester_name, requester_email_encrypted IS NOT NULL AS email,"
+                " identity_check <> '{}'::jsonb AS checked, text, status FROM right_of_reply"
+            )
+        )
+        return {row.id: tuple(row)[1:] for row in rows}
 
 
 def kept_fingerprints(engine: Engine, table: str) -> dict[UUID, str | None]:
@@ -298,6 +323,33 @@ async def test_reports_closed_for_more_than_3_years_are_deleted_and_their_decisi
     assert (await purge(session_factory)).reports_deleted == 0
 
 
+# S15, maintainer's decision of 2026-12-10: a closed request goes 3 years after its decision, as a
+# notice does. A refused one is deleted. A published one is a public reply, shown next to its
+# statement: it stays, and only who asked goes (name, address, how they were checked). An open
+# request is still owed an answer: its age never touches it.
+async def test_reply_requests_closed_for_more_than_3_years_lose_who_asked(
+    engine: Engine, person: UUID, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    reply(engine, person, "4 years", status="refused", closed="37 months")
+    refused = reply(engine, person, "4 years", status="refused", closed="35 months")
+    old = reply(engine, person, "4 years", status="published", closed="37 months")
+    recent = reply(engine, person, "4 years", status="published", closed="35 months")
+    waiting = reply(engine, person, "10 years")
+    who = ("Camille Exemple", True, True)
+
+    counts = await purge(session_factory)
+
+    assert requesters(engine) == {
+        refused: (*who, "Une réponse synthétique.", "refused"),
+        old: (None, False, False, "Une réponse synthétique.", "published"),
+        recent: (*who, "Une réponse synthétique.", "published"),
+        waiting: ("Camille Exemple", True, True, "Une réponse synthétique.", "received"),
+    }
+    assert (counts.replies_deleted, counts.reply_requesters_erased) == (1, 1)
+    again = await purge(session_factory)
+    assert (again.replies_deleted, again.reply_requesters_erased) == (0, 0)
+
+
 # S15-D3: a notice nobody decided is still owed an answer: its age never deletes it. Only its
 # status says a notice is closed, whatever dates it holds.
 async def test_an_open_report_is_never_purged(
@@ -335,6 +387,7 @@ async def test_the_app_role_purges_without_deleting_searches_or_reports_itself(
         "DELETE FROM claim_query",
         "UPDATE claim_query SET client_fingerprint_hash = NULL",
         "DELETE FROM report",  # S15: a notice goes with the purge only, never by the application
+        "DELETE FROM right_of_reply",  # neither does a request for a right of reply
     ):
         with engine.begin() as connection, pytest.raises(ProgrammingError, match="permission"):
             connection.execute(text(statement))
@@ -353,26 +406,30 @@ async def test_a_dry_run_purge_counts_and_changes_nothing(
     waiting = report(engine, "31 days")
     asked = reply(engine, person, "31 days")
     report(engine, "4 years", status="rejected", closed="37 months")
+    reply(engine, person, "4 years", status="refused", closed="37 months")
+    shown = reply(engine, person, "4 years", status="published", closed="37 months")
 
     dry = await asyncio.to_thread(CliRunner().invoke, cli, ["ops", "purge", "--dry-run"])
     assert dry.exit_code == 0, dry.output
     assert (
         "1 searches deleted, 1 fingerprints erased, 1 stream openings deleted,"
-        " 1 feedback deleted, 2 fingerprints of reports and reply requests erased,"
-        " 1 closed reports deleted" in dry.output
+        " 1 feedback deleted, 4 fingerprints of reports and reply requests erased,"
+        " 1 closed reports deleted, 1 refused reply requests deleted,"
+        " 1 senders of published replies erased" in dry.output
     )
     assert "dry run" in dry.output
     assert count(engine, "claim_query") == 2
     assert count(engine, "stance_feedback") == 1
     assert count(engine, "report") == 2
-    assert kept_fingerprints(engine, "right_of_reply") == {asked: FINGERPRINT}
+    assert count(engine, "right_of_reply") == 3
 
     done = await asyncio.to_thread(CliRunner().invoke, cli, ["ops", "purge"])
     assert done.exit_code == 0, done.output
     assert count(engine, "claim_query") == 1
     assert count(engine, "stance_feedback") == 0
     assert kept_fingerprints(engine, "report") == {waiting: None}
-    assert kept_fingerprints(engine, "right_of_reply") == {asked: None}
+    assert kept_fingerprints(engine, "right_of_reply") == {asked: None, shown: None}
+    assert requesters(engine)[shown][0] is None
 
 
 # S15-D: the daily run is followed from its log: the event holds every count the command prints,
@@ -384,6 +441,8 @@ async def test_the_purge_logs_every_count_it_prints(
     report(engine, "31 days")
     reply(engine, person, "31 days")
     report(engine, "4 years", status="rejected", closed="37 months")
+    reply(engine, person, "4 years", status="refused", closed="37 months")
+    reply(engine, person, "4 years", status="published", closed="37 months")
 
     done = await asyncio.to_thread(CliRunner().invoke, cli, ["ops", "purge"])
 
@@ -396,8 +455,10 @@ async def test_the_purge_logs_every_count_it_prints(
         "fingerprints_erased": 1,
         "openings_deleted": 1,
         "feedback_deleted": 0,
-        "moderation_fingerprints_erased": 2,
+        "moderation_fingerprints_erased": 4,
         "reports_deleted": 1,
+        "replies_deleted": 1,
+        "reply_requesters_erased": 1,
     }
 
 

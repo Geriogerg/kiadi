@@ -29,7 +29,7 @@ Règle du projet : aucun nouveau champ contenant une donnée personnelle n'est a
 | Adresse e-mail des contributeurs | `app_user.email_encrypted`, `app_user.email_hash` | Durée de vie du compte ⚠️ | Chiffrée au repos ; effacée à la suppression du compte | À construire (V2, S19) |
 | Identité de l'auteur d'un signalement | `report.reporter_name` (en clair), `report.reporter_email_encrypted` (Fernet, clé `PAROLES_PII_KEY`) ; exigés pour les six catégories de contenu illicite, facultatifs sinon | Comme le signalement ⚠️ | Supprimés avec le signalement ; lus seulement par `paroles moderation show`, qui l'écrit dans l'audit (`report.identity_read`) ; jamais journalisés, jamais publics | En place (S15) |
 | Texte libre d'un signalement | `report.explanation` (peut contenir des données personnelles) | Comme le signalement ⚠️ | Supprimé avec le signalement ; jamais public, jamais journalisé, jamais renvoyé dans une erreur | En place (S15) |
-| Demandes de droit de réponse | `right_of_reply` : `requester_name` (en clair), `requester_email_encrypted` (Fernet), `text`, `identity_check` (moyen de vérification noté par le modérateur), `refusal_reason` | **À fixer** ⚠️ : aucune durée n'est proposée. Une réponse publiée est un contenu public, gardé avec la prise de parole ; pour une demande refusée ou restée sans suite, et pour le nom et l'adresse d'une demande traitée, rien n'est décidé | Aucune purge pour l'instant, sauf l'empreinte (ligne ci-dessus) ; l'application ne peut pas supprimer une demande ; identité lue seulement par `paroles moderation reply show` (`reply.identity_read`) | Purge à construire une fois la durée décidée |
+| Demandes de droit de réponse | `right_of_reply` : `requester_name` (en clair), `requester_email_encrypted` (Fernet), `text`, `identity_check` (moyen de vérification noté par le modérateur), `refusal_reason`, `decided_at` (publication ou refus, migration 0027) | 3 ans après la décision qui la clôt ⚠️ (décision du mainteneur, 2026-12-10, comme un signalement) ; une demande ouverte n'est jamais purgée. Une réponse publiée est un contenu public, gardé avec la prise de parole | La purge supprime les demandes refusées dont `decided_at` a plus de 3 ans, et efface le nom, l'adresse et la vérification de l'auteur des réponses publiées depuis plus de 3 ans (migration 0028 ; seule une réponse publiée peut perdre son nom) ; l'application ne peut pas supprimer une demande ; identité lue seulement par `paroles moderation reply show` (`reply.identity_read`), qui dit quand elle a été effacée | Purge construite (S15) ; lancement quotidien en production à planifier (S17) |
 | Instantanés internes de sources | stockage privé (V2) | À fixer avec le juriste | Purge planifiée | À construire (V2, S21) |
 | Audio téléchargé pour transcription | fichier temporaire | Supprimé immédiatement après la transcription | CLI + test | À construire (S05, après le MVP) |
 
@@ -41,7 +41,7 @@ elles couvrent des champs déjà présents dans le schéma, avec une durée déd
 
 ## La purge (R15)
 
-`paroles ops purge` appelle la fonction `purge_expired_client_data()` (migrations 0018, 0020 et 0026) et affiche ce qu'elle a fait ;
+`paroles ops purge` appelle la fonction `purge_expired_client_data()` (migrations 0018, 0020, 0026 et 0028) et affiche ce qu'elle a fait ;
 `--dry-run` compte sans rien changer (`docs/ops/dev.md`). La fonction appartient au propriétaire de la base
 (`SECURITY DEFINER`) : le rôle de l'application peut seulement l'exécuter. En une transaction, elle :
 - met à NULL l'empreinte des recherches de plus de 30 jours ;
@@ -49,7 +49,9 @@ elles couvrent des champs déjà présents dans le schéma, avec une durée déd
 - supprime les recherches de plus de 12 mois, avec leur synthèse et leurs ouvertures de flux ;
 - supprime les retours sur un classement de plus de 12 mois (S12) ;
 - met à NULL l'empreinte des signalements et des demandes de droit de réponse de plus de 30 jours (S15) ;
-- supprime les signalements clos dont la décision a plus de 3 ans ; leurs décisions de modération restent (S15).
+- supprime les signalements clos dont la décision a plus de 3 ans ; leurs décisions de modération restent (S15) ;
+- supprime les demandes de droit de réponse refusées depuis plus de 3 ans, et efface l'auteur (nom, adresse,
+  vérification) des réponses publiées depuis plus de 3 ans, qui restent affichées (S15).
 
 Relancée, elle ne refait rien. Tests : `tests/integration/test_retention_purge.py`
 (`test_fingerprints_older_than_30_days_are_erased`, `test_searches_older_than_12_months_are_deleted_with_their_summary`,
@@ -58,7 +60,8 @@ Relancée, elle ne refait rien. Tests : `tests/integration/test_retention_purge.
 `test_feedback_older_than_12_months_is_deleted`, `test_the_app_role_cannot_change_or_delete_feedback`,
 `test_report_and_reply_fingerprints_older_than_30_days_are_erased`,
 `test_reports_closed_for_more_than_3_years_are_deleted_and_their_decisions_kept`,
-`test_an_open_report_is_never_purged`, `test_the_purge_logs_every_count_it_prints`).
+`test_an_open_report_is_never_purged`, `test_reply_requests_closed_for_more_than_3_years_lose_who_asked`,
+`test_the_purge_logs_every_count_it_prints`).
 En production, elle doit tourner chaque jour : la planification est à mettre en place au déploiement (S17).
 
 ## Ce qui n'a pas de durée limitée (et pourquoi)
@@ -80,7 +83,6 @@ licence CC0. Elles sont mises à jour à chaque synchronisation ; l'historique d
 ## À faire avant la mise en ligne
 
 - Faire valider chaque ligne du premier tableau, en priorité celles marquées ⚠️.
-- Fixer la durée de conservation des demandes de droit de réponse, puis construire leur purge.
 - Reporter les durées validées dans la page `/confidentialite` (`docs/legal/pages/confidentialite.md`, qui dit
   aujourd'hui qu'elles sont en cours de validation) et accorder `docs/methodology.md` (section « Vos données »,
   qui cite déjà douze mois et trente jours).

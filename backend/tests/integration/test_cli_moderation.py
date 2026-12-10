@@ -887,3 +887,36 @@ async def test_a_reply_is_verified_then_published_from_the_command_line(  # noqa
         MODERATOR,
         "right_of_reply",
     )
+
+
+# S15, maintainer's decision of 2026-12-10: 3 years after its publication, the purge erases who
+# sent a reply; the reply stays. Reading the request says so, rather than "not given".
+async def test_showing_a_reply_whose_sender_was_erased_says_so(
+    sitting: Any,
+    session_factory: async_sessionmaker[AsyncSession],
+    commands_use_test_database: pytest.MonkeyPatch,
+) -> None:
+    reply = await requested(session_factory, sitting["9000006"])
+    handle = HandleReply(lambda: SqlUnitOfWork(session_factory))
+    await handle.verify(reply.id, means=MEANS, moderator_handle=MODERATOR)
+    await handle.publish(reply.id, moderator_handle=MODERATOR)
+    async with session_factory() as session, session.begin():
+        await session.execute(
+            text(
+                "UPDATE right_of_reply SET decided_at = now() - interval '37 months' WHERE id = :id"
+            ),
+            {"id": reply.id},
+        )
+    use_key(commands_use_test_database, KEY)
+    assert (await invoke("ops", "purge")).exit_code == 0
+
+    shown = await invoke("moderation", "reply", "show", reply.id, "--as", MODERATOR)
+
+    assert shown.exit_code == 0, shown.output
+    erased = "erased 3 years after the publication"
+    for line in (f"Name: {erased}", f"Address: {erased}", f"Identity check: {erased}"):
+        assert line in shown.stdout.splitlines()
+    assert "Published: " in shown.stdout
+    assert REPLY in shown.stdout
+    assert NAME not in shown.stdout
+    assert "None" not in shown.stdout

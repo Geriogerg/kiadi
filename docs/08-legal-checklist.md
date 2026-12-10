@@ -39,7 +39,7 @@ Légende : **[MVP]** à régler avant la mise en ligne publique ; **[Audio]** av
 | Journaux applicatifs | 90 jours | Sans adresse ni hypothèse (R14) ; rotation Docker / Loki |
 | Signalements | 3 ans après la décision qui les clôt (prescription, preuve) ⚠️ | `paroles ops purge` (S15) : supprimés avec le nom, l'adresse chiffrée et l'explication de leur auteur ; un signalement ouvert n'est jamais purgé |
 | Décisions de modération (exposé des motifs) | Sans limite pour l'instant ⚠️ | Conservées quand leur signalement est purgé (S15) |
-| Demandes de droit de réponse | À fixer ⚠️ | Aucune purge pour l'instant, sauf l'empreinte (S15) ; une réponse publiée reste avec la prise de parole |
+| Demandes de droit de réponse | 3 ans après la décision qui les clôt ⚠️ (décision du mainteneur, 2026-12-10) | `paroles ops purge` (S15) : une demande refusée est supprimée ; une réponse publiée reste avec la prise de parole, sans le nom, l'adresse ni la vérification de son auteur ; une demande ouverte n'est jamais purgée |
 | Comptes supprimés | Anonymisation immédiate ; contributions conservées sous pseudonyme | Procédure `delete_account` |
 | Instantanés internes de sources (V2) | À fixer avec le juriste | Purge planifiée |
 | Audio téléchargé pour transcription | Supprimé immédiatement après la transcription | CLI + test |

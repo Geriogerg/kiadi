@@ -40,7 +40,9 @@ def purge(
     """Apply the retention periods (docs/legal/retention.md): client fingerprints after 30 days
     (of searches, reports and reply requests), searches, their summaries and the feedback on
     stance labels after 12 months, closed reports 3 years after their decision (the decision
-    stays). Runs as the application role; run it daily."""
+    stays), refused reply requests 3 years after their decision and, as long after its
+    publication, who sent a published reply (the reply stays). Runs as the application role;
+    run it daily."""
     settings = get_settings()
     configure_logging(settings.log_level)
     try:
@@ -57,12 +59,16 @@ def purge(
         feedback_deleted=counts.feedback_deleted,
         moderation_fingerprints_erased=counts.moderation_fingerprints_erased,
         reports_deleted=counts.reports_deleted,
+        replies_deleted=counts.replies_deleted,
+        reply_requesters_erased=counts.reply_requesters_erased,
     )
     typer.echo(
         f"{counts.searches_deleted} searches deleted, {counts.fingerprints_erased} fingerprints"
         f" erased, {counts.openings_deleted} stream openings deleted,"
         f" {counts.feedback_deleted} feedback deleted,"
         f" {counts.moderation_fingerprints_erased} fingerprints of reports and reply requests"
-        f" erased, {counts.reports_deleted} closed reports deleted"
+        f" erased, {counts.reports_deleted} closed reports deleted,"
+        f" {counts.replies_deleted} refused reply requests deleted,"
+        f" {counts.reply_requesters_erased} senders of published replies erased"
         + (" (dry run: nothing changed)" if dry_run else "")
     )

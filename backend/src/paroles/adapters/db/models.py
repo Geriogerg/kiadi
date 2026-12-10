@@ -989,6 +989,12 @@ class RightOfReplyRow(Base):
             "status <> 'refused' OR refusal_reason IS NOT NULL",
             name="refusal_reason_when_refused",
         ),
+        # After 3 years, the purge erases who asked a published reply, and only that one
+        # (migration 0028).
+        CheckConstraint(
+            "requester_name IS NOT NULL OR status = 'published'",
+            name="requester_named_unless_published",
+        ),
         # A closed request is kept 3 years after its decision (migration 0027).
         CheckConstraint(
             "(status IN ('published', 'refused')) = (decided_at IS NOT NULL)",
@@ -1000,7 +1006,7 @@ class RightOfReplyRow(Base):
     person_id: Mapped[PersonFk]
     target_type: Mapped[str | None]
     target_id: Mapped[UUID | None]
-    requester_name: Mapped[str]
+    requester_name: Mapped[str | None]  # erased by the purge, 3 years after a publication
     requester_capacity: Mapped[ReplyCapacity]
     requester_email_encrypted: Mapped[bytes | None]
     identity_check: Mapped[Json]

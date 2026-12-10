@@ -60,6 +60,8 @@ ReportOpt = Annotated[
 ReplyArg = Annotated[UUID, typer.Argument(help="ID of the request for a right of reply.")]
 # In the queue, a request for a right of reply received more than two days ago.
 LATE_FLAG = "J+2"
+# What `reply show` prints of who sent a reply once the purge erased it.
+SENDER_ERASED = "erased 3 years after the publication"
 
 
 @moderation_app.callback()
@@ -335,23 +337,33 @@ def acknowledge_pending() -> None:
     typer.echo(summary)
 
 
+def _requester_lines(read: ReplyRead) -> tuple[list[str], list[str]]:
+    """Who sent the request, and how they were checked. Once the purge erased them (a reply
+    published more than 3 years ago), both say it did."""
+    reply, check = read.reply, read.reply.identity_check
+    if reply.requester_name is None:
+        return [f"Name: {SENDER_ERASED}", f"Address: {SENDER_ERASED}"], [
+            f"Identity check: {SENDER_ERASED}"
+        ]
+    address = _address_line(read.requester_email, unreadable=read.email_unreadable)
+    who = [f"Name: {reply.requester_name}", f"Address: {address}"]
+    if check is None:
+        return who, ["Identity check: not done"]
+    checked = f"Checked: {check.verified_at:%Y-%m-%d %H:%M %Z} by account {check.verified_by}"
+    return who, [f"Identity check: {check.means}", checked]
+
+
 def _print_reply(read: ReplyRead) -> None:
     reply = read.reply
     received = "" if reply.received_at is None else f"{reply.received_at:%Y-%m-%d %H:%M %Z}"
-    check = reply.identity_check
+    who, checked = _requester_lines(read)
     typer.echo(f"Reply request {reply.id}")
     typer.echo(f"Received: {received}")
     typer.echo(f"Status: {reply.status.value}")
     typer.echo(f"Statement: {reply.statement_id}")
     typer.echo(f"Person: {reply.person_id}")
-    typer.echo(f"Name: {reply.requester_name}")
-    typer.echo(f"Address: {_address_line(read.requester_email, unreadable=read.email_unreadable)}")
-    typer.echo(f"Capacity: {reply.requester_capacity.value}")
-    if check is None:
-        typer.echo("Identity check: not done")
-    else:
-        typer.echo(f"Identity check: {check.means}")
-        typer.echo(f"Checked: {check.verified_at:%Y-%m-%d %H:%M %Z} by account {check.verified_by}")
+    for line in [*who, f"Capacity: {reply.requester_capacity.value}", *checked]:
+        typer.echo(line)
     if reply.published_at is not None:
         typer.echo(f"Published: {reply.published_at:%Y-%m-%d %H:%M %Z}")
     if reply.refusal_reason is not None:

@@ -124,11 +124,13 @@ POSTGRES_APP_PASSWORD=<le même mot de passe>
 ```bash
 cd backend && uv run paroles ops purge --dry-run   # compte ce qui partirait, ne change rien
 cd backend && uv run paroles ops purge             # empreintes > 30 jours effacées, recherches et retours > 12 mois supprimés,
-                                                   # signalements clos depuis plus de 3 ans supprimés (leurs décisions restent)
+                                                   # signalements clos depuis plus de 3 ans supprimés (leurs décisions restent),
+                                                   # demandes de droit de réponse refusées depuis plus de 3 ans supprimées,
+                                                   # auteur des réponses publiées depuis plus de 3 ans effacé (la réponse reste)
 ```
 
 La commande tourne avec `paroles_app` et appelle la fonction `purge_expired_client_data()` du propriétaire
-(migrations 0018, 0020 et 0026) : les durées de `docs/legal/retention.md` et l'horloge sont celles de la base, la commande ne choisit
+(migrations 0018, 0020, 0026 et 0028) : les durées de `docs/legal/retention.md` et l'horloge sont celles de la base, la commande ne choisit
 rien. En production, la lancer chaque jour (S17). Tout se fait dans une transaction : une première purge sur une base
 qui a déjà des mois de recherches en supprime beaucoup d'un coup et verrouille ces lignes jusqu'à la fin ; la lancer
 en heure creuse, puis `VACUUM ANALYZE claim_query`.

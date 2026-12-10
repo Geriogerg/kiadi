@@ -88,7 +88,9 @@ Contraintes :
    l'insertion est due dans les trois jours de la réception ⚠️ (décision du mainteneur, 2026-12-10).
 8. **Conservation.** La purge efface l'empreinte des deux formulaires après 30 jours et supprime les signalements
    clos 3 ans après leur décision ; les décisions de modération restent. ⚠️ Ces durées ne sont pas validées
-   (`docs/legal/retention.md`) ; les demandes de droit de réponse n'ont pas encore de durée.
+   (`docs/legal/retention.md`). Une demande de droit de réponse close est gardée 3 ans après sa décision
+   (`decided_at`, migration 0027) : refusée, elle est supprimée ; publiée, la réponse reste et la purge efface
+   le nom, l'adresse et la vérification de son auteur (migration 0028 ; décision du mainteneur, 2026-12-10).
 9. **E-mails** par `smtplib` (bibliothèque standard) derrière un port ; en développement, `console` n'envoie rien.
 10. **Pages légales** rendues à la construction depuis `docs/legal/pages/*.md`, comme la méthodologie (ADR-0024).
     Ce sont des projets de texte, qui le disent ; l'identité de l'éditeur vient de variables lues à la construction

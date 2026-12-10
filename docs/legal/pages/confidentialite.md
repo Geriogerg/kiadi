@@ -77,6 +77,9 @@ site au public. Cette page est la seule à les indiquer.
 - **Retour sur un classement** : supprimé après 12 mois.
 - **Signalement**, avec le nom, l’adresse et l’explication de son auteur : supprimé 3 ans après la décision qui le
   clôt. Un signalement en cours d’examen n’est jamais supprimé.
+- **Demande de droit de réponse** : une demande refusée est supprimée 3 ans après le refus. Une réponse publiée
+  reste affichée à côté des propos ; 3 ans après sa publication, le nom, l’adresse et la vérification de la
+  personne qui l’a envoyée sont effacés. Une demande en cours d’examen n’est jamais supprimée.
 - **Décision de modération** (les faits retenus et la règle appliquée) : gardée après la suppression du
   signalement, pour pouvoir en rendre compte ; sa durée reste à fixer.
 
