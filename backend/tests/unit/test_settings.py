@@ -356,3 +356,23 @@ def test_the_error_tracking_address_is_hidden(monkeypatch: pytest.MonkeyPatch) -
     assert settings.sentry_dsn is not None
     assert "not-a-real-key" not in repr(settings)
     assert "not-a-real-key" not in settings.model_dump_json()
+
+
+# S16-C8: a key without its project (or a project without its key) would send nothing, silently.
+def test_langfuse_needs_its_key_and_its_project_together(monkeypatch: pytest.MonkeyPatch) -> None:
+    for alone in ({"langfuse_secret_key": "not-a-real-key"}, {"langfuse_project_id": "a-project"}):
+        with pytest.raises(ValidationError, match="langfuse"):
+            Settings(_env_file=None, database_url=DB_URL, **alone)  # type: ignore[arg-type]  # parsed
+    with pytest.raises(ValidationError, match="langfuse_base_url"):
+        Settings(_env_file=None, database_url=DB_URL, langfuse_base_url="http://langfuse.example")  # type: ignore[arg-type]  # parsed
+
+    settings = Settings(
+        _env_file=None,
+        database_url=DB_URL,  # type: ignore[arg-type]  # parsed
+        langfuse_secret_key="not-a-real-key",  # type: ignore[arg-type]  # parsed
+        langfuse_project_id="a-project",
+    )
+
+    assert settings.langfuse_base_url == "https://cloud.langfuse.com"  # the EU region
+    assert "not-a-real-key" not in repr(settings)
+    assert "not-a-real-key" not in settings.model_dump_json()

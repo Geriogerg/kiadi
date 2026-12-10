@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 from paroles import asgi
+from paroles.adapters.observability.langfuse import LangfuseTracer
 from paroles.settings import Settings
 
 DB_URL = "postgresql+psycopg://user:not-a-real-password@127.0.0.1:5432/paroles_test"
@@ -64,3 +65,38 @@ async def test_without_the_ml_extra_the_claim_search_is_unavailable(
 
     assert app.state.search_claim is None  # answers 503, the rest of the API works
     await app.state.engine.dispose()
+
+
+# S16-C7: one tracer for the whole search, so that its calls leave together and share a trace.
+@pytest.mark.usefixtures("ml_extra")
+async def test_the_app_traces_only_with_langfuse_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    given: list[Any] = []
+    stance, summary = asgi.mistral_stance, asgi.mistral_summary
+
+    def keeping(factory: Any) -> Any:
+        def build(settings: Settings, **options: Any) -> Any:
+            given.append(options.get("tracer"))
+            return factory(settings, **options)
+
+        return build
+
+    monkeypatch.setattr(asgi, "mistral_stance", keeping(stance))
+    monkeypatch.setattr(asgi, "mistral_summary", keeping(summary))
+
+    silent = asgi.claim_models(settings(mistral_api_key="not-a-real-mistral-key"))
+    traced = asgi.claim_models(
+        settings(
+            mistral_api_key="not-a-real-mistral-key",
+            langfuse_secret_key="not-a-real-langfuse-key",
+            langfuse_project_id="project-of-the-test",
+        )
+    )
+
+    assert given[:2] == [None, None]
+    assert isinstance(given[2], LangfuseTracer)
+    assert given[3] is given[2]
+    for models in (silent, traced):
+        assert models is not None
+        for client in (models.classifier, models.writer):
+            assert client is not None
+            await client.aclose()

@@ -34,6 +34,7 @@ from paroles.domain.summary import (
     WriterRefusedError,
     parse_summary_output,
 )
+from paroles.ports.tracing import LlmTracer
 from paroles.settings import Settings
 
 logger = structlog.get_logger(__name__)
@@ -66,6 +67,7 @@ class MistralSummaryWriter:
         max_attempts: int = 4,
         wait: wait_base | None = None,
         clock: Callable[[], float] = time.perf_counter,
+        tracer: LlmTracer | None = None,
     ) -> None:
         self._chat = MistralChat(
             client,
@@ -78,6 +80,7 @@ class MistralSummaryWriter:
             max_attempts=max_attempts,
             wait=wait,
             clock=clock,
+            tracer=tracer,
         )
         self._prompt = prompt
 
@@ -125,6 +128,7 @@ class MistralSummaryWriter:
             exchange = await self._chat.exchange(
                 messages,
                 name="summary",
+                prompt_version=self._prompt.version,
                 schema=self._prompt.schema,
                 check=check,
                 correction=self._prompt.correction_message,
@@ -164,11 +168,12 @@ def mistral_summary(
     settings: Settings,
     *,
     transport: httpx.AsyncBaseTransport | None = None,
+    tracer: LlmTracer | None = None,
     prompt_path: Path = PROMPT,
 ) -> MistralSummaryWriter:
     """The summary writer of the settings: the stance model, at its prices.
 
-    ``transport`` replaces the network (tests).
+    ``transport`` replaces the network (tests); ``tracer`` is told of every call.
 
     Raises:
         ConfigurationError: Without ``PAROLES_MISTRAL_API_KEY``.
@@ -185,4 +190,5 @@ def mistral_summary(
         price_input_eur_per_mtok=settings.stance_price_input_eur_per_mtok,
         price_output_eur_per_mtok=settings.stance_price_output_eur_per_mtok,
         max_attempts=settings.mistral_max_attempts,
+        tracer=tracer,
     )

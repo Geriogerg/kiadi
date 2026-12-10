@@ -25,6 +25,7 @@ from tenacity.wait import wait_base
 
 from paroles.domain.errors import ConfigurationError
 from paroles.domain.stance import LlmUsage
+from paroles.ports.tracing import LlmCall, LlmTracer
 
 ENGINE = "mistral"
 # Sent instead of a key when replaying cassettes: the replaying transport never forwards it.
@@ -32,6 +33,8 @@ REPLAY_KEY = SecretStr("replaying-cassettes-needs-no-key")
 # A refused answer is sent back once with the reason; a second refusal is an error.
 ANSWERS = 2
 UNREACHABLE = "unreachable"
+# How a traced exchange ended when it has no error code of its own.
+ANSWERED, REFUSED = "ok", "refused"
 SEED = 20261207
 _HTTP_TOO_MANY_REQUESTS = 429
 _HTTP_SERVER_ERROR = 500
@@ -77,6 +80,7 @@ class MistralChat:
     model: A versioned model name: the ``engine_version`` of what it writes.
     price_*_eur_per_mtok: Euros per million tokens, to account for each answer.
     reasoning_effort: ``none`` for the production model; a reasoning model takes another.
+    tracer: Told of every exchange and what it cost, never of its text (roadmap S16).
     """
 
     def __init__(
@@ -94,8 +98,10 @@ class MistralChat:
         max_attempts: int = 4,
         wait: wait_base | None = None,
         clock: Callable[[], float] = time.perf_counter,
+        tracer: LlmTracer | None = None,
     ) -> None:
         self._client = client
+        self._tracer = tracer
         self._api_key = api_key
         self._url = f"{base_url.rstrip('/')}/v1/chat/completions"
         self._model = model
@@ -112,14 +118,17 @@ class MistralChat:
         return self._model
 
     async def aclose(self) -> None:
-        """Close the HTTP client."""
+        """Close the HTTP client, and send the traces that have not left yet."""
         await self._client.aclose()
+        if self._tracer is not None:
+            await self._tracer.aclose()
 
     async def exchange[T](
         self,
         messages: list[Message],
         *,
         name: str,
+        prompt_version: str,
         schema: Mapping[str, object],
         check: Callable[[str], T],
         correction: Callable[[str], str],
@@ -145,6 +154,7 @@ class MistralChat:
             except ConfigurationError as refused:
                 # The answers before the refusal were paid for: the caller records them.
                 paid = self._usage(tokens_in, tokens_out, answers, started)
+                self._trace(name, prompt_version, paid, REFUSED)
                 raise ChatRefusedError(str(refused), usage=paid) from None
             used_in, used_out = _usage(body)
             tokens_in, tokens_out, answers = tokens_in + used_in, tokens_out + used_out, answers + 1
@@ -158,7 +168,22 @@ class MistralChat:
                     {"role": "assistant", "content": content},
                     {"role": "user", "content": correction(refused.reason)},
                 ]
-        return Exchange(result, error, self._usage(tokens_in, tokens_out, answers, started))
+        usage = self._usage(tokens_in, tokens_out, answers, started)
+        self._trace(name, prompt_version, usage, error or ANSWERED)
+        return Exchange(result, error, usage)
+
+    def _trace(self, name: str, prompt_version: str, usage: LlmUsage, outcome: str) -> None:
+        if self._tracer is not None:
+            self._tracer.record(
+                LlmCall(
+                    name=name,
+                    engine=ENGINE,
+                    model=self._model,
+                    prompt_version=prompt_version,
+                    usage=usage,
+                    outcome=outcome,
+                )
+            )
 
     def _usage(self, tokens_in: int, tokens_out: int, answers: int, started: float) -> LlmUsage:
         price_in, price_out = self._prices

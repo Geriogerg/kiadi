@@ -33,6 +33,7 @@ from paroles.domain.stance import (
     StanceResult,
     parse_stance_output,
 )
+from paroles.ports.tracing import LlmTracer
 from paroles.settings import Settings
 
 logger = structlog.get_logger(__name__)
@@ -67,6 +68,7 @@ class MistralStanceClassifier:
         max_attempts: int = 4,
         wait: wait_base | None = None,
         clock: Callable[[], float] = time.perf_counter,
+        tracer: LlmTracer | None = None,
     ) -> None:
         self._chat = MistralChat(
             client,
@@ -81,6 +83,7 @@ class MistralStanceClassifier:
             max_attempts=max_attempts,
             wait=wait,
             clock=clock,
+            tracer=tracer,
         )
         self._prompt = prompt
 
@@ -115,6 +118,7 @@ class MistralStanceClassifier:
             exchange = await self._chat.exchange(
                 messages,
                 name="stance",
+                prompt_version=self._prompt.version,
                 schema=self._prompt.schema,
                 check=check,
                 correction=self._prompt.correction_message,
@@ -157,10 +161,12 @@ def mistral_stance(
     transport: httpx.AsyncBaseTransport | None = None,
     replay: bool = False,
     prompt_path: Path = PROMPT,
+    tracer: LlmTracer | None = None,
 ) -> MistralStanceClassifier:
     """The classifier of the settings, or of ``model`` at ``prices`` (euros per million tokens).
 
     ``transport`` replaces the network (cassettes); with ``replay``, no key is needed.
+    ``tracer`` is told of every call.
 
     Raises:
         ConfigurationError: Without a key for live calls or recording, or for another model
@@ -188,4 +194,5 @@ def mistral_stance(
         price_output_eur_per_mtok=price_out,
         reasoning_effort=reasoning_effort,
         max_attempts=settings.mistral_max_attempts,
+        tracer=tracer,
     )

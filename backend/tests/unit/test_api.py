@@ -3,7 +3,9 @@ from collections.abc import AsyncIterator
 
 import httpx
 import pytest
+import structlog
 from fastapi import FastAPI
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict
 
 from paroles.api.app import create_app
@@ -47,6 +49,13 @@ def app() -> FastAPI:
     async def item(item_id: int) -> dict[str, int]:
         return {"item_id": item_id}
 
+    @app.get("/_stream")
+    async def stream() -> StreamingResponse:
+        async def body() -> AsyncIterator[str]:
+            yield str(structlog.contextvars.get_contextvars().get("request_id"))
+
+        return StreamingResponse(body())
+
     @app.post("/_notes")
     async def note(note: _Note) -> dict[str, int]:
         return {"length": len(note.text)}
@@ -83,6 +92,14 @@ async def test_response_carries_a_generated_request_id(client: httpx.AsyncClient
     response = await client.get("/healthz")
 
     assert len(response.headers["X-Request-ID"]) == 32
+
+
+# S16-C4: what runs while an answer is streamed (the calls to the LLM of a search) still knows
+# the id of its request: the trace of a call is found by it.
+async def test_a_streamed_answer_still_knows_its_request_id(client: httpx.AsyncClient) -> None:
+    response = await client.get("/_stream")
+
+    assert response.text == response.headers["X-Request-ID"]
 
 
 async def test_safe_incoming_request_id_is_kept(client: httpx.AsyncClient) -> None:

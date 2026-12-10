@@ -165,6 +165,22 @@ class Settings(BaseSettings):
     # Observability (S16, ADR-0028). The address (DSN) of the project in the error tracker
     # (GlitchTip, which speaks the protocol of Sentry); it holds a key. Unset: nothing is sent.
     sentry_dsn: SecretStr | None = None
+    # LLM traces (Langfuse, EU region by default): one trace per search, each call with its
+    # model, prompt version, tokens, cost and outcome; never a hypothesis, a passage nor an
+    # answer. The secret key and the id of the project go together; unset: nothing is sent.
+    langfuse_secret_key: SecretStr | None = None
+    langfuse_project_id: str | None = None
+    langfuse_base_url: str = Field(default="https://cloud.langfuse.com", pattern=r"^https://\S+$")
+
+    @model_validator(mode="after")
+    def _langfuse_is_whole(self) -> Self:
+        """A key without its project, or a project without its key, would trace nothing."""
+        if (self.langfuse_secret_key is None) != (self.langfuse_project_id is None):
+            raise ValueError(
+                "langfuse needs both its secret key and its project id "
+                "(PAROLES_LANGFUSE_SECRET_KEY, PAROLES_LANGFUSE_PROJECT_ID)"
+            )
+        return self
 
     @model_validator(mode="after")
     def _production_needs_its_keys(self) -> Self:

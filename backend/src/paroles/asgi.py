@@ -4,7 +4,8 @@
 The composition root: it loads the models the settings name and hands them to the API, which
 never imports the ML adapters itself (import-linter). The embedder and the reranker load their
 weights on first use; the Mistral classifier and summary writer need a key, and without one
-the passages of a search are streamed unclassified, with no summary.
+the passages of a search are streamed unclassified, with no summary. With the settings of
+Langfuse, each of their calls is traced (what it cost, never its text).
 """
 
 from importlib.util import find_spec
@@ -16,6 +17,7 @@ from paroles.adapters.ml.embedders import load_embedder
 from paroles.adapters.ml.mistral_stance import mistral_stance
 from paroles.adapters.ml.mistral_summary import mistral_summary
 from paroles.adapters.ml.rerankers import load_reranker
+from paroles.adapters.observability.langfuse import llm_tracer
 from paroles.api.app import create_app as create_api
 from paroles.api.deps import ClaimModels
 from paroles.logging import configure_logging
@@ -39,9 +41,11 @@ def claim_models(settings: Settings) -> ClaimModels | None:
     if settings.mistral_api_key is None:
         logger.warning("claim_search_without_llm", reason="PAROLES_MISTRAL_API_KEY is not set")
         return ClaimModels(embedder=load_embedder(settings), reranker=load_reranker(settings))
+    # One tracer for both: the calls of a search leave together, in the trace of its request.
+    tracer = llm_tracer(settings)
     return ClaimModels(
         embedder=load_embedder(settings),
         reranker=load_reranker(settings),
-        classifier=mistral_stance(settings),
-        writer=mistral_summary(settings),
+        classifier=mistral_stance(settings, tracer=tracer),
+        writer=mistral_summary(settings, tracer=tracer),
     )
