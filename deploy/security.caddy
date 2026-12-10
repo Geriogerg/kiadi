@@ -1,0 +1,24 @@
+# What the reverse proxy adds in front of the site (roadmap S16, ADR-0028). The Caddyfile of
+# the deployment (S17) imports this file, then `import security` in the block of the site.
+# The other security headers are set by the applications themselves (frontend/next.config.ts
+# for the pages, the API for its answers), so that they hold in every deployment.
+# Checked by backend/tests/integration/test_deploy.py, which runs it in a real Caddy.
+(security) {
+	header {
+		# Browsers come back in https only, for two years. Told here: the proxy alone knows
+		# the site is served in https. Once every subdomain is served in https, add
+		# "; includeSubDomains".
+		Strict-Transport-Security "max-age=63072000"
+	}
+
+	# The longest request body: the value of PAROLES_MAX_BODY_BYTES (the API refuses the
+	# same). A body over it is answered 413 and never reaches the API.
+	request_body {
+		max_size 128KiB
+	}
+
+	# The metrics of the API are for the operator, read from inside the network: never
+	# served to the outside (the API also asks for a token).
+	@metrics path /metrics /metrics/*
+	respond @metrics 404
+}
