@@ -33,6 +33,9 @@ class Settings(BaseSettings):
         env_file=("../.env", ".env"),
         env_file_encoding="utf-8",
         extra="ignore",
+        # A refused configuration names what is wrong, never what it read: the message is
+        # printed and logged, and what was read holds the keys in clear.
+        hide_input_in_errors=True,
     )
 
     env: Environment = "dev"
@@ -182,6 +185,9 @@ class Settings(BaseSettings):
         problems = [f"{name} (PAROLES_{name.upper()})" for name in missing]
         if self.mail_backend != "smtp":
             problems.append("mail_backend=smtp (PAROLES_MAIL_BACKEND)")
+        # With an account and without TLS, its password and every address travel in clear.
+        if self.smtp_password is not None and not self.smtp_starttls:
+            problems.append("smtp_starttls with an account (PAROLES_SMTP_STARTTLS)")
         # The development default would mail links to the reader's own machine.
         if not self.public_site_url.startswith("https://"):
             problems.append("public_site_url in https (PAROLES_PUBLIC_SITE_URL)")

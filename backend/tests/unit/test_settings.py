@@ -252,6 +252,46 @@ def test_prod_refuses_to_start_without_the_https_address_of_the_site() -> None:
     assert served.public_site_url == "https://paroles.example"
 
 
+# S15 review: a refused configuration is printed by the server and by every command. Its
+# message names what is wrong and never holds a value: pydantic would otherwise append the
+# start and the end of what it read, and the end of a Fernet key is enough to use it.
+def test_a_refused_configuration_never_prints_a_value(monkeypatch: pytest.MonkeyPatch) -> None:
+    secrets = {
+        "PAROLES_FINGERPRINT_SALT": "not-a-real-salt-0123456789abcdef",
+        "PAROLES_SMTP_PASSWORD": "not-a-real-smtp-password-0123456789",
+        "PAROLES_PII_KEY": "not-a-real-pii-key-0123456789abcdefghijklmn=",
+    }
+    for last in secrets:  # each one in turn is the last value read
+        for name in secrets:
+            monkeypatch.delenv(name, raising=False)
+        monkeypatch.setenv("PAROLES_ENV", "prod")
+        monkeypatch.setenv("PAROLES_DATABASE_URL", DB_URL)
+        for name in [*(name for name in secrets if name != last), last]:
+            monkeypatch.setenv(name, secrets[name])
+
+        with pytest.raises(ValidationError) as refused:
+            Settings(_env_file=None)
+
+        message = str(refused.value)
+        assert "smtp_host" in message  # what is missing is still named
+        assert "input_value" not in message
+        for value in secrets.values():
+            assert value[-8:] not in message
+    with pytest.raises(ValidationError) as wrong:
+        Settings(_env_file=None, database_url=DB_URL, smtp_port="not-a-real-port-0123456789")  # type: ignore[arg-type]  # parsed
+    assert "smtp_port" in str(wrong.value)
+    assert "0123456789" not in str(wrong.value)
+
+
+# S15 review: with an account and without TLS, the password of the mail server and the address
+# of every sender would travel in clear.
+def test_prod_refuses_a_mail_account_without_tls() -> None:
+    account = {"smtp_username": "paroles", "smtp_password": "not-a-real-smtp-password"}
+    with pytest.raises(ValidationError, match="smtp_starttls"):
+        Settings(_env_file=None, **(PRODUCTION | account | {"smtp_starttls": False}))  # type: ignore[arg-type]  # parsed
+    assert Settings(_env_file=None, **(PRODUCTION | account)).smtp_starttls is True  # type: ignore[arg-type]  # parsed
+
+
 def test_the_settings_of_notices_refuse_values_that_cannot_work(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
