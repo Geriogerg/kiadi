@@ -83,7 +83,9 @@ Contraintes :
    autre identifiant ou depuis une autre source (résultat `withheld`).
 7. **Droit de réponse.** Une réponse n'est ni une prise de parole ni un passage : jamais cherchée, jamais classée.
    Elle est publiée après vérification du demandeur par un modérateur, seulement si la prise de parole est publique,
-   et s'affiche sous son propre titre, à côté des propos (`replies` de `GET /v1/statements/{id}`).
+   et s'affiche sous son propre titre, à côté des propos (`replies` de `GET /v1/statements/{id}`). Dans la file, une
+   demande reçue depuis plus de deux jours est marquée `J+2` jusqu'à sa publication ou son refus, vérifiée ou non :
+   l'insertion est due dans les trois jours de la réception ⚠️ (décision du mainteneur, 2026-12-10).
 8. **Conservation.** La purge efface l'empreinte des deux formulaires après 30 jours et supprime les signalements
    clos 3 ans après leur décision ; les décisions de modération restent. ⚠️ Ces durées ne sont pas validées
    (`docs/legal/retention.md`) ; les demandes de droit de réponse n'ont pas encore de durée.

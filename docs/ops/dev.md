@@ -198,8 +198,9 @@ uv run paroles moderation reply refuse <id> --as … --reason "<pourquoi>"
   un avec `reject`.
 - `acknowledge-pending` sort avec le code 1 s'il reste un accusé non envoyé ou une adresse illisible (clé changée).
 - Les faits, le fondement, le moyen de vérification et le motif d'un refus ne sont jamais publics. L'historique public
-  d'une prise de parole dit seulement qu'elle a été modérée, avec le pseudonyme du modérateur.
-- Dans la file, une demande de réponse ouverte depuis deux jours est marquée en retard.
+  d'une prise de parole dit seulement qu'elle a été modérée, signé « la modération » : le modérateur n'y est pas nommé.
+- Dans la file, une demande de réponse reçue depuis plus de deux jours est marquée `J+2`, vérifiée ou non, jusqu'à sa
+  publication ou son refus : la réponse est due dans les trois jours de sa réception ⚠️ (à confirmer par le juriste).
 
 ## Deux façons de lancer l'API : l'une **ou** l'autre
 
