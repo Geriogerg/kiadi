@@ -20,9 +20,11 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from paroles.adapters.crypto import FernetCipher
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.application.handle_reply import HandleReply
+from paroles.application.moderate_statement import ModerateStatement
 from paroles.domain.entities import AppUser
-from paroles.domain.enums import UserKind, Visibility
+from paroles.domain.enums import ModerationActionKind, UserKind, Visibility
 from paroles.domain.errors import (
+    ConflictError,
     InvalidTransition,
     InvariantViolationError,
     ModerationRefusedError,
@@ -515,3 +517,45 @@ async def test_a_published_reply_is_shown_next_to_its_statement(  # noqa: PLR091
     for event in events:
         assert (event.actor_id, event.target_type) == (account.id, "right_of_reply")
         assert "temoin" not in str(event.details).casefold()
+
+
+# S15 review: a reply is published next to a statement a reader can see. Once the statement is
+# hidden, or removed for a legal reason, publishing would say "shown" of a reply nobody can
+# read (and for a removed statement, for good: a published reply never moves).
+async def test_a_reply_is_published_only_next_to_a_public_statement(
+    api: Client, sitting: Any, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    hidden_then_restored, removed = sitting["9000006"], sitting["9000012"]
+    await moderator(session_factory)
+
+    def uow_factory() -> SqlUnitOfWork:
+        return SqlUnitOfWork(session_factory)
+
+    handle, moderate = HandleReply(uow_factory), ModerateStatement(uow_factory)
+    who = {"moderator_handle": MODERATOR}
+    reasons = {"facts": "Faits temoins.", "ground": "Fondement temoin."} | who
+    async with api() as client:
+        sent = [
+            await client.post("/v1/replies", json=reply_body(statement))
+            for statement in (hidden_then_restored, removed)
+        ]
+    first, second = (ReplyId(UUID(response.json()["reference"])) for response in sent)
+    for reply_id in (first, second):
+        await handle.verify(reply_id, means=MEANS, **who)
+    await moderate.run(hidden_then_restored, ModerationActionKind.HIDE, **reasons)
+    await moderate.run(removed, ModerationActionKind.REMOVE_LEGAL, **reasons)
+    before = await audit(session_factory)
+
+    with pytest.raises(ConflictError, match="hidden_moderated"):
+        await handle.publish(first, **who)
+    with pytest.raises(ConflictError, match="removed_legal"):
+        await handle.publish(second, **who)
+
+    # Nothing moved, nothing was recorded.
+    assert [reply.status for reply in await replies(session_factory)] == ["verified"] * 2
+    assert await audit(session_factory) == before
+    # Refusing stays possible; and once the statement is back, its reply is published.
+    await handle.refuse(second, reason=REASON, **who)
+    await moderate.run(hidden_then_restored, ModerationActionKind.RESTORE, **reasons)
+    published = await handle.publish(first, **who)
+    assert published.status == "published"
