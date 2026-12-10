@@ -58,8 +58,12 @@ test: ## Fast tests (no Docker, no network)
 test-int: ## All CI tests, including integration (needs Docker running)
 	cd backend && uv run pytest -m "$(CI_TESTS)"
 
+# macOS: keep the machine awake while the end-to-end tests run (an idle sleep fails them).
+# Empty where caffeinate does not exist (Linux CI).
+AWAKE := $(shell command -v caffeinate >/dev/null 2>&1 && echo caffeinate -i)
+
 e2e: ## End-to-end tests of the web app in a browser (needs Docker; first: pnpm exec playwright install chromium)
-	cd frontend && pnpm e2e
+	cd frontend && $(AWAKE) pnpm e2e
 
 lint: ## Backend: ruff, mypy --strict, import-linter. Frontend: eslint, tsc, prettier --check
 	cd backend && uv run ruff check . && uv run ruff format --check . && uv run mypy src && uv run lint-imports

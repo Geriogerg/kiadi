@@ -326,7 +326,8 @@ make e2e                                             # Docker lancé ; construit
 `make e2e` n'utilise ni la base de développement ni `.env` : Playwright démarre `backend/tests/e2e_server.py`
 (PostgreSQL en conteneur, migrations, séance fictive, modèles factices, une clé de chiffrement créée au démarrage, un
 envoi d'e-mails qui n'envoie rien, une réponse publiée au titre du droit de réponse, port 8010) et le site construit (port 3010),
-puis les arrête. Le rapport d'un échec est dans `frontend/test-results/`. Pour regarder ce site de test à la main,
+puis les arrête. Sur macOS, `make e2e` empêche la mise en veille pendant les tests (`caffeinate -i`) : une veille
+au milieu d'un test le fait échouer par dépassement de délai. Le rapport d'un échec est dans `frontend/test-results/`. Pour regarder ce site de test à la main,
 lancer les deux commandes `webServer` de `frontend/playwright.config.ts`.
 
 Lighthouse (critère de S12 : accessibilité ≥ 95) se lance à la main, sur le site de test, avec le Chromium de
