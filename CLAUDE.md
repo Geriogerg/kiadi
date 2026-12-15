@@ -64,7 +64,9 @@ seed dataset), `data/cache/` (Wikidata responses).
 - Frontend: Next.js 16 (App Router), React 19, TypeScript strict, Tailwind (shadcn/ui planned, not installed: ADR-0023),
   types generated from OpenAPI; Vitest + Testing Library, Playwright + axe
 - Ops: Docker Compose, GitHub Actions (CI only, `ci.yml`); error reports to GlitchTip and LLM traces to Langfuse (EU) when
-  their settings are set (S16, ADR-0028; no text ever leaves); planned (S17): Caddy (`deploy/security.caddy` is ready), GHCR, EU VPS
+  their settings are set (S16, ADR-0028; no text ever leaves); S17 (ADR-0029): one EU VPS with Docker Compose and Caddy,
+  a release tag deploys the password-protected staging (API image on GHCR), daily jobs by a systemd timer, backups
+  encrypted with age and sent by rclone to object storage, `make demo` without any key
 
 ## Repository map
 
@@ -80,9 +82,13 @@ docs/methodology.md (PUBLIC text of the site's /methodologie page, rendered at b
 docs/legal/pages/*.md (PUBLIC text of /mentions-legales, /confidentialite, /cgu, /contact-dsa, rendered at build; drafts for a lawyer)
 evals/datasets/<version>/ (eval set, test.jsonl locked)   evals/annotation/{GUIDE.md,label_studio.xml}   data/annotation/ (git-ignored)
 evals/configs/{*.yaml,stance/,topics/} (one system each)   evals/results/ (dated JSON runs, LEADERBOARD.md generated)
-Later: data/demo/ (S17)
+data/demo/ (git-ignored: the demo dump, downloaded or made)
 Makefile   docker-compose.yml (db by default; api/worker under profile "full")   backend/Dockerfile
 deploy/security.caddy (what the proxy adds: HSTS, body cap, no public /metrics; tested in a real Caddy)
+docker-compose.prod.yml (the server: db, migrate, api, web, caddy; ops and backup under profile "ops")
+deploy/{Caddyfile,env.example,remote-deploy.sh (forced command of the deploy key),daily.sh,systemd/,journald.conf}
+deploy/backup/{Dockerfile,backup.sh (backup | plan | restore | demo-dump),demo-tables.txt}
+docker-compose.demo.yml + scripts/demo.sh (make demo, own project paroles-demo)   .github/workflows/{ci,stack,deploy}.yml
 ```
 Details: `docs/03-architecture.md` (data model §3.4, API §3.5), `docs/04-quality.md`.
 Data entry contract: `docs/11-format-entree.md` (format `paroles.statement/1`, ADR-0011). Every statement enters as one
@@ -93,7 +99,7 @@ entry of this format through `paroles import`; a source is an adapter that produ
 | Task | Command |
 |---|---|
 | Install | `cd backend && uv sync --all-groups` · `cd frontend && pnpm install` |
-| Run stack | `make db`, `make migrate` and `make seed` (first time and after a new migration), then `make api` (:8000, `API_PORT=` to change) and `make web` (open http://localhost:3000, the origin CORS allows; the browser calls the API at `NEXT_PUBLIC_API_URL`, set by `make web`; the Next server, for the pages it renders itself, at `API_INTERNAL_URL` if set) in separate terminals · `make up-full` (all in Docker, instead of `make api`) · `make down` · `make help` · `make demo` (later) |
+| Run stack | `make db`, `make migrate` and `make seed` (first time and after a new migration), then `make api` (:8000, `API_PORT=` to change) and `make web` (open http://localhost:3000, the origin CORS allows; the browser calls the API at `NEXT_PUBLIC_API_URL`, set by `make web`; the Next server, for the pages it renders itself, at `API_INTERNAL_URL` if set) in separate terminals · `make up-full` (all in Docker, instead of `make api`) · `make down` · `make help` · `make demo DEMO_VERSION=vX.Y.Z DEMO_DUMP=… DEMO_SHA256=…` (then just `DEMO_VERSION`; `make demo-down`; `docs/ops/demo.md`) |
 | Tests (fast) | `make test` (= `uv run pytest -m "not slow and not integration and not ml and not live and not stack"`) |
 | Tests (all CI) | `make test-int` (= all except `ml`/`live`/`stack`, starts Postgres via testcontainers) · `make test-stack` (builds the production images and runs them; minutes, CI `stack.yml`) · frontend `pnpm test` · e2e `make e2e` (= `cd frontend && pnpm e2e`: Playwright builds the web app and starts it with a test API on testcontainers and fake models; needs Docker, and once `pnpm exec playwright install chromium`) |
 | Lint/type | `make lint` (ruff check, ruff format --check, mypy --strict, lint-imports, eslint, tsc) · `make fmt` |
@@ -104,7 +110,7 @@ entry of this format through `paroles import`; a source is an adapter that produ
 | Registry | `cd backend && uv run paroles registry validate` (checks `data/registry/*.yaml`) · `uv run paroles registry sync [--dry-run] [--refresh]` (persons.yaml + Wikidata → database; needs `make migrate` and `make seed`) |
 | Vectors, search | `uv sync --all-groups --extra ml` (torch, transformers; not in CI) · `uv run paroles index embed [--model] [--device auto] [--replace]` · GPU machine: `index export-texts` → `index embed-file` → `index import-vectors` (`docs/ops/gpu-batch.md`) · `uv run paroles search Q… "hypothesis"` · `uv run pytest -m ml` (real models, local) · `uv run python ../scripts/explain_search.py` · themes: `uv run paroles topics assign [--threshold] [--arbitrate --budget-eur N]` (after each import; labels the passages from their stored vectors; `--arbitrate` is paid) |
 | Moderation (S15) | `uv run paroles admin add-moderator HANDLE` (once) · `uv run paroles moderation queue [--status] [--category]` · `moderation show REPORT --as HANDLE` · `moderation hide\|restore\|remove-legal STATEMENT --as HANDLE --facts "…" --ground "…" [--report ID]` (refused without both reasons) · `moderation reject REPORT --as … --facts … --ground …` · `moderation acknowledge-pending` · `moderation reply show\|verify --means "…"\|publish\|refuse --reason "…" REPLY --as HANDLE` (`docs/ops/dev.md`) |
-| Ops (S16) | `uv run paroles ops costs [--month YYYY-MM]` (LLM spend from `llm_usage`) · `ops budget-alert` (one mail a month from 80 % of the budget; daily in production) · `ops rotate-pii-key [--dry-run]` (after moving the former key to `PAROLES_PII_OLD_KEYS`) · `ops purge [--dry-run]` (retention) · `make audit` (known vulnerabilities of both lock files) (`docs/ops/dev.md`) |
+| Ops (S16, S17) | `uv run paroles ops costs [--month YYYY-MM]` (LLM spend from `llm_usage`) · `ops budget-alert` (one mail a month from 80 % of the budget; daily in production) · `ops rotate-pii-key [--dry-run]` (after moving the former key to `PAROLES_PII_OLD_KEYS`) · `ops purge [--dry-run]` (retention) · `make audit` (known vulnerabilities of both lock files) (`docs/ops/dev.md`) · S17: deploy = push a tag `vX.Y.Z` (`docs/ops/deploy.md`; a migration must keep the previous release working) · restore: `backup.sh restore latest` in the `backup` service (`docs/ops/restore.md`) |
 | Import | `uv run paroles import FILE --as bot:an [--dry-run]` (maintainer only; validates the whole file, then the persons) · `uv run paroles export --out FILE` · `uv run paroles data schema` (JSON Schema of the format) · from S04: `uv run paroles adapt an --zip PATH --out ../data/seed/an-17.jsonl` · `uv run paroles segment` (cuts into passages the statements that lack current ones; the import cuts those it writes) |
 
 ## Code conventions
@@ -168,6 +174,8 @@ entry of this format through `paroles import`; a source is an adapter that produ
   the source did not state.
 - Do not let the LLM write the conclusion or quote anything that is not verbatim in a displayed passage.
 - Do not make search result pages SEO-indexable (`noindex`, opaque share links).
+- Do not publish a backup, nor any dump but `backup.sh demo-dump` of a database built for the demo (it refuses
+  non-public data and the accounts of persons; `docs/ops/demo.md`). The private age key never goes on the server.
 - Do not edit `frontend/src/lib/api/` by hand, nor applied Alembic migrations (create a new one).
 - Do not introduce microservices, Kubernetes, Redis or a second datastore without an accepted ADR.
 

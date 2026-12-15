@@ -57,7 +57,7 @@ flowchart LR
     WORKER -. traces .-> LANGFUSE
 ```
 
-Trois processus applicatifs (`web`, `api`, `worker`) et une seule base. `api` et `worker` partagent **le même paquet Python** (`paroles`) : seul le point d'entrée change. Au MVP, la seule source de prises de parole est l'Assemblée nationale (ADR-0011) : le mainteneur convertit l'archive en entrées au format `paroles.statement/1` puis les importe, en ligne de commande. Les liens en pointillés sont les sources reportées après le MVP.
+Trois processus applicatifs (`web`, `api`, `worker`) et une seule base. Au MVP, le worker n'existe pas encore : les tâches du jour (purge, accusés de réception, sauvegarde chiffrée vers le stockage objet, alerte de budget) sont lancées par un minuteur systemd du serveur (`deploy/daily.sh`, ADR-0029 ; déploiement : `docs/ops/deploy.md`). `api` et `worker` partagent **le même paquet Python** (`paroles`) : seul le point d'entrée change. Au MVP, la seule source de prises de parole est l'Assemblée nationale (ADR-0011) : le mainteneur convertit l'archive en entrées au format `paroles.statement/1` puis les importe, en ligne de commande. Les liens en pointillés sont les sources reportées après le MVP.
 
 ## 3.2 Composants et responsabilités (architecture hexagonale)
 
@@ -231,7 +231,7 @@ sequenceDiagram
 - **Méthode** : `MethodVersion` (`domain/claims.py`) enregistre tout ce qui décide d'un résultat ; son empreinte (12 caractères hexadécimaux) est `X-Method-Version`. Le flux d'une recherche faite sous une autre méthode est refusé (409) : il mélangerait deux méthodes.
 - **Statistiques de transparence** (`done`) : passages examinés, hors sujet, non classés par raison, nombre par type de source, manquants.
 - **Journal** : un événement `claim_streamed` par flux (empreinte de l'hypothèse, méthode, passages envoyés, fin, `first_result_ms`, `total_ms`), jamais l'hypothèse ni un texte ; un événement `summary_written` par appel de synthèse.
-- **Point d'entrée** : `paroles.asgi:create_app` (`make api`, image, compose) charge l'embedder, le reranker et, avec une clé, le classifieur et le rédacteur Mistral, puis les passe à l'API, qui n'importe jamais `adapters.ml`. Sans l'extra `ml`, la recherche par affirmation répond 503 : c'est le cas de l'image (`backend/Dockerfile` l'installe sans cet extra), donc de compose, jusqu'à S17.
+- **Point d'entrée** : `paroles.asgi:create_app` (`make api`, image, compose) charge l'embedder, le reranker et, avec une clé, le classifieur et le rédacteur Mistral, puis les passe à l'API, qui n'importe jamais `adapters.ml`. Sans l'extra `ml`, la recherche par affirmation répond 503. Depuis S17, l'image l'installe (torch pour processeur) avec les poids des modèles des réglages par défaut, à leur révision épinglée : le serveur ne contacte jamais Hugging Face (`HF_HUB_OFFLINE=1`).
 
 **Récupération des passages (S07, ADR-0013)** — `application/search_passages.py`, SQL dans `adapters/db/search.py` :
 
@@ -265,7 +265,7 @@ Fait à S14 (ADR-0025, procédure : `docs/ops/eval-topics.md`).
 - **Calcul** (`adapters/ml/centroid_topics.py`, `CentroidTopicAssigner`) : le centroïde d'un thème est la direction moyenne des vecteurs de sa définition et de ses exemples, calculés par le modèle de l'index ; un passage reçoit chaque thème dont le cosinus avec son vecteur **déjà en base** atteint le seuil (`PAROLES_TOPIC_THRESHOLD`, 0,55, provisoire). Plusieurs thèmes ou aucun. En Python, sans dépendance nouvelle.
 - **Arbitre facultatif** (`ports/topics.py`, `TopicArbiter` ; adaptateur `adapters/ml/mistral_topics.py`, prompt `topics_v1.md`) : éteint par défaut. Avec `--arbitrate`, les thèmes à moins de la marge du seuil (`PAROLES_TOPIC_MARGIN`, 0,05) lui sont soumis ; il ne répond que par des identifiants parmi ceux proposés ; une réponse illisible ou qui en contient un autre est refusée en entier, et la similarité seule décide. Chaque appel est inscrit dans `llm_usage` (motif `topics`) et la commande s'arrête au budget donné.
 - **Méthode enregistrée** : `TopicMethod` (version de la liste, modèle, seuil, marge, arbitre) ; sa version `centroid-<12 caractères>` est l'empreinte de ces paramètres, écrite une fois dans `topic_method` et portée par chaque étiquette.
-- **Commande** : `paroles topics assign` (`application/assign_topics.py`), incrémentale par lots : elle examine les passages publics d'une personne active que la méthode courante n'a pas examinés (`passage.topics_examined_by`), remplace leurs étiquettes et marque le passage dans la même transaction. Lancée à la main après un import ; planification à S17.
+- **Commande** : `paroles topics assign` (`application/assign_topics.py`), incrémentale par lots : elle examine les passages publics d'une personne active que la méthode courante n'a pas examinés (`passage.topics_examined_by`), remplace leurs étiquettes et marque le passage dans la même transaction. Lancée à la main après un import, comme l'import lui-même (le mainteneur, ADR-0011) : elle n'est pas dans les tâches du jour.
 - **Mesure** : `paroles eval topics-sample | topics-import | topics` sur `evals/datasets/topics_v1` (F1 micro et macro) ; l'annotation et la mesure sont à S08b.
 
 ### 3.3.7 Profil d'une personne

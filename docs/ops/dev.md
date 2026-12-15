@@ -131,7 +131,7 @@ cd backend && uv run paroles ops purge             # empreintes > 30 jours effac
 
 La commande tourne avec `paroles_app` et appelle la fonction `purge_expired_client_data()` du propriétaire
 (migrations 0018, 0020, 0026 et 0028) : les durées de `docs/legal/retention.md` et l'horloge sont celles de la base, la commande ne choisit
-rien. En production, la lancer chaque jour (S17). Tout se fait dans une transaction : une première purge sur une base
+rien. En production, la tâche du jour la lance (`docs/ops/deploy.md`). Tout se fait dans une transaction : une première purge sur une base
 qui a déjà des mois de recherches en supprime beaucoup d'un coup et verrouille ces lignes jusqu'à la fin ; la lancer
 en heure creuse, puis `VACUUM ANALYZE claim_query`.
 
@@ -235,7 +235,7 @@ cd backend && uv run paroles ops budget-alert            # à partir de 80 % du 
 
 Les deux commandes lisent `llm_usage` (une ligne par appel payé) ; les jours sont en UTC. `budget-alert` envoie
 l'e-mail, puis l'inscrit au journal d'audit (`llm_budget_alert_sent`) : un envoi qui échoue n'est pas inscrit, le
-passage suivant le retente. En production, la lancer chaque jour (S17). Le budget lui-même est appliqué à chaque
+passage suivant le retente. En production, la tâche du jour la lance (`docs/ops/deploy.md`). Le budget lui-même est appliqué à chaque
 appel, sans attendre l'alerte (`PAROLES_LLM_MONTHLY_BUDGET_EUR`).
 
 ### Mesures
@@ -260,7 +260,7 @@ ne sert pas `/metrics` au public (`deploy/security.caddy`).
   (`cacheComponents` interdit les nonces, ADR-0028). En développement seulement, `next dev` a besoin de
   `'unsafe-eval'` et des styles en ligne.
 - **Proxy** : `deploy/security.caddy` ajoute HSTS (deux ans), la limite du corps (128 Kio, comme l'API) et le refus
-  de `/metrics`. Le Caddyfile de S17 l'importe.
+  de `/metrics`. `deploy/Caddyfile` (S17) l'importe.
 - Vérifier après un changement : `make e2e` (`security-headers.spec.ts` charge les pages et échoue si une page viole
   sa propre politique) et `uv run pytest tests/integration/test_deploy.py` (un vrai Caddy, par testcontainers).
 
@@ -275,6 +275,8 @@ sans perdre les adresses déjà enregistrées :
    avec elle ;
 4. `uv run paroles ops rotate-pii-key --dry-run` (compte, ne change rien, ne verrouille rien), puis sans `--dry-run` ;
 5. relancer la commande : quand elle annonce `0 addresses rewritten`, vider `PAROLES_PII_OLD_KEYS` et redémarrer.
+6. garder l'ancienne clé **hors du serveur**, avec la clé privée des sauvegardes, pendant 21 jours, puis la détruire :
+   les sauvegardes d'avant la rotation chiffrent les adresses avec elle (`docs/ops/restore.md`).
 
 La commande réécrit tout dans une seule transaction et verrouille les lignes jusqu'à la fin : une décision de
 modération lancée au même moment attend. Elle sort en erreur si une adresse n'est lue par aucune clé (elle la laisse
@@ -296,6 +298,14 @@ avant la mise en ligne publique.
 Les deux utilisent le même port : arrêter `make api` (Ctrl+C) avant `make up-full`, sinon `ports are not available`.
 Pour faire tourner les deux en même temps, mettre un autre `API_PORT` dans `.env` (utilisé seulement par `make up-full`).
 Le conteneur Postgres est commun aux deux modes. En natif, toujours lancer l'API par `make api`.
+
+Deux autres façons, à part, qui ne touchent jamais la base de développement :
+
+- **la démo** (`make demo`, `make demo-down`) : le site sur un dump publié, dans le projet compose `paroles-demo`,
+  sur les ports 3100 et 8100 (`docs/ops/demo.md`) ;
+- **le serveur de production** (`docker-compose.prod.yml`) : lancé en entier par `make test-stack`, depuis
+  `deploy/env.example` avec des valeurs fictives (`backend/tests/stack/`). Déployer : `docs/ops/deploy.md` ;
+  sauvegardes et restauration : `docs/ops/restore.md`.
 
 ## Recherche et vecteurs (S07, ADR-0013)
 
@@ -359,11 +369,12 @@ curl -s 127.0.0.1:8000/v1/claims/<query_id>              # le résultat stocké 
 - Deux flux ouverts à la fois par client (`PAROLES_CLAIM_CONCURRENT_STREAMS`, S16) : le troisième reçoit un 429 avec
   `Retry-After: 5`, sans compter dans les 30 recherches. La place est rendue quand le flux finit ou que le client
   part. Le compte vit dans la mémoire du processus.
-- Derrière un proxy (Caddy, S17), l'adresse du client vient de `X-Forwarded-For`. uvicorn ne lit cet en-tête que
+- Derrière un proxy (Caddy), l'adresse du client vient de `X-Forwarded-For`. uvicorn ne lit cet en-tête que
   s'il vient d'une adresse de confiance : `--forwarded-allow-ips` (127.0.0.1 par défaut). Dans Compose, le proxy
   n'est pas en 127.0.0.1 : ajouter `--forwarded-allow-ips <adresse du proxy sur le réseau Compose>` à la commande
   de l'API, sinon tous les clients partagent la limite du proxy. Jamais `*` : n'importe qui pourrait alors
-  choisir son adresse, et donc son compteur.
+  choisir son adresse, et donc son compteur. C'est ce que fait `docker-compose.prod.yml` : Caddy a une adresse
+  fixe (`172.30.0.10`), la seule à qui l'API fait confiance.
 - Journaux (R14) : le journal d'accès d'uvicorn est coupé (`--no-access-log` dans `make api`, l'image et Compose ;
   il écrit l'adresse et la chaîne de requête de chaque client). Les erreurs d'uvicorn passent par structlog. Une
   erreur de la base n'écrit ni ses paramètres (`hide_parameters`) ni le `DETAIL` de PostgreSQL, qui cite la ligne

@@ -83,7 +83,10 @@ site au public. Cette page est la seule à les indiquer.
 - **Décision de modération** (les faits retenus et la règle appliquée) : gardée après la suppression du
   signalement, pour pouvoir en rendre compte ; sa durée reste à fixer.
 
-Une purge efface ou supprime chaque donnée quand elle atteint l’âge prévu.
+Une purge efface ou supprime chaque jour les données qui ont atteint l’âge prévu. La base est sauvegardée chaque
+jour, dans des fichiers chiffrés gardés 21 jours au plus : une donnée effacée de la base disparaît aussi des
+sauvegardes au plus tard 21 jours après. Les journaux de l’application, qui ne contiennent ni adresse IP ni hypothèse,
+sont effacés après 90 jours.
 
 ## Vos demandes {#demandes}
 

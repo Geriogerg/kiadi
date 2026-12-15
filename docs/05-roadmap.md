@@ -490,7 +490,7 @@ Iterate on dev only. When I say "final", run once on test and write ADR-0005 wit
     - **clé Mistral** : mesurer la latence (S17), vérifier les limites du compte (`PAROLES_STANCE_CONCURRENCY`), lire de vraies synthèses et ajouter des exemples au prompt (depuis dev, après S08b) ;
     - **S12** : un verrou par recherche si deux flux paient deux fois ; `GET /v1/persons` pour afficher le nom sur un lien de partage ; client généré depuis l'OpenAPI ;
     - **S16** : ~~droits étroits de la purge (`purge_fingerprints`, suppression des `claim_query`)~~ (fait en R15) ; ~~un plafond en mémoire des recherches simultanées d'un même client (le premier compte ne les arrête pas)~~ (fait en S16) ;
-    - **S17** : `--proxy-headers --forwarded-allow-ips` derrière Caddy ; l'extra `ml` et les poids des modèles dans l'image (sans eux, la recherche répond 503) ;
+    - ~~**S17** : `--proxy-headers --forwarded-allow-ips` derrière Caddy ; l'extra `ml` et les poids des modèles dans l'image (sans eux, la recherche répond 503)~~ fait en S17 ;
     - **avec `GET /v1/methodology`** : la formule et les versions.
 - **Durée** : 10 h.
 
@@ -963,7 +963,7 @@ Tests (written first): the four tests of roadmap step R16, plus head -> base -> 
     - **S15** : formulaire de signalement à la place de `/signaler` (fait) ; limite de retours par compte (reportée à S19, avec les comptes) ;
     - **avant la clé Mistral** : un flux dont tous les passages sont classés mais dont la synthèse a échoué (`invalid`, `error`) redemande la synthèse à chaque ouverture de la page, sans que R07 compte ces ouvertures : borner les nouvelles tentatives ;
     - les bornes de l'hypothèse (3 à 300) et du commentaire (500) sont écrites dans l'API et dans le frontend : les servir par l'API (`/v1/methodology`, qui existe depuis S13 mais ne les sert pas) ou les lire dans le contrat ;
-    - **S17** : test de fumée contre la pile Docker quand l'image a les modèles ; proxy et `NEXT_PUBLIC_API_URL` vide.
+    - ~~**S17** : test de fumée contre la pile Docker quand l'image a les modèles ; proxy et `NEXT_PUBLIC_API_URL` vide~~ fait en S17 (`test_production_stack.py`).
 
 **Prompt Claude Code :**
 ```
@@ -1074,7 +1074,7 @@ Pas de mise en ligne publique avant que S08b soit faite et que les mesures de S0
     - **juriste** : textes des quatre pages légales ; durées de conservation, dont les 3 ans des demandes de droit de réponse closes (fixés par le mainteneur) ; le retrait par la visibilité suffit-il ; nom de l'auteur en clair ;
     - **mainteneur** (décidé le 2026-12-10) : l'historique public signe une décision « la modération », sans pseudonyme ; l'alerte J+2 reste jusqu'à la publication ou au refus ; les durées de conservation ne sont données que par `/confidentialite` ; les demandes de droit de réponse closes sont supprimées 3 ans après leur décision ;
     - **S16** : ~~borner la taille du corps des requêtes au proxy (un corps refusé n'est pas compté par la limite)~~ (fait en S16, dans l'API et au proxy) ;
-    - **S17** : `PAROLES_PII_KEY`, les réglages d'e-mail et `PAROLES_PUBLIC_SITE_URL` dans `docker-compose.yml` et en production ; envoi SMTP réel à vérifier à la main ; `acknowledge-pending` et la purge planifiés ;
+    - **S17** : ~~`PAROLES_PII_KEY`, les réglages d'e-mail et `PAROLES_PUBLIC_SITE_URL` dans `docker-compose.yml` et en production~~ ; envoi SMTP réel à vérifier à la main (S17b) ; ~~`acknowledge-pending` et la purge planifiés~~ (fait en S17) ;
     - **migration de durcissement** (une seule, plus tard) : `CHECK` « clos si et seulement si `decided_at` est renseigné » sur `report` (sinon un signalement clos sans date ne serait jamais purgé ; aucun code n'en écrit) ; `decided_by` obligatoire tant qu'aucune décision n'est automatisée ;
     - **plus tard** : ~~rotation de la clé de chiffrement (une seule clé aujourd'hui : après un changement, les adresses déjà enregistrées ne se lisent plus)~~ (fait en S16, `paroles ops rotate-pii-key`) ; abandon d'un accusé de réception qui ne partira jamais (`acknowledge-pending` le retente et sort en erreur à chaque passage) ; clôture de plusieurs signalements du même contenu par une seule décision ; rattrapage de l'accusé de réception d'une demande de réponse ; délai de grâce contre un accusé envoyé deux fois ; routes d'administration avec les comptes (S19).
 
@@ -1093,8 +1093,8 @@ Tests: report lifecycle, moderation requires reasons, hidden statement not retur
 ### S16 · Observabilité, maîtrise des coûts et sécurité
 
 - **Tâches** : structlog JSON + identifiant de corrélation ; GlitchTip/Sentry ; Langfuse ; `/metrics` ; tableau de bord des coûts (requête SQL sur les coûts journalisés) ; alertes e-mail sur le budget à 80 % ; en-têtes de sécurité (CSP, HSTS via Caddy) ; CORS strict ; dépendances auditées ; utilisateur non root dans les images.
-- **Fait en R14** : journaux structlog sans adresse ni hypothèse (journal d'accès coupé, erreurs d'uvicorn par structlog, paramètres et `DETAIL` des erreurs SQL masqués), production refusée sans clé d'empreinte, origines CORS ni rôle restreint. Reste ici : l'adresse du proxy dans `--forwarded-allow-ips` (S17).
-- **Fait en R15** : la purge de rétention (`paroles ops purge`, fonction du propriétaire, migration 0018) et les droits étroits du rôle applicatif sur `claim_query` et `passage`. Reste ici : la lancer chaque jour en production (S17).
+- **Fait en R14** : journaux structlog sans adresse ni hypothèse (journal d'accès coupé, erreurs d'uvicorn par structlog, paramètres et `DETAIL` des erreurs SQL masqués), production refusée sans clé d'empreinte, origines CORS ni rôle restreint. Reste ici : l'adresse du proxy dans `--forwarded-allow-ips` (fait en S17).
+- **Fait en R15** : la purge de rétention (`paroles ops purge`, fonction du propriétaire, migration 0018) et les droits étroits du rôle applicatif sur `claim_query` et `passage`. Reste ici : la lancer chaque jour en production (fait en S17 : `deploy/daily.sh`).
 - **Repris de S10** (ADR-0017) : Langfuse, reporté de S10 (l'ancienne API d'ingestion de Langfuse Cloud est refusée depuis le 16 novembre 2026 : passer par l'API actuelle, et justifier toute dépendance) ; le journal des coûts existe déjà (table `llm_usage`, une ligne par appel payé) : le tableau de bord et l'alerte à 80 % le lisent.
 - **Critères d'acceptation** : une erreur volontaire apparaît dans GlitchTip avec l'identifiant de requête ; le budget LLM simulé à 80 % déclenche l'alerte ; Mozilla Observatory ≥ B+.
 - **Durée** : 4 h.
@@ -1120,10 +1120,10 @@ Tests: report lifecycle, moderation requires reasons, hidden statement not retur
     - un budget à 80 % déclenche l'alerte : `test_llm_costs.py::test_a_budget_spent_at_80_percent_sends_one_alert`, `test_the_alert_is_sent_once_a_month`, `test_under_80_percent_nothing_is_sent`, `test_ops_budget_alert_mails_the_operator_and_says_what_it_did` (vraie base, e-mail lu sur un faux serveur) ;
     - ⚠️ **Mozilla Observatory ≥ B+ : non mesuré** (il faut un site en https sur un nom public, S17). Les en-têtes qu'il note sont testés : `test_api.py::test_every_answer_forbids_sniffing_and_framing`, `frontend/tests/e2e/security-headers.spec.ts` (site construit ; aucune page ne viole sa politique), `test_deploy.py::test_the_proxy_tells_browsers_to_come_back_in_https_for_two_years`.
   - **Relecture** : `schema-reviewer`, aucun point bloquant. Corrigé : l'essai à blanc de la rotation verrouillait les lignes qu'il ne faisait que lire (`test_rotate_pii_key.py::test_a_dry_run_does_not_wait_for_a_decision_in_progress`). Dans les suites : deux passages simultanés de `budget-alert` peuvent envoyer deux e-mails.
-  - **Non fait, par décision ou faute de moyen** : traces Langfuse des commandes (`paroles eval`, `topics assign --arbitrate` ; leur coût est dans `llm_usage`) ; rotation des journaux (S17) ; audits bloquants ; propagation de l'identifiant vers un `worker` (il n'existe pas).
+  - **Non fait, par décision ou faute de moyen** : traces Langfuse des commandes (`paroles eval`, `topics assign --arbitrate` ; leur coût est dans `llm_usage`) ; rotation des journaux (faite en S17) ; audits bloquants ; propagation de l'identifiant vers un `worker` (il n'existe pas).
   - **Suites** :
-    - **S17** : installer GlitchTip et y vérifier une erreur volontaire et la recherche par `request_id` ; créer le projet Langfuse UE et vérifier l'authentification OTLP et les jetons affichés (⚠️ tirés de la documentation, jamais essayés sur un compte) ; mesurer Mozilla Observatory ; importer `deploy/security.caddy` dans le Caddyfile ; `--forwarded-allow-ips` ; lancer chaque jour `ops budget-alert` et `ops purge` ; réglages `PAROLES_SENTRY_DSN`, `PAROLES_LANGFUSE_*`, `PAROLES_METRICS_TOKEN`, `PAROLES_ALERT_EMAIL` en production ; rotation des journaux ;
-    - **juriste** : `/confidentialite` ne nomme aucun sous-traitant ; Langfuse (cloud UE) reçoit des données techniques sans texte ni adresse, GlitchTip sera auto-hébergé : faut-il les citer ;
+    - **S17** : installer GlitchTip et y vérifier une erreur volontaire et la recherche par `request_id` ; créer le projet Langfuse UE et vérifier l'authentification OTLP et les jetons affichés (⚠️ tirés de la documentation, jamais essayés sur un compte) ; mesurer Mozilla Observatory ; importer `deploy/security.caddy` dans le Caddyfile ; `--forwarded-allow-ips` ; lancer chaque jour `ops budget-alert` et `ops purge` ; réglages `PAROLES_SENTRY_DSN`, `PAROLES_LANGFUSE_*`, `PAROLES_METRICS_TOKEN`, `PAROLES_ALERT_EMAIL` en production ; rotation des journaux ; — en S17 : `security.caddy` importé, `--forwarded-allow-ips`, `ops budget-alert` et `ops purge` chaque jour, réglages dans `deploy/env.example` et rotation des journaux faits ; le reste passe à S17b.
+    - **juriste** : `/confidentialite` ne nomme aucun sous-traitant ; Langfuse (cloud UE) reçoit des données techniques sans texte ni adresse, GlitchTip sera hébergé dans l'UE (décision S17) : faut-il les citer ;
     - **avant la mise en ligne publique** : rendre les audits de dépendances bloquants ;
     - **plus tard** : retirer `'unsafe-inline'` de `script-src` quand Next saura signer les scripts des pages rendues à la construction ; un verrou consultatif contre un double envoi de l'alerte ; compteur des flux ouverts partagé si l'API tourne en plusieurs processus ; index sur `audit_event (action, created_at)` si la table grossit.
 
@@ -1139,9 +1139,55 @@ Goal: production-grade observability and guards.
 
 ### S17 · Déploiement et démarrage local en une commande
 
-- **Tâches** : Dockerfiles multi-étapes ; `docker-compose.prod.yml` + Caddyfile ; service `migrate` ; sauvegardes `pg_dump` chiffrées (age) vers le stockage objet, avec rotation et **test de restauration** ; `deploy.yml` ; **`make demo`** : télécharge le dump de démo (3 personnes, vecteurs précalculés) depuis une release GitHub et lance tout, sans clé API (classifieur rejoué depuis des cassettes ou classifieur NLI).
+- **Tâches** : Dockerfiles multi-étapes ; `docker-compose.prod.yml` + Caddyfile ; service `migrate` ; sauvegardes `pg_dump` chiffrées (age) vers le stockage objet, avec rotation et **test de restauration** ; `deploy.yml` ; **`make demo`** : télécharge le dump de démo (3 personnes, vecteurs précalculés) depuis une release GitHub et lance tout, sans clé API (sans classifieur : les passages trouvés, non classés ; le NLI reste réservé à l'évaluation, ADR-0017).
 - **Critères d'acceptation** : sur une machine vierge, `git clone && make demo` mène à une recherche fonctionnelle en moins de 10 min ; un tag `v0.1.0` déploie sur le VPS ; la restauration d'une sauvegarde est testée et documentée (`docs/ops/restore.md`).
 - **Durée** : 6 h.
+- **S17a, code fait (15 décembre 2026)** (ADR-0029, proposé). S17b, le serveur lui-même, se fait avec le mainteneur.
+  - **Décisions validées par le mainteneur** : GlitchTip hébergé dans l'UE (pas auto-hébergé) ; l'image de l'API publique
+    sur GHCR, le site construit sur le serveur avec les `SITE_*` de son `.env`.
+  - **Serveur** : `docker-compose.prod.yml` (`db` sur un réseau interne, `migrate` une fois, `api`, `web`, `caddy` à
+    adresse fixe, seule de confiance pour `--forwarded-allow-ips` ; `ops` et `backup` sous le profil `ops`) ;
+    `deploy/Caddyfile` (TLS, mot de passe de préproduction sauf `/healthz`, journal sans adresse ni requête) ;
+    `deploy/env.example` ; images épinglées à la version ; l'image de l'API a l'extra `ml` et les poids des modèles
+    (aucun accès à Hugging Face) ; journald gardé 89 jours (`deploy/journald.conf`).
+  - **Sauvegardes** : `deploy/backup/` (image `pg_dump`, `age`, `rclone`) ; `backup.sh` : sauvegarde chiffrée publiée
+    entière ou pas du tout, rotation 7 jours + 4 semaines (21 jours au plus), `restore` en entier ou pas du tout,
+    `demo-dump` ; chaque décision de modération laisse une ligne `moderation_decided` pour être refaite après une
+    restauration (`docs/ops/restore.md`).
+  - **Tâches du jour** : `deploy/daily.sh` et le minuteur `deploy/systemd/paroles-daily.*` (03 h 30 UTC, rattrapé
+    après un arrêt) : purge, accusés de réception en attente, sauvegarde, alerte de budget ; une étape en échec écrit
+    au mainteneur (`paroles ops job-failed`).
+  - **Déploiement** : `.github/workflows/deploy.yml` (tag `v*` : `ci.yml`, puis `pytest -m stack`, puis l'image testée
+    poussée sur GHCR, puis SSH vers une commande forcée) ; `deploy/remote-deploy.sh` (sauvegarde avant une migration,
+    `/healthz` à travers Caddy, retour à la release précédente si rien n'a migré, jamais l'ancien code sur un schéma
+    plus récent) (`docs/ops/deploy.md`).
+  - **Démo** : `make demo` / `make demo-down`, `scripts/demo.sh`, `docker-compose.demo.yml` (projet `paroles-demo`,
+    ports sur `127.0.0.1`, aucune clé) ; dump vérifié par sa somme et sa liste de tables, restauré une fois ;
+    `demo-dump` refuse une base avec des données non publiques ou le compte d'une personne (`docs/ops/demo.md`).
+  - **Critères** :
+    - la restauration est testée et documentée : `test_backup_restore.py` (schéma, droits, lignes et recherche
+      identiques ; clé fausse, fichier coupé, base non vide), `test_production_stack.py` (le serveur entier démarre sur
+      une base restaurée et répond à une recherche à travers le proxy), `docs/ops/restore.md` ;
+    - ⚠️ **un tag `v0.1.0` déploie sur le VPS : non vérifié**, faute de serveur (S17b). Testés sans serveur :
+      `test_deploy_workflow.py` (l'ordre des tâches, les droits, l'empreinte du serveur) et `test_remote_deploy.py`
+      (vrai dépôt git, `docker` et `curl` simulés : premier déploiement, échec avant migration ramené, échec après
+      migration arrêté, sauvegarde ratée, commande refusée) ;
+    - ⚠️ **`make demo` en moins de 10 minutes : non mesuré** : aucune release ni aucun dump publiés. Testés :
+      `test_demo_script.py` et les deux tests `demo_dump` de `test_backup_restore.py`.
+  - **Écarts au prompt** : pas de `worker` (Procrastinate n'est pas installé : minuteur systemd, ADR-0029) ; Caddy
+    envoie `/v1/*` et `/healthz` à l'API (pas de préfixe `/api`) ; pas de `PAROLES_STANCE_ENGINE=nli` dans la démo ;
+    la restauration est une sous-commande de `backup.sh`, pas un `scripts/restore.sh` ; la tâche de CI qui restaure le
+    dernier dump de démo publié attend ce dump (le test de pile restaure une sauvegarde fictive) ; `ci.yml` et
+    `stack.yml` tournent sur les branches, `deploy.yml` les relance sur un tag.
+  - **S17b, avec le mainteneur** : commander le VPS (UE, 8 Go) et le domaine ; stockage objet UE et `rclone.conf` ;
+    paire `age` ; SMTP (envoi réel à vérifier à la main) ; `.env` du serveur ; compte `paroles`, journald, minuteur,
+    clé de déploiement et secrets de l'environnement `staging` ; GlitchTip (UE) : y voir une erreur volontaire avec
+    son `request_id` ; projet Langfuse UE : vérifier l'authentification OTLP et les jetons ; premier tag `v0.1.0` ;
+    rendre public le paquet `paroles-api` ; Mozilla Observatory ≥ B+ ; latence de la recherche sur le processeur du
+    VPS (avec et sans clé Mistral) ; premier exercice de restauration ; premier dump de démo et chronométrage de
+    `make demo` ; vérifier les licences des poids de modèles redistribués dans l'image publique.
+  - **Suites** : une ligne de journal à la réception d'un signalement ou d'une demande de réponse (sa seule référence),
+    pour savoir lesquels redemander après une restauration ; la tâche de CI qui restaure le dump de démo publié.
 
 **Prompt Claude Code :**
 ```
@@ -1395,7 +1441,7 @@ Goal: bridging-based validation of contributions.
 - [x] S12 (code ; `EventSource` et shadcn/ui écartés, ADR-0023) · [x] S13 (code ; le critère « archive en deux clics » n'est prouvé que sur des données fictives : aucune source réelle n'a d'archive avant S21 ; mesures de la méthodologie à S08b ; ADR-0024) · [x] R16 · [x] S14 (code ; le critère « F1 micro ≥ 0,75 » n'est pas démontré : l'échantillon `topics_v1` est annoté à S08b ; liste de 28 thèmes à relire, seuil 0,55 provisoire, arbitre Mistral jamais appelé ; ADR-0025 et ADR-0026)
 - Revue du backend, avant S08b : [x] R09 (base reconstruite le 2026-12-09 : 2 436 prises de parole, 5 083 passages, `docs/ops/dev.md`) · [x] R11 · [x] R12 (22 hypothèses sur 78 sans résultat plein texte au lieu de 60, inchangé après R09 ; le critère se compte sur les 64 attendues dans le corpus : 12, décision du mainteneur du 2026-12-09, ADR-0022) · [x] R13 (pool à 20 : 1 729 candidats au lieu de 936 sur la base reconstruite après R09 ; révision d'ADR-0016)
 - Revue du backend, sous condition : [ ] R08 (si les mesures de R06 montrent une cible de latence manquée) · [ ] R10 (si l'adaptateur change après l'annotation)
-- [x] S15 · [x] R07 · [x] R14 · [x] R15 (`docs/legal/retention.md` à jour le 2026-12-09 ; reste la purge quotidienne en production, S17) · [x] S16 (code fait le 2026-12-10 ; restent à vérifier sur le serveur, S17 : l'erreur dans GlitchTip, le compte Langfuse, la note Observatory) · [ ] S17 · [ ] S08b (annotation, puis mesures de S09, S10, S14) · [ ] S18 → **Démo MVP**
+- [x] S15 · [x] R07 · [x] R14 · [x] R15 (`docs/legal/retention.md` à jour le 2026-12-09 ; purge quotidienne en production depuis S17) · [x] S16 (code fait le 2026-12-10 ; restent à vérifier sur le serveur, S17b : l'erreur dans GlitchTip, le compte Langfuse, la note Observatory) · [x] S17a (code fait le 2026-12-15, ADR-0029) · [ ] S17b (le serveur, avec le mainteneur) · [ ] S08b (annotation, puis mesures de S09, S10, S14) · [ ] S18 → **Démo MVP**
 - [ ] S19 … S25 → **V2**
 - [ ] S26 … S29 → **V3**
 - [ ] S30 → **international**

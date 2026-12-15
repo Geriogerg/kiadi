@@ -34,7 +34,7 @@ Légende : **[MVP]** à régler avant la mise en ligne publique ; **[Audio]** av
 
 | Donnée | Durée proposée | Mécanisme |
 |---|---|---|
-| Empreinte IP hachée (anti-abus) | 30 jours | `paroles ops purge`, quotidienne (R15 : empreintes à NULL après 30 jours, ouvertures de flux supprimées ; recherches et synthèses supprimées après 12 mois ; S15 : empreintes des signalements et des demandes de droit de réponse) ; planification à mettre en place au déploiement (S17) |
+| Empreinte IP hachée (anti-abus) | 30 jours | `paroles ops purge`, quotidienne (R15 : empreintes à NULL après 30 jours, ouvertures de flux supprimées ; recherches et synthèses supprimées après 12 mois ; S15 : empreintes des signalements et des demandes de droit de réponse)  ; lancée chaque jour en production depuis S17 (`deploy/daily.sh`) |
 | `claim_query` (hypothèses saisies) | 12 mois, puis suppression (rien n'est gardé, pas même agrégé) | `paroles ops purge`, avec la synthèse (R15) ; aucun lien vers un utilisateur au MVP |
 | Journaux applicatifs | 90 jours | Sans adresse ni hypothèse (R14) ; rotation Docker / Loki |
 | Signalements | 3 ans après la décision qui les clôt (prescription, preuve) ⚠️ | `paroles ops purge` (S15) : supprimés avec le nom, l'adresse chiffrée et l'explication de leur auteur ; un signalement ouvert n'est jamais purgé |

@@ -62,6 +62,9 @@ Postgres tourne dans Docker ; l'API et le site tournent en natif.
 `make help` liste les autres commandes. Charger les personnes et le jeu de départ (Assemblée nationale), changer de
 port, pièges connus : [`docs/ops/dev.md`](docs/ops/dev.md).
 
+Voir le site sur un jeu publié, sans rien installer d'autre que Docker et sans clé : `make demo`
+([`docs/ops/demo.md`](docs/ops/demo.md) ; aucun jeu n'est encore publié).
+
 ## Vérifications
 
 ```bash
@@ -85,7 +88,7 @@ cd frontend && pnpm test
 | [`docs/10-licensing.md`](docs/10-licensing.md) | Choix des licences |
 | [`docs/11-format-entree.md`](docs/11-format-entree.md) | Format d'entrée des données (`paroles.statement/1`) |
 | [`docs/adr/`](docs/adr/) | Décisions d'architecture |
-| [`docs/ops/`](docs/ops/) | Environnement de développement |
+| [`docs/ops/`](docs/ops/) | Environnement de développement, démo, déploiement, sauvegardes et restauration |
 
 ## Contribuer
 

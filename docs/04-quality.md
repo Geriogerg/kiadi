@@ -226,7 +226,7 @@ Pas de code de production sans un test en échec qui le demande. Une correction 
 
 Les hooks locaux appellent `uv run --directory backend …` directement ; pnpm part de `frontend/` (`sh -c 'cd frontend && pnpm …'`), comme `make lint` : depuis la racine, corepack lancerait son pnpm par défaut, qui refuse la version épinglée dans `package.json`. Installation : `cd backend && uv run pre-commit install`. Mise à jour des versions : `uv run pre-commit autoupdate`.
 
-`.github/workflows/ci.yml` : voir le fichier (il fait foi). Quatre tâches, sur chaque `push` et chaque *pull request*, avec annulation des exécutions devenues obsolètes :
+`.github/workflows/ci.yml` : voir le fichier (il fait foi). Quatre tâches, sur chaque `push` d'une branche et chaque *pull request* (et appelé par `deploy.yml`), avec annulation des exécutions devenues obsolètes :
 
 - **backend** : `uv sync --locked`, ruff, mypy, import-linter, puis `pytest -m "not ml and not live"` avec couverture (les tests d'intégration démarrent Postgres via testcontainers) ;
 - **frontend** : `pnpm install --frozen-lockfile`, client API régénéré depuis `docs/schemas/openapi.json` et comparé à celui du dépôt (R05), eslint, tsc (dont les tests de types du client), prettier, tests, build ;
@@ -235,11 +235,13 @@ Les hooks locaux appellent `uv run --directory backend …` directement ; pnpm p
 
 À ajouter à l'étape correspondante de la feuille de route : la régression ML (`paroles eval smoke --cassettes`).
 
-`deploy.yml` : déclenché sur un tag `v*` → construit les images `api`, `worker` et `web` (multi-étapes, utilisateur non root), les pousse sur GHCR, puis se connecte en SSH au VPS : `docker compose pull && docker compose run --rm migrate && docker compose up -d`, et vérifie que `/healthz` répond.
+`.github/workflows/stack.yml` (S17) : sur une branche, quand les images ou les fichiers de déploiement changent, chaque semaine et à la main, `pytest -m stack` construit les images de production et les lance (en-têtes, serveur de production entier restauré d'une sauvegarde fictive, mémoire de l'API). `ci.yml` et `stack.yml` tournent sur les branches, pas sur les tags.
+
+`.github/workflows/deploy.yml` (S17, ADR-0029) : sur un tag `v*`, appelle `ci.yml`, puis lance `pytest -m stack`, retague l'image de l'API testée en `ghcr.io/geriogerg/paroles-api:<tag>` et la pousse, puis se connecte en SSH au serveur (environnement `staging`, empreinte du serveur vérifiée, aucune action SSH tierce). La clé ne peut lancer que `deploy/remote-deploy.sh` : sauvegarde avant une migration, démarrage, vérification de `/healthz` à travers Caddy, retour à la release précédente si rien n'a migré (`docs/ops/deploy.md`).
 
 ## 4.6 Gestion des secrets et des dépendances
 
-- **Secrets** : `.env` local (ignoré par git), `.env.example` exhaustif. En production, fichier `.env` sur le VPS en `chmod 600`, déposé par Ansible ou à la main, **ou** chiffré dans le dépôt avec **SOPS + age** (recommandé : il est versionné et auditable). Secrets GitHub Actions uniquement pour SSH et GHCR.
+- **Secrets** : `.env` local (ignoré par git), `.env.example` exhaustif. En production, fichier `.env` sur le serveur en `chmod 600`, rempli à la main depuis `deploy/env.example` ; une copie hors du serveur avec la clé privée des sauvegardes (`docs/ops/restore.md`). SOPS n'est pas retenu (une personne, un serveur : ADR-0029). Secrets GitHub Actions uniquement pour SSH (`DEPLOY_HOST`, `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS`) ; GHCR passe par le jeton du job.
 - Les secrets sont lus **uniquement** par `Settings` (`SecretStr`) et jamais journalisés (filtre structlog qui masque `*_KEY`, `*_TOKEN` et `password`).
 - `gitleaks` en pre-commit et en CI ; hook Claude Code `PreToolUse` qui bloque l'écriture dans `.env*` (voir `.claude/`).
 - **Dépendances** : `uv.lock` et `pnpm-lock.yaml` versionnés ; **Renovate** avec regroupement hebdomadaire (à venir, aucune configuration dans le dépôt) ; `uv audit` (base OSV ; commande expérimentale d'uv, préférée à `pip-audit` pour ne pas ajouter d'outil) et `pnpm audit --prod` en CI et par `make audit` (S16 ; non bloquants pour l'instant, bloquants avant la mise en ligne publique). Les images tournent sans utilisateur root (`test_tooling.py::test_every_image_runs_as_a_user_that_is_not_root`). Toute nouvelle dépendance doit être justifiée dans la PR ou le commit, avec un ADR si elle est structurante.
@@ -254,7 +256,7 @@ Les hooks locaux appellent `uv run --directory backend …` directement ; pnpm p
 | Modèles tiers (HF) | Révision **épinglée** (hash de commit HF) dans `settings` ; stockée en base avec chaque sortie (`engine_version`) |
 | Prompts | Fichiers versionnés `src/paroles/adapters/ml/prompts/*.md` (en production : `stance_v2.md`, `summary_v1.md` ; les anciennes versions restent dans le dépôt) ; `prompt_version` = nom du fichier + hash court |
 | Résultats d'évaluation | `evals/results/<date>_<git-sha>_<system>.json` versionnés, avec `LEADERBOARD.md` régénéré |
-| Instantanés de démo | Dump `pg_dump` du jeu de démo publié en release GitHub (pour `make demo` sans GPU) |
+| Instantanés de démo | Dump `pg_dump` du jeu de démo (`backup.sh demo-dump` : données publiques seulement, depuis une base construite pour la démo) publié en release GitHub avec sa somme SHA-256, pour `make demo` sans GPU (`docs/ops/demo.md`) |
 
 DVC ou MLflow ne sont pas nécessaires au MVP. À réévaluer dans un ADR si on entraîne des modèles maison (par exemple un classifieur de position distillé).
 
