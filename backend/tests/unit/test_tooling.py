@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Repository tooling guards: Claude hooks, .env.example, .gitignore (roadmap R01)."""
 
+import configparser
 import json
 import os
 import re
@@ -193,6 +194,27 @@ def test_every_script_of_the_server_is_executable() -> None:
         mode = git("ls-files", "-s", "--", relative).stdout.split(" ", 1)[0]
         assert mode == "100755", f"{relative} has git mode {mode!r}"
         assert script.read_text(encoding="utf-8").startswith("#!/bin/sh\n"), relative
+
+
+def _systemd_unit(name: str) -> configparser.ConfigParser:
+    unit = configparser.ConfigParser(interpolation=None, strict=False)
+    unit.optionxform = str  # type: ignore[assignment, method-assign]  # systemd keys keep their case
+    unit.read_string((ROOT / "deploy" / "systemd" / name).read_text(encoding="utf-8"))
+    return unit
+
+
+# S17: the purge, the acknowledgments, the backup and the budget alert run every day; a day
+# missed while the server was off runs when it starts again.
+def test_the_daily_job_runs_every_day_and_catches_up_after_a_stop() -> None:
+    timer, service = _systemd_unit("paroles-daily.timer"), _systemd_unit("paroles-daily.service")
+
+    assert re.fullmatch(r"\*-\*-\* \d\d:\d\d:00 UTC", timer["Timer"]["OnCalendar"])
+    assert timer["Timer"]["Persistent"] == "true"
+    assert timer["Timer"]["Unit"] == "paroles-daily.service"
+    assert timer["Install"]["WantedBy"] == "timers.target"
+    assert service["Service"]["Type"] == "oneshot"
+    assert service["Service"]["ExecStart"].endswith("/deploy/daily.sh")
+    assert service["Service"]["User"] not in {"root", "0"}
 
 
 # S16-G1: a process that escapes its container is not root on the machine.

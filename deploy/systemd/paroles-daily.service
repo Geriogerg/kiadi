@@ -1,0 +1,15 @@
+# The daily job of the server (roadmap S17, docs/ops/deploy.md): deploy/daily.sh, run by
+# paroles-daily.timer. Installed in /etc/systemd/system/. What it writes goes to the journal:
+#   journalctl --unit paroles-daily.service --since today
+[Unit]
+Description=paroles: purge, acknowledgments, backup, LLM budget
+Wants=network-online.target docker.service
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+# The account that deploys (member of the group docker), owner of the clone /opt/paroles.
+User=paroles
+WorkingDirectory=/opt/paroles
+ExecStart=/opt/paroles/deploy/daily.sh
+TimeoutStartSec=2h

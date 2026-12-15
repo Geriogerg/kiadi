@@ -1,0 +1,14 @@
+# Every day at 03:30 UTC (roadmap S17, docs/ops/deploy.md). Persistent: a day missed while the
+# server was off runs as soon as it starts again. Installed in /etc/systemd/system/, then
+#   systemctl enable --now paroles-daily.timer
+[Unit]
+Description=paroles: the daily job
+
+[Timer]
+OnCalendar=*-*-* 03:30:00 UTC
+Persistent=true
+RandomizedDelaySec=10m
+Unit=paroles-daily.service
+
+[Install]
+WantedBy=timers.target
