@@ -8,7 +8,7 @@ CI_TESTS := not ml and not live and not stack
 API_PORT ?= 8000
 WEB_PORT ?= 3000
 
-.PHONY: help db db-down migrate seed api web worker up-full down logs psql test test-int test-stack e2e lint audit fmt typecheck gen-api annotate annotate-down
+.PHONY: help db db-down migrate seed api web worker up-full down logs psql test test-int test-stack e2e lint audit fmt typecheck gen-api annotate annotate-down demo demo-down
 
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  %-10s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -87,3 +87,9 @@ typecheck: ## mypy --strict and tsc
 gen-api: ## Export the OpenAPI document to docs/schemas/, then regenerate the client in frontend/src/lib/api
 	cd backend && uv run python -m paroles.api.contract ../docs/schemas/openapi.json
 	cd frontend && pnpm gen:api
+
+demo: ## The site on a public dump, apart from development (DEMO_VERSION=vX.Y.Z DEMO_DUMP=… DEMO_SHA256=…)
+	./scripts/demo.sh
+
+demo-down: ## Stop the demo (its data is kept; docker volume rm paroles-demo_pgdata removes it)
+	docker compose --file docker-compose.demo.yml --project-name paroles-demo down

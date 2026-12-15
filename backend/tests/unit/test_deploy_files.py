@@ -133,11 +133,13 @@ def _test_images() -> dict[str, str]:
 def test_every_image_is_pinned() -> None:
     pinned = re.compile(r"[^:]+:(\d+\.\d+\.\d+)([-.\w]*)$")
     images = {f"prod:{name}": service["image"] for name, service in _services().items()}
-    images |= {
-        f"dev:{name}": service["image"]
-        for name, service in _compose("docker-compose.yml")["services"].items()
-        if "image" in service
-    }
+    for kind in ("dev", "demo"):
+        file = "docker-compose.yml" if kind == "dev" else f"docker-compose.{kind}.yml"
+        images |= {
+            f"{kind}:{name}": service["image"]
+            for name, service in _compose(file)["services"].items()
+            if "image" in service
+        }
     for path in _dockerfiles():
         for line in path.read_text(encoding="utf-8").splitlines():
             if line.startswith(("FROM ", "COPY --from=")) and ("/" in line or ":" in line):
@@ -150,6 +152,7 @@ def test_every_image_is_pinned() -> None:
         assert "${PAROLES_VERSION:?}" in image or pinned.match(image), f"{where}: {image}"
     database = _services()["db"]["image"]
     assert _compose("docker-compose.yml")["services"]["db"]["image"] == database
+    assert _compose("docker-compose.demo.yml")["services"]["db"]["image"] == database
     assert {image for image in _test_images().values() if "pgvector" in image} == {database}
 
 

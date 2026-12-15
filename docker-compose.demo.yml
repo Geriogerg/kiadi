@@ -1,0 +1,80 @@
+# The demo (roadmap S17, ADR-0029, docs/ops/demo.md): `make demo`. Its own project, volume and
+# ports: it never reaches the database of development. No secret and no paid call: searches show
+# their passages unclassified. The data comes from a public dump (scripts/demo.sh restores it).
+name: paroles-demo
+
+services:
+  db:
+    # The image of the server and of development (a test compares them).
+    image: pgvector/pgvector:0.8.7-pg18-bookworm
+    environment:
+      POSTGRES_USER: paroles
+      # Local only, never published (no port): not a secret.
+      POSTGRES_PASSWORD: demo-only-not-secret
+      POSTGRES_DB: paroles
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U paroles -d paroles"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  # The migrations newer than the dump, the login of the application role, the bot accounts.
+  migrate:
+    image: ghcr.io/geriogerg/paroles-api:${PAROLES_VERSION:?}
+    command:
+      - sh
+      - -c
+      - alembic upgrade head && paroles admin enable-app-role && paroles admin seed
+    environment:
+      PAROLES_DATABASE_URL: postgresql+psycopg://paroles:demo-only-not-secret@db:5432/paroles
+      PAROLES_APP_DATABASE_URL: &app-url postgresql+psycopg://paroles_app:demo-app-not-secret@db:5432/paroles
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    # The image of the release, public on GHCR: the model of the queries is inside.
+    image: ghcr.io/geriogerg/paroles-api:${PAROLES_VERSION:?}
+    command: ["uvicorn", "paroles.asgi:create_app", "--factory", "--no-access-log", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      PAROLES_APP_DATABASE_URL: *app-url
+      PAROLES_API_CORS_ORIGINS: '["http://localhost:${DEMO_WEB_PORT:-3100}"]'
+    ports:
+      - "127.0.0.1:${DEMO_API_PORT:-8100}:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+
+  web:
+    build:
+      context: ./frontend
+      additional_contexts:
+        docs: ./docs
+      args:
+        # The browser calls the API of the demo; the legal pages read "[à compléter]".
+        NEXT_PUBLIC_API_URL: http://localhost:${DEMO_API_PORT:-8100}
+    # Built from this clone: check out the release tag for the web of the same release.
+    image: paroles-web:demo-${PAROLES_VERSION:?}
+    environment:
+      API_INTERNAL_URL: http://api:8000
+    ports:
+      - "127.0.0.1:${DEMO_WEB_PORT:-3100}:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+volumes:
+  pgdata:
