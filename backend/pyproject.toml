@@ -97,6 +97,7 @@ markers = [
   "integration: needs Docker (Postgres)",
   "ml: loads a real model",
   "live: calls a real external API (never in CI by default)",
+  "stack: builds and runs the Docker images (minutes; make test-stack)",
 ]
 filterwarnings = ["error"]
 

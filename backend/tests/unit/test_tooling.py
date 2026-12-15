@@ -207,3 +207,36 @@ def test_the_ci_audits_both_lockfiles_without_blocking() -> None:
         assert any(audit in command for command in commands), audit
         assert audit in makefile, f"`make audit` runs the same: {audit}"
     assert "\naudit:" in makefile
+
+
+# S17: the tests that build and run the Docker images take minutes and download the model
+# weights. They run apart (make test-stack, .github/workflows/stack.yml), never in the fast suite,
+# in make test-int, in the main CI job nor in the Stop hook, which must all agree.
+def test_the_stack_tests_run_apart() -> None:
+    project = (ROOT / "backend" / "pyproject.toml").read_text(encoding="utf-8")
+    makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
+    hook = (ROOT / ".claude" / "hooks" / "stop-checks.sh").read_text(encoding="utf-8")
+    ci = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text("utf-8"))
+    stack_file = ROOT / ".github" / "workflows" / "stack.yml"
+
+    def expression(name: str) -> str:
+        found = re.search(rf"^{name} := (.+)$", makefile, re.MULTILINE)
+        assert found, name
+        return found.group(1).strip()
+
+    fast, every = expression("FAST_TESTS"), expression("CI_TESTS")
+    assert '  "stack: ' in project
+    assert fast.endswith(" and not stack")
+    assert every.endswith(" and not stack")
+    assert f"pytest -q -x -m '{fast}'" in hook
+    backend = [step.get("run", "") for step in ci["jobs"]["backend"]["steps"]]
+    assert any(f'pytest -m "{every}"' in command for command in backend)
+    assert re.search(r"^test-stack:.*\n\tcd backend && uv run pytest -m stack", makefile, re.M)
+
+    stack = yaml.safe_load(stack_file.read_text("utf-8"))
+    triggers = stack[True]  # PyYAML reads the key `on` as the boolean True
+    for path in ("deploy/**", "backend/Dockerfile", "frontend/Dockerfile"):
+        assert path in triggers["push"]["paths"], path
+    assert {"schedule", "workflow_call", "workflow_dispatch"} <= set(triggers)
+    commands = [step.get("run", "") for job in stack["jobs"].values() for step in job["steps"]]
+    assert any("pytest -m stack" in command for command in commands)

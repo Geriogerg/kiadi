@@ -23,7 +23,7 @@ if echo "$CHANGED" | grep -q "backend/" && command -v uv >/dev/null 2>&1; then
   pushd backend >/dev/null || exit 0
   if ! OUT="$(uv run --quiet mypy src 2>&1)"; then FAIL=1; REPORT+=$'\n[mypy]\n'"$(echo "$OUT" | tail -25)"; fi
   if ! OUT="$(uv run --quiet lint-imports 2>&1)"; then FAIL=1; REPORT+=$'\n[import-linter]\n'"$(echo "$OUT" | tail -15)"; fi
-  if ! OUT="$(uv run --quiet pytest -q -x -m 'not slow and not integration and not ml and not live' 2>&1)"; then
+  if ! OUT="$(uv run --quiet pytest -q -x -m 'not slow and not integration and not ml and not live and not stack' 2>&1)"; then
     FAIL=1; REPORT+=$'\n[pytest]\n'"$(echo "$OUT" | tail -30)"
   fi
   popd >/dev/null || exit 0

@@ -1,0 +1,47 @@
+name: stack
+
+# The production images, built and run as on the server (roadmap S17): backend/tests/stack.
+# Minutes, and the weights of the embedding model are downloaded at each build, so this runs
+# when what the images are made of changes, weekly, by hand, and before each deploy (deploy.yml).
+on:
+  push:
+    paths:
+      - backend/Dockerfile
+      - backend/.dockerignore
+      - backend/uv.lock
+      - backend/pyproject.toml
+      - backend/migrations/**
+      - backend/tests/stack/**
+      - frontend/Dockerfile
+      - frontend/.dockerignore
+      - frontend/pnpm-lock.yaml
+      - deploy/**
+      - docker-compose*.yml
+      - scripts/*.sh
+      - .github/workflows/stack.yml
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+  workflow_call:
+
+concurrency:
+  group: stack-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  stack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0 # this action publishes no floating major tag
+        with:
+          enable-cache: true
+      - run: uv sync --locked --all-groups
+      - run: uv run pytest -m stack

@@ -2,13 +2,13 @@
 .DEFAULT_GOAL := help
 
 COMPOSE := docker compose
-FAST_TESTS := not slow and not integration and not ml and not live
-CI_TESTS := not ml and not live
+FAST_TESTS := not slow and not integration and not ml and not live and not stack
+CI_TESTS := not ml and not live and not stack
 # Override when 8000 is taken on your machine: make api API_PORT=8001
 API_PORT ?= 8000
 WEB_PORT ?= 3000
 
-.PHONY: help db db-down migrate seed api web worker up-full down logs psql test test-int e2e lint audit fmt typecheck gen-api annotate annotate-down
+.PHONY: help db db-down migrate seed api web worker up-full down logs psql test test-int test-stack e2e lint audit fmt typecheck gen-api annotate annotate-down
 
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  %-10s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -57,6 +57,9 @@ test: ## Fast tests (no Docker, no network)
 
 test-int: ## All CI tests, including integration (needs Docker running)
 	cd backend && uv run pytest -m "$(CI_TESTS)"
+
+test-stack: ## Build the production images and run them (Docker; minutes, downloads the model weights)
+	cd backend && uv run pytest -m stack
 
 # macOS: keep the machine awake while the end-to-end tests run (an idle sleep fails them).
 # Empty where caffeinate does not exist (Linux CI).

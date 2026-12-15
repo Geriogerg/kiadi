@@ -28,7 +28,8 @@ jobs:
       - run: uv run mypy src
       - run: uv run lint-imports
       # Integration tests start a real Postgres through testcontainers (Docker is available on the runner).
-      - run: uv run pytest -m "not ml and not live" --cov=paroles --cov-report=term-missing
+      # The tests that build the images run apart (stack.yml).
+      - run: uv run pytest -m "not ml and not live and not stack" --cov=paroles --cov-report=term-missing
 
   frontend:
     runs-on: ubuntu-latest
