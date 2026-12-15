@@ -72,6 +72,24 @@ async def _with_database[T](
         await engine.dispose()
 
 
+@index_app.command("warm-up")
+def warm_up() -> None:
+    """Load every model the settings name and run each once (roadmap S17).
+
+    The image runs it when it is built: the weights are then in its cache, the server runs
+    without the Hugging Face Hub (HF_HUB_OFFLINE=1), and a missing weight stops the build
+    instead of the first search.
+    """
+    settings = get_settings()
+    embedder = load_embedder(settings)
+    embedder.embed_query("Échauffement du modèle.")
+    typer.echo(f"Embedder ready: {embedder.model_id}")
+    reranker = load_reranker(settings)
+    if reranker is not None:
+        reranker.score("Échauffement du modèle.", ["Un passage."])
+        typer.echo(f"Reranker ready: {reranker.model_id}")
+
+
 @index_app.command("embed")
 def embed(
     *,

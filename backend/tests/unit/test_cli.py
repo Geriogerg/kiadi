@@ -172,3 +172,47 @@ def test_seed_and_enable_app_role_without_the_owner_url_stop_in_one_line(
     assert "PAROLES_DATABASE_URL is not set" in result.stderr
     assert "Traceback" not in result.output
     assert "unused" not in result.output
+
+
+class _WarmEmbedder:
+    model_id = "fake-embedder@rev"
+
+    def __init__(self) -> None:
+        self.queries: list[str] = []
+
+    def embed_query(self, text: str) -> list[float]:
+        self.queries.append(text)
+        return [1.0, 0.0]
+
+
+class _WarmReranker:
+    model_id = "fake-reranker@rev"
+
+    def __init__(self) -> None:
+        self.pairs: list[tuple[str, list[str]]] = []
+
+    def score(self, query: str, texts: list[str]) -> list[float]:
+        self.pairs.append((query, list(texts)))
+        return [0.5 for _ in texts]
+
+
+# S17: the image loads every model the settings name when it is built, so that the server
+# runs offline (HF_HUB_OFFLINE=1) and a missing weight shows at build, not at the first search.
+@pytest.mark.usefixtures("_settings_env")
+@pytest.mark.parametrize("with_reranker", [False, True])
+def test_warm_up_loads_every_model_the_settings_name(
+    monkeypatch: pytest.MonkeyPatch, *, with_reranker: bool
+) -> None:
+    embedder, reranker = _WarmEmbedder(), _WarmReranker()
+    monkeypatch.setattr("paroles.cli.index.load_embedder", lambda *_, **__: embedder)
+    monkeypatch.setattr(
+        "paroles.cli.index.load_reranker", lambda *_, **__: reranker if with_reranker else None
+    )
+
+    result = CliRunner().invoke(app, ["index", "warm-up"])
+
+    assert result.exit_code == 0, result.output
+    assert len(embedder.queries) == 1
+    assert "fake-embedder@rev" in result.stdout
+    assert len(reranker.pairs) == (1 if with_reranker else 0)
+    assert ("fake-reranker@rev" in result.stdout) is with_reranker
