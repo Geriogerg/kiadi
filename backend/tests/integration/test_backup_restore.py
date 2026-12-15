@@ -10,15 +10,25 @@ share the network of the database's container: they reach it at 127.0.0.1:5432.
 import re
 import shutil
 import subprocess
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
-from sqlalchemy import make_url, text
+from sqlalchemy import create_engine, make_url, text
 from sqlalchemy.engine import Engine
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from testcontainers.community.postgres import PostgresContainer
-from tests.integration.conftest import APP_PASSWORD, Sitting
+from tests.integration.conftest import APP_PASSWORD, POSTGRES_IMAGE, Sitting, as_app_role
 from tests.unit.test_backup_scripts import reference
+
+from paroles.adapters.db.retention import purge_expired
+from paroles.adapters.db.unit_of_work import SqlUnitOfWork
+from paroles.application.search_passages import SearchPassages
+from paroles.domain.search import SearchFilters
 
 pytestmark = [pytest.mark.integration, pytest.mark.slow]
 
@@ -26,6 +36,8 @@ ROOT = Path(__file__).resolve().parents[3]
 BACKUP_IMAGE = "paroles-backup:stack-test"
 DOCKER = shutil.which("docker")
 BACKUP_NAME = re.compile(r"paroles-\d{8}T\d{6}Z\.dump\.age")
+# The owner of the new server: not the one of the database that was backed up.
+OWNER, OWNER_PASSWORD = "proprietaire", "restore-test-only"
 
 
 def docker(*args: str, stdin: bytes | None = None) -> subprocess.CompletedProcess[bytes]:
@@ -108,6 +120,20 @@ class Backups:
         for name in names:
             (self.remote / name).write_bytes(content)
 
+    def restore(
+        self, target: PostgresContainer, name: str, *, identity: Path | None = None
+    ) -> subprocess.CompletedProcess[bytes]:
+        """``backup.sh restore`` on ``target``, as its owner, with the private key."""
+        url = f"postgresql+psycopg://{OWNER}:{OWNER_PASSWORD}@127.0.0.1:5432/paroles"
+        return docker(
+            "run", *in_network_of(target),
+            "--volume", f"{self.remote}:/backups:ro",
+            "--volume", f"{identity or self.key.identity}:/run/age-identity:ro",
+            "--env", f"PAROLES_DATABASE_URL={url}",
+            "--env", "BACKUP_REMOTE=/backups",
+            self.image, "backup.sh", "restore", name,
+        )  # fmt: skip
+
     def decrypt(self, content: bytes) -> subprocess.CompletedProcess[bytes]:
         return docker(
             "run", "--rm", "-i", "--network", "none",
@@ -182,3 +208,204 @@ def test_the_rotation_runs_on_the_remote(
     everything = [*older, new]
     assert backups.names() == sorted({*everything, "README"} - set(reference(everything)))
     assert len(backups.names()) < len(older)
+
+
+@pytest.fixture
+def new_server() -> Iterator[PostgresContainer]:
+    """A new database server, as after the loss of the old one: no paroles_app role yet."""
+    server = PostgresContainer(
+        POSTGRES_IMAGE, username=OWNER, password=OWNER_PASSWORD, dbname="paroles", driver="psycopg"
+    )
+    with server:
+        yield server
+
+
+@dataclass(frozen=True)
+class Source:
+    """The database of the fictional sitting, and its last backup."""
+
+    server: PostgresContainer
+    owner_url: str
+    sitting: Sitting
+    backup: str
+
+
+@pytest.fixture
+def source(
+    sitting: Sitting, migrated_url: str, postgres_server: PostgresContainer, backups: Backups
+) -> Source:
+    done = backups.run(postgres_server, migrated_url)
+    assert done.returncode == 0, output(done)
+    [name] = backups.names()
+    return Source(postgres_server, migrated_url, sitting, name)
+
+
+# What a restore must give back: the rows, the schema, and the rights of the application.
+CATALOG = {
+    "tables": "SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace "
+    "AND relkind = 'r' ORDER BY 1",
+    "columns": "SELECT table_name, column_name, data_type, is_nullable, column_default "
+    "FROM information_schema.columns WHERE table_schema = 'public' ORDER BY 1, 2",
+    "indexes": "SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public' ORDER BY 1",
+    "constraints": "SELECT conrelid::regclass::text, conname, pg_get_constraintdef(oid) "
+    "FROM pg_constraint WHERE connamespace = 'public'::regnamespace ORDER BY 1, 2",
+    "functions": "SELECT proname, prosecdef, pg_get_function_identity_arguments(oid) "
+    "FROM pg_proc WHERE pronamespace = 'public'::regnamespace ORDER BY 1, 3",
+    "triggers": "SELECT tgrelid::regclass::text, tgname FROM pg_trigger WHERE NOT tgisinternal "
+    "ORDER BY 1, 2",
+    "extensions": "SELECT extname, extversion FROM pg_extension ORDER BY 1",
+    "text search": "SELECT cfgname FROM pg_ts_config ORDER BY 1",
+    "rights": "SELECT table_name, privilege_type FROM information_schema.role_table_grants "
+    "WHERE grantee = 'paroles_app' ORDER BY 1, 2",
+    "routine rights": "SELECT routine_name FROM information_schema.role_routine_grants "
+    "WHERE grantee = 'paroles_app' ORDER BY 1",
+    "schema usage": "SELECT has_schema_privilege('paroles_app', 'public', 'USAGE')",
+}
+
+
+def _state(engine: Engine) -> dict[str, Any]:
+    with engine.connect() as connection:
+        state: dict[str, Any] = {
+            name: [tuple(row) for row in connection.execute(text(query))]
+            for name, query in CATALOG.items()
+        }
+        # A CHECK read back from a dump groups its ANDs another way: the same condition.
+        state["constraints"] = [
+            (table, name, re.sub(r"[()]", "", definition))
+            for table, name, definition in state["constraints"]
+        ]
+        state["rows"] = {
+            # The names come from the catalog, not from a user.
+            table: connection.execute(text(f'SELECT count(*) FROM "{table}"')).scalar_one()  # noqa: S608
+            for (table,) in state["tables"]
+        }
+    return state
+
+
+@contextmanager
+def owner_of(server: PostgresContainer) -> Iterator[Engine]:
+    engine = create_engine(server.get_connection_url())
+    try:
+        yield engine
+    finally:
+        engine.dispose()
+
+
+def _app_url(server: PostgresContainer) -> str:
+    """The new server's database as paroles_app, once the role may log in (the migrate service
+    gives it its password after a restore)."""
+    with owner_of(server) as engine, engine.begin() as connection:
+        connection.execute(text(f"ALTER ROLE paroles_app LOGIN PASSWORD '{APP_PASSWORD}'"))
+    return as_app_role(server.get_connection_url())
+
+
+async def _search(url: str, sitting: Sitting) -> list[list[tuple[Any, float]]]:
+    engine = create_async_engine(url)
+    try:
+        uow = SqlUnitOfWork(async_sessionmaker(engine, expire_on_commit=False))
+        search = SearchPassages(lambda: uow, sitting.embedder)
+        by_qid = {str(person.wikidata_qid): person for person in sitting.persons.values()}
+        results = []
+        for hypothesis in sitting.hypotheses(5):
+            person = by_qid[hypothesis.person_qid]
+            hits = await search.run(person.id, hypothesis.text, SearchFilters(), limit=10)
+            results.append([(hit.passage.id, round(hit.score, 6)) for hit in hits])
+        return results
+    finally:
+        await engine.dispose()
+
+
+def _owners_and_login(engine: Engine) -> tuple[list[str], bool]:
+    with engine.connect() as connection:
+        owners = connection.execute(
+            text("SELECT DISTINCT tableowner FROM pg_tables WHERE schemaname = 'public'")
+        ).scalars()
+        can_login = connection.execute(
+            text("SELECT rolcanlogin FROM pg_roles WHERE rolname = 'paroles_app'")
+        ).scalar_one()
+        return list(owners), bool(can_login)
+
+
+async def test_a_restore_rebuilds_the_database_under_another_owner(
+    source: Source, owner_engine: Engine, backups: Backups, new_server: PostgresContainer
+) -> None:
+    done = backups.restore(new_server, source.backup)
+
+    assert done.returncode == 0, output(done)
+    with owner_of(new_server) as restored:
+        before, after = _state(owner_engine), _state(restored)
+        owners, can_login = _owners_and_login(restored)
+    for part in [*CATALOG, "rows"]:
+        assert after[part] == before[part], part
+    assert sum(after["rows"].values()) > len(after["rows"])
+    assert owners == [OWNER]
+    assert can_login is False
+    rows = after["rows"]
+    assert (
+        f"Persons: {rows['person']}, statements: {rows['statement']}, "
+        f"passages: {rows['passage']} ({rows['passage']} with a vector)"
+    ) in output(done)
+    # The application works on it: the daily purge, and the same search gives the same passages.
+    app_url = _app_url(new_server)
+    engine = create_async_engine(app_url)
+    async with engine.begin() as connection:
+        session = AsyncSession(bind=connection)
+        await purge_expired(session)
+    await engine.dispose()
+    expected = await _search(as_app_role(source.owner_url), source.sitting)
+    assert await _search(app_url, source.sitting) == expected
+    assert any(expected)
+
+
+def _public_tables(server: PostgresContainer) -> list[str]:
+    with owner_of(server) as engine, engine.connect() as connection:
+        query = "SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace"
+        return list(connection.execute(text(query)).scalars())
+
+
+def test_a_restore_refuses_a_database_that_is_not_empty(
+    source: Source, backups: Backups, new_server: PostgresContainer
+) -> None:
+    with owner_of(new_server) as engine, engine.begin() as connection:
+        connection.execute(text("CREATE TABLE notes (id int)"))
+
+    done = backups.restore(new_server, source.backup)
+
+    assert done.returncode != 0
+    assert "not empty" in output(done)
+    assert _public_tables(new_server) == ["notes"]
+
+
+@pytest.mark.parametrize("damage", ["another key", "cut short"])
+def test_a_wrong_key_or_a_truncated_backup_restores_nothing(
+    source: Source, backups: Backups, new_server: PostgresContainer, damage: str
+) -> None:
+    name, identity = source.backup, None
+    if damage == "another key":
+        identity = _age_key(backups.image, backups.remote.parent).identity
+    else:
+        content = (backups.remote / source.backup).read_bytes()
+        name = "paroles-20991231T235959Z.dump.age"
+        backups.put([name], content[: len(content) // 2])
+
+    done = backups.restore(new_server, name, identity=identity)
+
+    assert done.returncode != 0
+    assert "Nothing was restored" in output(done)
+    # Checked before anything changed: not even the role was created.
+    assert _public_tables(new_server) == []
+    with owner_of(new_server) as engine, engine.connect() as connection:
+        role = connection.execute(text("SELECT 1 FROM pg_roles WHERE rolname = 'paroles_app'"))
+        assert role.first() is None
+
+
+def test_a_restore_says_up_to_when_its_data_goes(
+    source: Source, backups: Backups, new_server: PostgresContainer
+) -> None:
+    backups.put(["paroles-20200101T000000Z.dump.age"], b"older, never opened")
+
+    done = backups.restore(new_server, "latest")
+
+    assert done.returncode == 0, output(done)
+    stamp = datetime.strptime(source.backup, "paroles-%Y%m%dT%H%M%SZ.dump.age").replace(tzinfo=UTC)
+    assert f"Data up to {stamp:%Y-%m-%d %H:%M:%S} UTC" in output(done)

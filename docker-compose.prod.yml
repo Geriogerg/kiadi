@@ -192,6 +192,29 @@ services:
     logging: *logging
     restart: "no"
 
+  # The daily backup (deploy/daily.sh), encrypted to a public key and sent off the server; the
+  # restore on a new server (docs/ops/restore.md). Built here, from deploy/backup alone.
+  backup:
+    build: ./deploy/backup
+    image: paroles-backup:${PAROLES_VERSION:?}
+    profiles: [ops]
+    read_only: true
+    tmpfs: [/tmp]
+    environment:
+      PAROLES_APP_DATABASE_URL: *app-database-url
+      BACKUP_AGE_RECIPIENT: ${BACKUP_AGE_RECIPIENT:?}
+      BACKUP_REMOTE: ${BACKUP_REMOTE:?}
+      RCLONE_CONFIG: /run/rclone.conf
+    volumes:
+      - ${BACKUP_RCLONE_CONFIG:?}:/run/rclone.conf:ro
+    networks: [edge, data]
+    depends_on:
+      db:
+        condition: service_healthy
+    mem_limit: 512m
+    logging: *logging
+    restart: "no"
+
 networks:
   edge:
     ipam:

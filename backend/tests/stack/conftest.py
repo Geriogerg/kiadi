@@ -74,8 +74,17 @@ def production_env(path: Path, **overrides: str) -> Path:
         "PAROLES_SMTP_HOST": "mail.example.org",
         "PAROLES_MAIL_FROM": "paroles@example.org",
         "PAROLES_ALERT_EMAIL": "operateur@example.org",
+        # Never used to open a backup: a key of the right form, made of one letter.
+        "BACKUP_AGE_RECIPIENT": "age1" + "q" * 58,
+        "BACKUP_REMOTE": "/backups",
+        "BACKUP_RCLONE_CONFIG": str(_empty(path.parent / "rclone.conf")),
     }
     return env_file(path, **(values | overrides))
+
+
+def _empty(path: Path) -> Path:
+    path.touch()
+    return path
 
 
 def compose(env: Path, *args: str, timeout: float = 1800) -> subprocess.CompletedProcess[str]:

@@ -244,6 +244,6 @@ def test_no_dump_or_secret_reaches_git_or_an_image() -> None:
                 assert context.strip("./") != "", f"{compose}:{name}"
 
 
-@pytest.mark.parametrize("name", ["db", "migrate", "api", "web", "caddy", "ops"])
+@pytest.mark.parametrize("name", ["db", "migrate", "api", "web", "caddy", "ops", "backup"])
 def test_every_service_of_the_server_is_described(name: str) -> None:
     assert name in _services()

@@ -5,6 +5,9 @@
 #
 #   backup.sh        dump the database, encrypt it, upload it, then delete the old backups
 #   backup.sh plan   read the names of the backups on stdin, print those to delete
+#   backup.sh restore NAME|latest
+#                    rebuild a new, empty database from a backup, as its owner
+#                    (PAROLES_DATABASE_URL), with the private key at RESTORE_IDENTITY
 set -eu
 
 # The name of a backup: paroles-<UTC time of the dump>.dump.age. Any other file is never deleted.
@@ -118,11 +121,75 @@ backup() {
 	done
 }
 
+# Into a new, empty database only: the backup is checked whole with the key before anything
+# changes, then restored in one transaction (all or nothing), under the owner of this server.
+# The role of the application is created without a login: the migrate service gives it one.
+restore() {
+	backup_name=${1:?usage: backup.sh restore NAME|latest}
+	remote=${BACKUP_REMOTE:?BACKUP_REMOTE is not set}
+	identity=${RESTORE_IDENTITY:-/run/age-identity}
+	connect_to "${PAROLES_DATABASE_URL:?PAROLES_DATABASE_URL (the owner) is not set}"
+	if [ "$backup_name" = latest ]; then
+		backup_name=$(rclone lsf --files-only "$remote" | grep -E "$BACKUP_NAME" | sort | tail -n 1) || :
+	fi
+	if ! printf '%s\n' "$backup_name" | grep -Eq "$BACKUP_NAME"; then
+		echo "Nothing was restored: no backup named '$backup_name' in $remote." >&2
+		exit 1
+	fi
+	objects=$(psql -XAtq -c "SELECT count(*) FROM pg_class WHERE relnamespace = 'public'::regnamespace")
+	if [ "$objects" != 0 ]; then
+		echo "The database $PGDATABASE is not empty ($objects objects in its schema public):" \
+			"restore into a new, empty database only." >&2
+		exit 1
+	fi
+	if ! rclone cat "$remote/$backup_name" | age --decrypt --identity "$identity" >/dev/null; then
+		echo "Nothing was restored: $backup_name does not open with this key, or is cut short." >&2
+		exit 1
+	fi
+	psql -Xq -v ON_ERROR_STOP=1 <<-'SQL'
+		DO $$ BEGIN
+		  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'paroles_app') THEN
+		    CREATE ROLE paroles_app NOLOGIN;
+		  END IF;
+		END $$;
+	SQL
+	failed=$(mktemp -d)
+	{ rclone cat "$remote/$backup_name" || : >"$failed/rclone"; } |
+		{ age --decrypt --identity "$identity" || : >"$failed/age"; } |
+		{
+			pg_restore --no-owner --single-transaction --exit-on-error --dbname="$PGDATABASE" ||
+				: >"$failed/pg_restore"
+		}
+	if [ -n "$(ls "$failed")" ]; then
+		echo "Nothing was restored ($(ls "$failed" | tr '\n' ' ')): the database is still empty." >&2
+		exit 1
+	fi
+	psql -Xq -v ON_ERROR_STOP=1 -c ANALYZE
+	stamp=${backup_name#paroles-}
+	stamp=${stamp%Z.dump.age}
+	date=${stamp%T*}
+	time=${stamp#*T}
+	echo "Restored $backup_name into $PGDATABASE, owned by $PGUSER."
+	echo "Data up to $(printf '%s-%s-%s %s:%s:%s' "${date%????}" "$(echo "$date" | cut -c5-6)" \
+		"${date#??????}" "${time%????}" "$(echo "$time" | cut -c3-4)" "${time#????}") UTC," \
+		"the time of the backup: redo the moderation decisions logged since (docs/ops/restore.md)."
+	psql -XAtq -F ' ' -c "SELECT
+		(SELECT count(*) FROM person), (SELECT count(*) FROM statement),
+		(SELECT count(*) FROM passage), (SELECT count(embedding) FROM passage),
+		(SELECT version_num FROM alembic_version)" | {
+		read -r persons statements passages vectors migration
+		echo "Persons: $persons, statements: $statements, passages: $passages" \
+			"($vectors with a vector), migration $migration."
+	}
+	echo "Then start the migrate service: it lets paroles_app log in."
+}
+
 case ${1:-} in
 "") backup ;;
 plan) plan ;;
+restore) restore "${2:-}" ;;
 *)
-	echo "usage: backup.sh [plan]" >&2
+	echo "usage: backup.sh [plan | restore NAME|latest]" >&2
 	exit 2
 	;;
 esac
