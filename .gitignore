@@ -41,3 +41,7 @@ Thumbs.db
 desktop.ini
 # claude code local settings
 .claude/settings.local.json
+# database dumps, plain or encrypted (deploy/backup, data/demo): never committed
+data/demo/
+*.dump
+*.dump.age

@@ -18,6 +18,13 @@ x-backend: &backend
     # Not marked as required (`:?`): compose reads this line for `make db` too, which does not
     # need it. Left empty, the api container cannot log in and /healthz answers 503.
     PAROLES_APP_DATABASE_URL: postgresql+psycopg://paroles_app:${POSTGRES_APP_PASSWORD:-}@db:5432/${POSTGRES_DB:-paroles}
+    # Notices and reply requests (S15): the key of the addresses, the mail, the links of the
+    # mails. Empty counts as unset: without the key, POST /v1/reports answers 503.
+    PAROLES_PII_KEY: ${PAROLES_PII_KEY:-}
+    PAROLES_MAIL_BACKEND: ${PAROLES_MAIL_BACKEND:-}
+    PAROLES_SMTP_HOST: ${PAROLES_SMTP_HOST:-}
+    PAROLES_MAIL_FROM: ${PAROLES_MAIL_FROM:-}
+    PAROLES_PUBLIC_SITE_URL: ${PAROLES_PUBLIC_SITE_URL:-}
   depends_on:
     db:
       condition: service_healthy
@@ -25,7 +32,7 @@ x-backend: &backend
 
 services:
   db:
-    image: pgvector/pgvector:pg18
+    image: pgvector/pgvector:0.8.7-pg18-bookworm
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-paroles}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (copy .env.example)}

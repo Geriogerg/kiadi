@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Production-like image of the web app (Next.js standalone output).
 
-FROM node:24-slim AS builder
+FROM node:24.23.0-slim AS builder
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN corepack enable
 WORKDIR /app
@@ -32,7 +32,7 @@ ARG NEXT_PUBLIC_API_URL=http://127.0.0.1:8000
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
 RUN pnpm build
 
-FROM node:24-slim
+FROM node:24.23.0-slim
 ENV NODE_ENV=production     NEXT_TELEMETRY_DISABLED=1     PORT=3000     HOSTNAME=0.0.0.0
 WORKDIR /app
 COPY --from=builder --chown=node:node /app/.next/standalone ./

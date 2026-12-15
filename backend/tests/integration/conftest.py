@@ -53,7 +53,7 @@ from paroles.domain.segmentation import segment_statement
 from paroles.ports.repositories import ChangeContext
 from paroles.settings import Settings
 
-POSTGRES_IMAGE = "pgvector/pgvector:pg18"
+POSTGRES_IMAGE = "pgvector/pgvector:0.8.7-pg18-bookworm"
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 APP_ROLE = "paroles_app"
 APP_PASSWORD = "test-only-not-a-secret"

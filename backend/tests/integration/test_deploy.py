@@ -26,7 +26,7 @@ pytestmark = pytest.mark.integration
 ROOT = Path(__file__).resolve().parents[3]
 DEPLOY = ROOT / "deploy"
 USER, PASSWORD = "relecteur", "staging-test-only"
-STANDIN_IMAGE = "python:3.13-slim"
+STANDIN_IMAGE = "python:3.13.18-slim"
 # A stand-in server: the API or the site, by the name it is given.
 STANDIN = r"""
 import json, socket, sys, threading

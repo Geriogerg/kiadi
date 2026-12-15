@@ -10,7 +10,7 @@ import pytest
 from testcontainers.community.postgres import PostgresContainer
 from testcontainers.core.network import Network
 
-from .conftest import build, compose, docker, env_file
+from .conftest import build, compose, docker, production_env
 
 pytestmark = pytest.mark.stack
 
@@ -50,14 +50,7 @@ def test_the_backend_image_migrates_and_embeds_offline_as_its_own_user(
 # The site calls the API on its own origin, through the proxy: built with an API address, its
 # policy would refuse the calls and its code would call the reader's own machine.
 def test_the_web_image_calls_the_api_on_its_own_origin(tmp_path: Path) -> None:
-    env = env_file(
-        tmp_path / "prod.env",
-        PAROLES_VERSION="stack-test",
-        SITE_PUBLISHER="Éditeur fictif de test",
-        SITE_PUBLICATION_DIRECTOR="Directeur fictif",
-        SITE_HOST="Hébergeur fictif",
-        SITE_CONTACT_EMAIL="contact@example.org",
-    )
+    env = production_env(tmp_path / "prod.env")
     built = compose(env, "build", "web")
     assert built.returncode == 0, (built.stdout + built.stderr)[-4000:]
 

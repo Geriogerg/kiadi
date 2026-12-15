@@ -12,11 +12,12 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from cryptography.fernet import Fernet
 from testcontainers.community.postgres import PostgresContainer
 from testcontainers.core.network import Network
 
 ROOT = Path(__file__).resolve().parents[3]
-POSTGRES_IMAGE = "pgvector/pgvector:pg18"
+POSTGRES_IMAGE = "pgvector/pgvector:0.8.7-pg18-bookworm"
 PROD_COMPOSE = ROOT / "docker-compose.prod.yml"
 ENV_TEMPLATE = ROOT / "deploy" / "env.example"
 PROJECT = "paroles-stack-test"
@@ -51,6 +52,30 @@ def env_file(path: Path, **values: str) -> Path:
     assert not values, f"not in deploy/env.example: {sorted(values)}"
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return path
+
+
+def production_env(path: Path, **overrides: str) -> Path:
+    """The server's ``.env`` with fictional values (example.org, test-only passwords)."""
+    values = {
+        "PAROLES_VERSION": "stack-test",
+        "SITE_PUBLISHER": "Éditeur fictif de test",
+        "SITE_PUBLICATION_DIRECTOR": "Directeur fictif",
+        "SITE_HOST": "Hébergeur fictif",
+        "SITE_CONTACT_EMAIL": "contact@example.org",
+        "SITE_DOMAIN": "paroles.localhost",
+        "ACME_EMAIL": "operateur@example.org",
+        "STAGING_USER": "relecteur",
+        # caddy hash-password --plaintext staging-test-only
+        "STAGING_PASSWORD_HASH": "'$2a$14$vB5OBJ08.JeXvacs1PnJq.nY6olDJxZKeSTnpC8BlAYeZ6gATFBSi'",
+        "POSTGRES_PASSWORD": "stack-test-only",
+        "POSTGRES_APP_PASSWORD": "stack-test-app",
+        "PAROLES_FINGERPRINT_SALT": "stack-test-salt",
+        "PAROLES_PII_KEY": Fernet.generate_key().decode(),
+        "PAROLES_SMTP_HOST": "mail.example.org",
+        "PAROLES_MAIL_FROM": "paroles@example.org",
+        "PAROLES_ALERT_EMAIL": "operateur@example.org",
+    }
+    return env_file(path, **(values | overrides))
 
 
 def compose(env: Path, *args: str, timeout: float = 1800) -> subprocess.CompletedProcess[str]:

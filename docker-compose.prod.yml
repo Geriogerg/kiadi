@@ -1,9 +1,123 @@
 # The production server (roadmap S17, ADR-0029, docs/ops/deploy.md). Standalone: it shares
 # nothing with docker-compose.yml (development). Settings come from `.env` next to this file
-# (deploy/env.example lists them); each service gets only the ones it needs.
+# (deploy/env.example lists them); each service gets only the ones it needs, never the whole file.
+#
+#   docker compose --file docker-compose.prod.yml up --detach --wait
+#
+# Networks: `edge` reaches the outside (the proxy, the API for its error reports, the jobs for
+# the mail); `data` has no way out and holds the database.
 name: paroles
 
+# Logs go to the journal of the server, which keeps them 90 days (deploy/journald.conf,
+# docs/legal/retention.md). The tests run them in Docker's own driver (LOG_DRIVER=local).
+x-logging: &logging
+  driver: ${LOG_DRIVER:-journald}
+
+# The address of the restricted role: the API and the jobs log in with it, the migrations set
+# its password. The owner's password never leaves the database and the migrations.
+x-app-database-url: &app-database-url postgresql+psycopg://paroles_app:${POSTGRES_APP_PASSWORD:?}@db:5432/paroles
+
+# The settings of the application in production (paroles.settings; env=prod refuses to start
+# without the keys it needs). An empty variable counts as unset: the setting keeps its default.
+x-app-environment: &app-environment
+  PAROLES_ENV: prod
+  PAROLES_APP_DATABASE_URL: *app-database-url
+  # The site and the API share one origin, behind the proxy.
+  PAROLES_API_CORS_ORIGINS: '["https://${SITE_DOMAIN:?}"]'
+  PAROLES_PUBLIC_SITE_URL: https://${SITE_DOMAIN:?}
+  PAROLES_FINGERPRINT_SALT: ${PAROLES_FINGERPRINT_SALT:?}
+  PAROLES_PII_KEY: ${PAROLES_PII_KEY:?}
+  PAROLES_PII_OLD_KEYS: ${PAROLES_PII_OLD_KEYS:-}
+  PAROLES_MAIL_BACKEND: smtp
+  PAROLES_SMTP_HOST: ${PAROLES_SMTP_HOST:?}
+  PAROLES_SMTP_PORT: ${PAROLES_SMTP_PORT:-}
+  PAROLES_SMTP_USERNAME: ${PAROLES_SMTP_USERNAME:-}
+  PAROLES_SMTP_PASSWORD: ${PAROLES_SMTP_PASSWORD:-}
+  PAROLES_MAIL_FROM: ${PAROLES_MAIL_FROM:?}
+  PAROLES_ALERT_EMAIL: ${PAROLES_ALERT_EMAIL:?}
+  # Unset: the passages of a search are streamed unclassified, with no summary (paid calls).
+  PAROLES_MISTRAL_API_KEY: ${PAROLES_MISTRAL_API_KEY:-}
+  PAROLES_LLM_MONTHLY_BUDGET_EUR: ${PAROLES_LLM_MONTHLY_BUDGET_EUR:-}
+  # Observability (ADR-0028): unset, nothing is sent.
+  PAROLES_SENTRY_DSN: ${PAROLES_SENTRY_DSN:-}
+  PAROLES_LANGFUSE_SECRET_KEY: ${PAROLES_LANGFUSE_SECRET_KEY:-}
+  PAROLES_LANGFUSE_PROJECT_ID: ${PAROLES_LANGFUSE_PROJECT_ID:-}
+  PAROLES_METRICS_TOKEN: ${PAROLES_METRICS_TOKEN:-}
+
 services:
+  db:
+    # The same image as in development and in the tests (a test compares them).
+    image: pgvector/pgvector:0.8.7-pg18-bookworm
+    environment:
+      POSTGRES_USER: paroles
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      POSTGRES_DB: paroles
+    volumes:
+      # PostgreSQL 18 images keep their data under /var/lib/postgresql/<major>/.
+      - pgdata:/var/lib/postgresql
+    networks: [data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U paroles -d paroles"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    mem_limit: 1g
+    logging: *logging
+    restart: unless-stopped
+
+  # Once per deploy, before the API: the schema, the password of the restricted role, the bot
+  # accounts. Without PAROLES_ENV: it starts no application and holds no other secret.
+  migrate:
+    image: ghcr.io/geriogerg/paroles-api:${PAROLES_VERSION:?}
+    command:
+      - sh
+      - -c
+      - alembic upgrade head && paroles admin enable-app-role && paroles admin seed
+    environment:
+      PAROLES_DATABASE_URL: postgresql+psycopg://paroles:${POSTGRES_PASSWORD:?}@db:5432/paroles
+      PAROLES_APP_DATABASE_URL: *app-database-url
+    networks: [data]
+    depends_on:
+      db:
+        condition: service_healthy
+    mem_limit: 512m
+    logging: *logging
+    restart: "no"
+
+  api:
+    image: ghcr.io/geriogerg/paroles-api:${PAROLES_VERSION:?}
+    # One process: the cap on the open streams of a client lives in its memory (S16). The
+    # address of a client is the one the proxy forwards, and only the proxy's (R14). Caddy keeps
+    # an idle connection 2 minutes: uvicorn keeps it longer, or a request sent on it would fail.
+    command:
+      - uvicorn
+      - paroles.asgi:create_app
+      - --factory
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --no-access-log
+      - --forwarded-allow-ips
+      - 172.30.0.10
+      - --timeout-keep-alive
+      - "130"
+    environment: *app-environment
+    networks: [edge, data]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+    # The embedding model in float32 (about 2.4 GB), torch and the application.
+    mem_limit: 4g
+    logging: *logging
+    restart: unless-stopped
+
   web:
     # Built on the server, from the sources of the release: the legal identity of the
     # publisher (SITE_*) never reaches the CI nor a registry.
@@ -22,15 +136,27 @@ services:
     environment:
       # The API as the Next server reaches it when it renders a page itself.
       API_INTERNAL_URL: http://api:8000
+    networks: [edge]
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    mem_limit: 512m
+    logging: *logging
+    restart: unless-stopped
 
   # The only service reached from outside: TLS (Let's Encrypt), the password of the staging,
   # the routes (deploy/Caddyfile) and what the proxy adds (deploy/security.caddy).
   caddy:
     image: caddy:2.11.9-alpine
     ports:
-      - "80:80"
-      - "443:443"
-      - "443:443/udp"
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+      - "${HTTPS_PORT:-443}:443/udp"
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - ./deploy/security.caddy:/etc/caddy/security.caddy:ro
@@ -42,7 +168,39 @@ services:
       ACME_EMAIL: ${ACME_EMAIL:?}
       STAGING_USER: ${STAGING_USER:?}
       STAGING_PASSWORD_HASH: ${STAGING_PASSWORD_HASH:?}
+    networks:
+      edge:
+        # Fixed: the API trusts the forwarded address of this one only (--forwarded-allow-ips).
+        ipv4_address: 172.30.0.10
+    depends_on: [api, web]
+    mem_limit: 256m
+    logging: *logging
+    restart: unless-stopped
+
+  # The commands of the operator and of the daily job (deploy/daily.sh), never started by `up`:
+  #   docker compose --file docker-compose.prod.yml run --rm ops paroles ops costs
+  ops:
+    image: ghcr.io/geriogerg/paroles-api:${PAROLES_VERSION:?}
+    profiles: [ops]
+    command: ["paroles", "--help"]
+    environment: *app-environment
+    networks: [edge, data]
+    depends_on:
+      db:
+        condition: service_healthy
+    mem_limit: 1g
+    logging: *logging
+    restart: "no"
+
+networks:
+  edge:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+  data:
+    internal: true
 
 volumes:
+  pgdata:
   caddy_data:
   caddy_config:

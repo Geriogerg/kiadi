@@ -2,8 +2,8 @@
 # The image of the API, of the migrations and of the daily jobs (the command differs). It holds
 # the embedding model, so the server runs without the Hugging Face Hub (roadmap S17).
 
-FROM python:3.13-slim AS builder
-COPY --from=ghcr.io/astral-sh/uv:0.13 /uv /bin/uv
+FROM python:3.13.18-slim AS builder
+COPY --from=ghcr.io/astral-sh/uv:0.13.12 /uv /bin/uv
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
     UV_PYTHON_DOWNLOADS=never
@@ -17,7 +17,7 @@ COPY src ./src
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --extra ml --no-editable
 
-FROM python:3.13-slim
+FROM python:3.13.18-slim
 RUN useradd --system --uid 10001 --no-create-home paroles \
     && mkdir -p /app/models \
     && chown paroles /app/models
