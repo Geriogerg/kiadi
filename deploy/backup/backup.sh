@@ -9,7 +9,8 @@
 #                    rebuild a new, empty database from a backup, as its owner
 #                    (PAROLES_DATABASE_URL), with the private key at RESTORE_IDENTITY
 #   backup.sh demo-dump
-#                    write the dump of the demo on stdout: public data only (demo-tables.txt)
+#                    write the dump of the demo on stdout: public data only (demo-tables.txt),
+#                    from a database whose statements are all public and accounts all bots
 set -eu
 
 # The name of a backup: paroles-<UTC time of the dump>.dump.age. Any other file is never deleted.
@@ -192,6 +193,22 @@ restore() {
 demo_dump() {
 	connect_to "${PAROLES_APP_DATABASE_URL:?PAROLES_APP_DATABASE_URL is not set}"
 	allowed=${DEMO_TABLES:-/usr/local/share/paroles/demo-tables.txt}
+	# The rows of the tables kept are all dumped: a demo is made from a database built for it
+	# (docs/ops/demo.md), whose statements are all public and whose accounts are all bots.
+	hidden=$(psql -XAtq -c "SELECT 'statements: ' || (SELECT count(*) FROM statement
+		WHERE visibility <> 'public') || ', passages: ' || (SELECT count(*) FROM passage
+		WHERE visibility <> 'public')")
+	if [ "$hidden" != "statements: 0, passages: 0" ]; then
+		echo "Refused: not public, $hidden; a demo holds public data only (docs/ops/demo.md)." >&2
+		exit 1
+	fi
+	persons=$(psql -XAtq -c "SELECT count(*) FROM app_user
+		WHERE kind <> 'bot' OR email_hash IS NOT NULL OR email_encrypted IS NOT NULL")
+	if [ "$persons" != 0 ]; then
+		echo "Refused: accounts of persons or with an e-mail: $persons;" \
+			"a demo holds the accounts of the bots only (docs/ops/demo.md)." >&2
+		exit 1
+	fi
 	tables=$(psql -XAtq -c "SELECT tablename FROM pg_tables WHERE schemaname = 'public'")
 	set --
 	for table in $tables; do

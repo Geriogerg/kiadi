@@ -485,3 +485,57 @@ def test_the_demo_dump_holds_no_trace_of_clients_costs_or_moderation(
     assert all(before[table] > 0 for table in kept + CLIENT_TABLES), before
     assert {table: after[table] for table in kept} == {table: before[table] for table in kept}
     assert {table: after[table] for table in CLIENT_TABLES} == dict.fromkeys(CLIENT_TABLES, 0)
+
+
+# The dump of the demo is published: it is made from a database built for it (docs/ops/demo.md),
+# never from one that holds a hidden statement, or the account (and e-mail) of a moderator.
+def test_the_demo_dump_refuses_data_that_is_not_public_and_the_accounts_of_persons(
+    source: Source, owner_engine: Engine, backups: Backups
+) -> None:
+    database = make_url(source.owner_url).database
+    url = f"postgresql+psycopg://paroles_app:{APP_PASSWORD}@127.0.0.1:5432/{database}"
+
+    def demo_dump() -> subprocess.CompletedProcess[bytes]:
+        return docker(
+            "run", *in_network_of(source.server), "--env", f"PAROLES_APP_DATABASE_URL={url}",
+            backups.image, "backup.sh", "demo-dump",
+        )  # fmt: skip
+
+    with owner_engine.begin() as connection:
+        statement = connection.execute(
+            text(
+                "UPDATE statement SET visibility = 'hidden_moderated'"
+                " WHERE id = (SELECT id FROM statement ORDER BY id LIMIT 1) RETURNING id"
+            )
+        ).scalar_one()
+        # Its passages follow it (a key ON UPDATE CASCADE).
+        passages = connection.execute(
+            text("SELECT count(*) FROM passage WHERE statement_id = :id"), {"id": statement}
+        ).scalar_one()
+    try:
+        hidden = demo_dump()
+    finally:
+        with owner_engine.begin() as connection:
+            connection.execute(
+                text("UPDATE statement SET visibility = 'public' WHERE id = :id"),
+                {"id": statement},
+            )
+    with owner_engine.begin() as connection:
+        account = connection.execute(
+            text(
+                "INSERT INTO app_user (kind, handle, email_hash, email_encrypted, roles)"
+                " VALUES ('human', 'moderatrice-exemple', 'empreinte', 'chiffré', '{moderator}')"
+                " RETURNING id"
+            )
+        ).scalar_one()
+    try:
+        moderator = demo_dump()
+    finally:
+        with owner_engine.begin() as connection:
+            connection.execute(text("DELETE FROM app_user WHERE id = :id"), {"id": account})
+
+    assert (hidden.returncode, hidden.stdout) == (1, b""), output(hidden)
+    assert f"not public, statements: 1, passages: {passages};" in output(hidden)
+    assert (moderator.returncode, moderator.stdout) == (1, b""), output(moderator)
+    assert "accounts of persons or with an e-mail: 1;" in output(moderator)
+    assert demo_dump().returncode == 0  # the same database, public and without accounts
