@@ -5,6 +5,7 @@ The images are built by the Docker CLI (BuildKit): the Dockerfiles use cache mou
 contexts, which the builder of testcontainers does not know.
 """
 
+import re
 import shutil
 import subprocess
 from collections.abc import Iterator
@@ -16,6 +17,9 @@ from testcontainers.core.network import Network
 
 ROOT = Path(__file__).resolve().parents[3]
 POSTGRES_IMAGE = "pgvector/pgvector:pg18"
+PROD_COMPOSE = ROOT / "docker-compose.prod.yml"
+ENV_TEMPLATE = ROOT / "deploy" / "env.example"
+PROJECT = "paroles-stack-test"
 DOCKER = shutil.which("docker")
 
 
@@ -30,6 +34,31 @@ def docker(*args: str, timeout: float = 1800) -> subprocess.CompletedProcess[str
 def build(context: str, tag: str, *extra: str) -> None:
     built = docker("build", "--tag", tag, *extra, context)
     assert built.returncode == 0, (built.stdout + built.stderr)[-4000:]
+
+
+def env_file(path: Path, **values: str) -> Path:
+    """``deploy/env.example`` with test values. Every placeholder must be given one, and every
+    value given must be a setting of the template: the server gets this file, nothing else."""
+    lines = []
+    for line in ENV_TEMPLATE.read_text(encoding="utf-8").splitlines():
+        if not line or line.startswith("#") or "=" not in line:
+            lines.append(line)
+            continue
+        key, template = line.split("=", 1)
+        value = values.pop(key, template)
+        assert not re.fullmatch(r"<.*>", value), f"{key}: the test gives it no value"
+        lines.append(f"{key}={value}")
+    assert not values, f"not in deploy/env.example: {sorted(values)}"
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
+
+
+def compose(env: Path, *args: str, timeout: float = 1800) -> subprocess.CompletedProcess[str]:
+    """``docker compose`` on the production file, with ``env`` as the server's ``.env``."""
+    return docker(
+        "compose", "--file", str(PROD_COMPOSE), "--env-file", str(env),
+        "--project-name", PROJECT, *args, timeout=timeout,
+    )  # fmt: skip
 
 
 @pytest.fixture(scope="module")

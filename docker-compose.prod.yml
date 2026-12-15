@@ -1,0 +1,24 @@
+# The production server (roadmap S17, ADR-0029, docs/ops/deploy.md). Standalone: it shares
+# nothing with docker-compose.yml (development). Settings come from `.env` next to this file
+# (deploy/env.example lists them); each service gets only the ones it needs.
+name: paroles
+
+services:
+  web:
+    # Built on the server, from the sources of the release: the legal identity of the
+    # publisher (SITE_*) never reaches the CI nor a registry.
+    build:
+      context: ./frontend
+      additional_contexts:
+        docs: ./docs
+      args:
+        SITE_PUBLISHER: ${SITE_PUBLISHER:?}
+        SITE_PUBLICATION_DIRECTOR: ${SITE_PUBLICATION_DIRECTOR:?}
+        SITE_HOST: ${SITE_HOST:?}
+        SITE_CONTACT_EMAIL: ${SITE_CONTACT_EMAIL:?}
+        # The browser calls the API on the origin of the pages, through the proxy.
+        NEXT_PUBLIC_API_URL: ""
+    image: paroles-web:${PAROLES_VERSION:?}
+    environment:
+      # The API as the Next server reaches it when it renders a page itself.
+      API_INTERNAL_URL: http://api:8000
