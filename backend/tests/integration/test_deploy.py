@@ -33,7 +33,8 @@ import json, os, sys, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ROLE, PORT = sys.argv[1], int(sys.argv[2])
-released = threading.Event()
+# A stream /v1/stream/<name> waits after its first event until /v1/release/<name> is asked.
+released = {}
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
@@ -57,18 +58,19 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.startswith("/v1/broken"):
             self.connection.close()
             return
-        if self.path.startswith("/v1/release"):
-            released.set()
+        if self.path.startswith("/v1/release/"):
+            released.setdefault(self.path.rsplit("/", 1)[1], threading.Event()).set()
             self._send(200, "{}")
             return
-        if self.path.startswith("/v1/stream"):
+        if self.path.startswith("/v1/stream/"):
+            release = released.setdefault(self.path.rsplit("/", 1)[1], threading.Event())
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
             self.send_header("Cache-Control", "no-cache")
             self.end_headers()
             self.wfile.write(b"data: first\n\n")
             self.wfile.flush()
-            released.wait(30)
+            release.wait(30)
             self.wfile.write(b"data: last\n\n")
             self.wfile.flush()
             self.close_connection = True
@@ -182,3 +184,35 @@ def test_the_staging_keeps_hsts_and_the_body_cap(staging: Staging) -> None:
     assert fits.status_code == 200
     assert fits.headers["strict-transport-security"] == "max-age=63072000"
     assert too_large.status_code == 413
+
+
+# The metrics are read from inside the network, never through the proxy, even when the API
+# itself would serve them.
+def test_the_metrics_stay_closed_even_when_the_api_serves_them(staging: Staging) -> None:
+    for path in ("/metrics", "/metrics/", "/metrics/x"):
+        assert staging.client.get(path, auth=AUTH).status_code == 404, path
+
+
+# The API counts a client by its address (rate limits, R14): the proxy tells it the address it
+# sees, never one the client wrote.
+def test_a_client_cannot_choose_its_forwarded_address(staging: Staging) -> None:
+    answer = staging.client.get(
+        "/v1/persons", auth=AUTH, headers={"X-Forwarded-For": "203.0.113.7"}
+    )
+
+    forwarded = answer.json()["forwarded_for"]
+    assert forwarded
+    assert "203.0.113.7" not in forwarded
+
+
+# The results of a search arrive as a stream (S11): each event reaches the reader when the API
+# sends it, not when the stream ends. The stand-in sends one event, then waits to be released.
+def test_a_stream_reaches_the_browser_before_it_ends(staging: Staging) -> None:
+    lines = []
+    with staging.client.stream("GET", "/v1/stream/guard", auth=AUTH) as stream:
+        events = (line for line in stream.iter_lines() if line)
+        lines.append(next(events))
+        staging.client.get("/v1/release/guard", auth=AUTH)
+        lines.extend(events)
+
+    assert lines == ["data: first", "data: last"]
