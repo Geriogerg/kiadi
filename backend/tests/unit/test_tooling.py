@@ -183,8 +183,20 @@ def test_the_bertopic_notebook_is_exploration_only() -> None:
     assert "jupyter" not in project.lower()
 
 
+# The scripts of the server run as they are, from a clone of the repository (S17).
+@pytest.mark.skipif(GIT is None, reason="needs git")
+def test_every_script_of_the_server_is_executable() -> None:
+    scripts = sorted((ROOT / "deploy").rglob("*.sh"))
+    assert scripts, "no script in deploy/"
+    for script in scripts:
+        relative = script.relative_to(ROOT).as_posix()
+        mode = git("ls-files", "-s", "--", relative).stdout.split(" ", 1)[0]
+        assert mode == "100755", f"{relative} has git mode {mode!r}"
+        assert script.read_text(encoding="utf-8").startswith("#!/bin/sh\n"), relative
+
+
 # S16-G1: a process that escapes its container is not root on the machine.
-@pytest.mark.parametrize("folder", ["backend", "frontend"])
+@pytest.mark.parametrize("folder", ["backend", "frontend", "deploy/backup"])
 def test_every_image_runs_as_a_user_that_is_not_root(folder: str) -> None:
     lines = (ROOT / folder / "Dockerfile").read_text(encoding="utf-8").splitlines()
     final_stage = max(number for number, line in enumerate(lines) if line.startswith("FROM "))
