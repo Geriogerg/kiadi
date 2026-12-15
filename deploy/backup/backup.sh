@@ -77,8 +77,45 @@ check_recipient() {
 	esac
 }
 
+# The settings of libpq (PGHOST...) from a URL of the application,
+# postgresql+psycopg://user:password@host:port/database: the password stays out of the command
+# lines. The passwords of the server are hexadecimal (deploy/env.example), never URL-encoded.
+connect_to() {
+	_rest=${1#*://}
+	_credentials=${_rest%%@*}
+	_rest=${_rest#*@}
+	_address=${_rest%%/*}
+	export PGUSER="${_credentials%%:*}"
+	export PGPASSWORD="${_credentials#*:}"
+	export PGHOST="${_address%:*}"
+	export PGPORT="${_address##*:}"
+	export PGDATABASE="${_rest#*/}"
+}
+
+# pg_dump | age | rclone: the dump is never written in plain text. It is uploaded under a
+# temporary name, then renamed: a remote never shows a backup cut short. Each command of the
+# pipe leaves a mark when it fails (POSIX sh has no pipefail).
 backup() {
 	check_recipient
+	remote=${BACKUP_REMOTE:?BACKUP_REMOTE is not set}
+	connect_to "${PAROLES_APP_DATABASE_URL:?PAROLES_APP_DATABASE_URL is not set}"
+	name="paroles-$(date -u +%Y%m%dT%H%M%SZ).dump.age"
+	failed=$(mktemp -d)
+	{ pg_dump --format=custom || : >"$failed/pg_dump"; } |
+		{ age --encrypt --recipient "$BACKUP_AGE_RECIPIENT" || : >"$failed/age"; } |
+		{ rclone rcat "$remote/$name.partial" || : >"$failed/rclone"; }
+	if [ -n "$(ls "$failed")" ]; then
+		rclone deletefile "$remote/$name.partial" >/dev/null 2>&1 || :
+		echo "Backup failed ($(ls "$failed" | tr '\n' ' ')): nothing was published, the older" \
+			"backups are kept." >&2
+		exit 1
+	fi
+	rclone moveto "$remote/$name.partial" "$remote/$name"
+	echo "Backup written: $name"
+	rclone lsf --files-only "$remote" | plan | while IFS= read -r old; do
+		rclone deletefile "$remote/$old"
+		echo "Old backup deleted: $old"
+	done
 }
 
 case ${1:-} in
