@@ -1,0 +1,27 @@
+# The reverse proxy of the server (roadmap S17, ADR-0029, docs/ops/deploy.md): TLS, the password of
+# the staging, the routes to the API and to the site. Run by docker-compose.prod.yml, with this
+# file and security.caddy in /etc/caddy; checked by backend/tests/integration/test_deploy.py.
+# Settings from the environment: SITE_ADDRESS (the domain, served in https), ACME_EMAIL,
+# STAGING_USER, STAGING_PASSWORD_HASH (`caddy hash-password`), API_UPSTREAM, WEB_UPSTREAM.
+{
+	email {$ACME_EMAIL}
+	admin off
+}
+
+import /etc/caddy/security.caddy
+
+{$SITE_ADDRESS} {
+	import security
+
+	# ADR-0011: until the legal checklist is done, a staging behind a password. The health
+	# check stays open: it tells only whether the API reaches its database (the deploy reads it).
+	@protected not path /healthz
+	basic_auth @protected {
+		{$STAGING_USER} {$STAGING_PASSWORD_HASH}
+	}
+
+	# The API answers under /v1 (and /healthz); everything else is the site.
+	@api path /v1/* /healthz
+	reverse_proxy @api {$API_UPSTREAM:api:8000}
+	reverse_proxy {$WEB_UPSTREAM:web:3000}
+}

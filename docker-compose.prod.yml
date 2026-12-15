@@ -22,3 +22,27 @@ services:
     environment:
       # The API as the Next server reaches it when it renders a page itself.
       API_INTERNAL_URL: http://api:8000
+
+  # The only service reached from outside: TLS (Let's Encrypt), the password of the staging,
+  # the routes (deploy/Caddyfile) and what the proxy adds (deploy/security.caddy).
+  caddy:
+    image: caddy:2.11.9-alpine
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./deploy/security.caddy:/etc/caddy/security.caddy:ro
+      # The certificates and the ACME account: never a cache.
+      - caddy_data:/data
+      - caddy_config:/config
+    environment:
+      SITE_ADDRESS: ${SITE_DOMAIN:?}
+      ACME_EMAIL: ${ACME_EMAIL:?}
+      STAGING_USER: ${STAGING_USER:?}
+      STAGING_PASSWORD_HASH: ${STAGING_PASSWORD_HASH:?}
+
+volumes:
+  caddy_data:
+  caddy_config:

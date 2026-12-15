@@ -46,7 +46,7 @@ def env_file(path: Path, **values: str) -> Path:
             continue
         key, template = line.split("=", 1)
         value = values.pop(key, template)
-        assert not re.fullmatch(r"<.*>", value), f"{key}: the test gives it no value"
+        assert not re.fullmatch(r"'?<.*>'?", value), f"{key}: the test gives it no value"
         lines.append(f"{key}={value}")
     assert not values, f"not in deploy/env.example: {sorted(values)}"
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")

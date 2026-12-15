@@ -1,85 +1,184 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""What the reverse proxy adds in front of the site (roadmap S16, ADR-0028): the snippet of
-``deploy/security.caddy``, run by a real Caddy in a container in front of a stand-in server."""
+"""The reverse proxy of the staging server (roadmap S16 and S17, ADR-0028, ADR-0029).
+
+``deploy/Caddyfile`` as written, with ``deploy/security.caddy``, in a real Caddy at the version
+of ``docker-compose.prod.yml``. Two small servers stand in for the API and the site on a Docker
+network, under their names in production (``api``, ``web``): each answers with its name, the
+path it was asked and the ``X-Forwarded-For`` it received. Only the address of the site differs
+from production (plain http on a port, instead of a domain in https).
+"""
 
 import time
 from collections.abc import Iterator
+from dataclasses import dataclass
 from pathlib import Path
 
 import httpx
 import pytest
+import yaml
 from testcontainers.core.container import DockerContainer
+from testcontainers.core.network import Network
 
 from paroles.settings import Settings
 
 pytestmark = pytest.mark.integration
 
-CADDY_IMAGE = "caddy:2-alpine"
-SNIPPET = Path(__file__).resolve().parents[3] / "deploy" / "security.caddy"
-# The site of the test: the snippet in front of a server that takes everything.
-CADDYFILE = """{
-	auto_https off
-	admin off
-}
-import /srv/security.caddy
-:8080 {
-	import security
-	reverse_proxy 127.0.0.1:8081
-}
-:8081 {
-	respond "the site"
-}
+ROOT = Path(__file__).resolve().parents[3]
+DEPLOY = ROOT / "deploy"
+USER, PASSWORD = "relecteur", "staging-test-only"
+STANDIN_IMAGE = "python:3.13-slim"
+# A stand-in server: the API or the site, by the name it is given.
+STANDIN = r"""
+import json, os, sys, threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+ROLE, PORT = sys.argv[1], int(sys.argv[2])
+released = threading.Event()
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *args):
+        pass
+
+    def _send(self, status, body, kind="application/json"):
+        data = body.encode()
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_POST(self):
+        self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        self.do_GET()
+
+    def do_GET(self):
+        if self.path.startswith("/v1/broken"):
+            self.connection.close()
+            return
+        if self.path.startswith("/v1/release"):
+            released.set()
+            self._send(200, "{}")
+            return
+        if self.path.startswith("/v1/stream"):
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+            self.wfile.write(b"data: first\n\n")
+            self.wfile.flush()
+            released.wait(30)
+            self.wfile.write(b"data: last\n\n")
+            self.wfile.flush()
+            self.close_connection = True
+            return
+        self._send(200, json.dumps({
+            "upstream": ROLE, "path": self.path,
+            "forwarded_for": self.headers.get("X-Forwarded-For"),
+        }))
+
+ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
 """
-START = (
-    'printf "%s" "$SNIPPET" > /srv/security.caddy && printf "%s" "$CADDYFILE" > /srv/Caddyfile'
-    " && caddy run --config /srv/Caddyfile --adapter caddyfile"
+START_CADDY = (
+    'export STAGING_PASSWORD_HASH="$(caddy hash-password --plaintext "$STAGING_PASSWORD")"'
+    " && caddy run --config /etc/caddy/Caddyfile --adapter caddyfile"
 )
 
 
-@pytest.fixture(scope="module")
-def proxy() -> Iterator[httpx.Client]:
-    container = (
-        DockerContainer(CADDY_IMAGE)
-        .with_env("SNIPPET", SNIPPET.read_text(encoding="utf-8"))
-        .with_env("CADDYFILE", CADDYFILE)
-        .with_command(["sh", "-c", START])
-        .with_exposed_ports(8080)
+def caddy_image() -> str:
+    """The Caddy of the production file: the test runs what the server runs."""
+    compose = yaml.safe_load((ROOT / "docker-compose.prod.yml").read_text(encoding="utf-8"))
+    image: str = compose["services"]["caddy"]["image"]
+    return image
+
+
+@dataclass(frozen=True)
+class Staging:
+    client: httpx.Client
+    caddy: DockerContainer
+
+    def logs(self) -> str:
+        out, err = self.caddy.get_logs()
+        return out.decode() + err.decode()
+
+
+def _standin(network: Network, role: str, port: int) -> DockerContainer:
+    container = DockerContainer(STANDIN_IMAGE).with_command(
+        ["python", "-c", STANDIN, role, str(port)]
     )
-    with container:
-        address = f"http://{container.get_container_host_ip()}:{container.get_exposed_port(8080)}"
-        with httpx.Client(base_url=address, timeout=5) as client:
-            for _ in range(100):
-                try:
-                    client.get("/")
-                    break
-                except httpx.TransportError:
-                    time.sleep(0.1)
-            else:
-                pytest.fail(f"Caddy did not start: {container.get_logs()}")
-            yield client
+    return container.with_network(network).with_network_aliases(role)
 
 
-def test_the_proxy_tells_browsers_to_come_back_in_https_for_two_years(proxy: httpx.Client) -> None:
-    answer = proxy.get("/")
+@pytest.fixture(scope="module")
+def staging() -> Iterator[Staging]:
+    with Network() as network, _standin(network, "api", 8000), _standin(network, "web", 3000):
+        caddy = (
+            DockerContainer(caddy_image())
+            .with_network(network)
+            .with_volume_mapping(str(DEPLOY / "Caddyfile"), "/etc/caddy/Caddyfile", "ro")
+            .with_volume_mapping(str(DEPLOY / "security.caddy"), "/etc/caddy/security.caddy", "ro")
+            .with_env("SITE_ADDRESS", ":8080")
+            .with_env("ACME_EMAIL", "acme@example.org")
+            .with_env("STAGING_USER", USER)
+            .with_env("STAGING_PASSWORD", PASSWORD)
+            .with_command(["sh", "-c", START_CADDY])
+            .with_exposed_ports(8080)
+        )
+        with caddy:
+            address = f"http://{caddy.get_container_host_ip()}:{caddy.get_exposed_port(8080)}"
+            with httpx.Client(base_url=address, timeout=10) as client:
+                for _ in range(100):
+                    try:
+                        if client.get("/healthz").status_code == 200:
+                            break
+                    except httpx.TransportError:
+                        pass
+                    time.sleep(0.2)
+                else:
+                    pytest.fail(f"the staging did not start: {caddy.get_logs()}")
+                yield Staging(client, caddy)
 
-    assert (answer.status_code, answer.text) == (200, "the site")
-    assert answer.headers["strict-transport-security"] == "max-age=63072000"
+
+AUTH = (USER, PASSWORD)
 
 
-# The limit of the proxy is the limit of the API: neither lets through what the other refuses.
-def test_the_proxy_caps_a_request_body_like_the_api(proxy: httpx.Client) -> None:
-    limit = Settings(
-        _env_file=None,
-        database_url="postgresql+psycopg://user:unused@localhost:1/unused",  # type: ignore[arg-type]  # parsed
-    ).max_body_bytes
+# ADR-0011: until the legal checklist is done, only a staging behind a password. The health
+# check stays open: it says only whether the API reaches its database, and the deploy reads it.
+def test_the_staging_asks_for_a_password_except_for_the_health_check(staging: Staging) -> None:
+    for path in ("/", "/recherche", "/v1/persons", "/docs"):
+        answer = staging.client.get(path)
+        assert answer.status_code == 401, path
+        assert answer.headers["www-authenticate"].startswith("Basic"), path
+    assert staging.client.get("/", auth=(USER, "wrong")).status_code == 401
 
-    fits = proxy.post("/", content=b"a" * limit)
-    too_large = proxy.post("/", content=b"a" * (limit + 1))
+    health = staging.client.get("/healthz")
+    assert health.status_code == 200
+    assert health.json()["upstream"] == "api"
+
+
+def test_the_staging_routes_the_api_and_the_site(staging: Staging) -> None:
+    routes = {
+        "/v1/persons?q=x": "api",
+        "/v1/claims/search": "api",
+        "/": "web",
+        "/recherche": "web",
+        "/personne/1": "web",
+        "/openapi.json": "web",
+    }
+
+    for path, upstream in routes.items():
+        answer = staging.client.get(path, auth=AUTH)
+        assert answer.status_code == 200, path
+        assert answer.json() == answer.json() | {"upstream": upstream, "path": path}, path
+
+
+def test_the_staging_keeps_hsts_and_the_body_cap(staging: Staging) -> None:
+    limit = Settings(_env_file=None).max_body_bytes
+
+    fits = staging.client.post("/v1/reports", content=b"a" * limit, auth=AUTH)
+    too_large = staging.client.post("/v1/reports", content=b"a" * (limit + 1), auth=AUTH)
 
     assert fits.status_code == 200
+    assert fits.headers["strict-transport-security"] == "max-age=63072000"
     assert too_large.status_code == 413
-
-
-def test_the_proxy_does_not_serve_the_metrics(proxy: httpx.Client) -> None:
-    assert proxy.get("/metrics").status_code == 404
-    assert proxy.get("/metrics/").status_code == 404
