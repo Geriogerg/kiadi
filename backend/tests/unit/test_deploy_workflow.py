@@ -5,11 +5,13 @@ Read as data: a run needs GitHub, a registry and the server. The server side is 
 ``test_remote_deploy.py``, the image in ``tests/stack``.
 """
 
+import re
 from typing import Any
 
 import yaml
 from tests.stack.conftest import API_IMAGE
 from tests.unit.test_deploy_files import ROOT
+from tests.unit.test_tooling import _systemd_unit
 
 WORKFLOWS = ROOT / ".github" / "workflows"
 
@@ -74,3 +76,12 @@ def test_the_deploy_checks_the_host_key_and_uses_no_third_party_ssh_action() -> 
     [ssh] = [line for line in run.splitlines() if "ssh " in line]
     assert ssh.startswith("printf '%s\\n' \"$TOKEN\" | ssh ")
     assert ssh.endswith('"deploy $TAG $ACTOR"')
+
+
+# One account on the server runs everything: the deploy rewrites the clone and its .env, the
+# daily job reads them (docs/ops/deploy.md). Its key may only run the deploy (authorized_keys).
+def test_the_deploy_logs_in_as_the_account_of_the_daily_job() -> None:
+    [run] = _runs(_workflow("deploy.yml")["jobs"]["deploy"])
+    [user] = re.findall(r'"(\w+)@\$HOST"', run)
+
+    assert user == _systemd_unit("paroles-daily.service")["Service"]["User"]
