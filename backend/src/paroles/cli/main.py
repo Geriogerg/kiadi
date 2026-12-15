@@ -94,7 +94,11 @@ async def _seed() -> list[str]:
 @admin_app.command()
 def seed() -> None:
     """Create the import bot accounts if they are missing. Safe to run again."""
-    created = asyncio.run(_seed())
+    try:
+        created = asyncio.run(_seed())
+    except ConfigurationError as exc:
+        typer.echo(f"Nothing was seeded: {exc}", err=True)
+        raise typer.Exit(code=1) from None
     if created:
         typer.echo(f"Created: {', '.join(created)}")
     else:

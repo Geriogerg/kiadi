@@ -42,7 +42,8 @@ class Settings(BaseSettings):
 
     env: Environment = "dev"
     # The database owner: migrations, `paroles admin seed` and `paroles admin enable-app-role`.
-    database_url: SecretStr
+    # Only they need it: the API, the worker and the daily jobs never hold it (S17).
+    database_url: SecretStr | None = None
     # The restricted role `paroles_app`: the API, the worker and the imports. Needed by all of
     # them (there is no fallback to the owner); not needed to migrate or to validate files.
     app_database_url: SecretStr | None = None

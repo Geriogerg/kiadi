@@ -13,6 +13,7 @@ from sqlalchemy import Connection
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from paroles.adapters.db.models import Base
+from paroles.adapters.db.session import owner_url
 from paroles.settings import get_settings
 
 config = context.config
@@ -26,7 +27,7 @@ def _database_url() -> str:
     override = config.attributes.get("database_url")
     if override is not None:
         return str(override)
-    return get_settings().database_url.get_secret_value()
+    return owner_url(get_settings()).get_secret_value()
 
 
 def _run(connection: Connection) -> None:

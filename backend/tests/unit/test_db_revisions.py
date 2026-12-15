@@ -91,6 +91,20 @@ def test_engine_never_falls_back_to_the_owner_url() -> None:
     assert "unused" not in repr(settings)
 
 
+# S17: the API, the worker and the daily jobs never hold the owner's password; only the
+# migrations, the seed and enable-app-role do (docker-compose.prod.yml).
+def test_an_application_without_the_owner_url_runs_and_a_privileged_engine_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("PAROLES_DATABASE_URL", raising=False)
+    settings = Settings(_env_file=None, app_database_url=APP_URL)
+
+    assert _user(create_engine(settings)) == "paroles_app"
+    with pytest.raises(ConfigurationError, match="PAROLES_DATABASE_URL is not set") as caught:
+        create_engine(settings, privileged=True)
+    assert "unused" not in str(caught.value)
+
+
 # R15: the owner's URL in PAROLES_APP_DATABASE_URL would silently drop the protection of the
 # history and the narrow rights of the purge.
 def test_the_application_refuses_an_owner_url() -> None:

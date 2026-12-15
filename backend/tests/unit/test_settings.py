@@ -25,6 +25,7 @@ def test_settings_loads_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
     settings = Settings(_env_file=None)
 
     assert settings.env == "test"
+    assert settings.database_url is not None
     assert settings.database_url.get_secret_value() == DB_URL
     assert settings.log_level == "DEBUG"
     assert settings.api_cors_origins == ["http://localhost:3000"]
@@ -50,13 +51,6 @@ def test_secret_is_hidden_in_repr_and_dump(monkeypatch: pytest.MonkeyPatch) -> N
     assert "not-a-real-password" not in repr(settings)
     assert "not-a-real-password" not in str(settings.database_url)
     assert "not-a-real-password" not in settings.model_dump_json()
-
-
-def test_database_url_is_required(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("PAROLES_DATABASE_URL", raising=False)
-
-    with pytest.raises(ValidationError):
-        Settings(_env_file=None)
 
 
 def test_invalid_env_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:

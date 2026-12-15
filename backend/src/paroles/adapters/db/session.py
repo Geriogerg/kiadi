@@ -30,11 +30,11 @@ def create_engine(settings: Settings, *, privileged: bool = False) -> AsyncEngin
             connects as the restricted role ``paroles_app``.
 
     Raises:
-        ConfigurationError: If the restricted role is asked for and not configured. There is
-            no fallback to the owner: that would silently drop the protection of the history.
+        ConfigurationError: If the role asked for is not configured. There is no fallback to
+            the owner: that would silently drop the protection of the history.
     """
     if privileged:
-        url = settings.database_url
+        url = owner_url(settings)
     elif settings.app_database_url is None:
         raise ConfigurationError(
             "PAROLES_APP_DATABASE_URL is not set: the application connects as the restricted "
@@ -59,6 +59,21 @@ def create_engine(settings: Settings, *, privileged: bool = False) -> AsyncEngin
     )
     event.listen(engine.sync_engine, "handle_error", _without_detail)
     return engine
+
+
+def owner_url(settings: Settings) -> SecretStr:
+    """The URL of the database owner, which only the migrations, the seed and the command that
+    enables the application role use.
+
+    Raises:
+        ConfigurationError: If it is not set (the containers of the application never get it).
+    """
+    if settings.database_url is None:
+        raise ConfigurationError(
+            "PAROLES_DATABASE_URL is not set: only the migrations, `paroles admin seed` and "
+            "`paroles admin enable-app-role` need the owner's URL; give it to them alone."
+        )
+    return settings.database_url
 
 
 def _user(url: SecretStr) -> str | None:

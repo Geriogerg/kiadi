@@ -152,3 +152,23 @@ def test_import_lists_every_error_of_an_invalid_file_and_writes_nothing(tmp_path
     assert "line 2, field layer" in result.output
     assert "line 3: not valid JSON" in result.output
     assert "2 errors: nothing was imported." in result.output
+
+
+# S17: the owner's URL is given to the migrations container alone; elsewhere these commands
+# say what is missing, without a traceback.
+@pytest.mark.parametrize("command", [["admin", "seed"], ["admin", "enable-app-role"]])
+def test_seed_and_enable_app_role_without_the_owner_url_stop_in_one_line(
+    monkeypatch: pytest.MonkeyPatch, command: list[str]
+) -> None:
+    monkeypatch.delenv("PAROLES_DATABASE_URL", raising=False)
+    monkeypatch.setenv(
+        "PAROLES_APP_DATABASE_URL", "postgresql+psycopg://paroles_app:unused@127.0.0.1:1/db"
+    )
+
+    result = CliRunner().invoke(app, command)
+
+    assert result.exit_code == 1
+    assert result.exception is None or isinstance(result.exception, SystemExit)
+    assert "PAROLES_DATABASE_URL is not set" in result.stderr
+    assert "Traceback" not in result.output
+    assert "unused" not in result.output
