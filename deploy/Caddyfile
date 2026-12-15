@@ -6,6 +6,20 @@
 {
 	email {$ACME_EMAIL}
 	admin off
+	# R14 and /confidentialite: no client address and no request in the logs. Caddy writes no
+	# access log, but its errors and warnings describe their request (address, path with its
+	# query, headers): those fields are deleted. Go's own server log is left out: it writes the
+	# address of a failed TLS handshake in its message.
+	log default {
+		exclude http.stdlib
+		format filter {
+			request>remote_ip delete
+			request>remote_port delete
+			request>client_ip delete
+			request>uri delete
+			request>headers delete
+		}
+	}
 }
 
 import /etc/caddy/security.caddy

@@ -29,7 +29,7 @@ USER, PASSWORD = "relecteur", "staging-test-only"
 STANDIN_IMAGE = "python:3.13-slim"
 # A stand-in server: the API or the site, by the name it is given.
 STANDIN = r"""
-import json, os, sys, threading
+import json, socket, sys, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ROLE, PORT = sys.argv[1], int(sys.argv[2])
@@ -56,7 +56,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path.startswith("/v1/broken"):
-            self.connection.close()
+            self.connection.shutdown(socket.SHUT_RDWR)
+            self.close_connection = True
             return
         if self.path.startswith("/v1/release/"):
             released.setdefault(self.path.rsplit("/", 1)[1], threading.Event()).set()
@@ -216,3 +217,25 @@ def test_a_stream_reaches_the_browser_before_it_ends(staging: Staging) -> None:
         lines.extend(events)
 
     assert lines == ["data: first", "data: last"]
+
+
+# R14 and /confidentialite: no client address and no hypothesis in the logs. Caddy writes no
+# access log, but its error log describes the request of each error (address, path and query,
+# headers): an API restarting at a deploy (502), a wrong password, a reader leaving mid-stream.
+def test_the_proxy_writes_no_client_address_nor_request_in_its_logs(staging: Staging) -> None:
+    marker = "hypothese-temoin-7f3a"
+    seen = staging.client.get("/v1/persons", auth=AUTH).json()["forwarded_for"]
+
+    assert staging.client.get(f"/v1/broken?q={marker}", auth=AUTH).status_code == 502
+    assert staging.client.get(f"/recherche?q={marker}", auth=(USER, "wrong")).status_code == 401
+    with staging.client.stream("GET", f"/v1/stream/leave?q={marker}", auth=AUTH) as stream:
+        next(line for line in stream.iter_lines() if line)
+    staging.client.get("/v1/release/leave", auth=AUTH)
+    time.sleep(1)
+
+    logs = staging.logs()
+    # The errors are still reported, without their request.
+    assert '"status":502' in logs
+    assert marker not in logs
+    assert seen not in logs
+    assert USER not in logs
