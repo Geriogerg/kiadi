@@ -5,6 +5,7 @@ The images are built by the Docker CLI (BuildKit): the Dockerfiles use cache mou
 contexts, which the builder of testcontainers does not know.
 """
 
+import os
 import re
 import shutil
 import subprocess
@@ -24,11 +25,20 @@ PROJECT = "paroles-stack-test"
 DOCKER = shutil.which("docker")
 
 
-def docker(*args: str, timeout: float = 1800) -> subprocess.CompletedProcess[str]:
-    """Run the Docker CLI from the repository root; never raises on a failed command."""
+def docker(
+    *args: str, timeout: float = 1800, shell: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
+    """Run the Docker CLI from the repository root; never raises on a failed command.
+    ``shell``: variables of the shell, which compose reads before its env file."""
     assert DOCKER is not None, "the stack tests need the docker command"
     return subprocess.run(  # noqa: S603 (arguments are written by the tests)
-        [DOCKER, *args], cwd=ROOT, capture_output=True, text=True, timeout=timeout, check=False
+        [DOCKER, *args],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        check=False,
+        env=None if shell is None else os.environ | shell,
     )
 
 
@@ -87,12 +97,32 @@ def _empty(path: Path) -> Path:
     return path
 
 
-def compose(env: Path, *args: str, timeout: float = 1800) -> subprocess.CompletedProcess[str]:
+def compose(
+    env: Path, *args: str, timeout: float = 1800, shell: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
     """``docker compose`` on the production file, with ``env`` as the server's ``.env``."""
     return docker(
         "compose", "--file", str(PROD_COMPOSE), "--env-file", str(env),
-        "--project-name", PROJECT, *args, timeout=timeout,
+        "--project-name", PROJECT, *args, timeout=timeout, shell=shell,
     )  # fmt: skip
+
+
+# The tag the production file names (PAROLES_VERSION=stack-test): compose uses the image built
+# here and pulls nothing.
+API_IMAGE = "ghcr.io/geriogerg/paroles-api:stack-test"
+BACKUP_IMAGE = "paroles-backup:stack-test"
+
+
+@pytest.fixture(scope="session")
+def api_image() -> str:
+    build("backend", API_IMAGE)
+    return API_IMAGE
+
+
+@pytest.fixture(scope="session")
+def backup_image() -> str:
+    build("deploy/backup", BACKUP_IMAGE)
+    return BACKUP_IMAGE
 
 
 @pytest.fixture(scope="module")

@@ -10,19 +10,12 @@ import pytest
 from testcontainers.community.postgres import PostgresContainer
 from testcontainers.core.network import Network
 
-from .conftest import build, compose, docker, production_env
+from .conftest import compose, docker, production_env
 
 pytestmark = pytest.mark.stack
 
-API_IMAGE = "paroles-api:stack-test"
 OWNER_URL = "postgresql+psycopg://paroles:stack-test-only@db:5432/paroles"
 APP_URL = "postgresql+psycopg://paroles_app:stack-test-app@db:5432/paroles"
-
-
-@pytest.fixture(scope="module")
-def api_image() -> str:
-    build("backend", API_IMAGE)
-    return API_IMAGE
 
 
 # The migrate service runs these three commands; the API then needs its model with no network
