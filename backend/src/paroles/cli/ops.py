@@ -4,6 +4,7 @@
 import asyncio
 from collections.abc import Callable, Coroutine
 from datetime import UTC, datetime
+from enum import StrEnum
 from typing import Annotated, Any
 
 import structlog
@@ -16,9 +17,15 @@ from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.adapters.mail.build import build_mailer
 from paroles.application.budget_alert import AlertOnBudget, BudgetAlert
 from paroles.application.rotate_pii_key import KeyRotation, RotatePiiKey
-from paroles.domain.errors import ConfigurationError, DomainError, InvariantViolationError
+from paroles.domain.errors import (
+    ConfigurationError,
+    DomainError,
+    InvariantViolationError,
+    MailError,
+)
 from paroles.domain.stance import LlmDayCost, month_span
 from paroles.logging import configure_logging
+from paroles.ports.mail import Mail
 from paroles.ports.repositories import UnitOfWork
 from paroles.settings import get_settings
 
@@ -235,3 +242,45 @@ def rotate_pii_key(
     )
     if done.unreadable:
         raise typer.Exit(code=1)
+
+
+class DailyStep(StrEnum):
+    """The steps of the daily job of the server (deploy/daily.sh), in their order."""
+
+    PURGE = "purge"
+    ACKNOWLEDGE_PENDING = "acknowledge-pending"
+    BACKUP = "backup"
+    BUDGET_ALERT = "budget-alert"
+
+
+@ops_app.command("job-failed")
+def job_failed(
+    step: Annotated[DailyStep, typer.Argument(help="The step of the daily job that failed.")],
+) -> None:
+    """Mail the operator (PAROLES_ALERT_EMAIL) that a step of the daily job failed: its name and
+    where to read what it wrote, nothing else. Needs no database: deploy/daily.sh runs it when
+    the database is down too."""
+    settings = get_settings()
+    configure_logging(settings.log_level)
+    to = settings.alert_email
+    if to is None:
+        typer.echo("Stopped: PAROLES_ALERT_EMAIL is not set: nobody to warn", err=True)
+        raise typer.Exit(code=1)
+    mail = Mail(
+        to=to,
+        subject=f"paroles: the daily job failed ({step.value})",
+        body=(
+            f"The step {step.value} of the daily job failed on "
+            f"{datetime.now(UTC):%Y-%m-%d at %H:%M} UTC.\n\n"
+            "What it wrote is in the journal of the server:\n"
+            "  journalctl --unit paroles-daily.service --since today\n\n"
+            "What to do: docs/ops/deploy.md.\n"
+        ),
+    )
+    try:
+        asyncio.run(build_mailer(settings).send(mail))
+    except MailError as exc:
+        typer.echo(f"Stopped: the warning was not sent: {exc}", err=True)
+        raise typer.Exit(code=1) from None
+    structlog.get_logger("paroles.ops").info("job_failure_reported", step=step.value)
+    typer.echo(f"The operator was told that {step.value} failed")
