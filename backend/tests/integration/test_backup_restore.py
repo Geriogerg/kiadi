@@ -23,6 +23,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from testcontainers.community.postgres import PostgresContainer
 from tests.integration.conftest import APP_PASSWORD, POSTGRES_IMAGE, Sitting, as_app_role
+from tests.integration.test_retention_purge import decision, feedback, reply, report, search
 from tests.unit.test_backup_scripts import reference
 
 from paroles.adapters.db.retention import purge_expired
@@ -409,3 +410,78 @@ def test_a_restore_says_up_to_when_its_data_goes(
     assert done.returncode == 0, output(done)
     stamp = datetime.strptime(source.backup, "paroles-%Y%m%dT%H%M%SZ.dump.age").replace(tzinfo=UTC)
     assert f"Data up to {stamp:%Y-%m-%d %H:%M:%S} UTC" in output(done)
+
+
+# --- The demo dump (S17, docs/ops/demo.md): public data only, made as the application role ---
+
+DEMO_TABLES = ROOT / "deploy" / "backup" / "demo-tables.txt"
+# What a reader or a moderator left: never in a dump anyone may download.
+CLIENT_TABLES = (
+    "claim_query",
+    "claim_stream_opening",
+    "claim_summary",
+    "stance_judgment",
+    "stance_feedback",
+    "report",
+    "moderation_action",
+    "right_of_reply",
+)
+
+
+def _table_data(listing: str) -> set[str]:
+    """The tables whose rows a dump holds, from ``pg_restore --list``."""
+    found = re.findall(r"^\d+; \d+ \d+ TABLE DATA public (\w+) ", listing, re.M)
+    return set(found)
+
+
+def _counts(engine: Engine, tables: tuple[str, ...]) -> dict[str, int]:
+    with engine.connect() as connection:
+        return {
+            table: connection.execute(text(f"SELECT count(*) FROM {table}")).scalar_one()  # noqa: S608 (constants)
+            for table in tables
+        }
+
+
+def test_the_demo_dump_holds_no_trace_of_clients_costs_or_moderation(
+    source: Source, engine: Engine, backups: Backups, new_server: PostgresContainer
+) -> None:
+    person = next(iter(source.sitting.persons.values())).id
+    with engine.connect() as connection:
+        statement = connection.execute(text("SELECT id FROM statement LIMIT 1")).scalar_one()
+    search(engine, person, "1 day", summary=True)
+    feedback(engine, "1 day")
+    decision(engine, report(engine, "1 day", statement=statement), statement)
+    reply(engine, person, "1 day")
+    kept = ("person", "statement", "passage", "revision")
+    before = _counts(engine, kept + CLIENT_TABLES)
+    database = make_url(source.owner_url).database
+    url = f"postgresql+psycopg://paroles_app:{APP_PASSWORD}@127.0.0.1:5432/{database}"
+
+    dumped = docker(
+        "run", *in_network_of(source.server), "--env", f"PAROLES_APP_DATABASE_URL={url}",
+        backups.image, "backup.sh", "demo-dump",
+    )  # fmt: skip
+
+    assert dumped.returncode == 0, dumped.stderr.decode(errors="replace")
+    listing = docker("run", "--rm", "-i", "--network", "none", backups.image,
+                     "pg_restore", "--list", stdin=dumped.stdout)  # fmt: skip
+    lines = DEMO_TABLES.read_text(encoding="utf-8").splitlines()
+    allowed = {line for line in lines if line and not line.startswith("#")}
+    assert "passage" in _table_data(output(listing))
+    assert _table_data(output(listing)) <= allowed
+    assert not allowed & set(CLIENT_TABLES)
+    # Restored as the demo restores it: the same public data, nothing of the clients.
+    with owner_of(new_server) as restored:
+        with restored.begin() as connection:
+            connection.execute(text("CREATE ROLE paroles_app NOLOGIN"))
+        loaded = docker(
+            "run", "--rm", "-i", "--network", f"container:{new_server.get_wrapped_container().id}",
+            backups.image, "pg_restore", "--no-owner", "--single-transaction", "--exit-on-error",
+            "--dbname", f"postgresql://{OWNER}:{OWNER_PASSWORD}@127.0.0.1:5432/paroles",
+            stdin=dumped.stdout,
+        )  # fmt: skip
+        assert loaded.returncode == 0, output(loaded)
+        after = _counts(restored, kept + CLIENT_TABLES)
+    assert all(before[table] > 0 for table in kept + CLIENT_TABLES), before
+    assert {table: after[table] for table in kept} == {table: before[table] for table in kept}
+    assert {table: after[table] for table in CLIENT_TABLES} == dict.fromkeys(CLIENT_TABLES, 0)

@@ -8,6 +8,8 @@
 #   backup.sh restore NAME|latest
 #                    rebuild a new, empty database from a backup, as its owner
 #                    (PAROLES_DATABASE_URL), with the private key at RESTORE_IDENTITY
+#   backup.sh demo-dump
+#                    write the dump of the demo on stdout: public data only (demo-tables.txt)
 set -eu
 
 # The name of a backup: paroles-<UTC time of the dump>.dump.age. Any other file is never deleted.
@@ -184,12 +186,29 @@ restore() {
 	echo "Then start the migrate service: it lets paroles_app log in."
 }
 
+# The dump of the demo (docs/ops/demo.md), as the application role: the rows of the tables
+# listed in demo-tables.txt only; a table that is not listed (a new one too) keeps its schema
+# and loses its rows. Not encrypted: it is made to be published.
+demo_dump() {
+	connect_to "${PAROLES_APP_DATABASE_URL:?PAROLES_APP_DATABASE_URL is not set}"
+	allowed=${DEMO_TABLES:-/usr/local/share/paroles/demo-tables.txt}
+	tables=$(psql -XAtq -c "SELECT tablename FROM pg_tables WHERE schemaname = 'public'")
+	set --
+	for table in $tables; do
+		if ! grep -qxF "$table" "$allowed"; then
+			set -- "$@" "--exclude-table-data=public.$table"
+		fi
+	done
+	pg_dump --format=custom "$@"
+}
+
 case ${1:-} in
 "") backup ;;
 plan) plan ;;
 restore) restore "${2:-}" ;;
+demo-dump) demo_dump ;;
 *)
-	echo "usage: backup.sh [plan | restore NAME|latest]" >&2
+	echo "usage: backup.sh [plan | restore NAME|latest | demo-dump]" >&2
 	exit 2
 	;;
 esac

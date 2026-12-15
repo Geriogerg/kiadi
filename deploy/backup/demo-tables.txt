@@ -1,0 +1,27 @@
+# The tables whose rows the demo dump holds (backup.sh demo-dump, docs/ops/demo.md): the public
+# statements, their sources, passages, vectors, themes and history. Never the readers' searches,
+# their labels and feedback, the costs, the notices, the moderation or the reply requests. A new
+# table stays out of the dump until it is listed here.
+alembic_version
+app_user
+context_turn
+contribution
+embedding_index
+ingestion_run
+passage
+passage_topic
+person
+person_affiliation
+pipeline_step
+publisher
+raw_document
+revision
+source
+source_archive
+speaker_attribution
+statement
+topic
+topic_method
+transcript
+transcript_segment
+verification_check

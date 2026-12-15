@@ -11,6 +11,8 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=rclone /usr/local/bin/rclone /usr/local/bin/rclone
 COPY --chmod=755 backup.sh /usr/local/bin/
+# The tables whose rows the demo dump holds (backup.sh demo-dump).
+COPY demo-tables.txt /usr/local/share/paroles/
 # The user of the base image, not root; the database server of the image never starts here.
 USER postgres
 ENTRYPOINT []
