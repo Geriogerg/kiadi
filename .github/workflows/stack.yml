@@ -4,7 +4,9 @@ name: stack
 # Minutes, and the weights of the embedding model are downloaded at each build, so this runs
 # when what the images are made of changes, weekly, by hand, and before each deploy (deploy.yml).
 on:
+  # Branches only: a release tag runs these tests in deploy.yml, before it pushes the image.
   push:
+    branches: ["**"]
     paths:
       - backend/Dockerfile
       - backend/.dockerignore

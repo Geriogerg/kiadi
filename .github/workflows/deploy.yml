@@ -1,0 +1,77 @@
+name: deploy
+
+# A release tag (vX.Y.Z) deploys the staging (roadmap S17, ADR-0029, docs/ops/deploy.md): the
+# checks of ci.yml, then the tests of the production stack, whose API image is the one pushed
+# to GHCR, then the server pulls it (deploy/remote-deploy.sh). The job that writes packages
+# never reaches the server; the job that reaches the server only reads them.
+#
+# Secrets of the environment `staging`: DEPLOY_HOST (the server), DEPLOY_SSH_KEY (a key whose
+# only command on the server is deploy/remote-deploy.sh), DEPLOY_KNOWN_HOSTS (the server's host
+# key, written once from the server itself, never fetched at run time).
+on:
+  push:
+    tags: ["v*"]
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
+  image:
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0 # this action publishes no floating major tag
+        with:
+          enable-cache: true
+      - run: uv sync --locked --all-groups
+      # Builds ghcr.io/geriogerg/paroles-api:stack-test and runs the production stack with it.
+      - run: uv run pytest -m stack
+      - name: Push the image the stack tests ran
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          printf '%s\n' "$TOKEN" | docker login ghcr.io --username "$ACTOR" --password-stdin
+          docker tag ghcr.io/geriogerg/paroles-api:stack-test "ghcr.io/geriogerg/paroles-api:$TAG"
+          docker push "ghcr.io/geriogerg/paroles-api:$TAG"
+          docker logout ghcr.io
+
+  deploy:
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: staging
+    permissions:
+      packages: read
+    steps:
+      - name: Deploy over ssh (the server runs deploy/remote-deploy.sh)
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          printf '%s\n' "$TOKEN" | ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=~/.ssh/known_hosts "deploy@$HOST" "deploy $TAG $ACTOR"

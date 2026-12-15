@@ -1,8 +1,11 @@
 name: ci
 
 on:
+  # Branches only: a release tag runs these checks in deploy.yml, which calls this workflow.
   push:
+    branches: ["**"]
   pull_request:
+  workflow_call:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
