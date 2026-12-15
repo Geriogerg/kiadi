@@ -407,3 +407,27 @@ def test_the_body_limit_holds_the_longest_reply() -> None:
         _env_file=None, database_url=DB_URL, max_body_bytes=20_000, reply_max_chars=1000
     )  # type: ignore[arg-type]  # parsed
     assert small.max_body_bytes == 20_000
+
+
+# S17: docker-compose.prod.yml passes each optional setting as ${VAR:-}, empty when the server's
+# .env leaves it out. Empty is then unset: no error tracker with an empty address, no traces sent
+# with an empty key.
+def test_an_empty_variable_counts_as_unset(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in (
+        "PAROLES_SENTRY_DSN",
+        "PAROLES_LANGFUSE_SECRET_KEY",
+        "PAROLES_LANGFUSE_PROJECT_ID",
+        "PAROLES_MISTRAL_API_KEY",
+        "PAROLES_METRICS_TOKEN",
+        "PAROLES_STANCE_MIN_CONFIDENCE",
+    ):
+        monkeypatch.setenv(name, "")
+
+    settings = Settings(_env_file=None)
+
+    assert settings.sentry_dsn is None
+    assert settings.langfuse_secret_key is None
+    assert settings.langfuse_project_id is None
+    assert settings.mistral_api_key is None
+    assert settings.metrics_token is None
+    assert settings.stance_min_confidence is None

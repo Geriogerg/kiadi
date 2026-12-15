@@ -38,6 +38,9 @@ class Settings(BaseSettings):
         # A refused configuration names what is wrong, never what it read: the message is
         # printed and logged, and what was read holds the keys in clear.
         hide_input_in_errors=True,
+        # An empty variable is unset: docker-compose.prod.yml passes each optional setting as
+        # ${VAR:-}, empty when the server leaves it out (roadmap S17).
+        env_ignore_empty=True,
     )
 
     env: Environment = "dev"
