@@ -192,6 +192,29 @@ def test_a_failed_health_check_after_a_migration_does_not_start_the_old_code(
     assert "docs/ops/restore.md" in done.stderr
 
 
+# The first deploy: .env still holds the line of deploy/env.example, so no release ran before.
+# There is nothing to back up and nothing to bring back; a second try starts from the first.
+def test_the_first_deploy_needs_no_previous_release(server: Server) -> None:
+    template = (ROOT / "deploy" / "env.example").read_text(encoding="utf-8")
+    [line] = [line for line in template.splitlines() if line.startswith("PAROLES_VERSION=")]
+    (server.clone / ".env").write_text(
+        server.env().replace("PAROLES_VERSION=v0.1.0", line), encoding="utf-8"
+    )
+
+    failed, failed_calls = server.deploy("deploy v0.2.0 geriogerg", curl_fails=True)
+    done, calls = server.deploy("deploy v0.2.0 geriogerg")
+
+    assert failed.returncode == 1
+    assert "no release ran before it" in failed.stderr
+    assert not [call for call in failed_calls if "backup" in call and " run " in call]
+    assert done.returncode == 0, done.stderr
+    assert [call for call in calls[len(failed_calls) :] if " up " in call] == [
+        f"docker {COMPOSE} up --detach --wait --wait-timeout 600 | v0.2.0"
+    ]
+    assert server.head() == "v0.2.0"
+    assert server.env().startswith("PAROLES_VERSION=v0.2.0\n")
+
+
 @pytest.mark.parametrize(
     "command",
     [
