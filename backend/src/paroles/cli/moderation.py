@@ -15,6 +15,7 @@ from collections.abc import Callable, Coroutine, Sequence
 from typing import Annotated, Any
 from uuid import UUID
 
+import structlog
 import typer
 
 from paroles.adapters.crypto import settings_cipher
@@ -64,9 +65,20 @@ LATE_FLAG = "J+2"
 SENDER_ERASED = "erased 3 years after the publication"
 
 
+logger = structlog.get_logger(__name__)
+
+
 @moderation_app.callback()
 def main() -> None:
     """Notices and moderation decisions (S15)."""
+    configure_logging(get_settings().log_level)
+
+
+def _log_decision(action: str, **targets: str | None) -> None:
+    """One line in the logs of the server for each decision: after a restore, the decisions
+    taken since the backup are redone from them (docs/ops/restore.md). What was decided on
+    what, never the reasons, who asked or who decided."""
+    logger.info("moderation_decided", action=action, **targets)
 
 
 def _run[T](work: Callable[[UowFactory], Coroutine[Any, Any, T]]) -> T:
@@ -222,6 +234,12 @@ def _decide(
             report_id=None if report is None else ReportId(report),
         )
     )
+    _log_decision(
+        action.value,
+        statement_id=str(statement_id),
+        report_id=None if report is None else str(report),
+        decision_id=str(decided.id),
+    )
     closed = "" if report is None else f"; report {report} is closed (actioned)"
     typer.echo(
         f"Decision {decided.id} recorded: {action.value} on statement {statement_id}{closed}"
@@ -308,6 +326,7 @@ def reject(
             ReportId(report_id), facts=facts, ground=ground, moderator_handle=moderator
         )
     )
+    _log_decision("reject", report_id=str(report_id))
     typer.echo(f"Report {report_id} is closed (rejected)")
 
 
@@ -316,7 +335,6 @@ def acknowledge_pending() -> None:
     """Send the acknowledgments that did not leave: those of the notices that hold an address,
     oldest first, opened and decided ones included. Run it again after a mail server was down."""
     settings = get_settings()
-    configure_logging(settings.log_level)
 
     async def send(uow_factory: UowFactory) -> PendingOutcome:
         pending = AcknowledgePending(
@@ -387,6 +405,9 @@ def reply_show(reply_id: ReplyArg, *, moderator: ModeratorOpt) -> None:
 
 def _decided(reply: Reply, where: str = "") -> None:
     """Tell what became of a request: nothing that was sent, nothing the moderator wrote."""
+    _log_decision(
+        f"reply_{reply.status.value}", reply_id=str(reply.id), statement_id=str(reply.statement_id)
+    )
     typer.echo(f"Reply request {reply.id} is {reply.status.value}{where}")
 
 

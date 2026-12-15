@@ -7,6 +7,7 @@ commands run in a thread: they start their own event loop.
 """
 
 import asyncio
+import json
 from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
@@ -920,3 +921,54 @@ async def test_showing_a_reply_whose_sender_was_erased_says_so(
     assert REPLY in shown.stdout
     assert NAME not in shown.stdout
     assert "None" not in shown.stdout
+
+
+def logged(result: Result) -> dict[str, Any]:
+    """The one log line of a command, without its time and level."""
+    [line] = [json.loads(line) for line in result.stdout.splitlines() if line.startswith("{")]
+    return {name: line[name] for name in line.keys() - {"timestamp", "level"}}
+
+
+# S17: a restore brings the database back to the time of its backup; the decisions taken since
+# are redone from the logs of the server (docs/ops/restore.md). A line says which decision on
+# what, never its reasons, nor who asked, nor who decided.
+async def test_every_moderation_decision_leaves_a_line_in_the_logs(
+    sitting: Any,
+    session_factory: async_sessionmaker[AsyncSession],
+    commands_use_test_database: pytest.MonkeyPatch,
+) -> None:
+    statement_id, other = sitting["9000006"], sitting["9000012"]
+    notice = await reported(session_factory, statement_id)
+    elsewhere = await reported(session_factory, other)
+    shown = await requested(session_factory, statement_id)
+    unfounded = await requested(session_factory, statement_id)
+    who = ("--as", MODERATOR)
+    use_key(commands_use_test_database, KEY)
+
+    done = [
+        await invoke("moderation", "reply", "verify", shown.id, *who, "--means", MEANS),
+        await invoke("moderation", "reply", "publish", shown.id, *who),
+        await invoke("moderation", "reply", "refuse", unfounded.id, *who, "--reason", REFUSAL),
+        await invoke("moderation", "hide", statement_id, *who, *REASONS, "--report", notice.id),
+        await invoke("moderation", "restore", statement_id, *who, *REASONS),
+        await invoke("moderation", "remove-legal", statement_id, *who, *REASONS),
+        await invoke("moderation", "reject", elsewhere.id, *who, *REASONS),
+    ]
+
+    for result in done:
+        assert result.exit_code == 0, result.output
+    actions = [str(row.id) for row in (await decisions(session_factory))[1]]
+    on_statement = {"event": "moderation_decided", "statement_id": str(statement_id)}
+    assert [logged(result) for result in done] == [
+        on_statement | {"action": "reply_verified", "reply_id": str(shown.id)},
+        on_statement | {"action": "reply_published", "reply_id": str(shown.id)},
+        on_statement | {"action": "reply_refused", "reply_id": str(unfounded.id)},
+        on_statement | {"action": "hide", "decision_id": actions[0], "report_id": str(notice.id)},
+        on_statement | {"action": "restore", "decision_id": actions[1], "report_id": None},
+        on_statement | {"action": "remove_legal", "decision_id": actions[2], "report_id": None},
+        {"event": "moderation_decided", "action": "reject", "report_id": str(elsewhere.id)},
+    ]
+    for result in done:
+        line = json.dumps(logged(result)).casefold()
+        for written in ("temoin", MODERATOR, "camille", "example.org"):
+            assert written not in line
