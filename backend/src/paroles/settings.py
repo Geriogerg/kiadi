@@ -26,18 +26,29 @@ MailBackend = Literal["console", "smtp"]
 StanceEngine = Literal["nli", "mistral", "none"]
 SummaryEngine = Literal["none", "mistral"]
 _COMMIT = r"^[0-9a-f]{40}$"
-# A serialized origin: a scheme, a host and perhaps a port; no path, no "*" and no "null".
-_ORIGIN = re.compile(r"^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?$")
+# A serialized origin as a browser sends it: a scheme, a lower-case host and perhaps a port; no
+# path, no "*" and no "null".
+_ORIGIN = re.compile(r"^https?://[a-z0-9.-]+(:[0-9]{1,5})?$")
+# The port a browser leaves out of an origin, by scheme.
+_DEFAULT_PORTS = {"http": 80, "https": 443}
 # The most bytes one character takes in UTF-8.
 _BYTES_PER_CHAR = 4
 
 
+def _serialized(origin: str) -> bool:
+    """Whether ``origin`` is spelled as a browser sends it: else it would never match one."""
+    if _ORIGIN.fullmatch(origin) is None:
+        return False
+    parts = urlsplit(origin)
+    return parts.port != _DEFAULT_PORTS[parts.scheme]
+
+
 def _plain_origins(origins: list[str]) -> list[str]:
     """Origins the API answers with credentials (ADR-0032): each one a plain origin."""
-    if not all(_ORIGIN.fullmatch(origin) for origin in origins):
+    if not all(_serialized(origin) for origin in origins):
         raise ValueError(
-            "api_cors_origins must hold plain origins (scheme://host[:port], no path, "
-            "no * and no null)"
+            "api_cors_origins must hold plain origins as a browser sends them "
+            "(scheme://host[:port] in lower case, no default port, no path, no * and no null)"
         )
     return origins
 
@@ -215,7 +226,8 @@ class Settings(BaseSettings):
     # Links a client address may ask for in its window; links one address may receive in an
     # hour and in a day (counted the same whether it has an account or not); over it, 429.
     link_client_limit: int = Field(default=10, ge=1)
-    link_client_window_s: int = Field(default=3600, ge=1)
+    # At most a day: the requests are counted from the links, kept a day after they expire.
+    link_client_window_s: int = Field(default=3600, ge=1, le=24 * 3600)
     link_address_hourly_limit: int = Field(default=3, ge=1)
     link_address_daily_limit: int = Field(default=6, ge=1)
 
@@ -309,10 +321,14 @@ class Settings(BaseSettings):
     @property
     def trusted_origins(self) -> frozenset[str]:
         """The origins a request to the account routes may come from (ADR-0032): the CORS
-        origins, and the site the mailed links open (the origin of ``public_site_url``)."""
+        origins, and the site the mailed links open (the origin of ``public_site_url``, spelled
+        as a browser sends it: no default port, an IPv6 host in brackets)."""
         site = urlsplit(self.public_site_url)
-        port = "" if site.port is None else f":{site.port}"
-        return frozenset(self.api_cors_origins) | {f"{site.scheme}://{site.hostname}{port}"}
+        host = site.hostname or ""
+        if ":" in host:
+            host = f"[{host}]"
+        port = "" if site.port in (None, _DEFAULT_PORTS.get(site.scheme)) else f":{site.port}"
+        return frozenset(self.api_cors_origins) | {f"{site.scheme}://{host}{port}"}
 
 
 @lru_cache(maxsize=1)

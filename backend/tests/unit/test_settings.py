@@ -444,8 +444,8 @@ def test_prod_refuses_to_start_without_the_account_key() -> None:
         Settings(_env_file=None, **unset)  # type: ignore[arg-type]  # parsed
     development = Settings(_env_file=None, database_url=DB_URL)  # type: ignore[arg-type]  # parsed
     assert development.auth_secret is None
-    keyed = Settings(_env_file=None, database_url=DB_URL, auth_secret="k")  # type: ignore[arg-type]  # parsed
-    assert "a-long" not in repr(keyed)
+    keyed = Settings(_env_file=None, database_url=DB_URL, auth_secret="a-long-account-key")  # type: ignore[arg-type]  # parsed
+    assert "a-long-account-key" not in repr(keyed)
 
 
 # S19 (ADR-0032): the API now answers with credentials. With "*" or "null" in the list, Starlette
@@ -460,6 +460,10 @@ def test_prod_refuses_to_start_without_the_account_key() -> None:
         "http://localhost:3000/recherche",
         "localhost:3000",
         "",
+        # A browser never sends these spellings: the origin would never match.
+        "https://paroles.example:443",
+        "http://localhost:80",
+        "http://Localhost:3000",
     ],
 )
 def test_cors_origins_are_plain_origins_in_every_environment(origin: str) -> None:
@@ -504,3 +508,30 @@ def test_the_trusted_origins_are_the_cors_origins_and_the_public_site() -> None:
     assert settings.trusted_origins == frozenset(
         {"http://localhost:3000", "https://paroles.example:8443"}
     )
+
+
+# Review (S19): the Origin a browser sends drops the scheme's default port and writes an IPv6
+# host in brackets; the public site's origin must be written the same, or every account request
+# from it is refused.
+@pytest.mark.parametrize(
+    ("site", "origin"),
+    [
+        ("https://paroles.example:443/", "https://paroles.example"),
+        ("http://localhost:80", "http://localhost"),
+        ("http://[::1]:3000/compte", "http://[::1]:3000"),
+        ("https://Paroles.Example:8443/accueil", "https://paroles.example:8443"),
+    ],
+)
+def test_the_public_site_origin_is_written_as_a_browser_sends_it(site: str, origin: str) -> None:
+    settings = Settings(_env_file=None, database_url=DB_URL, public_site_url=site)  # type: ignore[arg-type]  # parsed
+
+    assert settings.trusted_origins == frozenset({origin})
+
+
+# Review (S19): the link requests a client made are counted from the links, kept a day after
+# they expire; a longer window would count fewer than were made.
+def test_the_client_link_window_is_at_most_a_day() -> None:
+    with pytest.raises(ValidationError, match="link_client_window_s"):
+        Settings(_env_file=None, database_url=DB_URL, link_client_window_s=24 * 3600 + 1)  # type: ignore[arg-type]  # parsed
+    day = Settings(_env_file=None, database_url=DB_URL, link_client_window_s=24 * 3600)  # type: ignore[arg-type]  # parsed
+    assert day.link_client_window_s == 24 * 3600
