@@ -3,9 +3,9 @@
 
 A real PostgreSQL in a container with every migration, the fictional sitting of
 ``tests/fixtures/search`` (speakers "Personne A" and "Personne B", synthetic text), and fakes in
-place of the models: the hashing embedder, a scripted stance classifier and a scripted summary
-writer. No model is loaded, nothing is paid, nothing leaves the machine: the mailer keeps the
-messages it is given and sends none.
+place of the models: the hashing embedder and a scripted stance classifier. As in the MVP
+(ADR-0030), no summary is written. No model is loaded, nothing is paid, nothing leaves the
+machine: the mailer keeps the messages it is given and sends none.
 
 Playwright starts it (``frontend/playwright.config.ts``)::
 
@@ -34,7 +34,6 @@ import argparse
 import asyncio
 import importlib.util
 import sys
-from collections.abc import Sequence
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -66,7 +65,6 @@ from paroles.application.request_reply import RequestReply
 from paroles.domain.enums import ArchiveProvider, ArchiveStatus, ReplyCapacity, StanceLabel
 from paroles.domain.ids import ReplyId, StatementId
 from paroles.domain.segmentation import segment_statement
-from paroles.domain.summary import Summary, SummaryPassage, SummarySentence
 from paroles.domain.topics import Taxonomy
 from paroles.ports.repositories import ChangeContext
 from paroles.settings import Settings
@@ -79,14 +77,6 @@ LABELS_OF_A = (
     StanceLabel.NUANCED,
     StanceLabel.OFF_TOPIC,
 )
-# A sentence per label, citing its passage and quoting nothing (a quotation or a figure would
-# have to be found word for word in the passage).
-SENTENCES = {
-    StanceLabel.SUPPORTS: "Un passage va dans le sens de l'hypothèse.",
-    StanceLabel.CONTRADICTS: "Un passage va à l'encontre de l'hypothèse.",
-    StanceLabel.NUANCED: "Un passage nuance l'hypothèse.",
-}
-SUMMARY_SENTENCES = 3
 # The correction of the first statement: one word, far from the passages about pensions.
 CORRECTION = ("dans les quinze prochaines années", "dans les vingt prochaines années")
 CORRECTION_REASON = "nombre corrigé d'après le compte rendu (jeu de test)"
@@ -131,15 +121,6 @@ database = _load("paroles_test_database", TESTS / "integration" / "conftest.py")
 def first_sentence(passage: str) -> str:
     """The evidence of a scripted label: whole words of the passage."""
     return passage.split(". ", maxsplit=1)[0].rstrip(".")
-
-
-def summarize(passages: Sequence[SummaryPassage]) -> Summary:
-    return Summary(
-        tuple(
-            SummarySentence(SENTENCES[item.label], passage_ids=(item.passage_id,))
-            for item in passages[:SUMMARY_SENTENCES]
-        )
-    )
 
 
 async def correct_and_archive(session_factory: async_sessionmaker[AsyncSession]) -> None:
@@ -244,11 +225,8 @@ async def prepare(app_url: str, settings: Settings, mailer: Any) -> ClaimModels:
                 script[row.text] = (label, evidence, 0.9)
     finally:
         await engine.dispose()
-    return ClaimModels(
-        embedder=embedder,
-        classifier=fakes.ScriptedStanceClassifier(script),
-        writer=fakes.ScriptedSummaryWriter(summarize),
-    )
+    # No summary writer: the MVP writes none (ADR-0030).
+    return ClaimModels(embedder=embedder, classifier=fakes.ScriptedStanceClassifier(script))
 
 
 def main() -> None:

@@ -75,22 +75,15 @@ test("the two columns have the same width, even when one is empty", async ({ pag
   expect(Math.abs(left!.y - right!.y)).toBeLessThanOrEqual(1);
 });
 
-test("a summary reference leads to the cited passage", async ({ page }) => {
+// S32: the server of the MVP writes no summary (ADR-0030): the result has no summary block. The
+// references of a summary to its passages are tested without a browser (summary-block.test.tsx).
+test("a search shows no summary when the server writes none", async ({ page }) => {
   await search(page, "Personne A");
 
-  const summary = page.getByRole("region", { name: fr.summary.title });
-  const reference = summary.getByRole("link").first();
-  const target = (await reference.getAttribute("href"))!.slice(1);
-  expect(target).toMatch(/^passage-[0-9a-f-]{36}$/);
-  await reference.click();
-
-  const cited = page.locator(`[id="${target}"]`);
-  await expect(cited).toBeFocused();
-  await expect(cited).toBeInViewport();
-  await expect(cited.getByRole("heading")).toHaveText(
-    (await reference.getAttribute("aria-label"))!,
-  );
-  expect(new URL(page.url()).hash).toBe(`#${target}`);
+  await expect(page.getByText(onPage(fr.conclusion.majority.supports("75\u00a0%")))).toBeVisible();
+  await expect(page.getByText(fr.stats.offTopic(5))).toBeVisible(); // the stream has ended
+  await expect(page.getByRole("region", { name: fr.summary.title })).toHaveCount(0);
+  await expect(page.getByText(fr.summary.pending)).toHaveCount(0);
 });
 
 test("a share link shows the same result and is not indexable", async ({ page, context }) => {

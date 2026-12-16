@@ -3,8 +3,8 @@ import { fr } from "../../src/i18n/fr";
 
 // Shared by the end-to-end tests: they run in a real browser against the API of
 // backend/tests/e2e_server.py (the fictional sitting of backend/tests/fixtures/search, a
-// scripted classifier and summary). "Personne A" has passages of every label; every passage of
-// "Personne B" is "pour".
+// scripted classifier, no summary as in the MVP). "Personne A" has passages of every label;
+// every passage of "Personne B" is "pour".
 export const HYPOTHESIS = "Il faut repousser l'âge de départ à la retraite";
 export const WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
