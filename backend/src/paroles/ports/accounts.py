@@ -8,7 +8,7 @@ from typing import Protocol
 
 from paroles.domain.accounts import LoginLink, UserSession
 from paroles.domain.entities import AppUser
-from paroles.domain.ids import SessionId, UserId
+from paroles.domain.ids import LoginLinkId, SessionId, UserId
 from paroles.ports.moderation import AddressStore
 
 
@@ -30,6 +30,10 @@ class LoginLinkRepository(AddressStore, Protocol):
 
     async def of_user(self, user_id: UserId) -> Sequence[LoginLink]:
         """The links of this account, oldest first."""
+        ...
+
+    async def exists(self, link_id: LoginLinkId) -> bool:
+        """Whether this link is still stored (a deletion of its account erases it)."""
         ...
 
     async def erase(self, *, user_id: UserId, email_hash: str | None) -> None:

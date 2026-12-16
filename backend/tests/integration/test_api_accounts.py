@@ -25,6 +25,7 @@ from typer.testing import CliRunner
 from paroles.adapters.crypto import FernetCipher
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.api.app import create_app
+from paroles.application.accounts import Accounts, DeleteAccount
 from paroles.application.add_moderator import add_moderator
 from paroles.application.moderate_statement import ModerateStatement
 from paroles.cli.main import app as cli
@@ -1175,3 +1176,159 @@ async def test_no_address_token_handle_or_hash_reaches_the_logs_answers_or_audit
     assert leaks == []
     assert any(answer.status_code >= 400 for answer in answers)  # refusals were read too
     assert "probe_line" in where["log"]  # a debug line would have been read
+
+
+# --- A deletion while a link is asked for or opened (review of S19) ---
+
+
+class Paused(SqlUnitOfWork):
+    """A unit of work that stops at one point (``after_use``: once its link is locked;
+    otherwise: before it commits) until the test lets it go on."""
+
+    def __init__(
+        self,
+        session_factory: async_sessionmaker[AsyncSession],
+        *,
+        reached: asyncio.Event,
+        go: asyncio.Event,
+        after_use: bool = False,
+    ) -> None:
+        super().__init__(session_factory)
+        self._reached, self._go, self._after_use = reached, go, after_use
+
+    async def _stop(self) -> None:
+        self._reached.set()
+        await self._go.wait()
+
+    async def __aenter__(self) -> "Paused":
+        await super().__aenter__()
+        if self._after_use:
+            use = self.login_links.use
+
+            async def used(*arguments: Any, **named: Any) -> Any:
+                found = await use(*arguments, **named)
+                await self._stop()
+                return found
+
+            self.login_links.use = used  # type: ignore[method-assign]  # the pause point
+        return self
+
+    async def commit(self) -> None:
+        if not self._after_use:
+            await self._stop()
+        await super().commit()
+
+
+def accounts_on(uow_factory: Callable[[], SqlUnitOfWork], mailer: Any) -> Accounts:
+    return Accounts(
+        uow_factory,
+        FernetCipher(PII_KEY),
+        mailer,
+        lookup_key=AUTH_SECRET,
+        site_url="http://localhost:3000",
+        link_ttl_s=900,
+        session_ttl_s=3600,
+        client_limit=100,
+        client_window_s=3600,
+        address_hourly_limit=100,
+        address_daily_limit=100,
+    )
+
+
+def paused(
+    session_factory: async_sessionmaker[AsyncSession], *, after_use: bool = False
+) -> tuple[Callable[[], SqlUnitOfWork], asyncio.Event, asyncio.Event]:
+    reached, go = asyncio.Event(), asyncio.Event()
+    return (
+        lambda: Paused(session_factory, reached=reached, go=go, after_use=after_use),
+        reached,
+        go,
+    )
+
+
+# The deletion holds the address: a link asked for meanwhile finds no account once it may go on.
+async def test_a_link_asked_for_during_a_deletion_does_not_outlive_it(
+    session_factory: async_sessionmaker[AsyncSession], mailer: Any
+) -> None:
+    owner = await an_account(session_factory)
+    deleting_uow, reached, go = paused(session_factory)
+    deleting = asyncio.create_task(DeleteAccount(deleting_uow).run(owner.id, by=owner.id))
+    await reached.wait()  # the deletion is written, not committed
+
+    asking = asyncio.create_task(
+        accounts_on(lambda: SqlUnitOfWork(session_factory), mailer).request_login_link(
+            email=EMAIL, fingerprint="client-a"
+        )
+    )
+    await asyncio.sleep(0.3)  # the request reaches what the deletion holds
+    go.set()
+
+    assert (await deleting).done
+    assert await asking is None  # nothing to mail: the address has no account any more
+    links = await table(session_factory, "SELECT user_id FROM login_link")
+    assert [link.user_id for link in links] == [None]
+
+
+# A link being opened and a deletion of its account take their locks in one order: the
+# deletion waits for the opening, then ends the session it made (no deadlock, no 500).
+async def test_a_deletion_while_a_link_opens_waits_for_it_then_ends_its_session(
+    session_factory: async_sessionmaker[AsyncSession], mailer: Any
+) -> None:
+    owner = await an_account(session_factory)
+    pending = await accounts_on(lambda: SqlUnitOfWork(session_factory), mailer).request_login_link(
+        email=EMAIL, fingerprint="client-a"
+    )
+    assert pending is not None
+    opening_uow, reached, go = paused(session_factory, after_use=True)
+    opening = asyncio.create_task(accounts_on(opening_uow, mailer).open_session(pending.token))
+    await reached.wait()  # the link is locked, its session not written yet
+
+    deleting = asyncio.create_task(
+        DeleteAccount(lambda: SqlUnitOfWork(session_factory)).run(owner.id, by=owner.id)
+    )
+    await asyncio.sleep(0.3)  # the deletion takes what it can before it waits
+    go.set()
+
+    opened, deleted = await asyncio.wait_for(asyncio.gather(opening, deleting), timeout=30)
+    assert opened.user.id == owner.id
+    assert deleted.done
+    assert await table(session_factory, "SELECT * FROM user_session") == []
+
+
+# Two deletions of one account at once (a double click, an operator and the owner): one does
+# it, the other has nothing to do, and the audit says it once.
+async def test_two_deletions_at_once_delete_the_account_once(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    owner = await an_account(session_factory)
+    first_uow, reached, go = paused(session_factory)
+    first = asyncio.create_task(DeleteAccount(first_uow).run(owner.id, by=owner.id))
+    await reached.wait()
+
+    second = asyncio.create_task(
+        DeleteAccount(lambda: SqlUnitOfWork(session_factory)).run(owner.id, by=owner.id)
+    )
+    await asyncio.sleep(0.3)
+    go.set()
+
+    assert sorted([(await first).done, (await second).done]) == [False, True]
+    events = await table(
+        session_factory, "SELECT * FROM audit_event WHERE action = 'app_user.deleted'"
+    )
+    assert len(events) == 1
+
+
+# A mail leaves after the answer: if its link was erased meanwhile (the account was deleted),
+# it does not leave to the address its owner asked to erase.
+async def test_the_mail_of_a_link_erased_before_it_leaves_is_not_sent(
+    session_factory: async_sessionmaker[AsyncSession], mailer: Any
+) -> None:
+    owner = await an_account(session_factory)
+    accounts = accounts_on(lambda: SqlUnitOfWork(session_factory), mailer)
+    pending = await accounts.request_login_link(email=EMAIL, fingerprint="client-a")
+    assert pending is not None
+    await DeleteAccount(lambda: SqlUnitOfWork(session_factory)).run(owner.id, by=owner.id)
+
+    await accounts.deliver(pending)
+
+    assert mailer.sent == []

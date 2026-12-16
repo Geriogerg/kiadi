@@ -123,6 +123,12 @@ class SqlLoginLinkRepository:
         )
         return [_link(row) for row in rows]
 
+    async def exists(self, link_id: LoginLinkId) -> bool:
+        found = await self._session.scalar(
+            select(LoginLinkRow.id).where(LoginLinkRow.id == link_id)
+        )
+        return found is not None
+
     async def erase(self, *, user_id: UserId, email_hash: str | None) -> None:
         mine = LoginLinkRow.user_id == user_id
         await self._session.execute(

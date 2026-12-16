@@ -851,6 +851,12 @@ class SqlUserRepository:
         )
         return found
 
+    async def lock(self, user_id: UserId) -> AppUser | None:
+        row = await self._session.get(
+            AppUserRow, user_id, with_for_update=True, populate_existing=True
+        )
+        return None if row is None else mappers.app_user_to_domain(row)
+
     async def anonymize(self, user: AppUser) -> None:
         await _write(
             self._session,
@@ -872,7 +878,10 @@ class SqlUserRepository:
             .where(AppUserRow.email_encrypted.is_not(None))
             .order_by(AppUserRow.id)
         )
-        rows = await self._session.execute(query.with_for_update() if lock else query)
+        # FOR NO KEY UPDATE: the address is rewritten, never the keys a session or an
+        # acceptance points at; those may still be written meanwhile (no deadlock with an
+        # opening that holds its link).
+        rows = await self._session.execute(query.with_for_update(key_share=True) if lock else query)
         return [(found, bytes(stored)) for found, stored in rows if stored is not None]
 
     async def set_encrypted_address(self, row_id: UUID, stored: bytes) -> None:

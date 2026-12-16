@@ -10,9 +10,11 @@ from uuid import UUID
 import pytest
 from cryptography.fernet import Fernet
 from sqlalchemy import Engine, text
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from typer.testing import CliRunner
 
 from paroles.adapters.crypto import FernetCipher
+from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.cli.main import app as cli
 from paroles.domain.errors import PiiCipherError
 
@@ -204,6 +206,26 @@ async def test_rotate_pii_key_rewrites_the_addresses_of_accounts_too(
     assert FernetCipher(current).decrypt(rewritten) == EMAIL
     with pytest.raises(PiiCipherError):
         FernetCipher(old).decrypt(rewritten)
+
+
+# The change of the key locks the addresses it rewrites, not the accounts: a session opened
+# meanwhile (its row points at the account) does not wait for it, and the two never deadlock
+# with an opening that holds its link (review of S19).
+async def test_rotating_the_key_does_not_hold_up_a_session_being_opened(
+    engine: Engine, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    user = account(engine, FernetCipher(new_key()).encrypt(EMAIL))
+    async with SqlUnitOfWork(session_factory) as rotation:
+        assert await rotation.users.encrypted_addresses(lock=True)  # held until it commits
+        with engine.begin() as connection:
+            connection.execute(text("SET LOCAL lock_timeout = '2s'"))
+            connection.execute(
+                text(
+                    "INSERT INTO user_session (user_id, token_hash, created_at, expires_at)"
+                    " VALUES (:user, :token, now(), now() + interval '1 hour')"
+                ),
+                {"user": user, "token": "c" * 64},
+            )
 
 
 def sign_up_link(engine: Engine, stored: bytes) -> UUID:

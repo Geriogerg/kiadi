@@ -104,15 +104,22 @@ class DeleteAccount:
             user = await uow.users.get(account_id)
             if user is None:
                 raise NotFoundError("no such account")
-            if user.deleted_at is not None:
-                return Deletion(user.id, done=False)
             if user.kind is UserKind.BOT:
                 raise InvariantViolationError("The account of an import bot is not deleted.")
             email_hash = await uow.users.email_hash_of(user.id)
+            # The locks in the order the link requests and openings take theirs: the address
+            # (a request for it waits, then finds no account), the links (an opening in
+            # progress ends first, its session is erased below), then the account (a second
+            # deletion waits, then finds it deleted). No deletion waits for what waits for it.
+            if email_hash is not None:
+                await uow.link_addresses.lock_client(email_hash)
+            await uow.login_links.erase(user_id=user.id, email_hash=email_hash)
+            user = await uow.users.lock(account_id) or user
+            if user.deleted_at is not None:
+                return Deletion(user.id, done=False)
             await uow.users.anonymize(
                 anonymized(user, handle=new_anonymous_handle(), now=self._clock())
             )
-            await uow.login_links.erase(user_id=user.id, email_hash=email_hash)
             await uow.sessions.erase(user.id)
             await uow.audit.record(
                 "app_user.deleted", actor_id=by, target_type=AUDIT_TARGET, target_id=user.id
@@ -365,6 +372,10 @@ class Accounts:
         await self._deletion.run(user.id, by=user.id)
 
     async def deliver(self, mail: PendingMail) -> None:
+        async with self._uow_factory() as uow:
+            # Its account was deleted since it was asked for: the address is not written to.
+            if not await uow.login_links.exists(mail.link_id):
+                return
         link = f"{self._site_url}/connexion/lien#{mail.token}"
         minutes = self.link_ttl_s // 60
         try:

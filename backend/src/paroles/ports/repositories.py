@@ -291,6 +291,11 @@ class UserRepository(AddressStore, Protocol):
         one."""
         ...
 
+    async def lock(self, user_id: UserId) -> AppUser | None:
+        """The account as committed now, locked until the end of the transaction: two
+        deletions of it are done one after the other."""
+        ...
+
     async def anonymize(self, user: AppUser) -> None:
         """Store a deleted account (``domain.accounts.anonymized``): its new handle, no public
         profile, its time of deletion, and neither its address nor the hash of it."""
