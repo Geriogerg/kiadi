@@ -47,6 +47,24 @@ describe("the state of a search", () => {
     expect(needsStream(claim({ passages: classified, summary }))).toBe(false);
   });
 
+  // S32: without a summary writer (ADR-0030), a summary never comes: the stream is not opened
+  // for it, and the page shows no summary block.
+  it("a search whose method writes no summary needs no stream for it", () => {
+    const result = claim({
+      passages: [passage(1, "supports")],
+      summary: null,
+      method: { summary: null },
+    });
+
+    const state = after({ type: "stored", result });
+
+    expect(needsStream(result)).toBe(false);
+    expect(needsStream({ ...result, passages: [passage(1, null)] })).toBe(true);
+    expect(state.status).toBe("done");
+    expect(state.withSummary).toBe(false);
+    expect(after({ type: "stored", result: claim() }).withSummary).toBe(true);
+  });
+
   it("passages stay in rank order whatever the arrival order", () => {
     const state = after(
       { type: "stored", result: claim() },

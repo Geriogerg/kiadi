@@ -27,6 +27,8 @@ export interface ClaimState {
   conclusion: Conclusion | null | undefined;
   /** `null`: not known yet. */
   summary: Summary | null;
+  /** Whether the method of the search writes a summary: without a writer (ADR-0030), none. */
+  withSummary: boolean;
   stats: Stats | null;
   methodVersion: string | null;
   streamError: StreamError | null;
@@ -51,6 +53,7 @@ export const INITIAL: ClaimState = {
   progress: null,
   conclusion: undefined,
   summary: null,
+  withSummary: true,
   stats: null,
   methodVersion: null,
   streamError: null,
@@ -60,9 +63,15 @@ export const INITIAL: ClaimState = {
   stored: null,
 };
 
+/** Whether the method of a search names a summary writer (`method.summary`, ADR-0030). */
+export function writesSummary(result: Claim): boolean {
+  return result.method["summary"] != null;
+}
+
 /** Whether the stream has something left to do: a passage to classify, or the summary. */
 export function needsStream(result: Claim): boolean {
-  return result.summary === null || result.passages.some((item) => item.unclassified === "pending");
+  const summaryMissing = writesSummary(result) && result.summary === null;
+  return summaryMissing || result.passages.some((item) => item.unclassified === "pending");
 }
 
 function withPassage(passages: ClaimPassage[], passage: ClaimPassage): ClaimPassage[] {
@@ -108,6 +117,7 @@ export function claimReducer(state: ClaimState, action: ClaimAction): ClaimState
         personId: result.person_id,
         passages: [...result.passages].sort((a, b) => a.rank - b.rank),
         methodVersion: result.method_version,
+        withSummary: writesSummary(result),
         stored: result,
       };
       if (needsStream(result)) return { ...base, status: "streaming" };

@@ -119,6 +119,25 @@ describe("ClaimResult", () => {
     expect(within(column(fr.columns.contradicts)).getByText(fr.columns.empty)).toBeDefined();
   });
 
+  // S32: the search of a server that writes no summary (ADR-0030) has no summary block at all.
+  it("shows no summary block for a search whose method writes none", async () => {
+    const stored = claim({
+      passages: [passage(1, "supports"), passage(2, "supports"), passage(3, "supports")],
+      conclusion: conclusion(3, 0),
+      summary: null,
+      stats: { ...STATS, examined: 3, off_topic: 0 },
+      method: { summary: null },
+    });
+    const sent = api({ stored: () => json(stored) });
+    render(<ClaimResult queryId={QUERY_ID} />);
+
+    expect(await screen.findByText(onPage("100\u00a0% pour"))).toBeDefined();
+    await screen.findByText(/Personne A/);
+    expect(screen.queryByRole("region", { name: fr.summary.title })).toBeNull();
+    expect(screen.queryByText(fr.summary.pending)).toBeNull();
+    expect(paths(sent).some((path) => path.endsWith("/stream"))).toBe(false);
+  });
+
   it("shows the pending passages while the stream runs", async () => {
     api({ stream: () => new Response(new ReadableStream(), { status: 200 }) }); // never answers
     render(<ClaimResult queryId={QUERY_ID} />);

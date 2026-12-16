@@ -64,7 +64,10 @@ export function claim(changes: Partial<Schemas["ClaimOut"]> = {}): Schemas["Clai
     conclusion: null,
     summary: null,
     stats: { ...STATS, examined: 3, off_topic: 0, unclassified: { pending: 3 } },
-    method: {},
+    // The method of the search, as the API stores it: it names its summary writer, if any.
+    method: {
+      summary: { engine: "exemple", engine_version: "modele-1", prompt_version: "summary_v1" },
+    },
     method_version: "0123456789ab",
     ...changes,
   };

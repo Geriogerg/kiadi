@@ -154,7 +154,7 @@ export function ClaimResult({ queryId }: { queryId: string }) {
           {!(failed && state.conclusion === undefined) && (
             <ConclusionBlock conclusion={state.conclusion} />
           )}
-          {!(failed && state.summary === null) && (
+          {state.withSummary && !(failed && state.summary === null) && (
             <SummaryBlock summary={state.summary} passages={state.passages} />
           )}
           <StanceColumns passages={state.passages} queryId={queryId} />
