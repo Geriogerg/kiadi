@@ -7,8 +7,11 @@ that key is served from storage at no cost; another spelling of the same hypothe
 
 The other passages go to the classifier while the month's spending (UTC month, from the ledger)
 stays under the budget; beyond it, they stay unclassified. Every call is recorded in the ledger
-with what it cost, whatever its outcome. A label is stored with its versions; an error is never
-stored as a label, so the next search tries again. A ``ConfigurationError`` (refused key,
+with what it cost, whatever its outcome. A classifier that runs on this machine (the NLI model,
+ADR-0030) has no budget (``monthly_budget_eur=None``): nothing of it is paid, nor recorded.
+
+A label is stored with its versions; an error is never stored as a label, so the next search
+tries again. A ``ConfigurationError`` (refused key,
 unknown model) stops at once: no other call is sent, and the calls already out are waited for and
 recorded, as is a call out when its stream is cancelled (roadmap R07): every call sent is paid.
 
@@ -77,7 +80,7 @@ class ClassifyStance:
         uow_factory: Callable[[], UnitOfWork],
         classifier: StanceClassifier,
         *,
-        monthly_budget_eur: float,
+        monthly_budget_eur: float | None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         concurrency: int = CONCURRENCY,
     ) -> None:
@@ -96,7 +99,8 @@ class ClassifyStance:
         return self._classifier
 
     @property
-    def monthly_budget_eur(self) -> float:
+    def monthly_budget_eur(self) -> float | None:
+        """None: a local classifier, which costs nothing and is not in the ledger."""
         return self._budget
 
     @property
@@ -139,7 +143,9 @@ class ClassifyStance:
         ids = [passage_id for passage_id, _ in passages]
         async with self._uow_factory() as uow:
             stored = await uow.stance_judgments.get_many(ids, key)
-            spent = await uow.llm_usage.spent_since(month_start(self._clock()))
+            spent = 0.0
+            if self._budget is not None:
+                spent = await uow.llm_usage.spent_since(month_start(self._clock()))
         run = _Run(self, key, text, spent)
         run.results |= {
             passage_id: Classified(result, cached=True) for passage_id, result in stored.items()
@@ -171,7 +177,8 @@ class _Run:
         async with owner.slots:
             if self._stopped:  # a refused call: the passages waiting for a slot are not sent
                 return
-            if over_budget(self._spent, owner.monthly_budget_eur):
+            budget = owner.monthly_budget_eur
+            if budget is not None and over_budget(self._spent, budget):
                 self.results[passage_id] = Unclassified("budget")
                 return
             call = asyncio.ensure_future(owner.classifier.classify(self._text, passage))
@@ -229,14 +236,15 @@ class _Run:
         async with self._owner.uow_factory() as uow:
             if judgment is not None:
                 await uow.stance_judgments.add(judgment[0], key, judgment[1])
-            await uow.llm_usage.add(
-                LlmSpending(
-                    purpose=LlmPurpose.STANCE,
-                    engine=key.engine,
-                    engine_version=key.engine_version,
-                    prompt_version=key.prompt_version,
-                    usage=usage,
-                    outcome=outcome,
+            if self._owner.monthly_budget_eur is not None:  # a local call is not paid for
+                await uow.llm_usage.add(
+                    LlmSpending(
+                        purpose=LlmPurpose.STANCE,
+                        engine=key.engine,
+                        engine_version=key.engine_version,
+                        prompt_version=key.prompt_version,
+                        usage=usage,
+                        outcome=outcome,
+                    )
                 )
-            )
             await uow.commit()

@@ -102,7 +102,7 @@ def key(classifier: Any, hypothesis: str = HYPOTHESIS) -> JudgmentKey:
     )
 
 
-def classify(store: Store, classifier: Any, *, budget: float = 10.0) -> ClassifyStance:
+def classify(store: Store, classifier: Any, *, budget: float | None = 10.0) -> ClassifyStance:
     uow_factory: Any = store  # only the two repositories the use case touches
     return ClassifyStance(
         uow_factory, classifier, monthly_budget_eur=budget, clock=lambda: NOW, concurrency=1
@@ -154,6 +154,21 @@ async def test_a_new_judgment_is_stored_with_its_versions_and_its_cost(classifie
         )
     ]
     assert store.commits == 1
+
+
+# S32-T1: the NLI model runs on this machine: it has no budget, and no call of it is paid for.
+async def test_a_local_classifier_records_no_spending_and_has_no_budget(classifier: Any) -> None:
+    store = Store(spent_before=1_000.0)  # far over any budget
+
+    results = await classify(store, classifier, budget=None).run(HYPOTHESIS, [FOR, AGAINST])
+
+    assert {passage_id: type(outcome) for passage_id, outcome in results.items()} == {
+        FOR[0]: Classified,
+        AGAINST[0]: Classified,
+    }
+    assert len(store.stance_judgments.rows) == 2
+    assert store.llm_usage.rows == []
+    assert store.llm_usage.asked == []
 
 
 # S10-T56
