@@ -44,6 +44,14 @@ class MethodChangedError(ConflictError):
     classifying it again would mix two methods in one result. Its stored result stays."""
 
 
+class HandleTakenError(ConflictError):
+    """A sign-up chose the handle of another account (roadmap S19)."""
+
+
+class StaleTermsError(ConflictError):
+    """A sign-up accepted a version of the CGU that is no longer the current one (S19)."""
+
+
 class InvalidCursorError(DomainError):
     """The cursor of a paged list is not one this server gave."""
 

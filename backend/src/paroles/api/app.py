@@ -24,8 +24,9 @@ from paroles.api import (
     reports,
     statements,
 )
+from paroles.api.accounts import auth_router
 from paroles.api.claims import router as claims_router
-from paroles.api.deps import ClaimModels, build_intake, build_search_claim
+from paroles.api.deps import ClaimModels, build_accounts, build_intake, build_search_claim
 from paroles.api.errors import register_error_handlers
 from paroles.api.middleware import REQUEST_ID_HEADER, log_requests
 from paroles.api.openapi import ContractApp
@@ -63,9 +64,9 @@ def create_app(
 
     ``claims`` are the models of the claim search, loaded by the composition root
     (``paroles.asgi``); without them, the claim search answers 503. ``mailer`` defaults to the
-    one the settings name; without ``PAROLES_PII_KEY``, notices and requests for a right of
-    reply answer 503. ``errors`` defaults to the tracker the settings name (none without
-    ``PAROLES_SENTRY_DSN``).
+    one the settings name; without ``PAROLES_PII_KEY``, notices, requests for a right of
+    reply and accounts answer 503, and accounts also without ``PAROLES_AUTH_SECRET``.
+    ``errors`` defaults to the tracker the settings name (none without ``PAROLES_SENTRY_DSN``).
     """
     settings = settings or get_settings()
     configure_logging(settings.log_level)
@@ -91,9 +92,9 @@ def create_app(
     app.state.search_claim = (
         None if claims is None else build_search_claim(app.state.engine, settings, claims)
     )
-    app.state.intake = build_intake(
-        app.state.engine, settings, build_mailer(settings) if mailer is None else mailer
-    )
+    mailer = build_mailer(settings) if mailer is None else mailer
+    app.state.intake = build_intake(app.state.engine, settings, mailer)
+    app.state.accounts = build_accounts(app.state.engine, settings, mailer)
     salt = settings.fingerprint_salt
     app.state.fingerprint_salt = secrets.token_hex(32) if salt is None else salt.get_secret_value()
     app.state.stream_slots = ClientSlots(settings.claim_concurrent_streams)
@@ -124,6 +125,7 @@ def create_app(
     app.include_router(feedback.router)
     app.include_router(reports.router)
     app.include_router(replies.router)
+    app.include_router(auth_router)
     app.include_router(methodology.router)
     app.include_router(metrics.router)
     return app

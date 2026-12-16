@@ -939,6 +939,176 @@
         }
       }
     },
+    "/v1/auth/sign-up": {
+      "post": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "Request Sign Up",
+        "description": "Send the link that creates the account (or, for an address that has one, a sign-in\nlink to its owner). The account exists once the link is opened.",
+        "operationId": "request_sign_up",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignUpIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkSentOut"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/login-link": {
+      "post": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "Request Login Link",
+        "description": "Send a sign-in link to the address, if it has an account; nothing otherwise, and the\nanswer is the same.",
+        "operationId": "request_login_link",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginLinkIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkSentOut"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/methodology": {
       "get": {
         "tags": [
@@ -1759,6 +1929,20 @@
         "title": "Health",
         "description": "Service status and the result of a real database round trip."
       },
+      "LinkSentOut": {
+        "properties": {
+          "valid_for_s": {
+            "type": "integer",
+            "title": "Valid For S"
+          }
+        },
+        "type": "object",
+        "required": [
+          "valid_for_s"
+        ],
+        "title": "LinkSentOut",
+        "description": "The same answer for every address: how long a link sent stays valid."
+      },
       "LlmSystemOut": {
         "properties": {
           "engine": {
@@ -1781,6 +1965,22 @@
           "prompt_version"
         ],
         "title": "LlmSystemOut"
+      },
+      "LoginLinkIn": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 1016,
+            "title": "Email"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "email"
+        ],
+        "title": "LoginLinkIn",
+        "description": "A request for a sign-in link."
       },
       "MethodOut": {
         "properties": {
@@ -2441,6 +2641,34 @@
           "passage_ids"
         ],
         "title": "SentenceOut"
+      },
+      "SignUpIn": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 1016,
+            "title": "Email"
+          },
+          "handle": {
+            "type": "string",
+            "maxLength": 124,
+            "title": "Handle"
+          },
+          "terms_version": {
+            "type": "string",
+            "maxLength": 32,
+            "title": "Terms Version"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "email",
+          "handle",
+          "terms_version"
+        ],
+        "title": "SignUpIn",
+        "description": "A sign-up: the address the link goes to, the handle chosen, and the version of the CGU\nthe form showed and the person accepted."
       },
       "SourceKind": {
         "type": "string",

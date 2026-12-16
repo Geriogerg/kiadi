@@ -15,6 +15,7 @@ from paroles.adapters.db.health import database_is_up
 from paroles.adapters.db.locks import PgStreamLocks
 from paroles.adapters.db.session import create_session_factory
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
+from paroles.application.accounts import Accounts
 from paroles.application.classify_stance import ClassifyStance
 from paroles.application.find_persons import FindPersons
 from paroles.application.passage_context import PassageContexts
@@ -29,6 +30,7 @@ from paroles.application.statement_page import GetStatementPage, StatementPage
 from paroles.application.write_summary import WriteSummary
 from paroles.domain.claims import MethodVersion, client_fingerprint
 from paroles.domain.ids import StatementId
+from paroles.ports.auth import AuthService
 from paroles.ports.mail import Mailer
 from paroles.ports.repositories import UnitOfWork
 from paroles.ports.reranker import Reranker
@@ -54,6 +56,11 @@ def get_database_check(request: Request) -> DatabaseCheck:
 def no_index(response: Response) -> None:
     """Search results and person cards are never indexed (pages are ``noindex``)."""
     response.headers["X-Robots-Tag"] = "noindex"
+
+
+def no_store(response: Response) -> None:
+    """An answer about an account is kept by no cache (S19)."""
+    response.headers["Cache-Control"] = "no-store"
 
 
 def get_find_persons(request: Request) -> FindPersons:
@@ -215,6 +222,42 @@ def get_request_reply(request: Request) -> RequestReply:
     """The intake of requests for a right of reply; 503 if the app was started without its
     key."""
     return _intake(request, "Replies").request_reply
+
+
+def build_accounts(engine: AsyncEngine, settings: Settings, mailer: Mailer) -> Accounts | None:
+    """The accounts, on the application role's engine; None without the key that encrypts
+    their addresses (``PAROLES_PII_KEY``) or the one they are found by
+    (``PAROLES_AUTH_SECRET``)."""
+    cipher = settings_cipher(settings)
+    if cipher is None or settings.auth_secret is None:
+        return None
+    session_factory = create_session_factory(engine)
+    return Accounts(
+        lambda: SqlUnitOfWork(session_factory),
+        cipher,
+        mailer,
+        lookup_key=settings.auth_secret.get_secret_value(),
+        site_url=settings.public_site_url,
+        link_ttl_s=settings.login_link_ttl_s,
+        client_limit=settings.link_client_limit,
+        client_window_s=settings.link_client_window_s,
+        address_hourly_limit=settings.link_address_hourly_limit,
+        address_daily_limit=settings.link_address_daily_limit,
+    )
+
+
+def get_accounts(request: Request) -> AuthService:
+    """The accounts of the app.
+
+    Raises:
+        HTTPException: 503 if the app was started without their keys.
+    """
+    accounts: AuthService | None = request.app.state.accounts
+    if accounts is None:
+        raise HTTPException(
+            HTTPStatus.SERVICE_UNAVAILABLE, detail="Accounts are not available on this server."
+        )
+    return accounts
 
 
 def get_method_in_use(request: Request) -> MethodVersion | None:

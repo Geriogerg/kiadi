@@ -47,7 +47,7 @@ class Problem(BaseModel):
     instance: str
     detail: str | None = None
     request_id: str | None = None
-    errors: list[ValidationIssue] | None = None  # 422: what failed in the request
+    errors: list[ValidationIssue] | None = None  # 422: what failed; 409: the field in conflict
     retry_after_s: int | None = None  # 429: when to try again, as the Retry-After header
 
 
@@ -62,6 +62,15 @@ class RetryLaterError(StarletteHTTPException):
             headers={"Retry-After": str(retry_after_s)},
         )
         self.retry_after_s = retry_after_s
+
+
+class FieldConflictError(StarletteHTTPException):
+    """409 about one field of the request: the body names it (``errors``), so that a form can
+    show it where it was typed. ``reason`` is a fixed word, never the value sent."""
+
+    def __init__(self, detail: str, *, field: str, reason: str) -> None:
+        super().__init__(HTTPStatus.CONFLICT, detail=detail)
+        self.issue = ValidationIssue(loc=["body", field], msg=reason, type=reason)
 
 
 _HEADERS: dict[int, dict[str, Any]] = {
@@ -129,8 +138,14 @@ async def _http_exception_handler(request: Request, exc: Exception) -> JSONRespo
     detail = exc.detail if isinstance(exc.detail, str) else None
     headers = dict(exc.headers) if exc.headers else None
     retry_after_s = exc.retry_after_s if isinstance(exc, RetryLaterError) else None
+    errors = [exc.issue] if isinstance(exc, FieldConflictError) else None
     return problem_response(
-        request, exc.status_code, detail=detail, headers=headers, retry_after_s=retry_after_s
+        request,
+        exc.status_code,
+        detail=detail,
+        headers=headers,
+        errors=errors,
+        retry_after_s=retry_after_s,
     )
 
 
