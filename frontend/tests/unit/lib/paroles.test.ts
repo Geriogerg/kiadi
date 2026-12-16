@@ -1,6 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ApiError,
+  deleteAccount,
+  exportAccount,
+  getAccount,
+  getSession,
+  logout,
+  openSession,
+  type ReplyRequest,
+  requestLoginLink,
+  requestSignUp,
   getClaim,
   getMethodology,
   getPerson,
@@ -22,6 +31,7 @@ import {
   json,
   METHODOLOGY,
   passage,
+  passageId,
   PERSON,
   PERSON_ID,
   problem,
@@ -326,5 +336,123 @@ describe("streamClaim", () => {
 
     expect((await events.next()).value).toEqual({ event: "conclusion", data: null });
     expect((await refusal(events.next())).status).toBe(0);
+  });
+});
+
+// S19 (ADR-0032, 8): the session cookie goes with the calls of the account and with no other: a
+// search, a notice, a request for a right of reply or feedback is never tied to an account.
+describe("the session cookie", () => {
+  const ACCOUNT = { handle: "camille-temoin", roles: [] };
+
+  function credentialsOf(mock: ReturnType<typeof fetchAnswers>): (string | undefined)[] {
+    return mock.mock.calls.map(([, init]) => init?.credentials);
+  }
+
+  it("is never sent by the calls of the site", async () => {
+    const mock = fetchAnswers(
+      json({ persons: [] }),
+      json(PERSON),
+      json({ topics: TOPICS }),
+      json(timeline()),
+      json({ query_id: QUERY_ID }, 202),
+      json(claim()),
+      json({ revisions: [revision(1)] }),
+      json(METHODOLOGY),
+      json(undefined, 201),
+      json({ reference: "r", acknowledged: true }, 201),
+      json({ reference: "r", acknowledged: true }, 201),
+    );
+
+    await searchPersons("Pe");
+    await getPerson(PERSON_ID);
+    await getPersonTopics(PERSON_ID);
+    await getPersonTimeline(PERSON_ID);
+    await searchClaim(PERSON_ID, HYPOTHESIS);
+    await getClaim(QUERY_ID);
+    await getStatementRevisions(STATEMENT_ID);
+    await getMethodology();
+    await sendStanceFeedback({
+      query_id: QUERY_ID,
+      passage_id: passageId(1),
+      suggested_label: "contradicts",
+      comment: null,
+    });
+    await sendReport({
+      target_type: "statement",
+      target_id: STATEMENT_ID,
+      category: "wrong_attribution",
+      explanation: "Une explication fictive assez longue.",
+      reporter_name: null,
+      reporter_email: null,
+      good_faith: true,
+    });
+    await sendReplyRequest({} as ReplyRequest);
+
+    expect(credentialsOf(mock)).toEqual(Array(11).fill("omit"));
+  });
+
+  it("is sent by the calls of the account, and only them", async () => {
+    const mock = fetchAnswers(
+      json({ valid_for_s: 900 }, 202),
+      json({ valid_for_s: 900 }, 202),
+      json({ account: ACCOUNT }),
+      json({ account: ACCOUNT }),
+      json({
+        handle: "camille-temoin",
+        email: "c@example.org",
+        created_at: "2026-12-16T10:00:00Z",
+        roles: [],
+        terms_version: "2026-12-16",
+      }),
+      new Response('{"format":"paroles.account-export/1"}', {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+      new Response(null, { status: 204 }),
+      new Response(null, { status: 204 }),
+    );
+
+    expect(
+      await requestSignUp({
+        email: "c@example.org",
+        handle: "camille-temoin",
+        terms_version: "2026-12-16",
+      }),
+    ).toEqual({ valid_for_s: 900 });
+    await requestLoginLink("c@example.org");
+    expect(await openSession("jeton")).toEqual({ account: ACCOUNT });
+    expect(await getSession()).toEqual({ account: ACCOUNT });
+    expect((await getAccount()).handle).toBe("camille-temoin");
+    const file = await exportAccount();
+    await deleteAccount("camille-temoin");
+    await logout();
+
+    expect(await file.text()).toBe('{"format":"paroles.account-export/1"}');
+    expect(credentialsOf(mock)).toEqual(Array(8).fill("include"));
+    expect(mock.mock.calls.map(([url, init]) => `${init?.method ?? "GET"} ${String(url)}`)).toEqual(
+      [
+        "POST http://api.test/v1/auth/sign-up",
+        "POST http://api.test/v1/auth/login-link",
+        "POST http://api.test/v1/auth/session",
+        "GET http://api.test/v1/auth/session",
+        "GET http://api.test/v1/account",
+        "POST http://api.test/v1/account/export",
+        "POST http://api.test/v1/account/deletion",
+        "POST http://api.test/v1/auth/logout",
+      ],
+    );
+  });
+
+  it("a refused account call throws its problem", async () => {
+    fetchAnswers(
+      problem(409, { errors: [{ loc: ["body", "handle"], msg: "taken", type: "taken" }] }),
+    );
+
+    const refused = await refusal(
+      requestSignUp({ email: "c@example.org", handle: "pris", terms_version: "2026-12-16" }),
+    );
+
+    expect(refused.status).toBe(409);
+    expect(refused.conflictField).toBe("handle");
   });
 });

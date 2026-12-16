@@ -30,6 +30,11 @@ export type Receipt = Schemas["ReceiptOut"];
 export type Methodology = Schemas["MethodologyOut"];
 export type Method = Schemas["MethodOut"];
 export type Problem = Schemas["Problem"];
+export type SignUp = Schemas["SignUpIn"];
+export type LinkSent = Schemas["LinkSentOut"];
+export type Session = Schemas["SessionOut"];
+export type SignedInAccount = Schemas["AccountOut"];
+export type AccountDetails = Schemas["AccountDetailsOut"];
 
 /**
  * A request the API refused, or that never reached it (`status` 0). `problem` is the body of
@@ -50,6 +55,13 @@ export class ApiError extends Error {
   get retryAfterS(): number | null {
     return this.problem?.retry_after_s ?? null;
   }
+
+  /** The field a 409 is about (`handle`, `terms_version`), when the API named it. */
+  get conflictField(): string | null {
+    if (this.status !== 409) return null;
+    const field = this.problem?.errors?.[0]?.loc.at(-1);
+    return typeof field === "string" ? field : null;
+  }
 }
 
 // Read by name: the DOMException of a test environment is not always the one of `instanceof`.
@@ -59,12 +71,23 @@ function isAbort(error: unknown): boolean {
     : false;
 }
 
-async function request(path: string, init: RequestInit = {}): Promise<Response> {
+/**
+ * Whether a call carries the session cookie (ADR-0032, 8): only the calls of the account do.
+ * A search, a notice, a request for a right of reply or feedback never does, even on a site
+ * where the API has the same origin.
+ */
+type Credentials = "omit" | "include";
+
+async function request(
+  path: string,
+  init: RequestInit = {},
+  credentials: Credentials = "omit",
+): Promise<Response> {
   let response: Response;
   try {
     // A page rendered by the server asks the API from the server, not from a browser.
     const base = typeof window === "undefined" ? serverApiUrl() : API_URL;
-    response = await fetch(`${base}${path}`, init);
+    response = await fetch(`${base}${path}`, { ...init, credentials });
   } catch (error) {
     if (isAbort(error)) throw error;
     throw new ApiError(0);
@@ -82,12 +105,16 @@ async function read<T>(path: string, signal?: AbortSignal): Promise<T> {
   return (await response.json()) as T;
 }
 
-function post(path: string, body: unknown): Promise<Response> {
-  return request(path, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
+function post(path: string, body: unknown, credentials: Credentials = "omit"): Promise<Response> {
+  return request(
+    path,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    },
+    credentials,
+  );
 }
 
 /** Active persons whose name holds `query` (2 characters at least). */
@@ -236,4 +263,50 @@ export async function sendReport(report: Report): Promise<Receipt> {
 /** Ask for a right of reply to a statement. Nothing is published before a moderator read it. */
 export async function sendReplyRequest(reply: ReplyRequest): Promise<Receipt> {
   return (await (await post("/v1/replies", reply)).json()) as Receipt;
+}
+
+// --- The account (S19, ADR-0032): these calls alone carry the session cookie. ---
+
+/**
+ * Ask for the link that creates an account. The answer is the same whatever the address: the
+ * link is mailed, or a sign-in link if the address already has an account.
+ */
+export async function requestSignUp(signUp: SignUp): Promise<LinkSent> {
+  return (await (await post("/v1/auth/sign-up", signUp, "include")).json()) as LinkSent;
+}
+
+/** Ask for a sign-in link; nothing is mailed to an address without an account. */
+export async function requestLoginLink(email: string): Promise<LinkSent> {
+  return (await (await post("/v1/auth/login-link", { email }, "include")).json()) as LinkSent;
+}
+
+/** Open the link of a mail: the API sets the session cookie. */
+export async function openSession(token: string): Promise<Session> {
+  return (await (await post("/v1/auth/session", { token }, "include")).json()) as Session;
+}
+
+/** Who is signed in: the handle and the roles, or nobody. */
+export async function getSession(signal?: AbortSignal): Promise<Session> {
+  const response = await request("/v1/auth/session", signal ? { signal } : {}, "include");
+  return (await response.json()) as Session;
+}
+
+/** Sign out: the session ends on the server and its cookie is cleared. */
+export async function logout(): Promise<void> {
+  await post("/v1/auth/logout", null, "include");
+}
+
+/** The account of the session, with its address. */
+export async function getAccount(): Promise<AccountDetails> {
+  return (await (await request("/v1/account", {}, "include")).json()) as AccountDetails;
+}
+
+/** All the account holds, as the JSON file to save. */
+export async function exportAccount(): Promise<Blob> {
+  return (await post("/v1/account/export", null, "include")).blob();
+}
+
+/** Delete the account, its handle typed again to confirm. */
+export async function deleteAccount(handle: string): Promise<void> {
+  await post("/v1/account/deletion", { handle }, "include");
 }
