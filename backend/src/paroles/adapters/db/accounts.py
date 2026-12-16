@@ -131,11 +131,15 @@ class SqlLoginLinkRepository:
 
     async def erase(self, *, user_id: UserId, email_hash: str | None) -> None:
         mine = LoginLinkRow.user_id == user_id
-        await self._session.execute(
-            delete(LoginLinkRow).where(
-                mine if email_hash is None else or_(mine, LoginLinkRow.email_hash == email_hash)
-            )
+        named = mine if email_hash is None else or_(mine, LoginLinkRow.email_hash == email_hash)
+        # Locked in the order of their ids first, as every statement that locks several links
+        # (a key rotation, the purge): a DELETE alone takes them in the order of the table.
+        found = await self._session.execute(
+            select(LoginLinkRow.id).where(named).order_by(LoginLinkRow.id).with_for_update()
         )
+        ids = list(found.scalars())
+        if ids:
+            await self._session.execute(delete(LoginLinkRow).where(LoginLinkRow.id.in_(ids)))
 
 
 class SqlLinkClientLog(_SqlClientLog):

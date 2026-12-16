@@ -10,9 +10,10 @@ import asyncio
 import hashlib
 import json
 import re
+import secrets
 from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -24,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from typer.testing import CliRunner
 
 from paroles.adapters.crypto import FernetCipher
+from paroles.adapters.db.retention import purge_expired
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.api.app import create_app
 from paroles.application.accounts import Accounts, DeleteAccount
@@ -1552,3 +1554,102 @@ async def test_a_deletion_during_a_key_rotation_waits_for_it(
     _, deleted = await asyncio.wait_for(asyncio.gather(rotating, deleting), timeout=30)
     assert deleted.done
     assert await table(session_factory, waiting) == []
+
+
+async def waiting_sign_ups_stored_backwards(
+    session_factory: async_sessionmaker[AsyncSession], *, days_ago: int = 0
+) -> list[Any]:
+    """Two sign-ups waiting for their link, for the address of EMAIL, written to the table in
+    the reverse order of their ids: a statement that reads the table in its own order meets
+    them the other way round. Asked for ``days_ago``. Returns their ids, in order."""
+    ids = sorted([uuid7(), uuid7()])
+    async with session_factory() as session:
+        for found in reversed(ids):
+            await session.execute(
+                text(
+                    "INSERT INTO login_link (id, purpose, token_hash, email_hash, email_encrypted,"
+                    " handle, terms_version, created_at, expires_at) VALUES (:id, 'sign_up',"
+                    " :token, :hashed, :stored, :handle, :terms, now() - :ago,"
+                    " now() - :ago + interval '15 minutes')"
+                ),
+                {
+                    "ago": timedelta(days=days_ago),
+                    "id": found,
+                    "token": secrets.token_hex(32),
+                    "hashed": email_lookup_hash(EMAIL, key=AUTH_SECRET),
+                    "stored": FernetCipher(PII_KEY).encrypt(EMAIL),
+                    "handle": HANDLE,
+                    "terms": TERMS_VERSION,
+                },
+            )
+        await session.commit()
+    return ids
+
+
+# Review (S19): every statement that locks several links takes them in the order of their ids.
+# A deletion took them in the order of the table, a key rotation in the order of their ids:
+# with two sign-ups waiting for the address, stored the other way round, each held one link and
+# waited for the other. Here a third transaction holds the first link, so the rotation waits on
+# it before the deletion comes.
+async def test_a_deletion_and_a_key_rotation_take_the_links_in_one_order(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    owner = await an_account(session_factory)
+    first, _ = await waiting_sign_ups_stored_backwards(session_factory)
+    rotation = RotatePiiKey(
+        lambda: SqlUnitOfWork(session_factory),
+        FernetCipher(Fernet.generate_key().decode(), old_keys=[PII_KEY]),
+    )
+    async with session_factory() as holder:
+        await holder.execute(
+            text("SELECT id FROM login_link WHERE id = :id FOR UPDATE"), {"id": first}
+        )
+        rotating = asyncio.create_task(rotation.run())
+        await asyncio.sleep(0.3)  # the rotation waits for the first link
+        deleting = asyncio.create_task(
+            DeleteAccount(lambda: SqlUnitOfWork(session_factory)).run(owner.id, by=owner.id)
+        )
+        await asyncio.sleep(0.3)  # the deletion takes what it can before it waits
+        await holder.rollback()
+
+    _, deleted = await asyncio.wait_for(asyncio.gather(rotating, deleting), timeout=30)
+    assert deleted.done
+    assert await table(session_factory, "SELECT id FROM login_link") == []
+
+
+# Review (S19): the purge deletes the expired links in the order of their ids too. Taken in the
+# order of the table, two expired sign-ups stored the other way round deadlocked it with a key
+# rotation or a deletion waiting on the first of them.
+@pytest.mark.parametrize("other", ["rotation", "deletion"])
+async def test_the_purge_takes_the_links_in_the_order_of_their_ids(
+    session_factory: async_sessionmaker[AsyncSession], other: str
+) -> None:
+    owner = await an_account(session_factory)
+    first, _ = await waiting_sign_ups_stored_backwards(session_factory, days_ago=2)
+    waiting = (
+        RotatePiiKey(
+            lambda: SqlUnitOfWork(session_factory),
+            FernetCipher(Fernet.generate_key().decode(), old_keys=[PII_KEY]),
+        ).run()
+        if other == "rotation"
+        else DeleteAccount(lambda: SqlUnitOfWork(session_factory)).run(owner.id, by=owner.id)
+    )
+
+    async def purging() -> Any:
+        async with session_factory() as session:
+            counts = await purge_expired(session)
+            await session.commit()
+        return counts
+
+    async with session_factory() as holder:
+        await holder.execute(
+            text("SELECT id FROM login_link WHERE id = :id FOR UPDATE"), {"id": first}
+        )
+        before = asyncio.create_task(waiting)
+        await asyncio.sleep(0.3)  # the rotation or the deletion waits for the first link
+        purge_task = asyncio.create_task(purging())
+        await asyncio.sleep(0.3)  # the purge takes what it can before it waits
+        await holder.rollback()
+
+    await asyncio.wait_for(asyncio.gather(before, purge_task), timeout=30)
+    assert await table(session_factory, "SELECT id FROM login_link") == []
