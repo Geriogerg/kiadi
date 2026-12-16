@@ -1,6 +1,7 @@
 # The demo (roadmap S17, ADR-0029, docs/ops/demo.md): `make demo`. Its own project, volume and
-# ports: it never reaches the database of development. No secret and no paid call: searches show
-# their passages unclassified. The data comes from a public dump (scripts/demo.sh restores it).
+# ports: it never reaches the database of development. No secret and no paid call: the local NLI
+# model of the image classifies the passages, no summary is written (from S32, ADR-0030). The
+# data comes from a public dump (scripts/demo.sh restores it).
 name: paroles-demo
 
 services:

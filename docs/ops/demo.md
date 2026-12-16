@@ -32,10 +32,10 @@ Puis ouvrir http://localhost:3100 (l'API répond sur http://localhost:8100). Por
 Les fois suivantes, `make demo DEMO_VERSION=vX.Y.Z` suffit : la base est déjà remplie, rien n'est restauré.
 `make demo-down` arrête la démo et garde ses données ; `docker volume rm paroles-demo_pgdata` les efface.
 
-**Ce que montre la démo** : les personnes du dump, la recherche par affirmation avec les passages trouvés, mais
-**sans** colonnes « Pour » et « Contre », sans synthèse ni conclusion : sans clé Mistral, aucun passage n'est
-classé. Le classifieur NLI reste réservé à l'évaluation (ADR-0017) et les cassettes ne rejouent que les hypothèses
-enregistrées. Les pages légales affichent « [à compléter] ».
+**Ce que montre la démo** : les personnes du dump et la recherche par affirmation. Depuis S32 (ADR-0030), l'image
+d'une version publiée embarque le modèle NLI local : les passages trouvés sont classés dans les colonnes « Pour » et
+« Contre », avec la conclusion, sans synthèse, sans clé et sans appel réseau. L'image d'une version antérieure à S32
+montre les passages non classés. Les pages légales affichent « [à compléter] ».
 
 ⚠️ Durée non mesurée : le critère de S17 (« une recherche en moins de 10 minutes sur une machine vierge ») attend
 la première release et le premier dump publiés. L'essentiel du temps : télécharger l'image de l'API (torch et les

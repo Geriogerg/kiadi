@@ -17,9 +17,9 @@ Une par fichier dans `evals/configs/stance/`, nommée d'après le fichier :
 | Fichier | Système | Coût |
 |---|---|---|
 | `majority.yaml` | (a) toujours la même étiquette (`majority_label`, provisoirement `off_topic` : la mettre à la classe la plus fréquente de dev) | 0 |
-| `nli.yaml` | (b) NLI zéro-shot mDeBERTa-v3 XNLI, **évaluation seulement** | 0 |
+| `nli.yaml` | (b) NLI zéro-shot mDeBERTa-v3 XNLI : **la production depuis S32** (`PAROLES_STANCE_ENGINE=nli`, ADR-0030 ; licence de ses données d'entraînement à trancher avant la mise en ligne) | 0 |
 | `mistral-small-zero.yaml` | (c) Mistral Small 4, sans exemples | payant |
-| `mistral-small-fewshot.yaml` | (d) Mistral Small 4, avec exemples et drapeaux : **la production** (`PAROLES_STANCE_MODEL`) | payant |
+| `mistral-small-fewshot.yaml` | (d) Mistral Small 4, avec exemples et drapeaux : le système de `PAROLES_STANCE_ENGINE=mistral` (`PAROLES_STANCE_MODEL`), pour la couche LLM | payant |
 | `mistral-large.yaml` | (e) Mistral Large 4, plafond de qualité (`reasoning_effort: low`) | payant, environ 4,5 fois (d) |
 
 Clés : `classifier` (`majority`, `nli`, `mistral`) ; pour `majority`, `majority_label` ; pour `nli`, `off_topic_at` (0,5) et `margin` (0,2) ; pour `mistral`, `model` (une version datée, jamais `-latest`), `prices`, `examples` et `reasoning_effort` ; pour tous, `min_confidence` (plancher sous lequel une étiquette forte est montrée `nuanced`, désactivé par défaut), `passages_per_search` (20, pour le coût par recherche), `concurrency` (4), `resamples` (1 000) et `seed` (42) du bootstrap. Une clé inconnue, ou une option d'un autre classifieur, est refusée.

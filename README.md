@@ -6,7 +6,8 @@
 > recherche hybride (`paroles index`, `paroles search`), le classement de la position et la synthèse, un harnais
 > d'évaluation et l'API de recherche par affirmation (`/v1/claims`). Le harnais n'a pas encore de données annotées :
 > rien de cela n'est mesuré. Depuis le 15 décembre 2026 (ADR-0030), le projet vise d'abord un produit **sans modèle de
-> langage (LLM)**, testé en local : la position des passages viendra d'un petit modèle local, et la synthèse attendra.
+> langage (LLM)**, testé en local : depuis S32, la position des passages vient d'un modèle NLI local, sans réseau ni
+> dépense, et la synthèse attendra.
 > `paroles` est un nom de code provisoire.
 
 `paroles` est une plateforme ouverte, en cours de construction, qui vise à indexer des **prises de parole publiques,
@@ -56,7 +57,8 @@ Postgres tourne dans Docker ; l'API et le site tournent en natif.
    ```bash
    make db     # Postgres dans Docker
    make migrate && make seed   # la première fois, et après chaque nouvelle migration
-   make api    # API sur http://localhost:8000 (vérification : /healthz)
+   make models # une fois : les poids des modèles (environ 1,8 Go ; avec --extra ml)
+   make api    # API sur http://localhost:8000 (vérification : /healthz), hors ligne
    make web    # site sur http://localhost:3000
    ```
 

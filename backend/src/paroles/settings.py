@@ -117,7 +117,8 @@ class Settings(BaseSettings):
     # Euros per million tokens of stance_model on the EU endpoint (docs/ops/eval-stance.md).
     stance_price_input_eur_per_mtok: float = Field(default=0.17, gt=0)
     stance_price_output_eur_per_mtok: float = Field(default=0.66, gt=0)
-    # Monthly ceiling of LLM spending; over it, passages stay unclassified. 0: none is classified.
+    # Monthly ceiling of LLM spending, for the Mistral engines; over it, their passages stay
+    # unclassified (0: none). The local NLI model has no budget: it costs nothing.
     llm_monthly_budget_eur: float = Field(default=10.0, ge=0)
     # Classifications in flight at once: keep it under the rate limit of the Mistral account.
     stance_concurrency: int = Field(default=5, ge=1)

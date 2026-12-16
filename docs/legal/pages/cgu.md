@@ -19,9 +19,9 @@ de cette personne, les passages qui portent sur cette hypothèse, et les range e
 
 ## Ce qui est automatique {#automatique}
 
-Le classement de chaque passage (« pour », « contre », « nuancé », « hors sujet ») est fait par un modèle de
-langue. **Il peut se tromper.** La synthèse est rédigée par un modèle de langue à partir des seuls passages
-affichés, puis contrôlée par le code. La conclusion chiffrée est calculée par le code à partir des étiquettes ;
+Le classement de chaque passage (« pour », « contre », « nuancé », « hors sujet ») est fait par un modèle installé
+sur le serveur du site. **Il peut se tromper.** Le site n’écrit pas de synthèse pour l’instant. La conclusion
+chiffrée est calculée par le code à partir des étiquettes ;
 elle décrit les passages trouvés, pas la personne. Les thèmes d’un passage sont attribués automatiquement, eux
 aussi.
 

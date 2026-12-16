@@ -21,8 +21,8 @@ Le site publie des propos tenus en public par des personnalités publiques, mot 
 Aujourd’hui, tous les propos sont ajoutés par nos propres imports, à partir des comptes rendus des séances
 publiques de l’Assemblée nationale. Il n’est pas possible d’ajouter un propos soi-même.
 
-Le classement des passages « pour » ou « contre » une hypothèse et la synthèse sont produits automatiquement. La
-page [Méthodologie](/methodologie) explique comment, et ce que le site ne peut pas dire.
+Le classement des passages « pour » ou « contre » une hypothèse est produit automatiquement. La page
+[Méthodologie](/methodologie) explique comment, et ce que le site ne peut pas dire.
 
 ## Signaler un contenu, demander un droit de réponse {#demandes}
 
