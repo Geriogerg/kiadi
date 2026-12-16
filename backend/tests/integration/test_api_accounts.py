@@ -1067,6 +1067,28 @@ async def test_account_answers_are_never_stored_nor_indexed(api: Api, mailer: An
         assert answer.headers["x-robots-tag"] == "noindex", answer.request.url
 
 
+# Review (S19): a refusal about an account is no more stored than an answer: it may say that a
+# session ended or that a handle was not the account's.
+async def test_account_errors_are_never_stored_nor_indexed(api: Api, mailer: Any) -> None:
+    async with api() as client:
+        answers = [
+            await client.get("/v1/account"),
+            await client.post("/v1/auth/session", json={"token": "x" * 43}),
+            await client.post("/v1/auth/login-link", json={"email": "pas-une-adresse"}),
+        ]
+        await signed_up(client, mailer)
+        answers.append(await client.post("/v1/account/deletion", json={"handle": "un-autre"}))
+        client.headers["Origin"] = "https://ailleurs.example"
+        answers.append(await client.post("/v1/auth/logout"))
+    async with api(auth_secret=None) as client:
+        answers.append(await client.get("/v1/auth/session"))
+
+    assert [answer.status_code for answer in answers] == [401, 410, 422, 422, 403, 503]
+    for answer in answers:
+        assert answer.headers["cache-control"] == "no-store", answer.request.url
+        assert answer.headers["x-robots-tag"] == "noindex", answer.request.url
+
+
 # S19-T40
 async def test_account_routes_answer_503_without_their_keys(api: Api) -> None:
     for missing in ("pii_key", "auth_secret"):

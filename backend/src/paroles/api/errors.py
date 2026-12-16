@@ -101,6 +101,10 @@ def problem_responses(
     return declared
 
 
+# The routes about an account (S19, api/accounts.py): no cache keeps their answers.
+_ACCOUNT_PATHS = ("/v1/auth/", "/v1/account")
+
+
 def problem_response(
     request: Request,
     status: int,
@@ -123,12 +127,19 @@ def problem_response(
     )
     # An error is never worth indexing, wherever it comes from (roadmap R05). It carries the
     # security headers of every answer itself: the one of an unhandled error is built outside
-    # the middleware that adds them (roadmap S16).
+    # the middleware that adds them (roadmap S16). A refusal about an account is no more
+    # stored than its answers (S19).
+    private = request.url.path.startswith(_ACCOUNT_PATHS)
     return JSONResponse(
         problem.model_dump(mode="json", exclude_none=True),
         status_code=status,
         media_type=PROBLEM_JSON,
-        headers={**(headers or {}), "X-Robots-Tag": "noindex", **ANSWER_HEADERS},
+        headers={
+            **(headers or {}),
+            "X-Robots-Tag": "noindex",
+            **({"Cache-Control": "no-store"} if private else {}),
+            **ANSWER_HEADERS,
+        },
     )
 
 
