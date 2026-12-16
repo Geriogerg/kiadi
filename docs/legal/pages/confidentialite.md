@@ -18,13 +18,12 @@ limiter les abus, le site en calcule une empreinte avec une clé secrète : seul
 
 ## Quand vous faites une recherche {#recherche}
 
-Le site enregistre l’hypothèse que vous avez écrite, la personne choisie, les passages trouvés avec leur classement
-et la synthèse, ainsi que l’empreinte décrite plus haut. Cela sert à afficher le résultat, à le partager par son
-lien et à limiter le nombre de recherches par connexion.
+Le site enregistre l’hypothèse que vous avez écrite, la personne choisie, les passages trouvés avec leur classement,
+ainsi que l’empreinte décrite plus haut. Cela sert à afficher le résultat, à le partager par son lien et à limiter
+le nombre de recherches par connexion.
 
-Le classement et la synthèse sont produits par un modèle de langue. Pour cela, votre hypothèse et les passages
-examinés sont transmis au service qui fait fonctionner ce modèle. Le modèle en service est nommé sur la page
-[Méthodologie](/methodologie).
+Le classement est fait par un modèle installé sur le serveur du site : votre hypothèse et les passages examinés ne
+sont transmis à aucun autre service. Le modèle en service est nommé sur la page [Méthodologie](/methodologie).
 
 Le titre d’une page de résultat ne contient jamais l’hypothèse, et ces pages ne sont pas proposées aux moteurs de
 recherche.
@@ -73,7 +72,7 @@ Ces durées sont proposées et en cours de validation par un juriste : elles peu
 site au public. Cette page est la seule à les indiquer.
 
 - **Empreinte de votre adresse IP** (recherches et formulaires) : effacée après 30 jours.
-- **Hypothèse saisie**, avec son résultat et sa synthèse : supprimée après 12 mois.
+- **Hypothèse saisie**, avec son résultat : supprimée après 12 mois.
 - **Retour sur un classement** : supprimé après 12 mois.
 - **Signalement**, avec le nom, l’adresse et l’explication de son auteur : supprimé 3 ans après la décision qui le
   clôt. Un signalement en cours d’examen n’est jamais supprimé.

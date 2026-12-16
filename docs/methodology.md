@@ -44,19 +44,35 @@ service » de cette page.
 
 ## Comment un passage est classé {#classement}
 
-Un modèle de langue lit chaque passage, avec les propos qui l’entourent dans la source, et lui donne une étiquette :
+Un modèle d’inférence en langue naturelle (NLI), installé sur le serveur du site, lit chaque passage puis
+l’hypothèse. Il ne connaît ni la personne ni l’actualité : il compare deux textes et estime trois probabilités,
+celle que le passage implique l’hypothèse, celle qu’il la contredise, et celle qu’il n’en dise rien. Le passage
+reçoit alors une étiquette :
 
-- **pour** : le passage va dans le sens de l’hypothèse ;
-- **contre** : il va à l’encontre de l’hypothèse ;
-- **nuancé** : il porte sur l’hypothèse sans la soutenir ni la contredire nettement ;
-- **hors sujet** : il ne porte pas sur l’hypothèse. Ces passages ne sont pas affichés, mais ils sont comptés.
+- **hors sujet** : le passage ne dit rien de l’hypothèse (cette dernière probabilité atteint la moitié). Ces
+  passages ne sont pas affichés, mais ils sont comptés ;
+- **pour** : l’implication l’emporte nettement sur la contradiction ;
+- **contre** : la contradiction l’emporte nettement sur l’implication ;
+- **nuancé** : aucune des deux ne l’emporte nettement.
 
-Le modèle désigne aussi l’extrait sur lequel il s’appuie, surligné dans le passage, et donne un niveau de confiance.
-Quand cette confiance est sous le seuil indiqué dans l’encadré, un passage « pour » ou « contre » est montré comme
-« nuancé » : nous préférons une étiquette prudente à une étiquette fausse.
+« Nettement » veut dire un écart d’au moins 20 points de probabilité. Ces deux seuils figurent dans l’encadré
+« Méthode en service », avec le nom exact du modèle. Le niveau de confiance d’un passage « pour » ou « contre » est
+la probabilité qui l’a classé ; quand l’encadré indique un seuil de confiance, un passage « pour » ou « contre »
+sous ce seuil est montré comme « nuancé ».
 
-Certains passages portent une mention : propos rapportés, ironie possible, conditionnel, question, négation à lire
-avec attention. Elle signale un cas où le classement automatique se trompe plus souvent.
+Ce que ce modèle ne fait pas :
+
+- il lit le passage seul, sans ce qui l’entoure dans la source : une réponse à une question, un avis sur un
+  amendement ou une ironie peuvent lui échapper ;
+- il ne désigne pas la phrase sur laquelle il s’appuie : c’est le passage entier qui est surligné ;
+- il ne signale pas les cas où il se trompe plus souvent (propos rapportés, conditionnel, question, négation) ;
+- il range rarement un passage dans « nuancé » : sur un premier jeu d’essai de 32 exemples écrits pour le tester,
+  il ne l’a jamais fait ;
+- il range parfois dans « hors sujet » un passage qui prend pourtant position : sur ce même jeu d’essai, c’est son
+  erreur la plus fréquente.
+
+Sa qualité n’est pas encore mesurée sur des exemples annotés par des personnes (voir
+[Mesures de qualité](#mesures)).
 
 **Ce classement est automatique et peut se tromper.** Lisez le passage et son contexte avant d’en tirer quoi que ce
 soit. Le bouton « Ce classement me semble faux » nous signale une erreur.
@@ -75,17 +91,17 @@ passages affichés. Elle n’est jamais rédigée par un modèle de langue.
 Ce pourcentage décrit les passages trouvés, pas la personne. Dix passages « pour » sur un même débat pèsent autant
 que dix passages répartis sur dix ans.
 
-## Comment la synthèse est rédigée {#synthese}
+## Pas de synthèse pour l’instant {#synthese}
 
-La synthèse est rédigée par un modèle de langue, à partir des seuls passages affichés. Elle est contrôlée par le
-code avant d’être montrée :
+Le site n’écrit pas de synthèse : il montre les passages, leur classement et la conclusion chiffrée. Une synthèse
+rédigée par un modèle de langue viendra plus tard. Elle sera contrôlée par le code avant d’être montrée :
 
-- chaque phrase renvoie aux passages sur lesquels elle repose ;
-- tout texte entre guillemets doit se trouver, mot pour mot, dans un passage cité par la même phrase ;
-- aucun chiffre n’est accepté hors d’une citation.
+- chaque phrase renverra aux passages sur lesquels elle repose ;
+- tout texte entre guillemets devra se trouver, mot pour mot, dans un passage cité par la même phrase ;
+- aucun chiffre ne sera accepté hors d’une citation.
 
-Une synthèse qui ne passe pas ces contrôles n’est pas affichée. Les colonnes de passages restent, elles, toujours
-visibles.
+Une synthèse qui ne passera pas ces contrôles ne sera pas affichée. Les colonnes de passages resteront, elles,
+toujours visibles.
 
 ## Les niveaux de vérification {#verification}
 
