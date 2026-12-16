@@ -160,6 +160,18 @@ describe("ClaimResult", () => {
     expect(screen.getByText(fr.passage.unclassified.pending)).toBeDefined();
   });
 
+  // S32 review: a search made when the server wrote summaries, read since S32 (409, the method
+  // changed): its summary, never stored, will not come. No block says that it will.
+  it("a refused stream leaves no summary block waiting for a summary that will not come", async () => {
+    const stored = claim({ passages: [passage(1, "supports"), passage(2, "contradicts")] });
+    api({ stored: () => json(stored), stream: () => problem(409) });
+    render(<ClaimResult queryId={QUERY_ID} />);
+
+    expect((await screen.findByRole("alert")).textContent).toBe(fr.result.methodChanged);
+    expect(screen.queryByText(fr.summary.pending)).toBeNull();
+    expect(screen.queryByRole("region", { name: fr.summary.title })).toBeNull();
+  });
+
   it("a stream refused for too many searches says when to come back", async () => {
     api({ stream: () => problem(429, { retry_after_s: 600 }) });
     render(<ClaimResult queryId={QUERY_ID} />);

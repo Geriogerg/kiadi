@@ -154,7 +154,9 @@ export function ClaimResult({ queryId }: { queryId: string }) {
           {!(failed && state.conclusion === undefined) && (
             <ConclusionBlock conclusion={state.conclusion} />
           )}
-          {state.withSummary && !(failed && state.summary === null) && (
+          {/* A summary not stored is awaited only while the stream runs: refused or failed, it
+              will not come (ADR-0030: none is written since S32). */}
+          {state.withSummary && (state.summary !== null || state.status === "streaming") && (
             <SummaryBlock summary={state.summary} passages={state.passages} />
           )}
           <StanceColumns passages={state.passages} queryId={queryId} />
