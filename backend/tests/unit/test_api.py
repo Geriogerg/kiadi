@@ -5,13 +5,14 @@ import httpx
 import pytest
 import structlog
 from cryptography.fernet import Fernet
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict
 
 from paroles.api.app import create_app
 from paroles.api.deps import get_database_check
 from paroles.api.errors import PROBLEM_JSON
+from paroles.api.security import require_trusted_origin
 from paroles.settings import Settings
 
 ORIGIN = "http://localhost:3000"
@@ -268,8 +269,66 @@ async def test_cors_allows_only_the_methods_and_headers_the_site_uses(
     assert post.headers["access-control-allow-origin"] == ORIGIN
     assert sorted(post.headers["access-control-allow-methods"].split(", ")) == ["GET", "POST"]
     assert [answer.status_code for answer in (delete, put, with_account, elsewhere)] == [400] * 4
-    # No cookie, no account: a page of another origin never calls the API as its reader.
-    assert "access-control-allow-credentials" not in post.headers
+    # S19 (ADR-0032): the site sends its session cookie; a page of another origin may not (its
+    # preflight was refused above, and it is not named as an allowed origin).
+    assert post.headers["access-control-allow-credentials"] == "true"
+    assert "access-control-allow-origin" not in elsewhere.headers
+
+
+# S19 (ADR-0032): the answer to the site's own fetch may be read with its cookie; another
+# origin's may not.
+async def test_cors_lets_the_site_send_its_session_cookie(client: httpx.AsyncClient) -> None:
+    site = await client.get("/healthz", headers={"Origin": ORIGIN})
+    elsewhere = await client.get("/healthz", headers={"Origin": "http://elsewhere.example"})
+
+    assert site.headers["access-control-allow-credentials"] == "true"
+    assert site.headers["access-control-allow-origin"] == ORIGIN
+    # Starlette sends allow-credentials to everyone; a browser still keeps the answer from a page
+    # its allow-origin does not name.
+    assert "access-control-allow-origin" not in elsewhere.headers
+
+
+# S19 (ADR-0032): the defence of the account routes against a page of another site that would
+# post with the reader's cookie (SameSite=Lax already keeps it from a cross-site fetch; this
+# also covers a sibling host of the same site). No Origin at all is refused too: every browser
+# sends one with a POST.
+@pytest.mark.parametrize(
+    ("origin", "status"),
+    [
+        (ORIGIN, 200),
+        ("http://localhost:3000", 200),
+        ("https://paroles.example", 200),  # the public site, outside the CORS origins
+        ("http://elsewhere.example", 403),
+        ("http://localhost:3001", 403),
+        ("null", 403),
+        (None, 403),
+    ],
+)
+async def test_an_account_request_must_come_from_the_site(origin: str | None, status: int) -> None:
+    app = create_app(
+        Settings(
+            _env_file=None,
+            env="test",
+            database_url="postgresql+psycopg://user:unused@localhost:1/unused",
+            app_database_url="postgresql+psycopg://paroles_app:unused@localhost:1/unused",
+            api_cors_origins=[ORIGIN],
+            public_site_url="https://paroles.example/",
+        )
+    )
+
+    @app.post("/_guarded", dependencies=[Depends(require_trusted_origin)])
+    async def guarded() -> dict[str, bool]:
+        return {"done": True}
+
+    sent = {} if origin is None else {"Origin": origin}
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        answer = await client.post("/_guarded", headers=sent)
+
+    assert answer.status_code == status
+    if status == 403:
+        assert answer.headers["content-type"] == PROBLEM_JSON
+        assert "elsewhere" not in answer.text  # what was sent is not echoed
 
 
 def _limited(app: FastAPI) -> httpx.AsyncClient:

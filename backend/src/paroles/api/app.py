@@ -97,6 +97,7 @@ def create_app(
     salt = settings.fingerprint_salt
     app.state.fingerprint_salt = secrets.token_hex(32) if salt is None else salt.get_secret_value()
     app.state.stream_slots = ClientSlots(settings.claim_concurrent_streams)
+    app.state.trusted_origins = settings.trusted_origins
 
     # Added from the innermost to the outermost: the body limit answers inside the request log.
     app.add_middleware(LimitBody, max_bytes=settings.max_body_bytes)
@@ -104,8 +105,11 @@ def create_app(
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.api_cors_origins,
-        # What the site uses, and no more: it reads, and it posts JSON. No credentials: the
-        # API knows no cookie and no account.
+        # What the site uses, and no more: it reads, and it posts JSON. With credentials: the
+        # site sends the session cookie of an account (S19, ADR-0032), and only to the account
+        # routes (``credentials: "omit"`` elsewhere). The origins are plain ones, never ``*``
+        # (Settings), and the account routes also check the Origin (require_trusted_origin).
+        allow_credentials=True,
         allow_methods=["GET", "POST"],
         allow_headers=["Content-Type"],
         # What a browser page of another origin may read: the request id, when to retry,

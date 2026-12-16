@@ -4,7 +4,8 @@
 Every answer carries the security headers of ``paroles.api.errors.ANSWER_HEADERS``. A request
 body is bounded: uvicorn sets no limit of its own, and a body the routes refuse is not counted
 by the rate limits. A client holds few streams at once: each one keeps a database connection
-and pays a model for as long as it runs.
+and pays a model for as long as it runs. A request that changes an account comes from the site
+(S19, ADR-0032).
 """
 
 from collections import Counter
@@ -28,6 +29,16 @@ def protect(headers: MutableHeaders, path: str) -> None:
     for name, value in ANSWER_HEADERS.items():
         if name != _POLICY or not path.startswith(_PAGES):
             headers[name] = value
+
+
+def require_trusted_origin(request: Request) -> None:
+    """Refuse (403) a request to an account route that a page of another origin sent: the
+    defence against a forged request carrying the reader's cookie (ADR-0032). Every browser
+    sends an Origin with a POST, so a request without one is refused too. Checked on every
+    route that changes something; a GET changes nothing.
+    """
+    if request.headers.get("origin") not in request.app.state.trusted_origins:
+        raise HTTPException(HTTPStatus.FORBIDDEN, detail="This request must come from the site.")
 
 
 class LimitBody:

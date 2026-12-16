@@ -489,3 +489,18 @@ def test_the_session_cookie_is_secure_and_host_bound_only_behind_https() -> None
         True,
     )
     assert (local.session_cookie_name, local.session_cookie_secure) == ("paroles_session", False)
+
+
+# S19 (ADR-0032): the account routes accept a request from the CORS origins and from the site
+# the mailed links open, which is the origin of public_site_url (its path and case dropped).
+def test_the_trusted_origins_are_the_cors_origins_and_the_public_site() -> None:
+    settings = Settings(
+        _env_file=None,
+        database_url=DB_URL,
+        api_cors_origins=["http://localhost:3000"],
+        public_site_url="https://Paroles.Example:8443/accueil",
+    )  # type: ignore[arg-type]  # parsed
+
+    assert settings.trusted_origins == frozenset(
+        {"http://localhost:3000", "https://paroles.example:8443"}
+    )

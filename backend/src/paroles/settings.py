@@ -5,6 +5,7 @@ import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Literal, Self
+from urllib.parse import urlsplit
 
 from pydantic import AfterValidator, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -304,6 +305,14 @@ class Settings(BaseSettings):
     def session_cookie_name(self) -> str:
         """The name of the session cookie: bound to the host (no Domain, Path=/) behind https."""
         return "__Host-paroles_session" if self.session_cookie_secure else "paroles_session"
+
+    @property
+    def trusted_origins(self) -> frozenset[str]:
+        """The origins a request to the account routes may come from (ADR-0032): the CORS
+        origins, and the site the mailed links open (the origin of ``public_site_url``)."""
+        site = urlsplit(self.public_site_url)
+        port = "" if site.port is None else f":{site.port}"
+        return frozenset(self.api_cors_origins) | {f"{site.scheme}://{site.hostname}{port}"}
 
 
 @lru_cache(maxsize=1)
