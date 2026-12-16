@@ -66,6 +66,8 @@ export const fr = {
       summary: "Rédaction de la synthèse",
       system: (engine: string, version: string, prompt: string) =>
         `${version} (${engine}), consigne ${prompt}`,
+      nli: (version: string, thresholds: string) =>
+        `${version} (modèle NLI, sur le serveur), seuils ${thresholds}`,
       none: "aucun",
     },
   },

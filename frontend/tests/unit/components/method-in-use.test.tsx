@@ -53,6 +53,22 @@ describe("MethodInUse", () => {
     ]);
   });
 
+  // S32: the local NLI model follows no prompt: what versions its labels are its thresholds.
+  it("names the thresholds of an NLI model, not a prompt", async () => {
+    const stance = {
+      engine: "nli",
+      engine_version: "exemple/nli@abc123",
+      prompt_version: "nli-3way@off0.5-margin0.2",
+    };
+    stubFetch(() => json({ ...METHODOLOGY, method: { ...METHODOLOGY.method!, stance } }));
+    render(<MethodInUse />);
+
+    await screen.findByText("0123456789ab");
+    const live = fr.methodology.live;
+    expect(value(live.stance)).toBe(live.nli("exemple/nli@abc123", "nli-3way@off0.5-margin0.2"));
+    expect(value(live.stance)).not.toContain("consigne");
+  });
+
   it("says when the server runs no search", async () => {
     stubFetch(() => json({ method_version: null, method: null }));
     render(<MethodInUse />);

@@ -11,9 +11,10 @@ type State = { kind: "loading" } | { kind: "error" } | { kind: "loaded"; found: 
 const live = fr.methodology.live;
 
 function system(model: Method["stance"]): string {
-  return model === null
-    ? live.none
-    : live.system(model.engine, model.engine_version, model.prompt_version);
+  if (model === null) return live.none;
+  // An NLI model follows no prompt: its version is that of its thresholds (ADR-0030).
+  if (model.engine === "nli") return live.nli(model.engine_version, model.prompt_version);
+  return live.system(model.engine, model.engine_version, model.prompt_version);
 }
 
 function rows(version: string | null, method: Method): [string, string][] {
