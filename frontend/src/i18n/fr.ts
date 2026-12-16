@@ -571,7 +571,8 @@ export const fr = {
     nav: {
       signIn: "Se connecter",
       account: (handle: string) => `@${handle}`,
-      accountLabel: (handle: string) => `Mon compte (@${handle})`,
+      // Starts with the text the link shows (WCAG 2.5.3, label in name).
+      accountLabel: (handle: string) => `@${handle}, mon compte`,
     },
     emailLabel: "Votre adresse électronique",
     privacy: "Ce que le site enregistre pour un compte",

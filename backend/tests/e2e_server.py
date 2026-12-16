@@ -27,12 +27,16 @@ What the script decides, so that the pages have something of each kind to show:
 - the forms record what they are sent: e-mail addresses are encrypted with a key made when the
   server starts, and lost when it stops (S15);
 - the first statement of the sitting has one published reply, asked for in the name of its
-  fictional speaker, checked and published by a moderator account made for the test (S15).
+  fictional speaker, checked and published by a moderator account made for the test (S15);
+- accounts work (S19): the key their addresses are found by is made when the server starts, and
+  the sign-in link of the last mail sent to an address is at ``GET /__e2e/outbox?to=…``, as a
+  person reads their mail. That route exists in this script only, never in ``create_app``.
 """
 
 import argparse
 import asyncio
 import importlib.util
+import secrets
 import sys
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -44,6 +48,7 @@ from uuid import UUID
 import uvicorn
 from alembic import command
 from cryptography.fernet import Fernet
+from fastapi import FastAPI, HTTPException
 from pydantic import SecretStr
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -229,6 +234,21 @@ async def prepare(app_url: str, settings: Settings, mailer: Any) -> ClaimModels:
     return ClaimModels(embedder=embedder, classifier=fakes.ScriptedStanceClassifier(script))
 
 
+def add_outbox(app: FastAPI, mailer: Any) -> None:
+    """``GET /__e2e/outbox?to=…``: the link of the last mail the server sent to this address.
+
+    For this test API only: the end-to-end tests read their sign-in links here.
+    """
+
+    async def outbox(to: str) -> dict[str, str | None]:
+        for mail in reversed(mailer.sent):
+            if mail.to == to:
+                return {"subject": mail.subject, "link": mail.console_link}
+        raise HTTPException(404, detail="No mail was sent to this address.")
+
+    app.add_api_route("/__e2e/outbox", outbox, methods=["GET"], include_in_schema=False)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--port", type=int, default=8010)
@@ -253,11 +273,16 @@ def main() -> None:
             report_rate_limit=RATE_LIMIT,
             # Made for this run and never written anywhere: nothing it encrypts outlives it.
             pii_key=SecretStr(Fernet.generate_key().decode()),
+            auth_secret=SecretStr(secrets.token_urlsafe(32)),
+            link_client_limit=RATE_LIMIT,
+            link_address_hourly_limit=RATE_LIMIT,
+            link_address_daily_limit=RATE_LIMIT,
             public_site_url=arguments.origin,
         )
         mailer = fakes.RecordingMailer()
         models = asyncio.run(prepare(app_url, settings, mailer))
         app = create_app(settings, claims=models, mailer=mailer)
+        add_outbox(app, mailer)
         uvicorn.run(app, host="127.0.0.1", port=arguments.port, access_log=False)
 
 

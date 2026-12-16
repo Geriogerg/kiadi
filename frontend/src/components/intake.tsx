@@ -32,6 +32,19 @@ export function useAddressQuery(): URLSearchParams | null {
   return search === null ? null : new URLSearchParams(search);
 }
 
+function never(): () => void {
+  return () => {};
+}
+
+/** Whether the page runs in the browser: `false` on the server and while the page hydrates. */
+export function useInBrowser(): boolean {
+  return useSyncExternalStore(
+    never,
+    () => true,
+    () => false,
+  );
+}
+
 /**
  * What the server sends in place of a form: the form is made in the browser, which alone knows
  * the query of the address. A browser that runs no script shows this instead of nothing.

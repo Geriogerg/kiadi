@@ -31,3 +31,19 @@ export async function search(page: Page, person: string, hypothesis = HYPOTHESIS
 export function column(page: Page, name: string) {
   return page.getByRole("region", { name, exact: true });
 }
+
+/** Every breach of the content security policy the browser reports, on every page visited. */
+export async function breaches(page: Page): Promise<string[]> {
+  const found: string[] = [];
+  await page.exposeFunction("reportBreach", (breach: string) => found.push(breach));
+  await page.addInitScript(() => {
+    document.addEventListener("securitypolicyviolation", (event) => {
+      const report = (window as unknown as { reportBreach: (breach: string) => void }).reportBreach;
+      report(`${event.violatedDirective} ${event.blockedURI} on ${document.location.pathname}`);
+    });
+  });
+  page.on("console", (message) => {
+    if (message.text().includes("Content Security Policy")) found.push(message.text());
+  });
+  return found;
+}

@@ -1,12 +1,22 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { fr } from "../../src/i18n/fr";
-import { column, search } from "./support";
+import { breaches, column, search } from "./support";
 
 // The security headers of the pages (roadmap S16, ADR-0028), as the built app sends them, and
 // the proof that the app runs under its own content security policy: a policy the pages break
 // would leave them blank, or their forms dead.
 const API = "http://127.0.0.1:8010";
-const PAGES = ["/", "/recherche", "/methodologie", "/confidentialite", "/signaler"];
+const PAGES = [
+  "/",
+  "/recherche",
+  "/methodologie",
+  "/confidentialite",
+  "/signaler",
+  "/inscription",
+  "/connexion",
+  "/connexion/lien",
+  "/compte",
+];
 
 test("every page comes with its security headers", async ({ page }) => {
   for (const path of [...PAGES, "/une-page-qui-n-existe-pas"]) {
@@ -24,22 +34,6 @@ test("every page comes with its security headers", async ({ page }) => {
     expect(headers["permissions-policy"], path).toContain("camera=()");
   }
 });
-
-/** Every breach of the policy the browser reports, on every page the test visits. */
-async function breaches(page: Page): Promise<string[]> {
-  const found: string[] = [];
-  await page.exposeFunction("reportBreach", (breach: string) => found.push(breach));
-  await page.addInitScript(() => {
-    document.addEventListener("securitypolicyviolation", (event) => {
-      const report = (window as unknown as { reportBreach: (breach: string) => void }).reportBreach;
-      report(`${event.violatedDirective} ${event.blockedURI} on ${document.location.pathname}`);
-    });
-  });
-  page.on("console", (message) => {
-    if (message.text().includes("Content Security Policy")) found.push(message.text());
-  });
-  return found;
-}
 
 test("no page breaks its own content security policy", async ({ page }) => {
   const found = await breaches(page);

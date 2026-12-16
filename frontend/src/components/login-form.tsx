@@ -10,12 +10,13 @@ import {
   isAccountEmail,
   LinkSentNotice,
 } from "@/components/account-common";
-import { focusControl } from "@/components/intake";
+import { focusControl, NoScript, useInBrowser } from "@/components/intake";
 import { button, control, link } from "@/components/styles";
 
 /** "Se connecter": a sign-in link is mailed to the address of the account, if it has one. */
 export function LoginForm() {
   const id = useId();
+  const inBrowser = useInBrowser();
   const [email, setEmail] = useState("");
   const [sending, setSending] = useState(false);
   const [validForS, setValidForS] = useState<number | null>(null);
@@ -40,6 +41,8 @@ export function LoginForm() {
     }
   }
 
+  // Made in the browser: without a script, the page says the form needs one.
+  if (!inBrowser) return <NoScript />;
   if (validForS !== null) return <LinkSentNotice validForS={validForS} />;
   const errorId = `${id}-error`;
   return (

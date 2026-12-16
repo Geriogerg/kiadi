@@ -18,7 +18,7 @@ import {
 } from "@/lib/paroles";
 import { setSession } from "@/lib/session";
 import { cleanHandle, HANDLE_MAX_CHARS } from "@/components/account-common";
-import { focusControl } from "@/components/intake";
+import { focusControl, NoScript, useInBrowser } from "@/components/intake";
 import { button, control, link, muted, panel, quietButton } from "@/components/styles";
 
 type State =
@@ -78,6 +78,7 @@ function Details({ account }: { account: AccountDetails }) {
 
 export function AccountPanel() {
   const id = useId();
+  const inBrowser = useInBrowser();
   const router = useRouter();
   const [state, setState] = useState<State>({ kind: "loading" });
   const [busy, setBusy] = useState<"export" | "logout" | "delete" | null>(null);
@@ -119,6 +120,8 @@ export function AccountPanel() {
     }
   }
 
+  // Read in the browser: without a script, the page says it needs one.
+  if (!inBrowser) return <NoScript />;
   if (state.kind === "loading") return <p className={muted}>{fr.account.page.loading}</p>;
   if (state.kind === "failed") return <p role="alert">{state.message}</p>;
   if (state.kind === "signed-out") {

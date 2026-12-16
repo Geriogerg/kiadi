@@ -13,7 +13,7 @@ import {
   isHandle,
   LinkSentNotice,
 } from "@/components/account-common";
-import { focusControl } from "@/components/intake";
+import { focusControl, NoScript, useInBrowser } from "@/components/intake";
 import { button, control, link, muted } from "@/components/styles";
 
 type Field = "email" | "handle" | "terms" | null;
@@ -25,6 +25,7 @@ type Field = "email" | "handle" | "terms" | null;
  */
 export function SignUpForm({ termsVersion }: { termsVersion: string }) {
   const id = useId();
+  const inBrowser = useInBrowser();
   const [email, setEmail] = useState("");
   const [handle, setHandle] = useState("");
   const [accepted, setAccepted] = useState(false);
@@ -64,6 +65,8 @@ export function SignUpForm({ termsVersion }: { termsVersion: string }) {
     }
   }
 
+  // Made in the browser: without a script, the page says the form needs one.
+  if (!inBrowser) return <NoScript />;
   if (validForS !== null) return <LinkSentNotice validForS={validForS} />;
   const errorId = `${id}-error`;
   const describes = (field: Field, hintId?: string) =>

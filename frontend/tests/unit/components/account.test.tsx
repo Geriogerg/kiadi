@@ -66,10 +66,27 @@ describe("AccountNav", () => {
     const link = await screen.findByRole("link", { name: fr.account.nav.accountLabel(HANDLE) });
     expect(link.textContent).toBe(`@${HANDLE}`);
     expect(link.getAttribute("href")).toBe("/compte");
+    // WCAG 2.5.3: the name a screen reader says starts with the text shown, outside parentheses.
+    expect(link.getAttribute("aria-label")).toMatch(new RegExp(`^@${HANDLE}[^)]*$`));
   });
 
   it("shows nothing before the browser knows", () => {
     expect(renderToStaticMarkup(<AccountNav />)).toBe("");
+  });
+});
+
+// The forms are made in the browser, as the report form is: a browser that runs no script
+// gets the notice, not a form that would only reload its page.
+describe("the account forms on the server", () => {
+  it.each([
+    ["SignUpForm", <SignUpForm key="sign-up" termsVersion={TERMS} />],
+    ["LoginForm", <LoginForm key="login" />],
+    ["AccountPanel", <AccountPanel key="account" />],
+  ])("%s sends the notice in place of the form", (_, form) => {
+    const html = renderToStaticMarkup(form);
+
+    expect(html).toContain(fr.intake.noScript);
+    expect(html).not.toContain("<form");
   });
 });
 
