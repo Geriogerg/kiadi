@@ -307,6 +307,20 @@ describe("LinkLanding", () => {
 });
 
 describe("AccountPanel", () => {
+  // The page reads the account itself: the header learns it too, if it did not know yet.
+  it("tells the header which account it shows", async () => {
+    stubFetch(() => json(DETAILS));
+    render(
+      <>
+        <AccountPanel />
+        <SessionProbe />
+      </>,
+    );
+
+    await screen.findByRole("definition", { name: fr.account.page.email });
+    expect(screen.getByRole("status").textContent).toBe("signed-in");
+  });
+
   it("shows the account, its address and the CGU it accepted", async () => {
     stubFetch(() => json(DETAILS));
     render(<AccountPanel />);

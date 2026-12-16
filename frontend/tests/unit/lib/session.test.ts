@@ -41,6 +41,48 @@ describe("the session of the browser", () => {
     expect(result.current).toEqual({ status: "signed-out" });
   });
 
+  // A sign-in, a sign-out or a deletion in another tab, or a failure that passed: the header is
+  // right again when the reader comes back to the page.
+  it("asks again when the page comes back into view", async () => {
+    const answers = [json({ account: ACCOUNT }), json({ account: null })];
+    const mock = vi.fn<typeof fetch>(async () => answers.shift() ?? problem(500));
+    vi.stubGlobal("fetch", mock);
+    const { result, unmount } = renderHook(() => useSession());
+    await act(() => refreshSession());
+    expect(result.current).toEqual({ status: "signed-in", account: ACCOUNT });
+    const visibility = vi.spyOn(document, "visibilityState", "get");
+
+    visibility.mockReturnValue("hidden");
+    act(() => void document.dispatchEvent(new Event("visibilitychange")));
+    expect(mock).toHaveBeenCalledTimes(1);
+    visibility.mockReturnValue("visible");
+    act(() => void document.dispatchEvent(new Event("visibilitychange")));
+
+    await vi.waitFor(() => expect(result.current).toEqual({ status: "signed-out" }));
+    expect(mock).toHaveBeenCalledTimes(2);
+    unmount();
+    visibility.mockRestore();
+  });
+
+  // Signing out while the API is still answering who is signed in: the answer, older than the
+  // sign-out, does not bring the account back.
+  it("drops an answer older than a change made since it was asked", async () => {
+    let answer: (response: Response) => void = () => {};
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(() => new Promise<Response>((resolve) => (answer = resolve))),
+    );
+    const { result, unmount } = renderHook(() => useSession());
+
+    const asked = refreshSession();
+    act(() => setSession(null));
+    answer(json({ account: ACCOUNT }));
+    await act(() => asked);
+
+    expect(result.current).toEqual({ status: "signed-out" });
+    unmount();
+  });
+
   it("changes for every reader at once", () => {
     const first = renderHook(() => useSession());
     const second = renderHook(() => useSession());

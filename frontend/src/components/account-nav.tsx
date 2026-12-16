@@ -1,7 +1,8 @@
 "use client";
 
-// Who is signed in, in the header of every page (S19). The browser asks the API once; nothing
-// is shown before it knows, so the server's page and the browser's agree.
+// Who is signed in, in the header of every page (S19). The browser asks the API when the page
+// opens, and again when it comes back into view (lib/session.ts); nothing is shown before it
+// knows, so the server's page and the browser's agree.
 import Link from "next/link";
 import { useEffect } from "react";
 import { fr } from "@/i18n/fr";

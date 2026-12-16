@@ -88,7 +88,12 @@ export function AccountPanel() {
   useEffect(() => {
     let current = true;
     getAccount().then(
-      (account) => current && setState({ kind: "ready", account }),
+      (account) => {
+        if (!current) return;
+        setState({ kind: "ready", account });
+        // The header learns it too, if it did not know yet.
+        setSession({ handle: account.handle, roles: account.roles });
+      },
       (caught: unknown) => {
         if (!current) return;
         const next = failure(caught);
