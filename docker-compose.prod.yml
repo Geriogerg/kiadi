@@ -35,7 +35,10 @@ x-app-environment: &app-environment
   PAROLES_SMTP_PASSWORD: ${PAROLES_SMTP_PASSWORD:-}
   PAROLES_MAIL_FROM: ${PAROLES_MAIL_FROM:?}
   PAROLES_ALERT_EMAIL: ${PAROLES_ALERT_EMAIL:?}
-  # Unset: the passages of a search are streamed unclassified, with no summary (paid calls).
+  # Unset: the local NLI model classifies the passages, no summary is written (ADR-0030); the
+  # Mistral engines (paid) need the key.
+  PAROLES_STANCE_ENGINE: ${PAROLES_STANCE_ENGINE:-}
+  PAROLES_SUMMARY_ENGINE: ${PAROLES_SUMMARY_ENGINE:-}
   PAROLES_MISTRAL_API_KEY: ${PAROLES_MISTRAL_API_KEY:-}
   PAROLES_LLM_MONTHLY_BUDGET_EUR: ${PAROLES_LLM_MONTHLY_BUDGET_EUR:-}
   # Observability (ADR-0028): unset, nothing is sent.

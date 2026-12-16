@@ -18,6 +18,11 @@ EmbedderName = Literal["qwen3-embedding-0.6b", "bge-m3"]
 EmbeddingDevice = Literal["cpu", "mps", "cuda", "auto"]
 RerankerName = Literal["none", "bge-reranker-v2-m3", "qwen3-reranker-0.6b"]
 MailBackend = Literal["console", "smtp"]
+# What classifies the passages of a search (ADR-0030): the local NLI model, Mistral (paid, the
+# LLM layer) or nothing (passages shown unclassified). What writes the summary: nothing, or
+# Mistral (paid, the LLM layer).
+StanceEngine = Literal["nli", "mistral", "none"]
+SummaryEngine = Literal["none", "mistral"]
 _COMMIT = r"^[0-9a-f]{40}$"
 # The most bytes one character takes in UTF-8.
 _BYTES_PER_CHAR = 4
@@ -95,9 +100,13 @@ class Settings(BaseSettings):
     )
     reranker_device: EmbeddingDevice = "cpu"
     reranker_max_tokens: int = Field(default=512, ge=16)
-    # Stance classification (S10, ADR-0017). The key is needed for live calls and for recording
-    # cassettes only; replaying cassettes needs none. The EU endpoint guarantees that inference
-    # runs in the EU (10 % dearer than api.mistral.ai, which promises no location).
+    # The engines of a search (S32, ADR-0030): the local NLI model classifies, no summary is
+    # written. Mistral is named here to be used, never turned on by its key alone.
+    stance_engine: StanceEngine = "nli"
+    summary_engine: SummaryEngine = "none"
+    # Stance classification by Mistral (S10, ADR-0017). The key is needed for live calls and for
+    # recording cassettes only; replaying cassettes needs none. The EU endpoint guarantees that
+    # inference runs in the EU (10 % dearer than api.mistral.ai, which promises no location).
     mistral_api_key: SecretStr | None = None
     mistral_base_url: str = "https://api.eu.mistral.ai"
     mistral_timeout_s: float = Field(default=30.0, gt=0)
@@ -146,8 +155,10 @@ class Settings(BaseSettings):
     fingerprint_salt: SecretStr | None = None
     # The longest hypothesis, in characters once normalized.
     hypothesis_max_chars: int = Field(default=300, ge=3, le=2000)
-    # The NLI baseline (evaluation only, ADR-0017): mDeBERTa-v3 XNLI, pinned like the embedders.
+    # The NLI model (stance_engine "nli", ADR-0030; the baseline of the evaluation, ADR-0017):
+    # mDeBERTa-v3 XNLI, pinned like the embedders, run on this device ("auto": a GPU if any).
     nli_revision: str = Field(default="b5113eb38ab63efdd7f280f8c144ea8b13f978ce", pattern=_COMMIT)
+    nli_device: EmbeddingDevice = "cpu"
 
     # Notices and replies (S15). The Fernet key that encrypts e-mail addresses at rest; without
     # it the server takes no notice (503) and the moderation commands that read one stop.

@@ -97,13 +97,15 @@ def get_send_feedback(request: Request) -> SendStanceFeedback:
 class ClaimModels:
     """The models a claim search runs, loaded by the composition root (``paroles.asgi``).
 
-    Without a classifier, passages are streamed unclassified; without a writer, no summary.
+    Without a classifier, passages are streamed unclassified; without a writer, no summary. A
+    classifier that is not ``paid`` runs on this machine (the NLI model): no budget, no ledger.
     """
 
     embedder: Embedder
     reranker: Reranker | None = None
     classifier: StanceClassifier | None = None
     writer: SummaryWriter | None = None
+    paid_classifier: bool = True
 
 
 def build_search_claim(engine: AsyncEngine, settings: Settings, models: ClaimModels) -> SearchClaim:
@@ -119,7 +121,7 @@ def build_search_claim(engine: AsyncEngine, settings: Settings, models: ClaimMod
         classify = ClassifyStance(
             uow_factory,
             models.classifier,
-            monthly_budget_eur=budget,
+            monthly_budget_eur=budget if models.paid_classifier else None,
             concurrency=settings.stance_concurrency,
         )
     summarize = None

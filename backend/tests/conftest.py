@@ -3,6 +3,7 @@ import asyncio
 import hashlib
 import math
 import re
+import socket
 import unicodedata
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from typing import Any
@@ -295,6 +296,64 @@ def overlap_reranker() -> type[OverlapReranker]:
 def hashing_embedder() -> type[HashingEmbedder]:
     """The class of the fake embedder: build one per model or failure scenario."""
     return HashingEmbedder
+
+
+LOOPBACK = frozenset({"localhost", "127.0.0.1", "::1"})
+
+
+class OutboundGuard:
+    """Refuses every connection that would leave this machine, and records it (roadmap S32).
+
+    It watches Python's own sockets: name lookups (``socket.getaddrinfo``, which asyncio uses
+    too) and connections (``socket.socket.connect``); HTTP clients (httpx, requests) go through
+    them. The loopback and the ``allowed`` hosts (the test database) stay open.
+    """
+
+    def __init__(self, allowed: frozenset[str]) -> None:
+        self.allowed = allowed
+        self.attempts: list[str] = []
+
+    def check(self, host: object) -> None:
+        name = host.decode() if isinstance(host, bytes) else str(host)
+        if host is None or name in self.allowed:
+            return
+        self.attempts.append(name)
+        raise OSError(f"no way out of this machine during the test (to {name})")
+
+
+@pytest.fixture
+def no_way_out(monkeypatch: pytest.MonkeyPatch) -> Callable[..., OutboundGuard]:
+    """``no_way_out(*hosts)`` refuses, from then on, every connection but to the loopback and
+    to ``hosts``; the guard it returns lists what was refused."""
+
+    def install(*allowed: str) -> OutboundGuard:
+        guard = OutboundGuard(LOOPBACK | frozenset(allowed))
+        lookup, connect, connect_ex = (
+            socket.getaddrinfo,
+            socket.socket.connect,
+            socket.socket.connect_ex,
+        )
+
+        def guarded_lookup(host: Any, *args: Any, **kwargs: Any) -> Any:
+            guard.check(host)
+            return lookup(host, *args, **kwargs)
+
+        def guarded_connect(self: socket.socket, address: Any) -> None:
+            if isinstance(address, tuple):
+                guard.check(address[0])
+            connect(self, address)
+
+        def guarded_connect_ex(self: socket.socket, address: Any) -> int:
+            if isinstance(address, tuple):
+                guard.check(address[0])
+            return connect_ex(self, address)
+
+        monkeypatch.setattr(socket, "getaddrinfo", guarded_lookup)
+        monkeypatch.setattr(socket.socket, "connect", guarded_connect)
+        monkeypatch.setattr(socket.socket, "connect_ex", guarded_connect_ex)
+        return guard
+
+    return install
 
 
 @pytest.fixture(scope="session", autouse=True)
