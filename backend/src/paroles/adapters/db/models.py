@@ -187,9 +187,12 @@ class AppUserRow(Base):
 
 class LoginLinkRow(Base):
     """A link sent by mail to sign up or to sign in (S19, ADR-0032), or a request for an address
-    without an account (no link). Only the hash of its token is kept. A sign-up carries the
-    account to create until it is used: its address (encrypted) and its handle, then forgotten.
-    Deleted with its account, and the day after it expires (migration 0030)."""
+    without an account (no link), or a request dropped over its address's limits (no link,
+    under a random ``email_hash`` that names no address: its client counts it). Only the hash
+    of its token is kept. A sign-up carries the account to create until it is used: its address
+    (encrypted) and its handle, then forgotten. Deleted with its account, and the day after it
+    expires (migrations 0030 and 0031: several links are always locked in the order of their
+    ids)."""
 
     __tablename__ = "login_link"
     __table_args__ = (

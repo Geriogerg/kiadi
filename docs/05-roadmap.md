@@ -1579,9 +1579,11 @@ Acceptance: >=95% correct turns on fixtures, zero interviewer questions stored a
     (pas d'énumération ; seule la limite par client répond 429) ; adresse chiffrée
     (`PAROLES_PII_KEY`) et retrouvée par une empreinte HMAC (`PAROLES_AUTH_SECRET`) ; CGU versionnées
     (`2026-12-16`, lue dans `cgu.md`) ; export JSON et suppression par anonymisation, aussi en ligne de commande
-    (`paroles admin delete-account`) ; liens et sessions purgés le lendemain de leur fin (migration 0030) ;
-  - **revue** (schéma et cinq relectures croisées) : un ordre de verrous unique (suppression contre ouverture d'un
-    lien, contre une demande de lien, deux suppressions) ; limite par adresse silencieuse ; origines comparées comme
+    (`paroles admin delete-account`) ; liens et sessions purgés le lendemain de leur fin (migrations 0030 et 0031) ;
+  - **revue** (schéma, cinq relectures croisées, puis deux relectures des correctifs) : un ordre de verrous unique
+    (suppression contre ouverture d'un lien, contre une demande de lien, contre une rotation de la clé, deux
+    suppressions ; plusieurs liens toujours verrouillés dans l'ordre de leurs identifiants, purge comprise, migration
+    0031) ; une demande écartée par la limite d'une adresse compte encore pour son client ; limite par adresse silencieuse ; origines comparées comme
     un navigateur les écrit ; erreurs des routes de compte en `no-store` ; appels du site hors compte en
     `credentials: "same-origin"` (la préproduction protégée par mot de passe) ; `add-moderator` sans pseudonyme dans
     l'audit ; ligne `account_deleted` aussi en ligne de commande ;
@@ -1602,7 +1604,7 @@ Acceptance: >=95% correct turns on fixtures, zero interviewer questions stored a
     par compte (S24) ; routes de modération authentifiées (S25) ; qui connaît une adresse peut épuiser ses limites
     (preuve de travail à l'ouverture) ; rotation de `PAROLES_AUTH_SECRET` (non construite) ; droit `UPDATE` de
     `app_user` à restreindre par colonnes ;
-  - **en local** : ajouter `PAROLES_AUTH_SECRET` à `.env`, puis `make migrate` (migrations 0029 et 0030) ; le lien
+  - **en local** : ajouter `PAROLES_AUTH_SECRET` à `.env`, puis `make migrate` (migrations 0029 à 0031) ; le lien
     s'imprime dans le terminal de `make api` (`docs/ops/dev.md`, « Comptes »).
 
 **Prompt Claude Code :**

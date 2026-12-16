@@ -131,7 +131,7 @@ cd backend && uv run paroles ops purge             # empreintes > 30 jours effac
 ```
 
 La commande tourne avec `paroles_app` et appelle la fonction `purge_expired_client_data()` du propriétaire
-(migrations 0018, 0020, 0026, 0028 et 0030) : les durées de `docs/legal/retention.md` et l'horloge sont celles de la base, la commande ne choisit
+(migrations 0018, 0020, 0026, 0028, 0030 et 0031) : les durées de `docs/legal/retention.md` et l'horloge sont celles de la base, la commande ne choisit
 rien. En production, la tâche du jour la lance (`docs/ops/deploy.md`). Tout se fait dans une transaction : une première purge sur une base
 qui a déjà des mois de recherches en supprime beaucoup d'un coup et verrouille ces lignes jusqu'à la fin ; la lancer
 en heure creuse, puis `VACUUM ANALYZE claim_query`.
@@ -218,7 +218,7 @@ uv run paroles moderation reply refuse <id> --as … --reason "<pourquoi>"
      (rien ne le fait encore, ADR-0032 : ne pas la changer).
 
    Sans l'une des deux, les routes de compte répondent 503 et les pages le disent.
-2. `make migrate` si ce n'est pas fait (migrations 0029 et 0030), puis `make api` et `make web`.
+2. `make migrate` si ce n'est pas fait (migrations 0029 à 0031), puis `make api` et `make web`.
 3. Ouvrir `http://localhost:3000/inscription`, choisir une adresse (une adresse de test, `@example.org`, suffit :
    rien n'est envoyé) et un pseudonyme, accepter les CGU.
 4. Avec `PAROLES_MAIL_BACKEND=console` (défaut), le terminal de `make api` imprime le lien du courriel

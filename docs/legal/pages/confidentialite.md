@@ -30,7 +30,9 @@ passe. Le site enregistre :
 - votre pseudonyme, qui sera affiché avec vos contributions ;
 - la version des conditions d’utilisation que vous avez acceptée, et la date ;
 - pour chaque lien de connexion demandé : sa date, la date à laquelle il a servi, et l’empreinte de la connexion
-  qui l’a demandé, pour limiter le nombre de liens envoyés ;
+  qui l’a demandé, pour limiter le nombre de liens envoyés. Si votre adresse a déjà reçu trop de liens, aucun lien
+  n’est envoyé : la demande ne garde que sa date et l’empreinte de la connexion, sans votre adresse ni aucun lien
+  avec votre compte, et ne sert qu’à limiter les demandes de cette connexion ;
 - pour chaque session : sa date d’ouverture, sa date de fin et, si vous vous êtes déconnecté, la date de la
   déconnexion ;
 - dans le journal des actions du site : la création du compte, chaque téléchargement de vos données et la
