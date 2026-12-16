@@ -609,6 +609,7 @@ export const fr = {
           "Le pseudonyme doit compter de 2 à 31 caractères (lettres minuscules sans accent, chiffres, « - » et « _ ») et commencer par une lettre ou un chiffre.",
         terms: "Cochez l’acceptation des conditions générales d’utilisation pour créer un compte.",
         taken: "Ce pseudonyme est déjà pris. Choisissez-en un autre.",
+        reserved: "Ce pseudonyme est réservé au site. Choisissez-en un autre.",
         stale:
           "Les conditions générales d’utilisation ont changé depuis l’ouverture de cette page. Rechargez la page pour lire la nouvelle version.",
       },
@@ -619,6 +620,8 @@ export const fr = {
         "Indiquez l’adresse électronique de votre compte : un lien de connexion y est envoyé. Il n’y a pas de mot de passe.",
       submit: "Recevoir un lien de connexion",
       signUpInstead: "Pas encore de compte ? En créer un",
+      // The form has one field: a refusal of the API is about the address.
+      invalid: "Cette adresse électronique n’a pas pu être lue. Vérifiez-la, puis réessayez.",
     },
     link: {
       title: "Connexion",

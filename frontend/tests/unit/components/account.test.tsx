@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { StrictMode } from "react";
 import { renderToStaticMarkup, renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { isAccountEmail, isReservedHandle } from "@/components/account-common";
 import { AccountNav } from "@/components/account-nav";
 import { AccountPanel } from "@/components/account-panel";
 import { LinkLanding } from "@/components/link-landing";
@@ -130,6 +131,14 @@ describe("SignUpForm", () => {
     ["no address", "pas-une-adresse", HANDLE, true, fr.account.errors.email],
     ["a short handle", EMAIL, "c", true, fr.account.signUp.errors.handle],
     ["a handle with a space", EMAIL, "camille temoin", true, fr.account.signUp.errors.handle],
+    ["a handle of the site", EMAIL, " Admin ", true, fr.account.signUp.errors.reserved],
+    [
+      "the handle of a deleted account",
+      EMAIL,
+      "deleted-user-0a1b2c",
+      true,
+      fr.account.signUp.errors.reserved,
+    ],
     ["the CGU not accepted", EMAIL, HANDLE, false, fr.account.signUp.errors.terms],
   ])("refuses %s before sending anything", (_, email, handle, accept, message) => {
     const sent = stubFetch(() => json({ valid_for_s: 900 }, 202));
@@ -177,15 +186,75 @@ describe("LoginForm", () => {
     expect(sent.map((request) => request.body)).toEqual([{ email: EMAIL }]);
   });
 
-  it("refuses an address that cannot be an account's", () => {
-    const sent = stubFetch(() => json({ valid_for_s: 900 }, 202));
+  it.each(["camille@exémple.org", "camille@localhost"])(
+    "refuses an address that cannot be an account's (%s)",
+    (email) => {
+      const sent = stubFetch(() => json({ valid_for_s: 900 }, 202));
+      render(<LoginForm />);
+
+      type(fr.account.emailLabel, email);
+      press(fr.account.login.submit);
+
+      expect(screen.getByRole("alert").textContent).toBe(fr.account.errors.email);
+      expect(sent).toEqual([]);
+    },
+  );
+
+  // The form has one field: what the API refuses is the address, said on its field.
+  it("says a refusal of the API is about the address", async () => {
+    stubFetch(() => problem(422));
     render(<LoginForm />);
 
-    type(fr.account.emailLabel, "camille@exémple.org");
+    type(fr.account.emailLabel, EMAIL);
     press(fr.account.login.submit);
 
-    expect(screen.getByRole("alert").textContent).toBe(fr.account.errors.email);
-    expect(sent).toEqual([]);
+    expect((await screen.findByRole("alert")).textContent).toBe(fr.account.login.invalid);
+    const field = screen.getByRole("textbox", { name: fr.account.emailLabel });
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(document.activeElement).toBe(field);
+  });
+});
+
+// The checks made before sending are the API's (domain/moderation.py clean_email,
+// domain/accounts.py): a refusal is then said on its field, not as a refusal of the API.
+describe("the rules of an account, checked before sending", () => {
+  it.each([
+    "camille.temoin@example.org",
+    "c+liste@sous.example.org",
+    "C.Temoin@Example.ORG",
+    "  c@example.org  ",
+    "o'brien@example-test.org",
+  ])("an address the API accepts: %s", (email) => {
+    expect(isAccountEmail(email)).toBe(true);
+  });
+
+  it.each([
+    ["a domain without a dot", "camille@localhost"],
+    ["an empty label", "c@example..org"],
+    ["a domain that starts with a dot", "c@.example.org"],
+    ["a domain that ends with a dot", "c@example.org."],
+    ["a character a domain cannot hold", "c@exa_mple.org"],
+    ["a character a mail header would read", "c(d)@example.org"],
+    ["an encoded word", "=?utf-8?q?x?=@example.org"],
+    ["an accent", "camille@exémple.org"],
+    ["two @", "a@b@example.org"],
+    ["a space", "c d@example.org"],
+    ["nothing before the @", "@example.org"],
+    ["more than 254 characters", `${"c".repeat(243)}@example.org`],
+  ])("an address the API refuses: %s", (_, email) => {
+    expect(isAccountEmail(email)).toBe(false);
+  });
+
+  it.each([
+    ["admin", true],
+    [" Moderation ", true],
+    ["paroles", true],
+    ["deleted-user-0a1b2c3d4e5f", true],
+    ["camille", false],
+    ["administratrice", false],
+    ["paroles-et-actes", false],
+  ])("the handle %s is kept for the site: %s", (handle, reserved) => {
+    expect(isReservedHandle(handle)).toBe(reserved);
   });
 });
 

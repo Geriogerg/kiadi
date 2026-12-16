@@ -11,6 +11,7 @@ import {
   HANDLE_MAX_CHARS,
   isAccountEmail,
   isHandle,
+  isReservedHandle,
   LinkSentNotice,
 } from "@/components/account-common";
 import { focusControl, NoScript, useInBrowser } from "@/components/intake";
@@ -44,6 +45,7 @@ export function SignUpForm({ termsVersion }: { termsVersion: string }) {
     if (sending) return;
     if (!isAccountEmail(email)) return refuse("email", fr.account.errors.email);
     if (!isHandle(handle)) return refuse("handle", fr.account.signUp.errors.handle);
+    if (isReservedHandle(handle)) return refuse("handle", fr.account.signUp.errors.reserved);
     if (!accepted) return refuse("terms", fr.account.signUp.errors.terms);
     setSending(true);
     setError(null);

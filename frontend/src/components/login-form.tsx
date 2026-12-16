@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useId, useState, type FormEvent } from "react";
 import { fr } from "@/i18n/fr";
-import { requestLoginLink } from "@/lib/paroles";
+import { ApiError, requestLoginLink } from "@/lib/paroles";
 import {
   accountRefusal,
   EMAIL_MAX_CHARS,
@@ -35,7 +35,13 @@ export function LoginForm() {
     try {
       setValidForS((await requestLoginLink(email.trim())).valid_for_s);
     } catch (caught) {
-      setError({ onEmail: false, message: accountRefusal(caught) });
+      if (caught instanceof ApiError && caught.status === 422) {
+        // The form has one field: what the API refuses is the address.
+        setError({ onEmail: true, message: fr.account.login.invalid });
+        focusControl(`${id}-email`);
+      } else {
+        setError({ onEmail: false, message: accountRefusal(caught) });
+      }
     } finally {
       setSending(false);
     }
