@@ -52,6 +52,8 @@ Tu m'as demandé de signaler les mauvaises idées. En voici sept, chacune avec l
 > local, la synthèse attend la couche LLM, aucun service payant ni serveur avant un produit qui marche sur le Mac. Les
 > données s'enrichissent des 16ᵉ et 15ᵉ législatures, de saisies à la main et de tweets ajoutés par leur adresse (X
 > seulement, sans moissonnage). Voir `05-roadmap.md`, « Recentrage ».
+> **Complément du 16/12/2026 (ADR-0031)** : la couche communautaire (V2) passe juste après S32 et se teste en local ;
+> la communauté apporte aussi des jeux de données entiers, par un adaptateur ou par un fichier au format d'entrée.
 
 - **Cible finale internationale** : toutes les personnalités publiques, tous pays. Le MVP reste français (sources collectées FR), mais le schéma, la recherche et le pipeline sont **multilingues et indépendants du pays** dès S01 (`person.country_codes`, `statement.language`, FTS par langue, embeddings multilingues).
 - **Deux couches de données** (ADR-0009, `03-architecture.md` §3.7) :

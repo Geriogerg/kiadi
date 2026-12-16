@@ -5,8 +5,10 @@ Open, collaborative platform that indexes **real, sourced public statements** of
 and a percentage conclusion (ADR-0010).
 **Current direction (2026-12-15, ADR-0030): a working product WITHOUT an LLM first, tested locally.** From S32, stance comes from the
 local NLI model; the LLM summary and Mistral are off until the "LLM layer" after the MVP; no paid service and no server
-(S17b) until the product works on the maintainer's Mac and S08b is measured. Order: S32 → S33 → S34 → S35 → S36 (redesign,
-to define) → S08b → S17b, legal checklist, S18 → LLM layer (`docs/05-roadmap.md`).
+(S17b) until the product works on the maintainer's Mac and S08b is measured. **Community first (2026-12-16, ADR-0031)**: V2
+comes right after S32, tested locally with the maintainer as a contributor; community datasets enter by an adapter (pull
+request) or an uploaded entry file (S37). Order: S32 → S19 → S20 → S21 (with tweets) → S24 → S25 → S37 → S22 → S35 → S36
+(redesign, to define) → S08b → S17b, legal checklist, S18 → LLM layer (with S23) → V3 (`docs/05-roadmap.md`).
 Project codename: `paroles` (final name TBD).
 
 ## Non-negotiable principles (read before every task)
@@ -23,7 +25,7 @@ Project codename: `paroles` (final name TBD).
    Every ML output stores `engine`, `engine_version`, `prompt_version`.
 4. **Two data layers** (ADR-0009): `curated` (our bulk imports) and `community` (user contributions). Same pipeline, same schema.
    Community content is published with its verification label and contributor (`@handle`). Content whose automatic check
-   **contradicts** it (quote absent from a readable source, ASR mismatch) is NEVER public. No source URL, uploaded files or
+   **contradicts** it (quote absent from a readable source, ASR mismatch) is NEVER public. No source URL, uploaded media files or
    private individuals → rejected. `passage.is_searchable` (public AND not `unverifiable`) is the default search: every search
    and list filters on it. Only the opt-in "include unverifiable" search filters on `visibility = 'public'` instead.
 5. **Multilingual by design**: quotes are always shown in their original language (`statement.language`); machine translations
@@ -181,7 +183,8 @@ entry of this format through `paroles import`; a source is an adapter that produ
 - Do not bypass the Contribution pipeline to insert statements (bulk imports are bot contributions), nor write statements
   from anything but a validated `paroles.statement/1` entry. An entry never sets `verification_level`, `layer` or `visibility`.
 - Do not put invented words of a real person anywhere (fixtures, examples, demos): synthetic text uses fictional persons.
-- Do not open bulk import to the public before V2, nor deploy a public site before the legal checklist is done and the evaluation (S08b) is published
+- Do not open bulk import to anyone but the maintainer except through S37's two routes (an adapter by pull request, or an
+  entry file uploaded by an `importer` account and accepted as a whole batch by a moderator; ADR-0031), nor deploy a public site before the legal checklist is done and the evaluation (S08b) is published
   (`docs/08-legal-checklist.md`; a password-protected staging only, ADR-0011).
 - Do not attribute a statement to a person from an unchecked name (`search_aliases`), nor show a day or a month that
   the source did not state.

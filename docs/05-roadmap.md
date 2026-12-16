@@ -32,6 +32,12 @@ Nouvel ordre : **S32** recherche sans LLM → **S33** saisie à la main → **S3
 → **S17b**, checklist juridique, **S18** → **couche LLM** (R06, synthèse, Mistral comparé au NLI ; R08 si la latence manque
 sa cible). Les étapes S32 à S36 sont décrites dans la section « Recentrage », après la phase 4.
 
+**Complément du 16 décembre 2026 (ADR-0031) : la communauté d'abord, testée en local.** La V2 passe juste après S32 ; le
+mainteneur la teste en jouant un contributeur. Les jeux de données de la communauté entrent par un adaptateur proposé sur
+GitHub ou par un fichier déposé dans l'application (S37). Ordre en vigueur : **S32** → **S19** → **S20** → **S21** (avec
+les tweets, ex-S34) → **S24** (absorbe S33) → **S25** → **S37** → **S22** → **S35** → **S36** (refonte) → **S08b** →
+**S17b**, checklist juridique, **S18** → couche LLM (avec S23) → V3.
+
 ### Vue d'ensemble et calendrier indicatif
 
 | Phase | Étapes | Effort | Semaines (15 h/sem.) |
@@ -44,7 +50,7 @@ sa cible). Les étapes S32 à S36 sont décrites dans la section « Recentrage �
 | 4. Mise en ligne du MVP | S15 à S18 | ~20 h | 12 à 13 (+ marge → **démo vers la semaine 16**) |
 | Recentrage : sans LLM, en local (ADR-0030) | S32 à S35 (+ S36, refonte, à définir) | ~26 h (+ la refonte) | +2 environ, avant S08b |
 | Sources (après le MVP, ADR-0011) | S05 (audio), S31 (vie-publique) | ~24 h | selon les priorités ; S31 attend un accès de la DILA |
-| V2. Contribution et vérification automatique | S19 à S25 | ~60 h | +4 à 5 |
+| V2. Contribution et vérification automatique (avancée après S32, ADR-0031) | S19 à S25, S37 | ~70 h | +5 |
 | V3. Validation communautaire | S26 à S29 | ~45 h | +3 à 4 |
 
 ```mermaid
@@ -1315,6 +1321,9 @@ Measure the latency of 20 passages on my Mac with the real model and write it in
 
 ### S33 · Saisie d'une prise de parole à la main
 
+> **Absorbée par S24 (ADR-0031).** Le mainteneur ajoute ses prises de parole par l'interface de contribution, comme un
+> contributeur. La fiche reste pour mémoire.
+
 - **Objectif** : le mainteneur ajoute une prise de parole en une commande, sans écrire de JSON, pour tester le produit sur
   ses propres exemples.
 - **Prérequis** : S03, S32.
@@ -1347,6 +1356,10 @@ Tests first: entry building, refusals, add then search (integration), idempotenc
 ```
 
 ### S34 · Comptes X des personnes et tweets saisis par leur adresse
+
+> **Intégrée à S21 (ADR-0031).** Les comptes X des personnes et la lecture d'un tweet par oEmbed deviennent la
+> vérification d'une contribution de type tweet ; l'ajout passe par l'interface de contribution (S24), pas par une
+> commande. Le reste de la fiche (règles, critères, risques) s'applique.
 
 - **Objectif** : une personne a ses comptes X ; le mainteneur colle l'adresse d'un tweet, l'outil en lit le texte, le
   mainteneur confirme, et le tweet apparaît dans les résultats : « Contre · X · 22/03/2023 · lien ».
@@ -1520,6 +1533,12 @@ Acceptance: >=95% correct turns on fixtures, zero interviewer questions stored a
 
 > Avant de démarrer : **ouvrir l'ADR d'authentification** et **faire valider le parcours de contribution par un juriste** (statut d'hébergeur, modération a priori des contenus en attente).
 
+> **Avancée juste après S32 et testée en local (ADR-0031, 16 décembre 2026).** L'ADR d'authentification s'écrit à S19 ;
+> l'avis du juriste est exigé avant l'**ouverture publique**, pas pour les tests en local. Aucun service payant : les
+> appels extérieurs gratuits (lecture d'une page source, oEmbed de X) sont permis, l'archivage Wayback est éteint par
+> défaut. GitHub OAuth (S19) attend la mise en ligne : en local, le lien magique s'affiche dans la console
+> (`PAROLES_MAIL_BACKEND=console`).
+
 ### S19 · Comptes et authentification
 
 - **Objectif** : comptes contributeurs (e-mail avec lien magique + OAuth GitHub), rôles, suppression de compte RGPD.
@@ -1554,6 +1573,10 @@ Goal: contribution submission API reusing the domain state machine and the bot p
 
 ### S21 · Vérification automatique des textes et archivage
 
+> **ADR-0031** : S21 vérifie aussi les **tweets** (ex-S34) : lecture du tweet par le point oEmbed de X (texte, compte,
+> date), compte auteur parmi les comptes X enregistrés de la personne (Wikidata P2002 ou `persons.yaml`), retweet refusé,
+> seul le texte de la personne dans une citation de tweet. L'archivage Wayback est éteint par défaut en local.
+
 - **Tâches** : `Fetcher` (httpx, respect de robots.txt, limitation par domaine, User-Agent explicite) ; extraction trafilatura ; normalisation ; RapidFuzz avec seuils 95 / 85 ; contrôle de liste blanche des éditeurs ; détection de doublon (empreinte de la citation normalisée + trigrammes) ; archive Wayback (SPN2, file d'attente, ralentissement progressif) ; instantané interne privé (HTML gzip + SHA-256) ; jeu d'évaluation de vérification (100 cas : vrais, altérés, paraphrases, hors page) ; seuils calibrés et ADR.
 - **Critères d'acceptation** : sur le jeu de vérification, faux positifs (citation altérée vérifiée) ≤ 1 %, rappel des vraies citations ≥ 90 % ; une erreur 429 du Wayback ne bloque pas la vérification (archive `pending`, nouvelle tentative).
 - **Durée** : 10 h.
@@ -1573,11 +1596,18 @@ Goal: automatic verification of text contributions + archiving.
 
 ### S22 · Vérification automatique de l'audio et de la vidéo
 
+> **ADR-0031** : tant que la transcription automatique n'est pas branchée (Voxtral est payant), une contribution audio ou
+> vidéo (texte transcrit par le contributeur, horodatage, lien) passe en `needs_review` et un modérateur la vérifie à
+> l'horodatage. Le serveur ne télécharge jamais depuis YouTube.
+
 - **Tâches** : récupération du segment [début − 20 s ; fin + 20 s] (côté **poste local ou worker selon la source** : les podcasts passent par le serveur, YouTube reste en local ou en file manuelle) ; transcription Voxtral ; alignement de la citation soumise sur la transcription (WER sur la meilleure fenêtre glissante) ; contrôle de liste blanche AV ; seuils ; affichage du diff au relecteur.
 - **Critères d'acceptation** : sur 40 cas (vrais, altérés, mauvais horodatage), WER de seuil calibré, faux positifs ≤ 2 % ; une source YouTube non récupérable côté serveur passe en `needs_review` avec un motif explicite, sans erreur.
 - **Durée** : 8 h.
 
 ### S23 · Assistant d'extraction des citations dans un article
+
+> **Reportée à la couche LLM (ADR-0030, ADR-0031)** : l'attribution passe par un LLM. D'ici là, le contributeur recopie
+> la citation, et S21 vérifie qu'elle figure mot pour mot dans l'article.
 
 - **Tâches** : candidats par règles (« », verbes introducteurs) + attribution par LLM (sortie structurée) + **présence exacte obligatoire** + **citations directes uniquement** ; évaluation sur FRACAS (si l'accès est obtenu) ou sur 50 articles annotés ; l'interface propose, le contributeur choisit et confirme.
 - **Critères d'acceptation** : précision ≥ 90 % sur les citations directes proposées ; aucune citation indirecte proposée comme citation.
@@ -1594,6 +1624,53 @@ Goal: automatic verification of text contributions + archiving.
 - **Tâches** : file unifiée (contributions en attente, signalements, retours de classement) ; décisions motivées ; notification au contributeur (exposé des motifs) ; recours interne (contestation simple).
 - **Critères d'acceptation** : chaque décision produit une `moderation_action` complète et une notification ; un recours rouvre l'élément.
 - **Durée** : 8 h.
+
+### S37 · Jeux de données de la communauté : par un adaptateur ou par un fichier (ADR-0031)
+
+- **Objectif** : un membre de la communauté apporte un grand jeu de données (par exemple les débats du Sénat ou du
+  Parlement européen), converti au format `paroles.statement/1`, par l'une de deux voies, sans contourner la vérification
+  ni la modération.
+- **Prérequis** : S19, S20, S21, S25.
+- **Tâches** :
+  - **Voie A, adaptateur** : `CONTRIBUTING.md` explique comment proposer un adaptateur (`adapters/sources/<source>.py`,
+    fixture courte avec son README et sa licence, tests, aucune écriture en base, compte robot `bot:<source>`) ; un modèle
+    d'adaptateur et sa liste de contrôle de relecture ; le mainteneur lance l'import (`paroles import … --as bot:<source>`).
+  - **Voie B, fichier déposé** : rôle `importer` donné par un administrateur (`paroles admin add-importer HANDLE`) ; page
+    de dépôt (JSON Lines `paroles.statement/1`, taille plafonnée par un réglage, plus bas que pour le mainteneur) ;
+    validation complète avec le code de `paroles import` et rapport affiché (ligne, champ, raison) ; licence déclarée
+    parmi les valeurs connues ; un **lot** (une contribution `import_batch` qui porte N entrées) en `awaiting_review` ;
+    un échantillon tiré au hasard (réglage, par exemple 20 entrées) passe la vérification de S21 et son résultat s'affiche
+    au modérateur ; le modérateur accepte ou refuse le lot entier, avec ses motifs (S25) ; rien n'est public avant ; un
+    lot accepté se retire en entier (révisions avec une raison publique fixe) ; contributeur et licence sur chaque prise
+    de parole du lot.
+  - Le fichier n'est gardé que le temps du traitement (pas de stockage public des fichiers déposés).
+- **Fichiers** : `CONTRIBUTING.md`, `docs/11-format-entree.md` (les deux voies), `api/…` (dépôt), `application/…`
+  (lot, échantillon), `cli/admin.py`, migration (type `import_batch`, rôle), `frontend/src/app/…` (page de dépôt, rapport).
+- **Critères d'acceptation** :
+  - un fichier valide déposé par un `importer` crée un lot en attente : aucune de ses prises de parole n'apparaît dans
+    une route publique avant l'acceptation (test sur toutes les routes de lecture) ;
+  - un fichier avec une seule erreur est refusé en entier, avec le rapport ; un compte sans le rôle `importer` est refusé ;
+  - un lot accepté est trouvé par la recherche ; un lot retiré disparaît de partout, avec ses révisions ;
+  - un échantillon qui contient une citation contredite par sa source est signalé en tête de la fiche du lot ;
+  - un adaptateur d'exemple suit la voie A de bout en bout (fixture, tests, import).
+- **Tests** : rôle et taille (unitaire) ; lot en attente jamais public (intégration, toutes les routes) ; refus en
+  entier ; échantillon reproductible (graine enregistrée) ; acceptation puis recherche ; retrait du lot ; e2e du dépôt.
+- **Risques** : erreur systématique à grande échelle (seul l'échantillon est vérifié) ; licences incompatibles (point 16
+  de la checklist juridique) ; taille des lots et temps de vectorisation.
+- **Durée** : 10 h.
+
+**Prompt Claude Code :**
+```
+Read CLAUDE.md, ADR-0009, ADR-0011, ADR-0031, docs/11-format-entree.md, the code of `paroles import` and S20 to S25.
+Goal: community datasets, two routes.
+Route A: CONTRIBUTING.md and a template for an adapter proposed by pull request (adapters/sources/<source>.py, short
+fixture with README and licence, tests, never a database write); the maintainer runs it as bot:<source>.
+Route B: an account with the importer role (granted by an admin command) uploads a paroles.statement/1 JSONL file;
+it is validated in full with the import code (report shown), becomes one import_batch contribution awaiting review,
+a seeded random sample runs the S21 checks, and a moderator accepts or refuses the whole batch with facts and ground.
+Nothing is public before acceptance; an accepted batch can be withdrawn as a whole through revisions. The uploaded
+file is not kept after processing. Tests first, including a test over every public read route.
+```
 
 *(Prompts S22 à S25 : même structure que les précédents. Génère-les avec la skill `/step S22` qui lit cette fiche et produit le prompt détaillé ; ou adapte le modèle de S21.)*
 
@@ -1659,10 +1736,10 @@ Goal: bridging-based validation of contributions.
 - Revue du backend, avant S08b : [x] R09 (base reconstruite le 2026-12-09 : 2 436 prises de parole, 5 083 passages, `docs/ops/dev.md`) · [x] R11 · [x] R12 (22 hypothèses sur 78 sans résultat plein texte au lieu de 60, inchangé après R09 ; le critère se compte sur les 64 attendues dans le corpus : 12, décision du mainteneur du 2026-12-09, ADR-0022) · [x] R13 (pool à 20 : 1 729 candidats au lieu de 936 sur la base reconstruite après R09 ; révision d'ADR-0016)
 - Revue du backend, sous condition : [ ] R08 (si les mesures de R06 montrent une cible de latence manquée) · [ ] R10 (si l'adaptateur change après l'annotation)
 - [x] S15 · [x] R07 · [x] R14 · [x] R15 (`docs/legal/retention.md` à jour le 2026-12-09 ; purge quotidienne en production depuis S17) · [x] S16 (code fait le 2026-12-10 ; restent à vérifier sur le serveur, S17b : l'erreur dans GlitchTip, le compte Langfuse, la note Observatory) · [x] S17a (code fait le 2026-12-15, ADR-0029)
-- Recentrage du 2026-12-15 (ADR-0030), dans cet ordre : [ ] S32 (recherche sans LLM, NLI) · [ ] S33 (saisie à la main) · [ ] S34 (comptes X, tweets par adresse) · [ ] S35 (autres législatures) · [ ] S36 (refonte, à définir)
+- Recentrage (ADR-0030, ADR-0031), dans cet ordre : [ ] S32 (recherche sans LLM, NLI) · [ ] S19 · [ ] S20 · [ ] S21 (avec les tweets, ex-S34) · [ ] S24 (absorbe S33) · [ ] S25 · [ ] S37 (jeux de données de la communauté) · [ ] S22 (relecture humaine tant que la transcription n'est pas branchée) · [ ] S35 (autres législatures) · [ ] S36 (refonte, à définir)
 - Puis : [ ] S08b (annotation, puis mesures du NLI, de S09 et de S14) · [ ] S17b (le serveur, avec le mainteneur) · [ ] checklist juridique · [ ] S18 → **Démo MVP**
-- Couche LLM, après un produit qui marche : R06 et R08 (ci-dessus) · [ ] synthèse rallumée · [ ] Mistral comparé au NLI sur le même split
-- [ ] S19 … S25 → **V2**
+- Couche LLM, après un produit qui marche : R06 et R08 (ci-dessus) · [ ] synthèse rallumée · [ ] Mistral comparé au NLI sur le même split · [ ] S23
+- **V2** : S19 à S25 et S37 sont dans la liste du recentrage ci-dessus (ADR-0031) ; S33 et S34 y sont absorbées
 - [ ] S26 … S29 → **V3**
 - [ ] S30 → **international**
 - [ ] S05 · [ ] S31 → **sources après le MVP** (ADR-0011)

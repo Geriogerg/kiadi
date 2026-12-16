@@ -1,6 +1,6 @@
 # 0030. Un produit sans LLM d'abord : position par NLI locale, synthèse reportée, tout tester en local, tweets par adresse collée
 
-- Statut : proposed
+- Statut : proposed (complété par ADR-0031 : la V2 passe juste après S32, en local ; S33 et S34 y sont absorbées)
 - Date : 2026-12-15
 - Décideur(s) : mainteneur
 - Remplace en partie : ADR-0005 (LLM de position en production), ADR-0010 (synthèse affichée), ADR-0011 (sources du MVP),

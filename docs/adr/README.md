@@ -32,3 +32,4 @@
 | 0028 | [Observabilité, coûts et sécurité : erreurs vers GlitchTip sans collecte, traces Langfuse sans texte, en-têtes posés par les applications (S16)](0028-observabilite-couts-et-securite.md) | proposed | 2026-12-10 |
 | 0029 | [Déploiement, sauvegardes et démo : une release étiquetée déploie la préproduction, des sauvegardes chiffrées hors du serveur, une démo sans clé (S17)](0029-deploiement-sauvegardes-chiffrees-et-demo-sans-cle.md) | proposed | 2026-12-15 |
 | 0030 | [Un produit sans LLM d'abord : position par NLI locale, synthèse reportée, tout tester en local, tweets par adresse collée](0030-produit-sans-llm-d-abord-nli-locale-tests-en-local-et-x-par-adresse.md) | proposed | 2026-12-15 |
+| 0031 | [La communauté d'abord, testée en local ; jeux de données apportés par un adaptateur ou par un fichier](0031-communaute-d-abord-en-local-et-jeux-de-donnees-par-adaptateur-ou-par-fichier.md) | proposed | 2026-12-16 |

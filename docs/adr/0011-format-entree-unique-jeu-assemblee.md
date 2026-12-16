@@ -1,6 +1,6 @@
 # 0011. Format d'entrée unique des données, jeu de départ Assemblée nationale, import réservé au mainteneur
 
-- Statut : accepted (en partie remplacé par ADR-0030 : tweets saisis par leur adresse et autres législatures de l'Assemblée nationale avant la mise en ligne)
+- Statut : accepted (en partie remplacé par ADR-0030 : tweets saisis par leur adresse et autres législatures de l'Assemblée nationale avant la mise en ligne ; et par ADR-0031 : jeux de données de la communauté par un adaptateur ou par un fichier, S37)
 - Date : 2026-12-02
 - Décideur(s) : mainteneur
 

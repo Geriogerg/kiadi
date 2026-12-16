@@ -1,6 +1,6 @@
 # 0009. Deux couches de données (collectées et communautaires) et politique de publication
 
-- Statut : accepted
+- Statut : accepted (en partie remplacé par ADR-0031 : un fichier au format d'entrée `paroles.statement/1` est accepté par la voie B de S37 ; les médias et pièces téléversés restent refusés)
 - Date : 2026-11-26 (accepté le 2026-12-01)
 - Décideur(s) : mainteneur
 
