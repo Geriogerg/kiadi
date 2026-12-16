@@ -52,6 +52,14 @@ describe("the methodology document", () => {
     expect(data?.querySelector("a[href='/confidentialite#durees']")).not.toBeNull();
   });
 
+  // Accounts exist since S19: the document no longer says the site has none.
+  it("says what an account is for and where its data is told", () => {
+    const data = page().querySelector("#donnees")?.nextElementSibling;
+
+    expect(data?.textContent).not.toContain("Le site fonctionne sans compte");
+    expect(data?.querySelector("a[href='/confidentialite#compte']")).not.toBeNull();
+  });
+
   // The report and reply forms exist since S15: the document sends to them as they are.
   it("no longer says that a form is not online", () => {
     const section = page().querySelector("#erreurs")?.nextElementSibling;

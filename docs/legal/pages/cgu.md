@@ -38,6 +38,21 @@ limités pour chaque connexion, afin de protéger le service.
 Aujourd’hui, tous les propos sont ajoutés par nos propres imports. Il n’est pas possible d’ajouter un propos
 soi-même.
 
+## Votre compte {#compte}
+
+Un compte servira à contribuer au site, quand les contributions seront ouvertes. Il n’est pas nécessaire pour
+faire une recherche. Vous pouvez [créer un compte](/inscription) :
+
+- le compte est créé quand vous ouvrez le lien reçu par courriel. Il n’y a pas de mot de passe : chaque connexion
+  passe par un nouveau lien ;
+- une adresse électronique ne sert qu’à un seul compte ;
+- votre pseudonyme sera affiché avec vos contributions. Il ne doit pas se faire passer pour une autre personne ni
+  pour l’équipe du site, et certains pseudonymes sont réservés au site ;
+- vous pouvez supprimer votre compte à tout moment depuis la page [Mon compte](/compte). Ce que vous avez
+  contribué reste publié, sous un pseudonyme anonyme.
+
+Ce que le site enregistre pour un compte est décrit sur la page [Confidentialité](/confidentialite#compte).
+
 ## Comment les contenus sont modérés {#moderation}
 
 Chacun peut [signaler](/signaler) une prise de parole ou un passage. Chaque signalement est lu par une personne :

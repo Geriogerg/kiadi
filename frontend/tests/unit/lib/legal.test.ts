@@ -21,7 +21,33 @@ const SITE_PAGES = [
   "/recherche",
   "/signaler",
   "/droit-de-reponse",
+  "/inscription",
+  "/connexion",
+  "/compte",
 ];
+
+/** The elements of the section under the heading `#id`, up to the next one. */
+function section(html: HTMLElement, id: string): Element[] {
+  const nodes: Element[] = [];
+  for (
+    let node = html.querySelector(`#${id}`)?.nextElementSibling;
+    node && node.tagName !== "H2";
+  ) {
+    nodes.push(node);
+    node = node.nextElementSibling;
+  }
+  return nodes;
+}
+
+function textOf(nodes: Element[]): string {
+  return nodes.map((node) => node.textContent ?? "").join(" ");
+}
+
+function linksOf(nodes: Element[]): string[] {
+  return nodes.flatMap((node) =>
+    [...node.querySelectorAll("a")].map((link) => link.getAttribute("href") ?? ""),
+  );
+}
 
 describe("the legal documents", () => {
   it("are the four pages the footer links to", () => {
@@ -93,21 +119,43 @@ describe("the legal documents", () => {
   it("confidentialite gives the proposed periods of the register, in its section only", () => {
     const html = page("confidentialite");
     const heading = html.querySelector("#durees");
-    const nodes: Element[] = [];
-    for (let node = heading?.nextElementSibling; node && node.tagName !== "H2";) {
-      nodes.push(node);
-      node = node.nextElementSibling;
-    }
-    const section = nodes.map((node) => node.textContent ?? "").join(" ");
+    const nodes = section(html, "durees");
+    const periods = textOf(nodes);
     for (const node of nodes) node.remove();
     const elsewhere = html.textContent ?? "";
 
     expect(heading?.tagName).toBe("H2");
-    expect(section).toContain("proposées et en cours de validation");
+    expect(periods).toContain("proposées et en cours de validation");
     // docs/legal/retention.md: fingerprints, searches and feedback, closed reports.
-    for (const period of ["30 jours", "12 mois", "3 ans"]) expect(section).toContain(period);
+    for (const period of ["30 jours", "12 mois", "3 ans"]) expect(periods).toContain(period);
+    // docs/legal/retention.md: sign-in links, sessions, accounts (S19).
+    for (const data of ["Lien de connexion", "Session", "Compte"]) expect(periods).toContain(data);
     expect(elsewhere).not.toMatch(DURATION);
     expect(elsewhere).not.toMatch(DURATION_IN_WORDS);
+  });
+
+  // The account forms link here (sign-up-form.tsx): what an account keeps, and its cookie.
+  it("confidentialite says what an account keeps and what its cookie is for", () => {
+    const html = page("confidentialite");
+    const account = section(html, "compte");
+
+    expect(html.querySelector("#compte")?.tagName).toBe("H2");
+    expect(textOf(account)).toContain("cookie de session");
+    expect(textOf(account)).toContain("chiffrée");
+    expect(linksOf(account)).toContain("/compte");
+    // The site has accounts and a cookie now: no section says otherwise.
+    expect(html.textContent).not.toContain("Le site fonctionne sans compte");
+    expect(html.querySelector("#sans-compte")?.textContent).not.toContain("sans cookie");
+  });
+
+  it("the CGU say how an account is created and deleted", () => {
+    const account = section(page("cgu"), "compte");
+
+    expect(page("cgu").querySelector("#compte")?.tagName).toBe("H2");
+    expect(linksOf(account)).toEqual(
+      expect.arrayContaining(["/inscription", "/compte", "/confidentialite#compte"]),
+    );
+    expect(textOf(account)).toContain("pseudonyme");
   });
 
   it("puts who publishes the site in place of the marks, and says what is missing", () => {

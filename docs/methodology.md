@@ -168,8 +168,9 @@ avant l’ouverture du site au public.
 
 ## Vos données {#donnees}
 
-Le site fonctionne sans compte. Votre adresse IP n’est jamais enregistrée : seule une empreinte chiffrée sert à
-limiter les abus. Une hypothèse saisie est gardée avec son résultat, puis supprimée. Un retour sur un classement est
+Le site se consulte sans compte. Votre adresse IP n’est jamais enregistrée : seule une empreinte chiffrée sert à
+limiter les abus. Un compte n’est demandé que pour contribuer ; ce qu’il enregistre est décrit sur la page
+[Confidentialité](/confidentialite#compte). Une hypothèse saisie est gardée avec son résultat, puis supprimée. Un retour sur un classement est
 gardé sans aucune information sur son auteur. La page [Confidentialité](/confidentialite#durees) dit combien de
 temps chaque donnée est gardée.
 

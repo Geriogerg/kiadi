@@ -9,12 +9,42 @@ général sur la protection des données (RGPD).
 
 Le site est édité par {{SITE_PUBLISHER}}. Pour toute question sur vos données : {{SITE_CONTACT_EMAIL}}
 
-## Sans compte, sans cookie {#sans-compte}
+## Sans compte {#sans-compte}
 
-Le site fonctionne sans compte. Il ne dépose aucun cookie et ne mesure pas son audience.
+Le site se consulte sans compte et ne mesure pas son audience. Tant que vous ne vous connectez pas à un compte, il
+ne dépose aucun cookie.
 
 Votre adresse IP n’est jamais enregistrée, ni dans la base de données ni dans les journaux de l’application. Pour
 limiter les abus, le site en calcule une empreinte avec une clé secrète : seule cette empreinte est enregistrée.
+
+## Si vous créez un compte {#compte}
+
+Un compte n’est pas nécessaire pour faire une recherche. Pour en créer un, vous donnez une adresse électronique et
+un pseudonyme : le site vous envoie un lien, et le compte est créé quand vous l’ouvrez. Il n’y a pas de mot de
+passe. Le site enregistre :
+
+- votre adresse électronique, chiffrée. Elle sert seulement à vous envoyer les liens de connexion que vous
+  demandez, et n’est jamais affichée sur le site. Pour retrouver votre compte quand vous demandez un lien, le site
+  garde aussi une empreinte de l’adresse, calculée avec une clé secrète ;
+- votre pseudonyme, qui sera affiché avec vos contributions ;
+- la version des conditions d’utilisation que vous avez acceptée, et la date ;
+- pour chaque lien de connexion demandé : sa date, la date à laquelle il a servi, et l’empreinte de la connexion
+  qui l’a demandé, pour limiter le nombre de liens envoyés ;
+- pour chaque session : sa date d’ouverture, sa date de fin et, si vous vous êtes déconnecté, la date de la
+  déconnexion ;
+- dans le journal des actions du site : la création du compte, chaque téléchargement de vos données et la
+  suppression du compte, sans votre adresse.
+
+Quand vous ouvrez un lien de connexion, le site dépose un cookie de session. Il sert seulement à vous reconnaître
+quand vous êtes connecté : il n’est envoyé qu’avec les demandes de votre compte, il ne sert pas à mesurer
+l’audience et il n’est lu par aucun autre site. Il est effacé quand vous vous déconnectez.
+
+Le courriel qui porte le lien ne contient rien d’autre que ce lien et des explications.
+
+Sur la page [Mon compte](/compte), vous pouvez voir ces données, les télécharger dans un fichier, vous déconnecter
+et supprimer votre compte. La suppression efface votre adresse, ferme vos sessions et supprime vos liens de
+connexion. Ce que vous avez contribué reste publié, sous un pseudonyme anonyme ; l’acceptation des conditions
+d’utilisation est gardée avec ce pseudonyme anonyme.
 
 ## Quand vous faites une recherche {#recherche}
 
@@ -81,6 +111,13 @@ site au public. Cette page est la seule à les indiquer.
   personne qui l’a envoyée sont effacés. Une demande en cours d’examen n’est jamais supprimée.
 - **Décision de modération** (les faits retenus et la règle appliquée) : gardée après la suppression du
   signalement, pour pouvoir en rendre compte ; sa durée reste à fixer.
+- **Lien de connexion** (et, pour une inscription, l’adresse et le pseudonyme en attente) : valable 15 minutes,
+  puis supprimé le lendemain de son expiration.
+- **Session** : 30 jours au plus ; supprimée le lendemain de sa fin, qu’elle ait expiré ou que vous vous soyez
+  déconnecté.
+- **Compte** (adresse, pseudonyme, conditions acceptées) : gardé tant que vous ne le supprimez pas. À la
+  suppression, l’adresse est effacée aussitôt et le pseudonyme remplacé par un pseudonyme anonyme. Aucune durée
+  n’est fixée pour l’instant pour un compte inactif : elle le sera après relecture par un juriste.
 
 Une purge efface ou supprime chaque jour les données qui ont atteint l’âge prévu. La base est sauvegardée chaque
 jour, dans des fichiers chiffrés gardés 21 jours au plus : une donnée effacée de la base disparaît aussi des
