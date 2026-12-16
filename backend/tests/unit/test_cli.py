@@ -2,6 +2,7 @@
 import json
 from importlib.metadata import version
 from pathlib import Path
+from typing import Any, ClassVar
 
 import pytest
 from typer.testing import CliRunner
@@ -196,6 +197,43 @@ class _WarmReranker:
         return [0.5 for _ in texts]
 
 
+class _WarmNli:
+    """Stands for the NLI classifier: records how it is built and what it classifies."""
+
+    built: ClassVar[list[dict[str, Any]]] = []
+    classified: ClassVar[list[str]] = []
+
+    def __init__(self, **options: Any) -> None:
+        _WarmNli.built.append(options)
+        self.engine_version = "fake-nli@rev"
+
+    async def classify(self, hypothesis: str, passage: Any) -> Any:
+        _WarmNli.classified.append(passage.text)
+
+
+# S32-T8: the image holds the weights of the NLI model when it classifies the passages, so that
+# the server runs it offline; not when another engine does.
+@pytest.mark.usefixtures("_settings_env")
+@pytest.mark.parametrize(("engine", "loaded"), [("nli", True), ("none", False)])
+def test_warm_up_loads_the_nli_model_when_it_is_the_stance_engine(
+    monkeypatch: pytest.MonkeyPatch, engine: str, *, loaded: bool
+) -> None:
+    monkeypatch.setenv("PAROLES_STANCE_ENGINE", engine)
+    monkeypatch.setattr("paroles.cli.index.load_embedder", lambda *_, **__: _WarmEmbedder())
+    monkeypatch.setattr("paroles.cli.index.load_reranker", lambda *_, **__: None)
+    monkeypatch.setattr("paroles.cli.index.NliStanceClassifier", _WarmNli)
+    _WarmNli.built, _WarmNli.classified = [], []
+
+    result = CliRunner().invoke(app, ["index", "warm-up"])
+
+    assert result.exit_code == 0, result.output
+    assert len(_WarmNli.classified) == (1 if loaded else 0)
+    assert ("fake-nli@rev" in result.stdout) is loaded
+    if loaded:
+        revision = "b5113eb38ab63efdd7f280f8c144ea8b13f978ce"
+        assert _WarmNli.built == [{"revision": revision, "device": "cpu"}]
+
+
 # S17: the image loads every model the settings name when it is built, so that the server
 # runs offline (HF_HUB_OFFLINE=1) and a missing weight shows at build, not at the first search.
 @pytest.mark.usefixtures("_settings_env")
@@ -208,6 +246,7 @@ def test_warm_up_loads_every_model_the_settings_name(
     monkeypatch.setattr(
         "paroles.cli.index.load_reranker", lambda *_, **__: reranker if with_reranker else None
     )
+    monkeypatch.setattr("paroles.cli.index.NliStanceClassifier", _WarmNli)
 
     result = CliRunner().invoke(app, ["index", "warm-up"])
 

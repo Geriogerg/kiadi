@@ -18,6 +18,7 @@ from paroles.adapters.db.models import EMBEDDING_DIMENSIONS
 from paroles.adapters.db.session import create_engine, create_session_factory
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.adapters.ml.embedders import load_embedder
+from paroles.adapters.ml.nli_stance import NliStanceClassifier
 from paroles.adapters.ml.rerankers import load_reranker
 from paroles.adapters.vector_files import read_texts, read_vectors, text_line, vector_line
 from paroles.application.embed_passages import EmbedPassages
@@ -29,6 +30,7 @@ from paroles.domain.enums import SourceKind
 from paroles.domain.errors import ConflictError, DomainError, NotFoundError
 from paroles.domain.ids import PassageId
 from paroles.domain.search import SearchFilters, SearchHit
+from paroles.domain.stance import StanceInput
 from paroles.ports.repositories import UnitOfWork
 from paroles.ports.reranker import Reranker
 from paroles.ports.search import Embedder, Vector
@@ -74,11 +76,11 @@ async def _with_database[T](
 
 @index_app.command("warm-up")
 def warm_up() -> None:
-    """Load every model the settings name and run each once (roadmap S17).
+    """Load every model the settings name and run each once (roadmap S17, S32).
 
     The image runs it when it is built: the weights are then in its cache, the server runs
     without the Hugging Face Hub (HF_HUB_OFFLINE=1), and a missing weight stops the build
-    instead of the first search.
+    instead of the first search. The NLI model is loaded when it classifies the passages.
     """
     settings = get_settings()
     embedder = load_embedder(settings)
@@ -88,6 +90,10 @@ def warm_up() -> None:
     if reranker is not None:
         reranker.score("Échauffement du modèle.", ["Un passage."])
         typer.echo(f"Reranker ready: {reranker.model_id}")
+    if settings.stance_engine == "nli":
+        nli = NliStanceClassifier(revision=settings.nli_revision, device=settings.nli_device)
+        asyncio.run(nli.classify("Le modèle est prêt.", StanceInput(text="Le modèle est prêt.")))
+        typer.echo(f"Stance model ready: {nli.engine_version}")
 
 
 @index_app.command("embed")

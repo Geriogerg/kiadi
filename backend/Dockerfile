@@ -1,6 +1,7 @@
 # syntax=docker/dockerfile:1
 # The image of the API, of the migrations and of the daily jobs (the command differs). It holds
-# the embedding model, so the server runs without the Hugging Face Hub (roadmap S17).
+# the embedding model and the NLI model that classifies the passages (ADR-0030), so the server
+# runs without the Hugging Face Hub (roadmap S17, S32).
 
 FROM python:3.13.18-slim AS builder
 COPY --from=ghcr.io/astral-sh/uv:0.13.12 /uv /bin/uv
@@ -9,7 +10,8 @@ ENV UV_COMPILE_BYTECODE=1 \
     UV_PYTHON_DOWNLOADS=never
 WORKDIR /app
 # Dependencies first: this layer is rebuilt only when the lock file changes. The ml extra
-# (torch, CPU build on Linux; transformers) embeds the queries of the claim search.
+# (torch, CPU build on Linux; transformers) embeds the queries of the claim search and
+# classifies its passages.
 COPY pyproject.toml uv.lock ./
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --extra ml --no-install-project
