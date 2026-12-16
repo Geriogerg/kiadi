@@ -210,7 +210,16 @@ class SqlSessionRepository:
         return [_session(row) for row in rows]
 
     async def erase(self, user_id: UserId) -> None:
-        await self._session.execute(delete(UserSessionRow).where(UserSessionRow.user_id == user_id))
+        # Locked in the order of their ids first, as the purge does (migration 0032).
+        found = await self._session.execute(
+            select(UserSessionRow.id)
+            .where(UserSessionRow.user_id == user_id)
+            .order_by(UserSessionRow.id)
+            .with_for_update()
+        )
+        ids = list(found.scalars())
+        if ids:
+            await self._session.execute(delete(UserSessionRow).where(UserSessionRow.id.in_(ids)))
 
 
 class SqlTermsRepository:

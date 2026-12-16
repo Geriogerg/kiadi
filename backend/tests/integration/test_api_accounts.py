@@ -1653,3 +1653,68 @@ async def test_the_purge_takes_the_links_in_the_order_of_their_ids(
 
     await asyncio.wait_for(asyncio.gather(before, purge_task), timeout=30)
     assert await table(session_factory, "SELECT id FROM login_link") == []
+
+
+class IndexedUnitOfWork(SqlUnitOfWork):
+    """A unit of work whose statements read through the indexes, as on a large table (the
+    planner reads a small one from end to end)."""
+
+    async def __aenter__(self) -> "IndexedUnitOfWork":
+        await super().__aenter__()
+        assert self._session is not None
+        await self._session.execute(text("SET LOCAL enable_seqscan = off"))
+        return self
+
+
+# Review (S19): the purge and a deletion delete several sessions of one account in the order of
+# their ids. In the order of the table they could meet them the other way round: a sign-out
+# rewrites a session's row after the others, where the purge reads it, while an index still
+# leads to its first place.
+async def test_the_purge_and_a_deletion_take_the_sessions_in_one_order(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    owner = await an_account(session_factory)
+    async with session_factory() as session:
+        for token in ("a", "b"):
+            await session.execute(
+                text(
+                    "INSERT INTO user_session (user_id, token_hash, created_at, expires_at)"
+                    " VALUES (:user, :token, now() - interval '3 days',"
+                    " now() - interval '2 days')"
+                ),
+                {"user": owner.id, "token": token * 64},
+            )
+        await session.commit()
+    first, second = [
+        row.id for row in await table(session_factory, "SELECT id FROM user_session ORDER BY id")
+    ]
+    async with (
+        session_factory() as session
+    ):  # signed out: its row is written again, after the other
+        await session.execute(
+            text("UPDATE user_session SET revoked_at = now() - interval '2 days' WHERE id = :id"),
+            {"id": first},
+        )
+        await session.commit()
+
+    async def purging() -> Any:
+        async with session_factory() as session:
+            counts = await purge_expired(session)
+            await session.commit()
+        return counts
+
+    async with session_factory() as holder:
+        await holder.execute(
+            text("SELECT id FROM user_session WHERE id = :id FOR UPDATE"), {"id": second}
+        )
+        purge_task = asyncio.create_task(purging())
+        await asyncio.sleep(0.3)  # the purge waits on the second session
+        deleting = asyncio.create_task(
+            DeleteAccount(lambda: IndexedUnitOfWork(session_factory)).run(owner.id, by=owner.id)
+        )
+        await asyncio.sleep(0.3)  # the deletion takes what it can before it waits
+        await holder.rollback()
+
+    _, deleted = await asyncio.wait_for(asyncio.gather(purge_task, deleting), timeout=30)
+    assert deleted.done
+    assert await table(session_factory, "SELECT id FROM user_session") == []
