@@ -55,6 +55,21 @@ def mailer(recording_mailer: Any) -> Any:
     return recording_mailer()
 
 
+def settings_of(migrated_url: str, app_url: str, **overrides: Any) -> Settings:
+    """The settings of an app with accounts, on the test database."""
+    options: dict[str, Any] = {
+        "env": "test",
+        "database_url": migrated_url,
+        "app_database_url": app_url,
+        "fingerprint_salt": "not-a-real-salt",
+        "pii_key": PII_KEY,
+        "auth_secret": AUTH_SECRET,
+        "api_cors_origins": [SITE],
+        "public_site_url": SITE,
+    }
+    return Settings(_env_file=None, **(options | overrides))
+
+
 @pytest.fixture
 def api(migrated_url: str, app_url: str, mailer: Any) -> Api:
     """``api(**settings)`` opens a client of an app with accounts. It sends the Origin of the
@@ -65,18 +80,7 @@ def api(migrated_url: str, app_url: str, mailer: Any) -> Api:
     async def open_api(
         client_address: str = "127.0.0.1", **overrides: Any
     ) -> AsyncIterator[httpx.AsyncClient]:
-        options: dict[str, Any] = {
-            "env": "test",
-            "database_url": migrated_url,
-            "app_database_url": app_url,
-            "fingerprint_salt": "not-a-real-salt",
-            "pii_key": PII_KEY,
-            "auth_secret": AUTH_SECRET,
-            "api_cors_origins": [SITE],
-            "public_site_url": SITE,
-        }
-        settings = Settings(_env_file=None, **(options | overrides))
-        app = create_app(settings, mailer=mailer)
+        app = create_app(settings_of(migrated_url, app_url, **overrides), mailer=mailer)
         transport = httpx.ASGITransport(app=app, client=(client_address, 50000))
         try:
             async with httpx.AsyncClient(
@@ -505,6 +509,42 @@ async def test_behind_https_the_session_cookie_is_secure_and_bound_to_the_host(
         "samesite=lax",
         "secure",
     }
+
+
+# Review (S19): behind https, signing out and deleting the account clear the cookie as it was set:
+# a browser refuses a __Host- cookie without Secure, and would keep the session's.
+async def test_behind_https_signing_out_and_deleting_clear_the_host_bound_cookie(
+    api: Api, mailer: Any
+) -> None:
+    site = "https://paroles.example"
+    host_cookie = "__Host-paroles_session"
+    leaving = (
+        ("/v1/auth/logout", None),
+        ("/v1/account/deletion", {"handle": "autre-pseudo"}),
+    )
+    async with api(public_site_url=site, api_cors_origins=[site]) as client:
+        client.headers["Origin"] = site
+        answers = []
+        for (path, body), (email, handle) in zip(
+            leaving, ((EMAIL, HANDLE), ("autre@example.org", "autre-pseudo")), strict=True
+        ):
+            token = await link_for(client, mailer, "/v1/auth/sign-up", sign_up(email, handle))
+            opened = await client.post("/v1/auth/session", json={"token": token})
+            # Sent by hand: the client keeps a Secure cookie for https only.
+            cookie = opened.headers["set-cookie"].split(";")[0]
+            answers.append(await client.post(path, json=body, headers={"Cookie": cookie}))
+
+    for answer in answers:
+        assert answer.status_code == 204, answer.text
+        name, *attributes = answer.headers["set-cookie"].split(";")
+        assert name == f'{host_cookie}=""'
+        assert {part.strip().lower() for part in attributes} >= {
+            "httponly",
+            "max-age=0",
+            "path=/",
+            "samesite=lax",
+            "secure",
+        }
 
 
 async def test_opening_a_login_link_signs_the_account_in(
@@ -1087,6 +1127,71 @@ async def test_account_errors_are_never_stored_nor_indexed(api: Api, mailer: Any
     for answer in answers:
         assert answer.headers["cache-control"] == "no-store", answer.request.url
         assert answer.headers["x-robots-tag"] == "noindex", answer.request.url
+
+
+# Review (S19): the mail of a link leaves once the answer is sent, whole: how long the answer
+# takes says nothing about whether the address has an account. Driven at the ASGI level, where
+# the last byte of the answer can be seen before the app returns.
+async def test_the_mail_of_a_link_leaves_after_the_answer(
+    migrated_url: str, app_url: str, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    events: list[str] = []
+
+    class OrderedMailer:
+        async def send(self, mail: Any) -> None:
+            events.append("mail")
+
+    await an_account(session_factory, email="deja@example.org", handle="deja-inscrit")
+    app = create_app(settings_of(migrated_url, app_url), mailer=OrderedMailer())
+
+    async def post(path: str, body: dict[str, Any]) -> None:
+        content = json.dumps(body).encode()
+        answered = asyncio.Event()
+        scope = {
+            "type": "http",
+            "asgi": {"version": "3.0"},
+            "http_version": "1.1",
+            "method": "POST",
+            "scheme": "http",
+            "path": path,
+            "raw_path": path.encode(),
+            "query_string": b"",
+            "root_path": "",
+            "headers": [
+                (b"host", b"test"),
+                (b"origin", SITE.encode()),
+                (b"content-type", b"application/json"),
+                (b"content-length", str(len(content)).encode()),
+            ],
+            "client": ("127.0.0.1", 50000),
+            "server": ("test", 80),
+        }
+        requested = False
+
+        async def receive() -> dict[str, Any]:
+            nonlocal requested
+            if not requested:
+                requested = True
+                return {"type": "http.request", "body": content, "more_body": False}
+            await answered.wait()  # as a client that stays until the answer is whole
+            return {"type": "http.disconnect"}
+
+        async def send(message: dict[str, Any]) -> None:
+            if message["type"] == "http.response.start":
+                events.append(f"status {message['status']}")
+            elif message["type"] == "http.response.body" and not message.get("more_body"):
+                events.append("answer")
+                answered.set()
+
+        await asyncio.wait_for(app(scope, receive, send), timeout=10)
+
+    try:
+        await post("/v1/auth/sign-up", sign_up())
+        await post("/v1/auth/login-link", {"email": "deja@example.org"})
+    finally:
+        await app.state.engine.dispose()
+
+    assert events == ["status 202", "answer", "mail"] * 2
 
 
 # S19-T40
