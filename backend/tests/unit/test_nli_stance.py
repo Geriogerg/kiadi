@@ -6,11 +6,14 @@ import subprocess
 import sys
 import threading
 import time
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
 from paroles.adapters.ml.nli_stance import NliStanceClassifier
 from paroles.domain.enums import StanceLabel
+from paroles.domain.errors import ConfigurationError
 from paroles.domain.stance import LlmUsage, Span, StanceInput
 
 REVISION = "b5113eb38ab63efdd7f280f8c144ea8b13f978ce"
@@ -114,3 +117,40 @@ async def test_calls_to_the_model_run_one_at_a_time() -> None:
 
     assert all(outcome.result is not None for outcome in outcomes)
     assert most == 1
+
+
+# S32 review: `make api` reads the weights from the cache only (HF_HUB_OFFLINE=1). Weights missing
+# from it stop the search with a ConfigurationError (the stream says "classifier_refused"), not
+# with an error of the library that ends the stream as "internal".
+async def test_weights_missing_from_the_cache_stop_the_classification(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def missing(*_: Any, **__: Any) -> Any:
+        raise OSError("We couldn't connect to 'https://huggingface.co' to load the files")
+
+    auto = SimpleNamespace(from_pretrained=missing)
+    monkeypatch.setitem(sys.modules, "torch", SimpleNamespace(device=str, float32="float32"))
+    monkeypatch.setitem(
+        sys.modules,
+        "transformers",
+        SimpleNamespace(AutoTokenizer=auto, AutoModelForSequenceClassification=auto),
+    )
+    classifier = NliStanceClassifier(revision=REVISION)
+
+    with pytest.raises(ConfigurationError, match="make models"):
+        await classifier.classify(HYPOTHESIS, PASSAGE)
+
+
+# S32 review: an error of the model on one passage leaves that passage unclassified; the other
+# passages of the search are still classified.
+async def test_an_error_of_the_model_on_a_passage_leaves_it_unclassified() -> None:
+    def failing(premise: str, hypothesis: str) -> tuple[float, float, float]:
+        raise RuntimeError("MPS backend out of memory")
+
+    classifier = NliStanceClassifier(revision=REVISION, probabilities=failing, clock=Clock())
+
+    outcome = await classifier.classify(HYPOTHESIS, PASSAGE)
+
+    assert outcome.result is None
+    assert outcome.error == "model_error"
+    assert outcome.usage == LlmUsage(latency_s=0.25)

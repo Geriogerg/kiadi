@@ -41,6 +41,8 @@ ENGINE = "nli"
 REPOSITORY = "MoritzLaurer/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7"
 MAX_TOKENS = 512
 CLASSES = ("entailment", "neutral", "contradiction")
+# The reason code of a passage the model failed on (an error of torch): it stays unclassified.
+MODEL_ERROR = "model_error"
 
 type Probabilities = Callable[[str, str], tuple[float, float, float]]
 
@@ -88,10 +90,20 @@ class NliStanceClassifier:
         return f"nli-3way@off{self._off_topic_at}-margin{self._margin}"
 
     async def classify(self, hypothesis: str, passage: StanceInput) -> StanceOutcome:
+        """The label of the passage, or ``model_error`` when the model fails on it.
+
+        Raises:
+            ConfigurationError: If the model cannot be loaded (the ``ml`` extra, or its weights
+                missing from the cache while the Hub is not asked: ``make models``).
+        """
         started = self._clock()
-        entailment, neutral, contradiction = await asyncio.to_thread(
-            self._one_at_a_time, passage.text, hypothesis
-        )
+        try:
+            entailment, neutral, contradiction = await asyncio.to_thread(
+                self._one_at_a_time, passage.text, hypothesis
+            )
+        except RuntimeError:
+            latency = self._clock() - started
+            return StanceOutcome(result=None, error=MODEL_ERROR, usage=LlmUsage(latency_s=latency))
         latency = self._clock() - started
         label = nli_label(
             entailment,
@@ -146,16 +158,26 @@ class NliStanceClassifier:
             raise ConfigurationError(
                 "the NLI baseline needs the ml extra: uv sync --all-groups --extra ml"
             ) from exc
-        device = torch.device(resolve_device(self._device, torch))
-        tokenizer = transformers.AutoTokenizer.from_pretrained(REPOSITORY, revision=self._revision)
-        model = transformers.AutoModelForSequenceClassification.from_pretrained(
-            REPOSITORY,
-            revision=self._revision,
-            # Its configuration says float16, but mDeBERTa does not support it (model card).
-            dtype=torch.float32,
-            use_safetensors=True,
-        )
-        model.to(device).eval()
+        try:
+            device = torch.device(resolve_device(self._device, torch))
+            tokenizer = transformers.AutoTokenizer.from_pretrained(
+                REPOSITORY, revision=self._revision
+            )
+            model = transformers.AutoModelForSequenceClassification.from_pretrained(
+                REPOSITORY,
+                revision=self._revision,
+                # Its configuration says float16, but mDeBERTa does not support it (model card).
+                dtype=torch.float32,
+                use_safetensors=True,
+            )
+            model.to(device).eval()
+        except (OSError, RuntimeError) as exc:
+            # Weights missing from the cache (HF_HUB_OFFLINE=1), or a device that cannot run it.
+            raise ConfigurationError(
+                f"the NLI model {REPOSITORY}@{self._revision} cannot be loaded on "
+                f"{self._device}: download its weights with `make models` "
+                "(paroles index warm-up), or check PAROLES_NLI_DEVICE"
+            ) from exc
         # The class order is the model's own: read it from its configuration, never assume it.
         index = {str(name).lower(): int(i) for i, name in model.config.id2label.items()}
         if set(index) != set(CLASSES):
