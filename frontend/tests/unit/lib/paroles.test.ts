@@ -339,8 +339,11 @@ describe("streamClaim", () => {
   });
 });
 
-// S19 (ADR-0032, 8): the session cookie goes with the calls of the account and with no other: a
-// search, a notice, a request for a right of reply or feedback is never tied to an account.
+// S19 (ADR-0032, 8): the calls of the account ask for the session cookie, even across origins.
+// The other calls keep the default of fetch ("same-origin"): in development the API is another
+// origin and they send nothing; in production the API shares the origin, and its routes that are
+// not the account's never read the cookie. "omit" would also drop the password of the staging
+// (HTTP Basic, deploy/Caddyfile): every call of the browser would be refused there.
 describe("the session cookie", () => {
   const ACCOUNT = { handle: "camille-temoin", roles: [] };
 
@@ -348,7 +351,7 @@ describe("the session cookie", () => {
     return mock.mock.calls.map(([, init]) => init?.credentials);
   }
 
-  it("is never sent by the calls of the site", async () => {
+  it("is not asked for by the calls of the site, which keep the default of fetch", async () => {
     const mock = fetchAnswers(
       json({ persons: [] }),
       json(PERSON),
@@ -388,7 +391,7 @@ describe("the session cookie", () => {
     });
     await sendReplyRequest({} as ReplyRequest);
 
-    expect(credentialsOf(mock)).toEqual(Array(11).fill("omit"));
+    expect(credentialsOf(mock)).toEqual(Array(11).fill("same-origin"));
   });
 
   it("is sent by the calls of the account, and only them", async () => {

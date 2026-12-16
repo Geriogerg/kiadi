@@ -72,16 +72,18 @@ function isAbort(error: unknown): boolean {
 }
 
 /**
- * Whether a call carries the session cookie (ADR-0032, 8): only the calls of the account do.
- * A search, a notice, a request for a right of reply or feedback never does, even on a site
- * where the API has the same origin.
+ * Whether a call asks for the session cookie (ADR-0032, 8): only the calls of the account do,
+ * across origins too ("include"). The others keep the default of fetch ("same-origin"): in
+ * development the API is another origin and they send nothing; in production it shares the
+ * origin, and its routes that are not the account's never read the cookie. Not "omit": it would
+ * also drop the password of the staging (HTTP Basic), and every call of the browser would fail.
  */
-type Credentials = "omit" | "include";
+type Credentials = "same-origin" | "include";
 
 async function request(
   path: string,
   init: RequestInit = {},
-  credentials: Credentials = "omit",
+  credentials: Credentials = "same-origin",
 ): Promise<Response> {
   let response: Response;
   try {
@@ -105,7 +107,11 @@ async function read<T>(path: string, signal?: AbortSignal): Promise<T> {
   return (await response.json()) as T;
 }
 
-function post(path: string, body: unknown, credentials: Credentials = "omit"): Promise<Response> {
+function post(
+  path: string,
+  body: unknown,
+  credentials: Credentials = "same-origin",
+): Promise<Response> {
   return request(
     path,
     {
