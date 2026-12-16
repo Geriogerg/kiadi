@@ -41,8 +41,8 @@ async def add_moderator(uow: UnitOfWork, handle: str, now: Callable[[], datetime
             "app_user.created",
             target_type="app_user",
             target_id=wanted.id,
+            # Never the handle (ADR-0032): the account's id names it, and a deletion forgets it.
             details={
-                "handle": handle,
                 "kind": UserKind.ADMIN.value,
                 "roles": [MODERATOR_ROLE],
                 "origin": "add-moderator",

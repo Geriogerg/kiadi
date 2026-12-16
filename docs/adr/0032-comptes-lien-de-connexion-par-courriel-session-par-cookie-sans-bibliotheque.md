@@ -128,8 +128,9 @@ d'usage `application/accounts.py` l'implémente. OAuth GitHub viendra s'y ajoute
   - un pseudonyme libéré par une suppression peut être repris par quelqu'un d'autre : à trancher avant les profils
     publics (S20) ;
   - en développement, le site et l'API doivent partager l'hôte (`localhost` des deux côtés) pour que le cookie suive ;
-  - le pseudonyme d'un modérateur supprimé reste dans l'audit (`app_user.created`, écrit par `add-moderator`) : les
-    pseudonymes de modérateurs ne doivent pas être des noms réels ;
+  - `add-moderator` n'écrit plus le pseudonyme dans l'audit (`app_user.created` : le type, les rôles et l'origine ;
+    l'identifiant du compte le désigne) ; les événements écrits avant gardent le leur (l'audit ne se modifie pas) :
+    les pseudonymes de modérateurs ne doivent pas être des noms réels ;
   - ⚠️ un hébergeur de contenus peut devoir garder les données d'identification un an après la fermeture du compte
     (LCEN, décret n° 2021-1362 ; point 22 de la checklist) : si le juriste le confirme, l'effacement immédiat de
     l'adresse devient une conservation séparée, purgée à un an ;

@@ -211,8 +211,8 @@ def test_cli_adds_a_moderator_account(
     )
     assert (event.action, event.actor_id) == ("app_user.created", None)
     assert (event.target_type, event.target_id) == ("app_user", account.id)
+    # Never the handle (ADR-0032): an account's deletion must not leave it behind.
     assert event.details == {
-        "handle": "moderatrice-exemple",
         "kind": "admin",
         "roles": ["moderator"],
         "origin": "add-moderator",
