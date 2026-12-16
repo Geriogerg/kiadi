@@ -222,7 +222,7 @@ uv run paroles moderation reply refuse <id> --as … --reason "<pourquoi>"
 3. Ouvrir `http://localhost:3000/inscription`, choisir une adresse (une adresse de test, `@example.org`, suffit :
    rien n'est envoyé) et un pseudonyme, accepter les CGU.
 4. Avec `PAROLES_MAIL_BACKEND=console` (défaut), le terminal de `make api` imprime le lien du courriel
-   dans une ligne JSON (`{"event": "mail_not_sent", …, "link": "http://localhost:3000/connexion/lien#…"}`) : l'ouvrir dans le même navigateur, puis cliquer
+   dans une ligne JSON `mail_not_sent`, sous la clé `"link"` (`"link": "http://localhost:3000/connexion/lien#…"`) : l'ouvrir dans le même navigateur, puis cliquer
    sur « Me connecter ». Le compte est créé à ce moment-là. Seule la console imprime un lien : un vrai serveur de
    courriel ne le voit que dans le message.
 
@@ -245,7 +245,8 @@ Les requêtes de compte qui changent quelque chose (inscription, demande de lien
 export, suppression) doivent venir d'une origine de `PAROLES_API_CORS_ORIGINS` ou de celle de
 `PAROLES_PUBLIC_SITE_URL` (en-tête `Origin`), sinon 403 : un `curl` sans `-H "Origin: http://localhost:3000"` est
 refusé. Les autres routes ne regardent pas l'`Origin`. Une origine s'écrit comme le navigateur l'envoie : en
-minuscules, sans `:80` ni `:443` ; une origine CORS écrite autrement empêche l'API de démarrer.
+minuscules, sans `:80` ni `:443`, une adresse IPv6 abrégée entre crochets (`http://[::1]:3000`), un nom accentué en
+punycode (`xn--…`) ; une origine CORS écrite autrement empêche l'API de démarrer.
 
 ### Supprimer un compte à la place de son titulaire
 

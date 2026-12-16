@@ -86,7 +86,9 @@ d'usage `application/accounts.py` l'implémente. OAuth GitHub viendra s'y ajoute
 7. **CSRF** : `SameSite=Lax` et l'origine vérifiée (option 2) sur toute requête non sûre de `/v1/auth` et `/v1/account`
    (dont l'export, qui écrit dans l'audit : c'est un POST). Les origines admises sont `PAROLES_API_CORS_ORIGINS` et
    celle de `PAROLES_PUBLIC_SITE_URL`, écrites comme un navigateur les envoie (minuscules, sans le port par défaut du
-   schéma, une adresse IPv6 entre crochets) ; une origine CORS écrite autrement est refusée au démarrage. La feuille de l'OWASP admet la vérification de l'origine, avec refus d'un
+   schéma, une adresse IPv6 abrégée entre crochets, un nom accentué en punycode `xn--…` ; `settings.browser_origin`) ;
+   une origine CORS écrite autrement, ou une adresse du site sans origine valable (port hors de 1-65535), est
+   refusée au démarrage. La feuille de l'OWASP admet la vérification de l'origine, avec refus d'un
    `Origin` absent pour les routes sensibles.
 8. **CORS** : `allow_credentials=True` avec des origines explicites ; `*`, `null` et toute valeur qui n'est pas une
    origine (chemin, barre finale) sont refusés dans tous les environnements. Les méthodes restent GET et POST.

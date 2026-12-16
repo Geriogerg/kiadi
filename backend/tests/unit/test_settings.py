@@ -464,6 +464,12 @@ def test_prod_refuses_to_start_without_the_account_key() -> None:
         "https://paroles.example:443",
         "http://localhost:80",
         "http://Localhost:3000",
+        "http://localhost:03000",
+        "http://localhost:0",
+        "http://localhost:99999",
+        "http://[0:0:0:0:0:0:0:1]:3000",
+        "http://lecteur@localhost:3000",
+        "https://parôles.example",
     ],
 )
 def test_cors_origins_are_plain_origins_in_every_environment(origin: str) -> None:
@@ -519,6 +525,7 @@ def test_the_trusted_origins_are_the_cors_origins_and_the_public_site() -> None:
         ("https://paroles.example:443/", "https://paroles.example"),
         ("http://localhost:80", "http://localhost"),
         ("http://[::1]:3000/compte", "http://[::1]:3000"),
+        ("http://[0:0:0:0:0:0:0:1]:3000/", "http://[::1]:3000"),
         ("https://Paroles.Example:8443/accueil", "https://paroles.example:8443"),
     ],
 )
@@ -535,3 +542,21 @@ def test_the_client_link_window_is_at_most_a_day() -> None:
         Settings(_env_file=None, database_url=DB_URL, link_client_window_s=24 * 3600 + 1)  # type: ignore[arg-type]  # parsed
     day = Settings(_env_file=None, database_url=DB_URL, link_client_window_s=24 * 3600)  # type: ignore[arg-type]  # parsed
     assert day.link_client_window_s == 24 * 3600
+
+
+# Review (S19): an IPv6 host is an origin as any other, written as a browser sends it.
+def test_a_cors_origin_may_be_an_ipv6_host() -> None:
+    settings = Settings(_env_file=None, database_url=DB_URL, api_cors_origins=["http://[::1]:3000"])  # type: ignore[arg-type]  # parsed
+
+    assert settings.api_cors_origins == ["http://[::1]:3000"]
+
+
+# Review (S19): the public site must have an origin a browser can send: else the server would
+# start, then refuse every account request (or fail when it builds the trusted origins).
+@pytest.mark.parametrize(
+    "site",
+    ["https://paroles.example:99999", "https://paroles.example:0", "https://parôles.example"],
+)
+def test_the_public_site_url_names_an_origin(site: str) -> None:
+    with pytest.raises(ValidationError, match="public_site_url"):
+        Settings(_env_file=None, database_url=DB_URL, public_site_url=site)  # type: ignore[arg-type]  # parsed

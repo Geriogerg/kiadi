@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Application configuration, the only place where environment variables are read."""
 
-import re
+import ipaddress
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Literal, Self
@@ -26,31 +26,65 @@ MailBackend = Literal["console", "smtp"]
 StanceEngine = Literal["nli", "mistral", "none"]
 SummaryEngine = Literal["none", "mistral"]
 _COMMIT = r"^[0-9a-f]{40}$"
-# A serialized origin as a browser sends it: a scheme, a lower-case host and perhaps a port; no
-# path, no "*" and no "null".
-_ORIGIN = re.compile(r"^https?://[a-z0-9.-]+(:[0-9]{1,5})?$")
 # The port a browser leaves out of an origin, by scheme.
 _DEFAULT_PORTS = {"http": 80, "https": 443}
 # The most bytes one character takes in UTF-8.
 _BYTES_PER_CHAR = 4
 
 
-def _serialized(origin: str) -> bool:
-    """Whether ``origin`` is spelled as a browser sends it: else it would never match one."""
-    if _ORIGIN.fullmatch(origin) is None:
+def browser_origin(url: str) -> str:
+    """The origin of ``url`` as a browser sends it in an ``Origin`` header: the scheme and the
+    host in lower case, an IPv6 host shortened and in brackets, the port unless it is the
+    scheme's own.
+
+    Raises:
+        ValueError: If ``url`` is not in http(s), has no host, a port outside 1-65535, or a
+            host outside ASCII (a browser sends its punycode, ``xn--…``).
+    """
+    parts = urlsplit(url)
+    default = _DEFAULT_PORTS.get(parts.scheme)
+    host = parts.hostname
+    if default is None or not host or not host.isascii():
+        raise ValueError("not an http(s) address with an ASCII host")
+    try:
+        port = parts.port
+    except ValueError:
+        port = 0
+    if port == 0:
+        raise ValueError("a port outside 1-65535")
+    if ":" in host:
+        host = f"[{ipaddress.IPv6Address(host).compressed}]"
+    return f"{parts.scheme}://{host}" + ("" if port in (None, default) else f":{port}")
+
+
+def _is_browser_origin(origin: str) -> bool:
+    try:
+        return browser_origin(origin) == origin
+    except ValueError:
         return False
-    parts = urlsplit(origin)
-    return parts.port != _DEFAULT_PORTS[parts.scheme]
 
 
 def _plain_origins(origins: list[str]) -> list[str]:
-    """Origins the API answers with credentials (ADR-0032): each one a plain origin."""
-    if not all(_serialized(origin) for origin in origins):
+    """Origins the API answers with credentials (ADR-0032): each one a plain origin, spelled as
+    a browser sends it, else it would never match one."""
+    if not all(_is_browser_origin(origin) for origin in origins):
         raise ValueError(
             "api_cors_origins must hold plain origins as a browser sends them "
             "(scheme://host[:port] in lower case, no default port, no path, no * and no null)"
         )
     return origins
+
+
+def _site_with_origin(url: str) -> str:
+    """The public site must have an origin a browser can send (the account routes trust it)."""
+    try:
+        browser_origin(url)
+    except ValueError:
+        raise ValueError(
+            "public_site_url must be an http(s) address whose host is in ASCII (punycode) "
+            "and whose port is 1-65535"
+        ) from None
+    return url
 
 
 class Settings(BaseSettings):
@@ -214,7 +248,9 @@ class Settings(BaseSettings):
     # confirmed by a lawyer).
     reply_max_chars: int = Field(default=5000, ge=1, le=REPLY_MAX_CHARS_LIMIT)
     # Where the site is served: the links of the messages it sends lead there.
-    public_site_url: str = Field(default="http://localhost:3000", pattern=r"^https?://\S+$")
+    public_site_url: Annotated[str, AfterValidator(_site_with_origin)] = Field(
+        default="http://localhost:3000", pattern=r"^https?://\S+$"
+    )
 
     # Accounts (S19, ADR-0032). The key of the hash an account is found by (its address is
     # never searched in clear). Without it, no sign-up nor sign-in (503). Changing it loses
@@ -322,13 +358,8 @@ class Settings(BaseSettings):
     def trusted_origins(self) -> frozenset[str]:
         """The origins a request to the account routes may come from (ADR-0032): the CORS
         origins, and the site the mailed links open (the origin of ``public_site_url``, spelled
-        as a browser sends it: no default port, an IPv6 host in brackets)."""
-        site = urlsplit(self.public_site_url)
-        host = site.hostname or ""
-        if ":" in host:
-            host = f"[{host}]"
-        port = "" if site.port in (None, _DEFAULT_PORTS.get(site.scheme)) else f":{site.port}"
-        return frozenset(self.api_cors_origins) | {f"{site.scheme}://{host}{port}"}
+        as a browser sends it)."""
+        return frozenset(self.api_cors_origins) | {browser_origin(self.public_site_url)}
 
 
 @lru_cache(maxsize=1)

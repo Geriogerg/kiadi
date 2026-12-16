@@ -44,8 +44,8 @@ est effacé quand vous vous déconnectez.
 Le courriel qui porte le lien ne contient rien d’autre que ce lien et des explications.
 
 Sur la page [Mon compte](/compte), vous pouvez voir votre adresse, votre pseudonyme et la version des conditions
-acceptée ; télécharger dans un fichier ces données, vos liens de connexion, vos sessions et les actions du journal
-sur votre compte (sans les empreintes, calculées avec une clé secrète du site) ; vous déconnecter et supprimer
+acceptée ; télécharger dans un fichier ces données, vos liens de connexion, vos sessions et les actions faites par votre
+compte, notées dans le journal (sans les empreintes, calculées avec une clé secrète du site) ; vous déconnecter et supprimer
 votre compte. La suppression efface votre adresse, ferme vos sessions et supprime vos liens de
 connexion. Ce que vous avez contribué reste publié, sous un pseudonyme anonyme ; l’acceptation des conditions
 d’utilisation est gardée avec ce pseudonyme anonyme.

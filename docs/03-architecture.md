@@ -321,8 +321,9 @@ d'authentification : un lien envoyé par courriel, puis une session dans un cook
 - **Requêtes de compte qui changent quelque chose** : CORS avec `allow_credentials`, et sur ces routes seulement
   un contrôle de l'en-tête `Origin` (`require_trusted_origin`) : il doit être l'une des origines de
   `PAROLES_API_CORS_ORIGINS` ou celle de `PAROLES_PUBLIC_SITE_URL`, sinon 403 (un `Origin` absent aussi). Les
-  origines sont comparées telles qu'un navigateur les écrit (minuscules, sans le port par défaut, IPv6 entre
-  crochets) ; une origine CORS écrite autrement est refusée au démarrage.
+  origines sont comparées telles qu'un navigateur les écrit (`settings.browser_origin` : minuscules, sans le port
+  par défaut, IPv6 abrégée entre crochets, nom accentué en punycode) ; une origine CORS écrite autrement, ou une
+  adresse du site sans origine valable, est refusée au démarrage.
 - **Limites** (en base, sous verrou consultatif, comptées sur les lignes `login_link`) : 10 demandes par heure et
   par client (empreinte de l'adresse IP ; les deux routes de lien partagent ce compteur ; fenêtre d'un jour au
   plus, la durée de vie des lignes), au-delà 429 + `Retry-After` ; 3 par heure et 6 par jour pour une même adresse
