@@ -2,8 +2,8 @@
 """The retention purge of client data (roadmap R15, S12 and S15, docs/legal/retention.md).
 
 The application role runs the owner's function ``purge_expired_client_data()`` (migrations
-0018, 0020, 0026 and 0028): it holds no DELETE on the searches, the feedback nor the notices, and
-chooses neither the durations nor the clock.
+0018, 0020, 0026, 0028 and 0030): it holds no DELETE on the searches, the feedback nor the
+notices, and chooses neither the durations nor the clock.
 """
 
 from dataclasses import dataclass
@@ -26,6 +26,8 @@ class PurgeCounts:
     replies_deleted: int  # requests for a right of reply refused more than 3 years ago
     # Requests published more than 3 years ago whose sender was erased; the reply stays.
     reply_requesters_erased: int
+    login_links_deleted: int  # links sent by mail, the day after they expired (S19)
+    sessions_deleted: int  # sessions, the day after they ended (S19)
 
 
 async def purge_expired(session: AsyncSession) -> PurgeCounts:
@@ -41,4 +43,6 @@ async def purge_expired(session: AsyncSession) -> PurgeCounts:
         reports_deleted=int(row.reports_deleted),
         replies_deleted=int(row.replies_deleted),
         reply_requesters_erased=int(row.reply_requesters_erased),
+        login_links_deleted=int(row.login_links_deleted),
+        sessions_deleted=int(row.sessions_deleted),
     )

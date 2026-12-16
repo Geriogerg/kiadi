@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""The change of the key that encrypts e-mail addresses (roadmap S16, follow-up of S15).
+"""The change of the key that encrypts e-mail addresses (roadmap S16, follow-up of S15;
+the addresses of accounts since S19).
 
 The server is given a new key and keeps the former ones to read; this rewrites every address a
 former key wrote under the new one, in one transaction. After it, the former keys can be
@@ -41,11 +42,12 @@ class RotatePiiKey:
         self._cipher = cipher
 
     async def run(self, *, dry_run: bool = False) -> KeyRotation:
-        """Rewrite the addresses of the notices and of the requests for a right of reply.
-        ``dry_run`` counts and changes nothing."""
+        """Rewrite the addresses of the notices, of the requests for a right of reply and of the
+        accounts. ``dry_run`` counts and changes nothing."""
         async with self._uow_factory() as uow:
             done = await self._rotate(uow.reports, write=not dry_run)
             done += await self._rotate(uow.replies, write=not dry_run)
+            done += await self._rotate(uow.users, write=not dry_run)
             if dry_run or not done.rewritten:
                 return done  # nothing was changed: nothing to record
             await uow.audit.record(

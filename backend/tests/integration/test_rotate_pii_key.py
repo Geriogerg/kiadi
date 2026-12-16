@@ -170,3 +170,37 @@ async def test_rotating_needs_the_key(commands_use_test_database: pytest.MonkeyP
 
     assert code == 1
     assert "PAROLES_PII_KEY" in output
+
+
+def account(engine: Engine, stored: bytes) -> UUID:
+    """A fictional person's account with its encrypted address (S19)."""
+    with engine.begin() as connection:
+        found: UUID = connection.execute(
+            text(
+                "INSERT INTO app_user (kind, handle, email_hash, email_encrypted)"
+                " VALUES ('human', 'camille-exemple', :hashed, :stored) RETURNING id"
+            ),
+            {"hashed": "a" * 64, "stored": stored},
+        ).scalar_one()
+    return found
+
+
+# S19 (ADR-0032): the addresses of accounts are encrypted with the same key. Without this, emptying
+# PAROLES_PII_OLD_KEYS after a rotation would leave every account without an address to mail.
+async def test_rotate_pii_key_rewrites_the_addresses_of_accounts_too(
+    engine: Engine, commands_use_test_database: pytest.MonkeyPatch
+) -> None:
+    old, current = new_key(), new_key()
+    env = commands_use_test_database
+    env.setenv("PAROLES_PII_KEY", current)
+    env.setenv("PAROLES_PII_OLD_KEYS", json.dumps([old]))
+    user = account(engine, FernetCipher(old).encrypt(EMAIL))
+
+    code, said = await rotate()
+
+    assert code == 0, said
+    rewritten = stored(engine, "app_user", "email_encrypted")[user]
+    assert rewritten is not None
+    assert FernetCipher(current).decrypt(rewritten) == EMAIL
+    with pytest.raises(PiiCipherError):
+        FernetCipher(old).decrypt(rewritten)

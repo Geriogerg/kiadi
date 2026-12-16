@@ -415,7 +415,8 @@ async def test_a_dry_run_purge_counts_and_changes_nothing(
         "1 searches deleted, 1 fingerprints erased, 1 stream openings deleted,"
         " 1 feedback deleted, 4 fingerprints of reports and reply requests erased,"
         " 1 closed reports deleted, 1 refused reply requests deleted,"
-        " 1 senders of published replies erased" in dry.output
+        " 1 senders of published replies erased, 0 sign-in links deleted,"
+        " 0 sessions deleted" in dry.output
     )
     assert "dry run" in dry.output
     assert count(engine, "claim_query") == 2
@@ -459,6 +460,8 @@ async def test_the_purge_logs_every_count_it_prints(
         "reports_deleted": 1,
         "replies_deleted": 1,
         "reply_requesters_erased": 1,
+        "login_links_deleted": 0,
+        "sessions_deleted": 0,
     }
 
 
@@ -476,3 +479,92 @@ def test_only_the_application_role_may_run_the_purge(engine: Engine) -> None:
 
     assert (public, app) == (False, True)
     assert settings == ["search_path=pg_catalog, pg_temp"]
+
+
+def account(engine: Engine) -> UUID:
+    """A fictional person's account (no address: the purge reads none)."""
+    with engine.begin() as connection:
+        return UUID(
+            str(
+                connection.execute(
+                    text(
+                        "INSERT INTO app_user (kind, handle) VALUES ('human', :handle) RETURNING id"
+                    ),
+                    {"handle": f"lectrice-{uuid4().hex[:8]}"},
+                ).scalar_one()
+            )
+        )
+
+
+def link(engine: Engine, user: UUID, *, made: str, lasts: str) -> UUID:
+    """A login link made ``made`` ago, valid for ``lasts``."""
+    with engine.begin() as connection:
+        return UUID(
+            str(
+                connection.execute(
+                    text(
+                        "INSERT INTO login_link (purpose, token_hash, user_id, email_hash,"
+                        " client_fingerprint_hash, created_at, expires_at)"
+                        " VALUES ('login', :token, :user, :address, :client,"
+                        " now() - CAST(:made AS interval),"
+                        " now() - CAST(:made AS interval) + CAST(:lasts AS interval))"
+                        " RETURNING id"
+                    ),
+                    {
+                        "token": uuid4().hex * 2,
+                        "user": user,
+                        "address": "a" * 64,
+                        "client": FINGERPRINT,
+                        "made": made,
+                        "lasts": lasts,
+                    },
+                ).scalar_one()
+            )
+        )
+
+
+def session(
+    engine: Engine, user: UUID, *, made: str, lasts: str, revoked: str | None = None
+) -> UUID:
+    """A session opened ``made`` ago for ``lasts``, revoked ``revoked`` ago if given."""
+    with engine.begin() as connection:
+        return UUID(
+            str(
+                connection.execute(
+                    text(
+                        "INSERT INTO user_session (user_id, token_hash, created_at, expires_at,"
+                        " revoked_at) VALUES (:user, :token, now() - CAST(:made AS interval),"
+                        " now() - CAST(:made AS interval) + CAST(:lasts AS interval),"
+                        " now() - CAST(:revoked AS interval)) RETURNING id"
+                    ),
+                    {
+                        "user": user,
+                        "token": uuid4().hex * 2,
+                        "made": made,
+                        "lasts": lasts,
+                        "revoked": revoked,
+                    },
+                ).scalar_one()
+            )
+        )
+
+
+# S19 (ADR-0032, docs/legal/retention.md): a link that can open nothing any more goes the day after
+# it expired; a session the day after it ended, by its expiry or by a logout.
+async def test_spent_links_and_ended_sessions_are_deleted_the_next_day(
+    engine: Engine, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    user = account(engine)
+    link(engine, user, made="3 days", lasts="15 minutes")
+    fresh = link(engine, user, made="5 minutes", lasts="15 minutes")
+    expired_today = link(engine, user, made="2 hours", lasts="15 minutes")
+    session(engine, user, made="40 days", lasts="30 days")
+    session(engine, user, made="5 days", lasts="30 days", revoked="2 days")
+    open_ = session(engine, user, made="5 days", lasts="30 days")
+    left_today = session(engine, user, made="5 days", lasts="30 days", revoked="2 hours")
+
+    counts = await purge(session_factory)
+
+    assert (counts.login_links_deleted, counts.sessions_deleted) == (1, 2)
+    assert ids(engine, "login_link") == {fresh, expired_today}
+    assert ids(engine, "user_session") == {open_, left_today}
