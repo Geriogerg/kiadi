@@ -25,6 +25,8 @@ x-backend: &backend
     PAROLES_SMTP_HOST: ${PAROLES_SMTP_HOST:-}
     PAROLES_MAIL_FROM: ${PAROLES_MAIL_FROM:-}
     PAROLES_PUBLIC_SITE_URL: ${PAROLES_PUBLIC_SITE_URL:-}
+    # Accounts (S19): without the key, sign-up and sign-in answer 503.
+    PAROLES_AUTH_SECRET: ${PAROLES_AUTH_SECRET:-}
   depends_on:
     db:
       condition: service_healthy

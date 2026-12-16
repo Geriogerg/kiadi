@@ -35,6 +35,8 @@ x-app-environment: &app-environment
   PAROLES_SMTP_PASSWORD: ${PAROLES_SMTP_PASSWORD:-}
   PAROLES_MAIL_FROM: ${PAROLES_MAIL_FROM:?}
   PAROLES_ALERT_EMAIL: ${PAROLES_ALERT_EMAIL:?}
+  # Accounts (S19, ADR-0032): the key of the hash an account is found by.
+  PAROLES_AUTH_SECRET: ${PAROLES_AUTH_SECRET:?}
   # Unset: the local NLI model classifies the passages, no summary is written (ADR-0030); the
   # Mistral engines (paid) need the key.
   PAROLES_STANCE_ENGINE: ${PAROLES_STANCE_ENGINE:-}

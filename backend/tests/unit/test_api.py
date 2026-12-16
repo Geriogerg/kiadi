@@ -224,6 +224,7 @@ async def test_the_interactive_documentation_is_not_served_in_production() -> No
                 mail_from="ne-pas-repondre@example.org",
                 public_site_url="https://paroles.example",
                 alert_email="exploitation@example.org",
+                auth_secret="not-a-real-account-key",
             )
         )
 

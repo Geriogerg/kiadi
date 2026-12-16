@@ -211,6 +211,7 @@ def test_the_production_settings_are_all_listed() -> None:
         "PAROLES_SMTP_HOST",
         "PAROLES_MAIL_FROM",
         "PAROLES_ALERT_EMAIL",
+        "PAROLES_AUTH_SECRET",
         "POSTGRES_APP_PASSWORD",
     ):
         assert key in template, key
@@ -227,6 +228,7 @@ def test_the_full_profile_passes_the_notice_and_mail_settings() -> None:
         "PAROLES_SMTP_HOST",
         "PAROLES_MAIL_FROM",
         "PAROLES_PUBLIC_SITE_URL",
+        "PAROLES_AUTH_SECRET",
     ):
         assert backend[key] == f"${{{key}:-}}", key
 

@@ -209,6 +209,7 @@ PRODUCTION = {
     "mail_from": "ne-pas-repondre@example.org",
     "public_site_url": "https://paroles.example",
     "alert_email": "exploitation@example.org",
+    "auth_secret": "a-long-random-account-key",
 }
 
 
@@ -255,6 +256,7 @@ def test_a_refused_configuration_never_prints_a_value(monkeypatch: pytest.Monkey
         "PAROLES_FINGERPRINT_SALT": "not-a-real-salt-0123456789abcdef",
         "PAROLES_SMTP_PASSWORD": "not-a-real-smtp-password-0123456789",
         "PAROLES_PII_KEY": "not-a-real-pii-key-0123456789abcdefghijklmn=",
+        "PAROLES_AUTH_SECRET": "not-a-real-account-key-0123456789abcdef",
     }
     for last in secrets:  # each one in turn is the last value read
         for name in secrets:
@@ -431,3 +433,59 @@ def test_an_empty_variable_counts_as_unset(monkeypatch: pytest.MonkeyPatch) -> N
     assert settings.mistral_api_key is None
     assert settings.metrics_token is None
     assert settings.stance_min_confidence is None
+
+
+# S19 (ADR-0032): accounts are found by a keyed hash of their address. Without its key, a
+# production server could take no sign-up, and a key per process would lose every account at
+# the first restart.
+def test_prod_refuses_to_start_without_the_account_key() -> None:
+    unset = {name: value for name, value in PRODUCTION.items() if name != "auth_secret"}
+    with pytest.raises(ValidationError, match="auth_secret"):
+        Settings(_env_file=None, **unset)  # type: ignore[arg-type]  # parsed
+    development = Settings(_env_file=None, database_url=DB_URL)  # type: ignore[arg-type]  # parsed
+    assert development.auth_secret is None
+    keyed = Settings(_env_file=None, database_url=DB_URL, auth_secret="k")  # type: ignore[arg-type]  # parsed
+    assert "a-long" not in repr(keyed)
+
+
+# S19 (ADR-0032): the API now answers with credentials. With "*" or "null" in the list, Starlette
+# would let any page (or a sandboxed frame) read an account from a reader's browser, in every
+# environment; a value that is not an origin would never match one.
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "*",
+        "null",
+        "http://localhost:3000/",
+        "http://localhost:3000/recherche",
+        "localhost:3000",
+        "",
+    ],
+)
+def test_cors_origins_are_plain_origins_in_every_environment(origin: str) -> None:
+    with pytest.raises(ValidationError, match="api_cors_origins"):
+        Settings(_env_file=None, database_url=DB_URL, api_cors_origins=[origin])  # type: ignore[arg-type]  # parsed
+
+
+def test_link_and_session_settings_have_safe_defaults() -> None:
+    settings = Settings(_env_file=None, database_url=DB_URL)  # type: ignore[arg-type]  # parsed
+
+    assert settings.login_link_ttl_s == 15 * 60
+    assert settings.session_ttl_s == 30 * 24 * 3600
+    assert settings.link_client_limit == 10
+    assert settings.link_client_window_s == 3600
+    assert settings.link_address_hourly_limit == 3
+    assert settings.link_address_daily_limit == 6
+
+
+# S19 (ADR-0032): behind https, the session cookie is Secure and bound to the host (__Host-); in
+# plain http (the developer's machine), a Secure cookie might not be kept.
+def test_the_session_cookie_is_secure_and_host_bound_only_behind_https() -> None:
+    served = Settings(_env_file=None, **PRODUCTION)  # type: ignore[arg-type]  # parsed
+    local = Settings(_env_file=None, database_url=DB_URL)  # type: ignore[arg-type]  # parsed
+
+    assert (served.session_cookie_name, served.session_cookie_secure) == (
+        "__Host-paroles_session",
+        True,
+    )
+    assert (local.session_cookie_name, local.session_cookie_secure) == ("paroles_session", False)

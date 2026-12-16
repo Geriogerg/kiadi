@@ -84,6 +84,7 @@ def production_env(path: Path, **overrides: str) -> Path:
         "PAROLES_SMTP_HOST": "mail.example.org",
         "PAROLES_MAIL_FROM": "paroles@example.org",
         "PAROLES_ALERT_EMAIL": "operateur@example.org",
+        "PAROLES_AUTH_SECRET": "stack-test-account-key",
         # Never used to open a backup: a key of the right form, made of one letter.
         "BACKUP_AGE_RECIPIENT": "age1" + "q" * 58,
         "BACKUP_REMOTE": "/backups",

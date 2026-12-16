@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Application configuration, the only place where environment variables are read."""
 
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Literal, Self
@@ -24,8 +25,20 @@ MailBackend = Literal["console", "smtp"]
 StanceEngine = Literal["nli", "mistral", "none"]
 SummaryEngine = Literal["none", "mistral"]
 _COMMIT = r"^[0-9a-f]{40}$"
+# A serialized origin: a scheme, a host and perhaps a port; no path, no "*" and no "null".
+_ORIGIN = re.compile(r"^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?$")
 # The most bytes one character takes in UTF-8.
 _BYTES_PER_CHAR = 4
+
+
+def _plain_origins(origins: list[str]) -> list[str]:
+    """Origins the API answers with credentials (ADR-0032): each one a plain origin."""
+    if not all(_ORIGIN.fullmatch(origin) for origin in origins):
+        raise ValueError(
+            "api_cors_origins must hold plain origins (scheme://host[:port], no path, "
+            "no * and no null)"
+        )
+    return origins
 
 
 class Settings(BaseSettings):
@@ -56,7 +69,9 @@ class Settings(BaseSettings):
     # them (there is no fallback to the owner); not needed to migrate or to validate files.
     app_database_url: SecretStr | None = None
     log_level: LogLevel = "INFO"
-    api_cors_origins: list[str] = []
+    # The origins of the site, the only pages that may call the API from a browser, with the
+    # session cookie (S19, ADR-0032): plain origins only, in every environment.
+    api_cors_origins: Annotated[list[str], AfterValidator(_plain_origins)] = []
     # The longest request body, in bytes; over it, 413 (roadmap S16). It must let the longest
     # reply through (reply_max_chars, 4 bytes a character at most). The reverse proxy sets
     # the same limit (deploy/security.caddy).
@@ -189,6 +204,20 @@ class Settings(BaseSettings):
     # Where the site is served: the links of the messages it sends lead there.
     public_site_url: str = Field(default="http://localhost:3000", pattern=r"^https?://\S+$")
 
+    # Accounts (S19, ADR-0032). The key of the hash an account is found by (its address is
+    # never searched in clear). Without it, no sign-up nor sign-in (503). Changing it loses
+    # every account until the hashes are computed again from the decrypted addresses.
+    auth_secret: SecretStr | None = None
+    # How long a link sent by mail opens a session, and how long a session lasts.
+    login_link_ttl_s: int = Field(default=15 * 60, ge=60, le=24 * 3600)
+    session_ttl_s: int = Field(default=30 * 24 * 3600, ge=3600)
+    # Links a client address may ask for in its window; links one address may receive in an
+    # hour and in a day (counted the same whether it has an account or not); over it, 429.
+    link_client_limit: int = Field(default=10, ge=1)
+    link_client_window_s: int = Field(default=3600, ge=1)
+    link_address_hourly_limit: int = Field(default=3, ge=1)
+    link_address_daily_limit: int = Field(default=6, ge=1)
+
     # Where `paroles ops budget-alert` writes when the month's LLM spending reaches 80 % of
     # llm_monthly_budget_eur: an address of the operator, never committed.
     alert_email: str | None = None
@@ -244,6 +273,7 @@ class Settings(BaseSettings):
                 ("smtp_host", self.smtp_host),
                 ("mail_from", self.mail_from),
                 ("alert_email", self.alert_email),
+                ("auth_secret", self.auth_secret),
             )
             if not value
         ]
@@ -263,6 +293,17 @@ class Settings(BaseSettings):
         if problems:
             raise ValueError(f"production (env=prod) needs {', '.join(problems)}")
         return self
+
+    @property
+    def session_cookie_secure(self) -> bool:
+        """Behind https the session cookie is Secure; over plain http (a developer's machine)
+        it could not be kept."""
+        return self.public_site_url.startswith("https://")
+
+    @property
+    def session_cookie_name(self) -> str:
+        """The name of the session cookie: bound to the host (no Domain, Path=/) behind https."""
+        return "__Host-paroles_session" if self.session_cookie_secure else "paroles_session"
 
 
 @lru_cache(maxsize=1)
