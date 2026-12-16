@@ -1,0 +1,62 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Where the links sent by mail, the sessions and the accepted CGU of accounts are kept
+(roadmap S19, ADR-0032)."""
+
+from collections.abc import Sequence
+from datetime import datetime
+from typing import Protocol
+
+from paroles.domain.accounts import LoginLink, UserSession
+from paroles.domain.entities import AppUser
+from paroles.domain.ids import SessionId, UserId
+
+
+class LoginLinkRepository(Protocol):
+    async def add(self, link: LoginLink) -> None: ...
+
+    async def use(self, token_hash: str, *, now: datetime) -> LoginLink | None:
+        """The link of this token as it was, if it was neither used nor expired at ``now``; it
+        is used from then on, and a sign-up forgets its address and its handle. Two requests
+        with the same token open it once: the second waits for the first, then finds it used."""
+        ...
+
+    async def of_address(self, email_hash: str) -> Sequence[LoginLink]:
+        """The links asked for this address, oldest first."""
+        ...
+
+    async def of_user(self, user_id: UserId) -> Sequence[LoginLink]:
+        """The links of this account, oldest first."""
+        ...
+
+    async def erase(self, *, user_id: UserId, email_hash: str) -> None:
+        """Delete the links of an account and those asked for its address (its deletion)."""
+        ...
+
+
+class SessionRepository(Protocol):
+    async def add(self, session: UserSession) -> None: ...
+
+    async def active(self, token_hash: str, *, now: datetime) -> tuple[UserSession, AppUser] | None:
+        """The session of this token and its account, if it is neither revoked nor expired at
+        ``now`` and its account is not deleted."""
+        ...
+
+    async def revoke(self, session_id: SessionId, *, at: datetime) -> None: ...
+
+    async def of_user(self, user_id: UserId) -> Sequence[UserSession]:
+        """The sessions of this account, oldest first."""
+        ...
+
+    async def erase(self, user_id: UserId) -> None:
+        """Delete the sessions of an account (its deletion)."""
+        ...
+
+
+class TermsRepository(Protocol):
+    async def accept(self, user_id: UserId, version: str, *, at: datetime) -> None:
+        """Record that the account accepted this version of the CGU; once per version."""
+        ...
+
+    async def of_user(self, user_id: UserId) -> Sequence[tuple[str, datetime]]:
+        """The versions of the CGU this account accepted, with when, oldest first."""
+        ...

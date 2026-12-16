@@ -547,9 +547,18 @@ verification_check (
 ```sql
 app_user (
   id uuid PK, kind user_kind,             -- human | bot | admin
-  handle text UNIQUE, email_hash text, email_encrypted bytea,  -- e-mail chiffré (pgcrypto ou clé applicative)
-  created_at, deleted_at, roles text[]
+  handle text UNIQUE, email_hash text, email_encrypted bytea,  -- empreinte HMAC (PAROLES_AUTH_SECRET) ; adresse chiffrée (PAROLES_PII_KEY)
+  created_at, deleted_at, roles text[]    -- suppression = anonymisation : handle deleted-user-…, adresse effacée (S19, ADR-0032)
 )
+login_link (                              -- S19 : lien envoyé par courriel (inscription ou connexion), ou demande sans compte
+  id uuid PK, purpose text,               -- sign_up | login
+  token_hash text UNIQUE NULL,            -- SHA-256 du jeton, jamais le jeton ; NULL : adresse sans compte, rien n'est envoyé
+  user_id FK app_user NULL, email_hash text, client_fingerprint_hash text,  -- comptés par les limites
+  email_encrypted bytea NULL, handle text NULL, terms_version text NULL,     -- inscription en attente, oubliés à l'ouverture
+  created_at, expires_at, used_at         -- usage unique ; supprimé avec le compte et le lendemain de l'expiration
+)
+user_session (id uuid PK, user_id FK app_user, token_hash text UNIQUE, created_at, expires_at, revoked_at)  -- S19
+terms_acceptance (id uuid PK, user_id FK app_user, version text, accepted_at, UNIQUE (user_id, version))   -- S19 : CGU acceptées
 review_vote (
   id uuid PK, contribution_id FK, voter_id FK app_user,
   helpful boolean, reasons text[], created_at,

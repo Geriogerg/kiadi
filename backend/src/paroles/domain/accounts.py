@@ -11,11 +11,13 @@ import hashlib
 import hmac
 import re
 import secrets
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import datetime
 
 from paroles.domain.entities import AppUser
+from paroles.domain.enums import LinkPurpose
 from paroles.domain.errors import InvariantViolationError
+from paroles.domain.ids import LoginLinkId, SessionId, UserId
 from paroles.domain.moderation import clean_email
 
 # The version of the CGU a sign-up accepts: docs/legal/pages/cgu.md prints the same date
@@ -28,6 +30,7 @@ _ANONYMOUS_RANDOM_BYTES = 6
 _HANDLE = re.compile(r"^[a-z0-9][a-z0-9_-]{1,30}$")
 # Words a person may not take: they would read as the site speaking.
 RESERVED_HANDLES = frozenset({"admin", "moderation", "paroles"})
+_SHA256_HEX = re.compile(r"^[0-9a-f]{64}$")
 
 
 def account_email(email: str) -> str:
@@ -96,3 +99,84 @@ def anonymized(user: AppUser, *, handle: str, now: datetime) -> AppUser:
     if user.deleted_at is not None:
         raise InvariantViolationError("The account is already deleted.")
     return replace(user, handle=handle, public_profile=False, deleted_at=now)
+
+
+def _require(condition: object, message: str) -> None:
+    if not condition:
+        raise InvariantViolationError(message)
+
+
+def _require_aware(value: datetime | None, name: str) -> None:
+    _require(value is None or value.utcoffset() is not None, f"{name} must be timezone-aware")
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class LoginLink:
+    """A request for a link sent by mail, as stored: only the hash of its token, never the token.
+
+    A sign-up carries the account to create (its encrypted address, its handle, the CGU it
+    accepted) until it is used; then the account holds them, and the link forgets the address
+    and the handle. A login names its account; a request for an address without an account is
+    stored without a link (``user_id`` and ``token_hash`` empty), so that it counts in the limits
+    the same way (ADR-0032).
+    """
+
+    id: LoginLinkId
+    purpose: LinkPurpose
+    email_hash: str
+    created_at: datetime
+    expires_at: datetime
+    token_hash: str | None = None
+    user_id: UserId | None = None
+    email_encrypted: bytes | None = None
+    handle: str | None = None
+    terms_version: str | None = None
+    client_fingerprint_hash: str | None = None
+    used_at: datetime | None = None
+
+    def __post_init__(self) -> None:
+        _require(_SHA256_HEX.fullmatch(self.email_hash), "email_hash must be a SHA-256 digest")
+        _require(
+            self.token_hash is None or _SHA256_HEX.fullmatch(self.token_hash),
+            "token_hash must be a SHA-256 digest",
+        )
+        for name in ("created_at", "expires_at", "used_at"):
+            _require_aware(getattr(self, name), name)
+        _require(self.expires_at > self.created_at, "a link expires after it is made")
+        if self.purpose is LinkPurpose.SIGN_UP:
+            _require(
+                self.user_id is None and self.token_hash is not None and self.terms_version,
+                "a sign-up carries a token and the CGU it accepts, and no account yet",
+            )
+            _require(
+                self.used_at is not None
+                or (self.email_encrypted is not None and self.handle is not None),
+                "an unused sign-up carries the address and the handle of its account",
+            )
+        else:
+            _require(
+                (self.user_id is None) == (self.token_hash is None),
+                "a login link names its account; a request without an account has no link",
+            )
+            _require(
+                self.email_encrypted is None and self.handle is None and self.terms_version is None,
+                "a login link carries no address, no handle and no CGU",
+            )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class UserSession:
+    """A signed-in browser: only the hash of the token its cookie holds is stored."""
+
+    id: SessionId
+    user_id: UserId
+    token_hash: str
+    created_at: datetime
+    expires_at: datetime
+    revoked_at: datetime | None = None
+
+    def __post_init__(self) -> None:
+        _require(_SHA256_HEX.fullmatch(self.token_hash), "token_hash must be a SHA-256 digest")
+        for name in ("created_at", "expires_at", "revoked_at"):
+            _require_aware(getattr(self, name), name)
+        _require(self.expires_at > self.created_at, "a session ends after it starts")

@@ -143,6 +143,7 @@ EXPECTED_VALUES = {
     },
     enums.CheckResult: {"pass", "fail", "needs_review", "error"},
     enums.UserKind: {"human", "bot", "admin"},
+    enums.LinkPurpose: {"sign_up", "login"},
     enums.ReportCategory: {
         "defamation",
         "wrong_attribution",

@@ -821,6 +821,59 @@ class SqlUserRepository:
         await _flush(self._session)
         return user
 
+    async def add_with_address(
+        self, user: AppUser, *, email_hash: str, email_encrypted: bytes
+    ) -> AppUser:
+        row = mappers.app_user_to_row(user)
+        row.email_hash = email_hash
+        row.email_encrypted = email_encrypted
+        self._session.add(row)
+        await _flush(self._session)
+        return user
+
+    async def get_by_email_hash(self, email_hash: str) -> AppUser | None:
+        row = await self._session.scalar(
+            select(AppUserRow).where(
+                AppUserRow.email_hash == email_hash, AppUserRow.deleted_at.is_(None)
+            )
+        )
+        return None if row is None else mappers.app_user_to_domain(row)
+
+    async def address_of(self, user_id: UserId) -> bytes | None:
+        stored = await self._session.scalar(
+            select(AppUserRow.email_encrypted).where(AppUserRow.id == user_id)
+        )
+        return None if stored is None else bytes(stored)
+
+    async def anonymize(self, user: AppUser) -> None:
+        await _write(
+            self._session,
+            update(AppUserRow)
+            .where(AppUserRow.id == user.id, AppUserRow.deleted_at.is_(None))
+            .values(
+                handle=user.handle,
+                public_profile=user.public_profile,
+                deleted_at=user.deleted_at,
+                email_hash=None,
+                email_encrypted=None,
+            )
+            .execution_options(synchronize_session="fetch"),
+        )
+
+    async def encrypted_addresses(self, *, lock: bool) -> Sequence[tuple[UUID, bytes]]:
+        query = (
+            select(AppUserRow.id, AppUserRow.email_encrypted)
+            .where(AppUserRow.email_encrypted.is_not(None))
+            .order_by(AppUserRow.id)
+        )
+        rows = await self._session.execute(query.with_for_update() if lock else query)
+        return [(found, bytes(stored)) for found, stored in rows if stored is not None]
+
+    async def set_encrypted_address(self, row_id: UUID, stored: bytes) -> None:
+        await self._session.execute(
+            update(AppUserRow).where(AppUserRow.id == row_id).values(email_encrypted=stored)
+        )
+
 
 class SqlAuditLog:
     def __init__(self, session: AsyncSession) -> None:

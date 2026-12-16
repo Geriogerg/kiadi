@@ -25,6 +25,8 @@ ClaimQueryId = NewType("ClaimQueryId", UUID)
 ReportId = NewType("ReportId", UUID)
 ModerationActionId = NewType("ModerationActionId", UUID)
 ReplyId = NewType("ReplyId", UUID)
+LoginLinkId = NewType("LoginLinkId", UUID)
+SessionId = NewType("SessionId", UUID)
 
 _MAX_TIMESTAMP_MS = (1 << 48) - 1
 _VERSION_7 = 0x7

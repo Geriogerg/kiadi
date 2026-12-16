@@ -6,6 +6,13 @@ from typing import Self
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from paroles.adapters.db.accounts import (
+    SqlLinkAddressLog,
+    SqlLinkClientLog,
+    SqlLoginLinkRepository,
+    SqlSessionRepository,
+    SqlTermsRepository,
+)
 from paroles.adapters.db.claims import SqlClaimQueryRepository, SqlClaimSummaryRepository
 from paroles.adapters.db.moderation import (
     SqlModerationActionRepository,
@@ -32,8 +39,10 @@ from paroles.adapters.db.stance import (
     SqlStanceJudgmentRepository,
 )
 from paroles.adapters.db.topics import SqlTopicRepository
+from paroles.ports.accounts import LoginLinkRepository, SessionRepository, TermsRepository
 from paroles.ports.claims import ClaimQueryRepository
 from paroles.ports.moderation import (
+    ClientLog,
     ModerationActionRepository,
     ReplyRepository,
     ReportRepository,
@@ -86,6 +95,11 @@ class SqlUnitOfWork:
     reports: ReportRepository
     moderation_actions: ModerationActionRepository
     replies: ReplyRepository
+    login_links: LoginLinkRepository
+    link_clients: ClientLog
+    link_addresses: ClientLog
+    sessions: SessionRepository
+    terms: TermsRepository
 
     def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
         self._session_factory = session_factory
@@ -118,6 +132,11 @@ class SqlUnitOfWork:
         self.reports = SqlReportRepository(session)
         self.moderation_actions = SqlModerationActionRepository(session)
         self.replies = SqlReplyRepository(session)
+        self.login_links = SqlLoginLinkRepository(session)
+        self.link_clients = SqlLinkClientLog(session)
+        self.link_addresses = SqlLinkAddressLog(session)
+        self.sessions = SqlSessionRepository(session)
+        self.terms = SqlTermsRepository(session)
         return self
 
     async def __aexit__(

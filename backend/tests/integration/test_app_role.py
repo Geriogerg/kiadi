@@ -44,6 +44,10 @@ PASSAGE_UPDATES = {
 }
 # All that changes on a decision of a moderator once written (migration 0023).
 MODERATION_ACTION_UPDATES = {"notified_at"}
+# A link is used once: its use is dated and a sign-up forgets the address and the handle, which
+# the account now holds (S19).
+LOGIN_LINK_UPDATES = {"used_at", "email_encrypted", "handle"}
+SESSION_UPDATES = {"revoked_at"}
 
 
 @pytest.fixture
@@ -339,6 +343,13 @@ def test_app_role_privileges_are_exactly_the_intended_ones(engine: Engine) -> No
     # A decision of a moderator is written once with its reasons; only the time its author was
     # told may be set later (MODERATION_ACTION_UPDATES, migration 0023).
     expected["moderation_action"] = {"SELECT", "INSERT"}
+    # Accounts (S19, migration 0029). A link is written once; only its use and the erasure of what
+    # it carried change it (LOGIN_LINK_UPDATES); a session only ends (SESSION_UPDATES). Both are
+    # deleted with their account (anonymization, ADR-0032).
+    expected["login_link"] = {"SELECT", "INSERT", "DELETE"}
+    expected["user_session"] = {"SELECT", "INSERT", "DELETE"}
+    # The CGU an account accepted: proof of the licence, written once.
+    expected["terms_acceptance"] = {"SELECT", "INSERT"}
     expected["alembic_version"] = {"SELECT"}
 
     with engine.connect() as connection:
@@ -365,9 +376,12 @@ def test_app_role_privileges_are_exactly_the_intended_ones(engine: Engine) -> No
     }
 
     assert actual == expected
-    assert narrow == {("passage", column) for column in PASSAGE_UPDATES} | {
-        ("moderation_action", column) for column in MODERATION_ACTION_UPDATES
-    }
+    assert narrow == (
+        {("passage", column) for column in PASSAGE_UPDATES}
+        | {("moderation_action", column) for column in MODERATION_ACTION_UPDATES}
+        | {("login_link", column) for column in LOGIN_LINK_UPDATES}
+        | {("user_session", column) for column in SESSION_UPDATES}
+    )
 
 
 async def test_repositories_work_as_the_application_role(

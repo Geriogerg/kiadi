@@ -426,6 +426,9 @@ CLIENT_TABLES = (
     "moderation_action",
     "right_of_reply",
 )
+# Accounts (S19): links, sessions and accepted CGU. They belong to persons' accounts, which the
+# dump refuses outright (below): they are never among the tables it may hold.
+ACCOUNT_TABLES = ("login_link", "user_session", "terms_acceptance")
 
 
 def _table_data(listing: str) -> set[str]:
@@ -469,7 +472,7 @@ def test_the_demo_dump_holds_no_trace_of_clients_costs_or_moderation(
     allowed = {line for line in lines if line and not line.startswith("#")}
     assert "passage" in _table_data(output(listing))
     assert _table_data(output(listing)) <= allowed
-    assert not allowed & set(CLIENT_TABLES)
+    assert not allowed & set(CLIENT_TABLES + ACCOUNT_TABLES)
     # Restored as the demo restores it: the same public data, nothing of the clients.
     with owner_of(new_server) as restored:
         with restored.begin() as connection:

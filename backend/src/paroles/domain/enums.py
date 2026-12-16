@@ -193,6 +193,13 @@ class UserKind(StrEnum):
     ADMIN = "admin"
 
 
+class LinkPurpose(StrEnum):
+    """What a link sent by mail opens (S19): a new account, or a session of an account."""
+
+    SIGN_UP = "sign_up"
+    LOGIN = "login"
+
+
 class ReportCategory(StrEnum):
     DEFAMATION = "defamation"
     WRONG_ATTRIBUTION = "wrong_attribution"

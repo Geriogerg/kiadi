@@ -58,6 +58,7 @@ from paroles.domain.enums import (
     ContributionStatus,
     DataLayer,
     DatePrecision,
+    LinkPurpose,
     LlmOutcome,
     LlmPurpose,
     ModerationActionKind,
@@ -182,6 +183,87 @@ class AppUserRow(Base):
 
 
 # TODO(V2): user_stats (contributions_total, published, contested, removed) as a materialized view.
+
+
+class LoginLinkRow(Base):
+    """A link sent by mail to sign up or to sign in (S19, ADR-0032), or a request for an address
+    without an account (no link). Only the hash of its token is kept. A sign-up carries the
+    account to create until it is used: its address (encrypted) and its handle, then forgotten.
+    Deleted with its account, and the day after it expires (migration 0030)."""
+
+    __tablename__ = "login_link"
+    __table_args__ = (
+        Index(
+            "uq_login_link_token_hash",
+            "token_hash",
+            unique=True,
+            postgresql_where=sql("token_hash IS NOT NULL"),
+        ),
+        # The rate limits count a client's and an address's recent requests.
+        Index(
+            "ix_login_link_client_fingerprint_hash_created_at",
+            "client_fingerprint_hash",
+            "created_at",
+        ),
+        Index("ix_login_link_email_hash_created_at", "email_hash", "created_at"),
+        CheckConstraint(
+            "purpose <> 'sign_up' OR (user_id IS NULL AND token_hash IS NOT NULL"
+            " AND terms_version IS NOT NULL"
+            " AND (used_at IS NOT NULL OR (email_encrypted IS NOT NULL AND handle IS NOT NULL)))",
+            name="sign_up_carries_its_account",
+        ),
+        CheckConstraint(
+            "purpose <> 'login' OR ((user_id IS NULL) = (token_hash IS NULL)"
+            " AND email_encrypted IS NULL AND handle IS NULL AND terms_version IS NULL)",
+            name="login_names_its_account",
+        ),
+        CheckConstraint("expires_at > created_at", name="expires_after_creation"),
+    )
+
+    id: Mapped[UuidPk]
+    purpose: Mapped[LinkPurpose]
+    token_hash: Mapped[str | None]
+    user_id: Mapped[UUID | None] = mapped_column(ForeignKey("app_user.id"), index=True)
+    email_hash: Mapped[str]
+    email_encrypted: Mapped[bytes | None]
+    handle: Mapped[str | None]
+    terms_version: Mapped[str | None]
+    client_fingerprint_hash: Mapped[str | None]
+    created_at: Mapped[CreatedAt]
+    expires_at: Mapped[datetime]
+    used_at: Mapped[datetime | None]
+
+
+class UserSessionRow(Base):
+    """A signed-in browser (S19): only the hash of the token its cookie holds. Deleted with its
+    account, and the day after it ends (migration 0030)."""
+
+    __tablename__ = "user_session"
+    __table_args__ = (CheckConstraint("expires_at > created_at", name="ends_after_start"),)
+
+    id: Mapped[UuidPk]
+    user_id: Mapped[UserFk]
+    token_hash: Mapped[str] = mapped_column(unique=True)
+    created_at: Mapped[CreatedAt]
+    expires_at: Mapped[datetime]
+    revoked_at: Mapped[datetime | None]
+
+
+class TermsAcceptanceRow(Base):
+    """A version of the CGU an account accepted (S19): the proof of the licence it agreed to,
+    kept with the account, also once anonymized."""
+
+    __tablename__ = "terms_acceptance"
+    __table_args__ = (
+        UniqueConstraint("user_id", "version"),
+        *_not_empty("version"),
+    )
+
+    id: Mapped[UuidPk]
+    # Indexed by the unique constraint, which starts with it.
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("app_user.id"))
+    version: Mapped[str]
+    accepted_at: Mapped[datetime]
 
 
 # --- Persons and publishers --------------------------------------------------------------------

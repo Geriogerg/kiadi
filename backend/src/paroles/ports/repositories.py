@@ -37,8 +37,11 @@ from paroles.domain.ids import (
     UserId,
 )
 from paroles.domain.revisions import Revision
+from paroles.ports.accounts import LoginLinkRepository, SessionRepository, TermsRepository
 from paroles.ports.claims import ClaimQueryRepository
 from paroles.ports.moderation import (
+    AddressStore,
+    ClientLog,
     ModerationActionRepository,
     ReplyRepository,
     ReportRepository,
@@ -262,10 +265,30 @@ class VerificationCheckRepository(Protocol):
     ) -> Sequence[VerificationCheck]: ...
 
 
-class UserRepository(Protocol):
+class UserRepository(AddressStore, Protocol):
     async def get(self, user_id: UserId) -> AppUser | None: ...
     async def get_by_handle(self, handle: str) -> AppUser | None: ...
     async def add(self, user: AppUser) -> AppUser: ...
+
+    async def add_with_address(
+        self, user: AppUser, *, email_hash: str, email_encrypted: bytes
+    ) -> AppUser:
+        """Add a person's account with its address: encrypted, and the keyed hash it is found
+        by. The address is never part of the entity (S19, ADR-0032)."""
+        ...
+
+    async def get_by_email_hash(self, email_hash: str) -> AppUser | None:
+        """The account found by this hash of its address, if it was not deleted."""
+        ...
+
+    async def address_of(self, user_id: UserId) -> bytes | None:
+        """The encrypted address of an account; None for a bot, a moderator or a deleted one."""
+        ...
+
+    async def anonymize(self, user: AppUser) -> None:
+        """Store a deleted account (``domain.accounts.anonymized``): its new handle, no public
+        profile, its time of deletion, and neither its address nor the hash of it."""
+        ...
 
 
 class AuditLog(Protocol):
@@ -311,6 +334,12 @@ class UnitOfWork(Protocol):
     reports: ReportRepository
     moderation_actions: ModerationActionRepository
     replies: ReplyRepository
+    login_links: LoginLinkRepository
+    # The links asked by a client and for an address, counted by the rate limits.
+    link_clients: ClientLog
+    link_addresses: ClientLog
+    sessions: SessionRepository
+    terms: TermsRepository
 
     async def __aenter__(self) -> Self: ...
     async def __aexit__(
