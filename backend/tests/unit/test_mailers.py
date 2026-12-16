@@ -147,6 +147,34 @@ async def test_the_console_mailer_logs_neither_the_address_nor_the_body(
     assert "Corps temoin" not in logged
 
 
+# S19 (ADR-0032): in development nothing is sent, so the maintainer signs in with the link the
+# console prints. Only the link: the address and the body stay out of the log. Production refuses
+# the console backend (Settings), so no link is ever printed there.
+async def test_the_console_mailer_prints_the_sign_in_link_and_still_not_the_address(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure_logging("DEBUG")
+    link = "http://127.0.0.1:3000/connexion/lien#jeton-temoin"
+    capsys.readouterr()
+
+    await ConsoleMailer().send(
+        Mail(to=TO, subject=MAIL.subject, body=f"Ouvrez {link}\n", console_link=link)
+    )
+    await ConsoleMailer().send(MAIL)
+
+    first, second = capsys.readouterr().out.strip().splitlines()
+    assert link in first
+    assert "jeton-temoin" not in second  # a mail without a link prints none
+    for line in (first, second):
+        assert TO not in line
+        assert "camille" not in line
+        assert "Ouvrez" not in line
+
+
+def test_a_mail_has_no_console_link_unless_given_one() -> None:
+    assert MAIL.console_link is None
+
+
 def test_the_mailer_is_the_one_of_the_settings() -> None:
     console = Settings(_env_file=None, database_url=DB_URL)
     smtp = Settings(
