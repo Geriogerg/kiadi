@@ -208,7 +208,8 @@ class Accounts:
         async with self._uow_factory() as uow:
             if await uow.users.get_by_handle(chosen) is not None:
                 raise HandleTakenError("This handle is taken.")
-            await self._enforce_limits(uow, fingerprint, email_hash, now=now)
+            if not await self._within_limits(uow, fingerprint, email_hash, now=now):
+                return None
             owner = await uow.users.get_by_email_hash(email_hash)
             if owner is None:
                 stored: bytes | None = self._cipher.encrypt(address)
@@ -242,7 +243,8 @@ class Accounts:
         token = secrets.token_urlsafe(_TOKEN_BYTES)
         now = self._clock()
         async with self._uow_factory() as uow:
-            await self._enforce_limits(uow, fingerprint, email_hash, now=now)
+            if not await self._within_limits(uow, fingerprint, email_hash, now=now):
+                return None
             owner = await uow.users.get_by_email_hash(email_hash)
             stored = None if owner is None else await uow.users.address_of(owner.id)
             # Without an account, the request is kept without a link: it counts all the same.
@@ -394,18 +396,22 @@ class Accounts:
         except MailError:
             logger.warning("sign_in_mail_failed", link=str(mail.link_id))
 
-    async def _enforce_limits(
+    async def _within_limits(
         self, uow: UnitOfWork, fingerprint: str, email_hash: str, *, now: datetime
-    ) -> None:
+    ) -> bool:
         """Count the client's requests, then the address's, each under its lock (always in
-        this order: two requests never wait for each other's lock).
+        this order: two requests never wait for each other's lock). False when the address
+        had its links: the request is then answered as any other, and dropped. A 429 there
+        would tell anyone that links were asked for the address lately, and when.
 
         Raises:
-            RateLimitedError: If one of them asked for too many links.
+            RateLimitedError: If the client asked for too many links (its own count).
         """
         await self._client_limit.enforce(uow.link_clients, fingerprint, now=now)
         for limit in self._address_limits:
-            await limit.enforce(uow.link_addresses, email_hash, now=now)
+            if await limit.reached(uow.link_addresses, email_hash, now=now):
+                return False
+        return True
 
     def _link(
         self,

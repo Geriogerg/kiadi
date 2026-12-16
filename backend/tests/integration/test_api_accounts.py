@@ -334,29 +334,33 @@ async def test_link_requests_are_limited_per_client(api: Api) -> None:
 
 
 @pytest.mark.parametrize(
-    ("limits", "window_s"),
+    "limits",
     [
-        ({"link_address_hourly_limit": 2}, 3600),
-        ({"link_address_hourly_limit": 10, "link_address_daily_limit": 2}, 24 * 3600),
+        {"link_address_hourly_limit": 2},
+        {"link_address_hourly_limit": 10, "link_address_daily_limit": 2},
     ],
     ids=["hourly", "daily"],
 )
-async def test_link_requests_are_limited_per_address(
-    api: Api, limits: dict[str, int], window_s: int
+async def test_link_requests_are_limited_per_address_without_saying_so(
+    api: Api,
+    session_factory: async_sessionmaker[AsyncSession],
+    mailer: Any,
+    limits: dict[str, int],
 ) -> None:
-    # From three clients, and for the address written in two ways: one address.
-    requests = [
-        ("/v1/auth/login-link", {"email": EMAIL}),
-        ("/v1/auth/sign-up", sign_up(email=EMAIL.upper())),
-        ("/v1/auth/login-link", {"email": f" {EMAIL.upper()} "}),
-    ]
+    # Review of S19: a 429 for an address would tell anyone that links were asked for it
+    # lately, and when (its owner signs in). Over its limit, a request is answered as any
+    # other; nothing leaves and nothing is stored. Only a client's own count gets a 429.
+    await an_account(session_factory)
+    # From three clients, and for the address written in three ways: one address.
     answers = []
-    for number, (path, body) in enumerate(requests):
+    for number, written in enumerate([EMAIL, EMAIL.upper(), f" {EMAIL.upper()} "]):
         async with api(client_address=f"192.0.2.{number + 1}", **limits) as client:
-            answers.append(await client.post(path, json=body))
+            answers.append(await client.post("/v1/auth/login-link", json={"email": written}))
 
-    assert [answer.status_code for answer in answers] == [202, 202, 429]
-    assert window_s - 60 < int(answers[-1].headers["retry-after"]) <= window_s
+    assert [answer.status_code for answer in answers] == [202, 202, 202]
+    assert comparable(answers[2]) == comparable(answers[0])
+    assert len(mailer.sent) == 2
+    assert len(await table(session_factory, "SELECT id FROM login_link")) == 2
 
 
 # S19-T29: the mail leaves after the answer, so the answer cannot say it failed; the log says

@@ -27,6 +27,13 @@ class ClientLimit:
         self._limit = limit
         self._window = timedelta(seconds=window_s)
 
+    async def reached(self, log: ClientLog, fingerprint: str, *, now: datetime) -> bool:
+        """Whether the client already sent ``limit`` in the window, counted under its lock (held
+        until the transaction of ``log`` ends): for a limit the answer must not show."""
+        await log.lock_client(fingerprint)
+        count, _ = await log.recent(fingerprint, since=now - self._window)
+        return count >= self._limit
+
     async def enforce(self, log: ClientLog, fingerprint: str, *, now: datetime) -> None:
         """Count what the client already sent, under its lock: two at once cannot both pass
         the limit. The lock is held until the transaction of ``log`` ends.
