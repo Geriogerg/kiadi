@@ -248,6 +248,51 @@ describe("LinkLanding", () => {
     expect(window.location.hash).toBe("");
   });
 
+  // A failure that may pass (no network, a server restarting) leaves the link usable: the same
+  // button is there again, still holding the focus, under the message.
+  it.each([
+    ["no network", () => Promise.reject(new TypeError("fetch failed")), fr.account.errors.other],
+    ["a server restarting", () => Promise.resolve(problem(503)), fr.account.errors.unavailable],
+  ])("after %s, the link can be pressed again", async (_, failure, message) => {
+    let calls = 0;
+    const sent = stubFetch(() => (++calls === 1 ? failure() : json({ account: ACCOUNT })));
+    open(`#${TOKEN}`);
+    const button = screen.getByRole("button", { name: fr.account.link.submit });
+    button.focus();
+
+    fireEvent.click(button);
+
+    expect((await screen.findByRole("alert")).textContent).toBe(message);
+    const again = screen.getByRole("button", { name: fr.account.link.submit });
+    expect(again).toBe(button);
+    expect(document.activeElement).toBe(button);
+    expect(window.location.hash).toBe(`#${TOKEN}`);
+
+    fireEvent.click(again);
+
+    await vi.waitFor(() => expect(push).toHaveBeenCalledWith("/compte"));
+    expect(sent).toHaveLength(2);
+  });
+
+  // A token the API cannot read (cut by a mail program) will never open anything: the page
+  // says the link is incomplete, not that an address or a handle should be checked.
+  it("says a mangled link is incomplete, and offers a new one", async () => {
+    stubFetch(() => problem(422));
+    open(`#${TOKEN}`);
+
+    press(fr.account.link.submit);
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe(fr.account.link.noToken);
+    // The button is gone: the message takes the keyboard.
+    expect(document.activeElement).toBe(alert);
+    expect(screen.getByRole("link", { name: fr.account.link.askAgain }).getAttribute("href")).toBe(
+      "/connexion",
+    );
+    expect(screen.queryByRole("button", { name: fr.account.link.submit })).toBeNull();
+    expect(window.location.hash).toBe("");
+  });
+
   it("without a token, sends nothing and offers a new link", () => {
     const sent = stubFetch(() => json({ account: ACCOUNT }));
     open("");

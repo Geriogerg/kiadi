@@ -16,7 +16,28 @@ import { button, link } from "@/components/styles";
 type Outcome =
   | { kind: "waiting" }
   | { kind: "sending" }
-  | { kind: "refused"; message: string; next: "/connexion" | "/inscription" | null };
+  // A failure that may pass (no network, a server restarting): the same link may be pressed again.
+  | { kind: "failed"; message: string }
+  // The link will never open anything: where to go instead.
+  | { kind: "refused"; message: string; next: "/connexion" | "/inscription" };
+
+/** What a final refusal says, by status; `null` for a failure that may pass. */
+function finalRefusal(status: number): Extract<Outcome, { kind: "refused" }> | null {
+  if (status === 410) return { kind: "refused", message: fr.account.link.gone, next: "/connexion" };
+  if (status === 409) {
+    return { kind: "refused", message: fr.account.link.taken, next: "/inscription" };
+  }
+  // A token the API cannot read (cut by a mail program): it will never open anything either.
+  if (status === 422) {
+    return { kind: "refused", message: fr.account.link.noToken, next: "/connexion" };
+  }
+  return null;
+}
+
+// A stable callback: React calls it when the message appears.
+function focusOnMount(node: HTMLElement | null): void {
+  node?.focus();
+}
 
 function onHashChange(changed: () => void): () => void {
   window.addEventListener("hashchange", changed);
@@ -53,19 +74,14 @@ export function LinkLanding() {
       setSession(session.account ?? null);
       router.push("/compte");
     } catch (caught) {
-      const status = caught instanceof ApiError ? caught.status : 0;
-      if (status === 410 || status === 409) forgetToken();
-      else sent.current = false; // the link may still be good: it may be pressed again
-      setOutcome({
-        kind: "refused",
-        message:
-          status === 410
-            ? fr.account.link.gone
-            : status === 409
-              ? fr.account.link.taken
-              : accountRefusal(caught),
-        next: status === 410 ? "/connexion" : status === 409 ? "/inscription" : null,
-      });
+      const refused = finalRefusal(caught instanceof ApiError ? caught.status : 0);
+      if (refused !== null) {
+        forgetToken();
+        setOutcome(refused);
+      } else {
+        sent.current = false; // the link may still be good: it may be pressed again
+        setOutcome({ kind: "failed", message: accountRefusal(caught) });
+      }
     }
   }
 
@@ -74,18 +90,14 @@ export function LinkLanding() {
   if (outcome.kind === "refused") {
     return (
       <div className="flex flex-col gap-4">
-        <p role="alert" className="font-medium">
+        <p role="alert" tabIndex={-1} ref={focusOnMount} className="font-medium">
           {outcome.message}
         </p>
-        {outcome.next !== null && (
-          <p>
-            <Link href={outcome.next} className={link}>
-              {outcome.next === "/connexion"
-                ? fr.account.link.askAgain
-                : fr.account.link.signUpAgain}
-            </Link>
-          </p>
-        )}
+        <p>
+          <Link href={outcome.next} className={link}>
+            {outcome.next === "/connexion" ? fr.account.link.askAgain : fr.account.link.signUpAgain}
+          </Link>
+        </p>
       </div>
     );
   }
@@ -101,9 +113,15 @@ export function LinkLanding() {
       </div>
     );
   }
+  // The button stays where it is after a failure that may pass: it keeps the keyboard.
   return (
     <div className="flex flex-col gap-4">
       <p>{fr.account.link.intro}</p>
+      {outcome.kind === "failed" && (
+        <p role="alert" className="font-medium">
+          {outcome.message}
+        </p>
+      )}
       <div>
         <button
           type="button"
