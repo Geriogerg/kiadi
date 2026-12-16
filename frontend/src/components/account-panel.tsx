@@ -37,14 +37,21 @@ function failure(error: unknown): State {
   };
 }
 
+// How long the address of a saved file stays valid: WebKit can fail a download whose blob
+// address was let go before the download started.
+const SAVED_FILE_LIFETIME_MS = 60_000;
+
 /** Save a file the browser holds, under ``name``. */
 function save(file: Blob, name: string): void {
   const url = URL.createObjectURL(file);
   const anchor = document.createElement("a");
   anchor.href = url;
   anchor.download = name;
+  anchor.hidden = true;
+  document.body.append(anchor);
   anchor.click();
-  URL.revokeObjectURL(url);
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(url), SAVED_FILE_LIFETIME_MS);
 }
 
 function Details({ account }: { account: AccountDetails }) {

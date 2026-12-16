@@ -348,7 +348,10 @@ describe("AccountPanel", () => {
     );
   });
 
-  it("saves the export as a file", async () => {
+  // WebKit can fail a download whose blob address was let go at once: the address lives on a
+  // minute, and the link is in the page when it is clicked.
+  it("saves the export as a file, and lets its address go a minute later", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setTimeout", "clearTimeout"] });
     const saved: string[] = [];
     vi.stubGlobal(
       "URL",
@@ -360,7 +363,7 @@ describe("AccountPanel", () => {
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
       this: HTMLAnchorElement,
     ) {
-      saved.push(`${this.download} ${this.href}`);
+      saved.push(`${this.download} ${this.href}${this.isConnected ? "" : " (not in the page)"}`);
     });
     const sent = stubFetch((request) =>
       request.url.endsWith("/export")
@@ -371,14 +374,18 @@ describe("AccountPanel", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: fr.account.page.export }));
 
-    await vi.waitFor(() =>
-      expect(saved).toEqual(["compte-paroles.json blob:compte", "revoked blob:compte"]),
-    );
+    await vi.waitFor(() => expect(saved).toEqual(["compte-paroles.json blob:compte"]));
+    expect(document.querySelector("a[download]")).toBeNull();
+    vi.advanceTimersByTime(59_000);
+    expect(saved).toHaveLength(1);
+    vi.advanceTimersByTime(1_000);
+    expect(saved).toEqual(["compte-paroles.json blob:compte", "revoked blob:compte"]);
     expect(sent.map((request) => `${request.method} ${request.url}`)).toEqual([
       "GET http://api.test/v1/account",
       "POST http://api.test/v1/account/export",
     ]);
     click.mockRestore();
+    vi.useRealTimers();
   });
 
   it("signs out: the session ends, every reader knows, the reader goes home", async () => {
