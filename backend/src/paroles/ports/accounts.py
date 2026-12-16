@@ -9,9 +9,13 @@ from typing import Protocol
 from paroles.domain.accounts import LoginLink, UserSession
 from paroles.domain.entities import AppUser
 from paroles.domain.ids import SessionId, UserId
+from paroles.ports.moderation import AddressStore
 
 
-class LoginLinkRepository(Protocol):
+class LoginLinkRepository(AddressStore, Protocol):
+    """The links asked for. A sign-up holds its encrypted address until it is opened: the
+    change of the key rewrites it (``AddressStore``)."""
+
     async def add(self, link: LoginLink) -> None: ...
 
     async def use(self, token_hash: str, *, now: datetime) -> LoginLink | None:

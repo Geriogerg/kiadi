@@ -204,3 +204,38 @@ async def test_rotate_pii_key_rewrites_the_addresses_of_accounts_too(
     assert FernetCipher(current).decrypt(rewritten) == EMAIL
     with pytest.raises(PiiCipherError):
         FernetCipher(old).decrypt(rewritten)
+
+
+def sign_up_link(engine: Engine, stored: bytes) -> UUID:
+    """A sign-up waiting for its link to be opened: it holds the encrypted address (S19)."""
+    with engine.begin() as connection:
+        found: UUID = connection.execute(
+            text(
+                "INSERT INTO login_link (purpose, token_hash, email_hash, email_encrypted,"
+                " handle, terms_version, created_at, expires_at)"
+                " VALUES ('sign_up', :token, :hashed, :stored, 'camille-exemple', '2026-12-16',"
+                " now(), now() + interval '15 minutes') RETURNING id"
+            ),
+            {"token": "b" * 64, "hashed": "a" * 64, "stored": stored},
+        ).scalar_one()
+    return found
+
+
+# S19 (ADR-0032): a sign-up holds its address until its link is opened, then the account takes
+# it as stored. Left under a former key, it would become the account's address, unreadable once
+# that key is forgotten.
+async def test_rotate_pii_key_rewrites_the_address_of_a_waiting_sign_up(
+    engine: Engine, commands_use_test_database: pytest.MonkeyPatch
+) -> None:
+    old, current = new_key(), new_key()
+    env = commands_use_test_database
+    env.setenv("PAROLES_PII_KEY", current)
+    env.setenv("PAROLES_PII_OLD_KEYS", json.dumps([old]))
+    link = sign_up_link(engine, FernetCipher(old).encrypt(EMAIL))
+
+    code, said = await rotate()
+
+    assert code == 0, said
+    rewritten = stored(engine, "login_link", "email_encrypted")[link]
+    assert rewritten is not None
+    assert FernetCipher(current).decrypt(rewritten) == EMAIL

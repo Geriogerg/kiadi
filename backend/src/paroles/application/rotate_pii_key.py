@@ -42,12 +42,14 @@ class RotatePiiKey:
         self._cipher = cipher
 
     async def run(self, *, dry_run: bool = False) -> KeyRotation:
-        """Rewrite the addresses of the notices, of the requests for a right of reply and of the
-        accounts. ``dry_run`` counts and changes nothing."""
+        """Rewrite the addresses of the notices, of the requests for a right of reply, of the
+        accounts and of the sign-ups waiting for their link. ``dry_run`` counts and changes
+        nothing."""
         async with self._uow_factory() as uow:
             done = await self._rotate(uow.reports, write=not dry_run)
             done += await self._rotate(uow.replies, write=not dry_run)
             done += await self._rotate(uow.users, write=not dry_run)
+            done += await self._rotate(uow.login_links, write=not dry_run)
             if dry_run or not done.rewritten:
                 return done  # nothing was changed: nothing to record
             await uow.audit.record(

@@ -4,6 +4,7 @@ migration 0029)."""
 
 from collections.abc import Sequence
 from datetime import datetime
+from uuid import UUID
 
 from sqlalchemy import delete, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
@@ -53,6 +54,15 @@ def _session(row: UserSessionRow) -> UserSession:
 class SqlLoginLinkRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
+        # The change of the key reads and rewrites the addresses of waiting sign-ups as it
+        # does those of the forms.
+        self._addresses = SqlLinkClientLog(session)
+
+    async def encrypted_addresses(self, *, lock: bool) -> Sequence[tuple[UUID, bytes]]:
+        return await self._addresses.encrypted_addresses(lock=lock)
+
+    async def set_encrypted_address(self, row_id: UUID, stored: bytes) -> None:
+        await self._addresses.set_encrypted_address(row_id, stored)
 
     async def add(self, link: LoginLink) -> None:
         self._session.add(
