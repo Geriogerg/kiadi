@@ -8,7 +8,7 @@ CI_TESTS := not ml and not live and not stack
 API_PORT ?= 8000
 WEB_PORT ?= 3000
 
-.PHONY: help db db-down migrate seed api web worker up-full down logs psql test test-int test-stack e2e lint audit fmt typecheck gen-api annotate annotate-down demo demo-down
+.PHONY: help db db-down migrate seed api models web worker up-full down logs psql test test-int test-stack e2e lint audit fmt typecheck gen-api annotate annotate-down demo demo-down
 
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  %-10s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -25,8 +25,11 @@ migrate: ## Apply database migrations, then let the app role log in (both as the
 seed: ## Create the import bot accounts as the owner (safe to run again)
 	cd backend && uv run paroles admin seed
 
-api: ## Run the API natively with reload (http://localhost:8000, or API_PORT=...)
-	cd backend && uv run uvicorn paroles.asgi:create_app --factory --reload --no-access-log --port $(API_PORT)
+api: ## Run the API natively with reload (http://localhost:8000, or API_PORT=...); models from the cache only (make models)
+	cd backend && HF_HUB_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1 uv run uvicorn paroles.asgi:create_app --factory --reload --no-access-log --port $(API_PORT)
+
+models: ## Download the weights of the models the settings name, once (needs the ml extra; make api then runs offline)
+	cd backend && uv run paroles index warm-up
 
 web: ## Run the web app natively with reload (http://localhost:3000, or WEB_PORT=...); it calls the API on API_PORT
 	cd frontend && NEXT_TELEMETRY_DISABLED=1 NEXT_PUBLIC_API_URL=http://localhost:$(API_PORT) pnpm dev --port $(WEB_PORT)

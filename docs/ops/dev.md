@@ -339,18 +339,28 @@ uv run paroles search Q… "Il faut repousser l'âge de départ à la retraite" 
 
 ## Recherche par affirmation dans l'API (S11, ADR-0018)
 
-`make api` sert `paroles.asgi:create_app`, qui charge les modèles de la configuration et les passe à l'API :
+`make api` sert `paroles.asgi:create_app`, qui charge les modèles de la configuration et les passe à l'API. Depuis
+S32 (ADR-0030), les réglages nomment les moteurs : `PAROLES_STANCE_ENGINE` (`nli` par défaut, `mistral`, `none`) et
+`PAROLES_SUMMARY_ENGINE` (`none` par défaut, `mistral`). Une clé Mistral seule n'allume rien.
 
+- **Une fois** : `make models` (`paroles index warm-up`) télécharge les poids des modèles nommés (vecteurs et NLI,
+  environ 1,8 Go). `make api` lance ensuite l'API avec `HF_HUB_OFFLINE=1`, comme l'image : transformers
+  interroge sinon le Hub de Hugging Face à chaque chargement d'un modèle, même à une révision épinglée et déjà en
+  cache, et une recherche sortirait de la machine (`tests/ml/test_search_offline.py`). Sans les poids en cache, le
+  premier chargement échoue : relancer `make models` ;
 - **sans l'extra `ml`** : `POST /v1/claims/search` répond 503 (le reste de l'API fonctionne), avec l'événement de
   journal `claim_search_unavailable` au démarrage. Installer l'extra (`uv sync --all-groups --extra ml`) et remplir
   l'index (`paroles index embed`) d'abord ;
-- **sans `PAROLES_MISTRAL_API_KEY`** : la recherche marche, mais les passages sortent « non classés » (raison
-  `unavailable`), sans conclusion ni synthèse (événement `claim_search_without_llm`) ;
-- **avec la clé** : chaque recherche classe ses passages et écrit sa synthèse, dans le budget mensuel
-  (`PAROLES_LLM_MONTHLY_BUDGET_EUR`) ;
-- **avec la clé, sans dépense** : `PAROLES_LLM_MONTHLY_BUDGET_EUR=0 make api` (la variable passe avant `.env`) ; les
-  passages sortent « non classés » (raison `budget`), sans synthèse. Ne pas faire d'appel avant l'étape 1 de R06
-  (`docs/ops/eval-stance.md` §5 : pas d'usage des données pour l'entraînement dans la console Mistral).
+- **par défaut (`nli`, `none`)** : le modèle NLI classe les passages sur la machine (`PAROLES_NLI_DEVICE`, `cpu` par
+  défaut ; `mps` pour le GPU d'un Mac), sans réseau ni dépense ni ligne `llm_usage`, et sans synthèse. Le modèle se
+  charge à la première recherche (quelques secondes), puis reste en mémoire ;
+- **`PAROLES_STANCE_ENGINE=none`** : les passages sortent « non classés » (raison `unavailable`), sans conclusion
+  (événement `claim_search_unclassified`) ;
+- **`mistral`** (la couche LLM, payante) : il faut `PAROLES_MISTRAL_API_KEY`, sinon l'API refuse de démarrer.
+  Chaque recherche classe alors ses passages (et écrit sa synthèse avec `PAROLES_SUMMARY_ENGINE=mistral`) dans le
+  budget mensuel (`PAROLES_LLM_MONTHLY_BUDGET_EUR` ; à 0, les passages sortent « non classés », raison `budget`).
+  Ne pas faire d'appel avant l'étape 1 de R06 (`docs/ops/eval-stance.md` §5 : pas d'usage des données pour
+  l'entraînement dans la console Mistral).
 
 Essai à la main (identifiant d'une personne active dans `person`) :
 

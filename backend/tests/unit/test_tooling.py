@@ -274,3 +274,21 @@ def test_the_stack_tests_run_apart() -> None:
     assert {"schedule", "workflow_call", "workflow_dispatch"} <= set(triggers)
     commands = [step.get("run", "") for job in stack["jobs"].values() for step in job["steps"]]
     assert any("pytest -m stack" in command for command in commands)
+
+
+# S32: transformers asks the Hugging Face Hub for the files of a model each time it loads one,
+# even at a pinned commit found in the cache. Like the image (backend/Dockerfile), the API run
+# by `make api` reads only its cache, so that a search sends nothing out of the machine; `make
+# models` downloads the weights the settings name, once (paroles index warm-up).
+def test_make_api_runs_the_models_offline_and_make_models_downloads_them() -> None:
+    makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
+
+    def recipe(target: str) -> str:
+        found = re.search(rf"^{target}:.*\n\t(.+)$", makefile, re.MULTILINE)
+        assert found, target
+        return found.group(1)
+
+    assert "HF_HUB_OFFLINE=1" in recipe("api")
+    assert "uvicorn paroles.asgi:create_app" in recipe("api")
+    assert "paroles index warm-up" in recipe("models")
+    assert "HF_HUB_OFFLINE" not in recipe("models")
