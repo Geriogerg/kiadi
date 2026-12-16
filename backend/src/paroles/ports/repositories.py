@@ -7,6 +7,7 @@ carry a ``ChangeContext``: the implementation records a revision in the same tra
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from types import TracebackType
 from typing import Protocol, Self
 from uuid import UUID
@@ -285,10 +286,26 @@ class UserRepository(AddressStore, Protocol):
         """The encrypted address of an account; None for a bot, a moderator or a deleted one."""
         ...
 
+    async def email_hash_of(self, user_id: UserId) -> str | None:
+        """The keyed hash of an account's address; None for a bot, a moderator or a deleted
+        one."""
+        ...
+
     async def anonymize(self, user: AppUser) -> None:
         """Store a deleted account (``domain.accounts.anonymized``): its new handle, no public
         profile, its time of deletion, and neither its address nor the hash of it."""
         ...
+
+
+@dataclass(frozen=True, slots=True)
+class AuditEntry:
+    """One event of the audit, as stored."""
+
+    action: str
+    created_at: datetime
+    target_type: str | None
+    target_id: UUID | None
+    details: Mapping[str, object]
 
 
 class AuditLog(Protocol):
@@ -306,6 +323,10 @@ class AuditLog(Protocol):
 
     async def happened(self, action: str, *, details: Mapping[str, object]) -> bool:
         """Whether an event of this action holds these details (among others)."""
+        ...
+
+    async def of_actor(self, actor_id: UserId) -> Sequence[AuditEntry]:
+        """The events an account caused, oldest first (the export of an account, S19)."""
         ...
 
 

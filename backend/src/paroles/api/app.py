@@ -24,7 +24,7 @@ from paroles.api import (
     reports,
     statements,
 )
-from paroles.api.accounts import auth_router
+from paroles.api.accounts import account_router, auth_router
 from paroles.api.claims import router as claims_router
 from paroles.api.deps import ClaimModels, build_accounts, build_intake, build_search_claim
 from paroles.api.errors import register_error_handlers
@@ -126,6 +126,7 @@ def create_app(
     app.include_router(reports.router)
     app.include_router(replies.router)
     app.include_router(auth_router)
+    app.include_router(account_router)
     app.include_router(methodology.router)
     app.include_router(metrics.router)
     return app

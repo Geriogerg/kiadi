@@ -175,6 +175,9 @@ def test_every_operation_has_a_short_id(document: dict[str, Any]) -> None:
         "open_session",
         "get_session",
         "close_session",
+        "get_account",
+        "export_account",
+        "delete_account",
     }
 
 
@@ -198,6 +201,9 @@ ERRORS = {
     "open_session": {"403", "409", "410", "422", "503"},
     "get_session": {"503"},
     "close_session": {"403", "503"},
+    "get_account": {"401", "503"},
+    "export_account": {"401", "403", "503"},
+    "delete_account": {"401", "403", "422", "503"},
 }
 
 

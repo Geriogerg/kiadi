@@ -32,8 +32,9 @@ class LoginLinkRepository(AddressStore, Protocol):
         """The links of this account, oldest first."""
         ...
 
-    async def erase(self, *, user_id: UserId, email_hash: str) -> None:
-        """Delete the links of an account and those asked for its address (its deletion)."""
+    async def erase(self, *, user_id: UserId, email_hash: str | None) -> None:
+        """Delete the links of an account and those asked for its address, if it has one (its
+        deletion)."""
         ...
 
 

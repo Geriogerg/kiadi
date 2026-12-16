@@ -1256,6 +1256,165 @@
         }
       }
     },
+    "/v1/account": {
+      "get": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "Get Account",
+        "description": "The account of the session, with its address.",
+        "operationId": "get_account",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountDetailsOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/account/export": {
+      "post": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "Export Account",
+        "description": "All the account holds, as a JSON file to save. A POST: the export is recorded.",
+        "operationId": "export_account",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountExportOut"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/account/deletion": {
+      "post": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "Delete Account",
+        "description": "Delete the account: it is anonymized, its sessions end, its address is forgotten. Its\ncontributions stay, under a random handle.",
+        "operationId": "delete_account",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeletionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/methodology": {
       "get": {
         "tags": [
@@ -1281,6 +1440,108 @@
   },
   "components": {
     "schemas": {
+      "AccountDetailsOut": {
+        "properties": {
+          "handle": {
+            "type": "string",
+            "title": "Handle"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "roles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Roles"
+          },
+          "terms_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Terms Version"
+          }
+        },
+        "type": "object",
+        "required": [
+          "handle",
+          "email",
+          "created_at",
+          "roles",
+          "terms_version"
+        ],
+        "title": "AccountDetailsOut",
+        "description": "The account, as its own page shows it: with its address."
+      },
+      "AccountExportOut": {
+        "properties": {
+          "format": {
+            "type": "string",
+            "title": "Format"
+          },
+          "account": {
+            "$ref": "#/components/schemas/ExportedAccountOut"
+          },
+          "terms": {
+            "items": {
+              "$ref": "#/components/schemas/ExportedTermsOut"
+            },
+            "type": "array",
+            "title": "Terms"
+          },
+          "sessions": {
+            "items": {
+              "$ref": "#/components/schemas/ExportedSessionOut"
+            },
+            "type": "array",
+            "title": "Sessions"
+          },
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/ExportedLinkOut"
+            },
+            "type": "array",
+            "title": "Links"
+          },
+          "audit": {
+            "items": {
+              "$ref": "#/components/schemas/ExportedEventOut"
+            },
+            "type": "array",
+            "title": "Audit"
+          }
+        },
+        "type": "object",
+        "required": [
+          "format",
+          "account",
+          "terms",
+          "sessions",
+          "links",
+          "audit"
+        ],
+        "title": "AccountExportOut",
+        "description": "All an account holds (RGPD art. 15 and 20): never a token, nor a hash. The contributions\nwill join it with S24."
+      },
       "AccountOut": {
         "properties": {
           "handle": {
@@ -1927,6 +2188,22 @@
         "title": "DataLayer",
         "description": "Who brought the data in: the platform's bulk imports, or user contributions (ADR-0009)."
       },
+      "DeletionIn": {
+        "properties": {
+          "handle": {
+            "type": "string",
+            "maxLength": 124,
+            "title": "Handle"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "handle"
+        ],
+        "title": "DeletionIn",
+        "description": "The handle of the account, typed again to confirm its deletion."
+      },
       "DiffOp": {
         "type": "string",
         "enum": [
@@ -1975,6 +2252,201 @@
           "cut_after"
         ],
         "title": "ExcerptOut"
+      },
+      "ExportedAccountOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "handle": {
+            "type": "string",
+            "title": "Handle"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "roles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Roles"
+          },
+          "public_profile": {
+            "type": "boolean",
+            "title": "Public Profile"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "handle",
+          "email",
+          "kind",
+          "roles",
+          "public_profile",
+          "created_at"
+        ],
+        "title": "ExportedAccountOut"
+      },
+      "ExportedEventOut": {
+        "properties": {
+          "action": {
+            "type": "string",
+            "title": "Action"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "target_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Type"
+          },
+          "target_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Id"
+          },
+          "details": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Details"
+          }
+        },
+        "type": "object",
+        "required": [
+          "action",
+          "created_at",
+          "target_type",
+          "target_id",
+          "details"
+        ],
+        "title": "ExportedEventOut"
+      },
+      "ExportedLinkOut": {
+        "properties": {
+          "purpose": {
+            "type": "string",
+            "title": "Purpose"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At"
+          },
+          "used_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Used At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "purpose",
+          "created_at",
+          "expires_at",
+          "used_at"
+        ],
+        "title": "ExportedLinkOut"
+      },
+      "ExportedSessionOut": {
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At"
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "created_at",
+          "expires_at",
+          "revoked_at"
+        ],
+        "title": "ExportedSessionOut"
+      },
+      "ExportedTermsOut": {
+        "properties": {
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "accepted_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Accepted At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "version",
+          "accepted_at"
+        ],
+        "title": "ExportedTermsOut"
       },
       "FieldChangeOut": {
         "properties": {

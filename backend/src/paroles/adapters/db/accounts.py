@@ -123,10 +123,11 @@ class SqlLoginLinkRepository:
         )
         return [_link(row) for row in rows]
 
-    async def erase(self, *, user_id: UserId, email_hash: str) -> None:
+    async def erase(self, *, user_id: UserId, email_hash: str | None) -> None:
+        mine = LoginLinkRow.user_id == user_id
         await self._session.execute(
             delete(LoginLinkRow).where(
-                or_(LoginLinkRow.user_id == user_id, LoginLinkRow.email_hash == email_hash)
+                mine if email_hash is None else or_(mine, LoginLinkRow.email_hash == email_hash)
             )
         )
 

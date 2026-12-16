@@ -15,6 +15,7 @@ import typer
 from paroles.adapters.db.roles import APP_ROLE, app_role_password, enable_app_role
 from paroles.adapters.db.session import create_engine, create_session_factory
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
+from paroles.application.accounts import DeleteAccount, Deletion
 from paroles.application.add_moderator import add_moderator
 from paroles.application.seed import seed_bot_users
 from paroles.cli.adapt import adapt_app
@@ -132,6 +133,37 @@ def add_moderator_command(
         typer.echo(f"Created the moderator account {handle}.")
     else:
         typer.echo(f"Nothing to do: {handle} is already a moderator account.")
+
+
+async def _delete_account(account: str, operator: str) -> Deletion:
+    # As the application role, as the deletion an account asks for itself.
+    engine = create_engine(get_settings())
+    try:
+        deletion = DeleteAccount(lambda: SqlUnitOfWork(create_session_factory(engine)))
+        return await deletion.by_operator(account, operator=operator)
+    finally:
+        await engine.dispose()
+
+
+@admin_app.command("delete-account")
+def delete_account_command(
+    account: Annotated[str, typer.Argument(help="Handle or id of the account.")],
+    operator: Annotated[str, typer.Option("--as", help="Handle of the moderator who deletes it.")],
+) -> None:
+    """Delete an account (an anonymization, ADR-0032): for a request received by mail, and to
+    replay a deletion after a backup is restored (docs/ops/restore.md).
+
+    Safe to run again. The account is named by its id only in what is printed.
+    """
+    try:
+        deletion = asyncio.run(_delete_account(account, operator))
+    except DomainError as exc:
+        typer.echo(f"Refused: {exc}", err=True)
+        raise typer.Exit(code=1) from None
+    if deletion.done:
+        typer.echo(f"Deleted the account {deletion.account_id}.")
+    else:
+        typer.echo(f"Nothing to do: the account {deletion.account_id} is already deleted.")
 
 
 async def _enable_app_role(password: str) -> None:

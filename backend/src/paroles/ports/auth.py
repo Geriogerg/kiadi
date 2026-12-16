@@ -2,12 +2,16 @@
 """What the API asks of accounts (roadmap S19, ADR-0032): sign-up and sign-in by a link sent
 by mail. ``paroles.application.accounts`` implements it."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Protocol
 
+from paroles.domain.accounts import LoginLink, UserSession
 from paroles.domain.entities import AppUser
 from paroles.domain.enums import LinkPurpose
 from paroles.domain.ids import LoginLinkId, SessionId
+from paroles.ports.repositories import AuditEntry
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,6 +41,28 @@ class SignedIn:
 
     user: AppUser
     session_id: SessionId
+
+
+@dataclass(frozen=True, slots=True)
+class AccountView:
+    """What the page of an account shows: the account, its address, the last CGU accepted."""
+
+    user: AppUser
+    email: str | None
+    terms_version: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class AccountExport:
+    """All an account holds (RGPD art. 15 and 20). The API chooses what of each it writes:
+    never a token, nor a hash."""
+
+    user: AppUser
+    email: str | None
+    terms: Sequence[tuple[str, datetime]]
+    sessions: Sequence[UserSession]
+    links: Sequence[LoginLink]
+    events: Sequence[AuditEntry]
 
 
 class AuthService(Protocol):
@@ -94,4 +120,20 @@ class AuthService(Protocol):
 
     async def close_session(self, session_token: str) -> None:
         """Revoke the session of this token, if it is active."""
+        ...
+
+    async def account(self, user: AppUser) -> AccountView:
+        """The account as its page shows it, its address read back."""
+        ...
+
+    async def export(self, user: AppUser) -> AccountExport:
+        """All the account holds; recorded in the audit as the account's own action."""
+        ...
+
+    async def delete(self, user: AppUser, *, handle_typed: str) -> None:
+        """Delete the account (an anonymization), once its handle was typed again.
+
+        Raises:
+            InvariantViolationError: If the handle typed is not the account's.
+        """
         ...

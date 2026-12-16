@@ -10,17 +10,22 @@ the answer (``deliver``). A link only ever goes to the address an account stored
 import hashlib
 import secrets
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from uuid import UUID
 
 import structlog
 
 from paroles.application.intake import ClientLimit
+from paroles.application.moderate_statement import is_moderator
 from paroles.domain.accounts import (
     TERMS_VERSION,
     LoginLink,
     UserSession,
     account_email,
+    anonymized,
     email_lookup_hash,
+    new_anonymous_handle,
     new_handle,
 )
 from paroles.domain.entities import AppUser
@@ -28,13 +33,16 @@ from paroles.domain.enums import LinkPurpose, UserKind
 from paroles.domain.errors import (
     ConflictError,
     HandleTakenError,
+    InvariantViolationError,
     LinkUnusableError,
     MailError,
+    ModerationRefusedError,
+    NotFoundError,
     PiiCipherError,
     StaleTermsError,
 )
 from paroles.domain.ids import LoginLinkId, SessionId, UserId, uuid7
-from paroles.ports.auth import OpenedSession, PendingMail, SignedIn
+from paroles.ports.auth import AccountExport, AccountView, OpenedSession, PendingMail, SignedIn
 from paroles.ports.crypto import PiiCipher
 from paroles.ports.mail import Mail, Mailer
 from paroles.ports.repositories import UnitOfWork
@@ -49,6 +57,97 @@ _DAY_S = 24 * 3600
 def token_hash(token: str) -> str:
     """What is stored of a token: its SHA-256, in hexadecimal. Never the token."""
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+# The audit target of every account event.
+AUDIT_TARGET = "app_user"
+# The log line that lets an operator replay a deletion after a backup is restored
+# (docs/ops/restore.md): the id of the account, nothing more.
+ACCOUNT_DELETED = "account_deleted"
+
+
+@dataclass(frozen=True, slots=True)
+class Deletion:
+    """The account a deletion was about, and whether it deleted it (False: deleted already)."""
+
+    account_id: UserId
+    done: bool
+
+
+class DeleteAccount:
+    """The deletion of an account: an anonymization, never a ``DELETE`` (ADR-0032, 12).
+
+    The account keeps its row, its kind and its roles: its contributions, their history and
+    the audit still point to it, shown under a random handle; the edits of a moderator stay
+    signed by the moderation. Its address, the hash of it, its sessions and its links are
+    gone in the same transaction; the CGU it accepted stay, as the proof of the licence it
+    gave.
+    """
+
+    def __init__(
+        self,
+        uow_factory: Callable[[], UnitOfWork],
+        *,
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+    ) -> None:
+        self._uow_factory = uow_factory
+        self._clock = clock
+
+    async def run(self, account_id: UserId, *, by: UserId) -> Deletion:
+        """Delete the account; ``by`` is the account that asks (itself, or an operator).
+
+        Raises:
+            NotFoundError: If there is no such account.
+            InvariantViolationError: If it is an import bot's.
+        """
+        async with self._uow_factory() as uow:
+            user = await uow.users.get(account_id)
+            if user is None:
+                raise NotFoundError("no such account")
+            if user.deleted_at is not None:
+                return Deletion(user.id, done=False)
+            if user.kind is UserKind.BOT:
+                raise InvariantViolationError("The account of an import bot is not deleted.")
+            email_hash = await uow.users.email_hash_of(user.id)
+            await uow.users.anonymize(
+                anonymized(user, handle=new_anonymous_handle(), now=self._clock())
+            )
+            await uow.login_links.erase(user_id=user.id, email_hash=email_hash)
+            await uow.sessions.erase(user.id)
+            await uow.audit.record(
+                "app_user.deleted", actor_id=by, target_type=AUDIT_TARGET, target_id=user.id
+            )
+            await uow.commit()
+        logger.info(ACCOUNT_DELETED, account=str(user.id))
+        return Deletion(user.id, done=True)
+
+    async def by_operator(self, account: str, *, operator: str) -> Deletion:
+        """Delete the account of this handle or id, at the request of a moderator (a request
+        received by mail; the replay of a deletion after a restore).
+
+        Raises:
+            ModerationRefusedError: If ``operator`` is not a moderator's handle.
+            NotFoundError: If no account has this handle or id.
+            InvariantViolationError: If it is an import bot's.
+        """
+        async with self._uow_factory() as uow:
+            asking = await uow.users.get_by_handle(operator)
+            if asking is None or not is_moderator(asking):
+                raise ModerationRefusedError(f"{operator} is not a moderator account")
+            target = await uow.users.get_by_handle(account)
+            if target is None:
+                target = await _by_id(uow, account)
+        if target is None:
+            raise NotFoundError("no account has this handle or id")
+        return await self.run(target.id, by=asking.id)
+
+
+async def _by_id(uow: UnitOfWork, account: str) -> AppUser | None:
+    try:
+        account_id = UserId(UUID(account))
+    except ValueError:
+        return None
+    return await uow.users.get(account_id)
 
 
 class Accounts:
@@ -81,6 +180,7 @@ class Accounts:
             ClientLimit(address_daily_limit, _DAY_S),
         )
         self._clock = clock
+        self._deletion = DeleteAccount(uow_factory, clock=clock)
 
     @property
     def link_ttl_s(self) -> int:
@@ -218,11 +318,49 @@ class Accounts:
         await uow.audit.record(
             "app_user.created",
             actor_id=user.id,
-            target_type="app_user",
+            target_type=AUDIT_TARGET,
             target_id=user.id,
             details={"kind": UserKind.HUMAN.value, "origin": "sign-up"},
         )
         return user
+
+    async def account(self, user: AppUser) -> AccountView:
+        async with self._uow_factory() as uow:
+            stored = await uow.users.address_of(user.id)
+            terms = await uow.terms.of_user(user.id)
+        return AccountView(
+            user=user,
+            email=None if stored is None else self._cipher.decrypt(stored),
+            terms_version=terms[-1][0] if terms else None,
+        )
+
+    async def export(self, user: AppUser) -> AccountExport:
+        async with self._uow_factory() as uow:
+            # Recorded first: the file lists its own export.
+            await uow.audit.record(
+                "app_user.exported", actor_id=user.id, target_type=AUDIT_TARGET, target_id=user.id
+            )
+            stored = await uow.users.address_of(user.id)
+            email_hash = await uow.users.email_hash_of(user.id)
+            # The links of the account, and those asked for its address (its sign-up).
+            found = {link.id: link for link in await uow.login_links.of_user(user.id)}
+            if email_hash is not None:
+                found |= {link.id: link for link in await uow.login_links.of_address(email_hash)}
+            exported = AccountExport(
+                user=user,
+                email=None if stored is None else self._cipher.decrypt(stored),
+                terms=await uow.terms.of_user(user.id),
+                sessions=await uow.sessions.of_user(user.id),
+                links=sorted(found.values(), key=lambda link: (link.created_at, link.id)),
+                events=await uow.audit.of_actor(user.id),
+            )
+            await uow.commit()
+        return exported
+
+    async def delete(self, user: AppUser, *, handle_typed: str) -> None:
+        if handle_typed.strip().lower() != user.handle:
+            raise InvariantViolationError("The handle typed is not the one of this account.")
+        await self._deletion.run(user.id, by=user.id)
 
     async def deliver(self, mail: PendingMail) -> None:
         link = f"{self._site_url}/connexion/lien#{mail.token}"

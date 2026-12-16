@@ -18,18 +18,22 @@ import httpx
 import pytest
 from sqlalchemy import Engine, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from typer.testing import CliRunner
 
 from paroles.adapters.crypto import FernetCipher
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.api.app import create_app
+from paroles.application.add_moderator import add_moderator
+from paroles.application.moderate_statement import ModerateStatement
+from paroles.cli.main import app as cli
 from paroles.domain.accounts import TERMS_VERSION, email_lookup_hash
 from paroles.domain.entities import AppUser
-from paroles.domain.enums import UserKind
+from paroles.domain.enums import ModerationActionKind, UserKind
 from paroles.domain.ids import UserId, uuid7
 from paroles.logging import configure_logging
 from paroles.settings import Settings
 
-from .conftest import PII_KEY
+from .conftest import PII_KEY, load_an_sitting
 
 pytestmark = pytest.mark.integration
 
@@ -662,3 +666,265 @@ async def test_logout_without_a_session_still_clears_the_cookie(api: Api) -> Non
 
     assert closed.status_code == 204
     assert "max-age=0" in closed.headers["set-cookie"].lower()
+
+
+# --- The account, its export and its deletion (C9) ---
+
+
+# S19-T41: the account page shows what the account holds, its address included (to the account
+# only: the session route never says it).
+async def test_the_account_shows_its_handle_address_roles_and_terms(
+    api: Api, mailer: Any, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    async with api() as client:
+        await signed_up(client, mailer)
+        answer = await client.get("/v1/account")
+
+    assert answer.status_code == 200, answer.text
+    assert answer.headers["cache-control"] == "no-store"
+    assert answer.headers["x-robots-tag"] == "noindex"
+    account = answer.json()
+    [user] = await humans(session_factory)
+    assert account == {
+        "handle": HANDLE,
+        "email": EMAIL,
+        "created_at": user.created_at.isoformat().replace("+00:00", "Z"),
+        "roles": [],
+        "terms_version": TERMS_VERSION,
+    }
+
+
+# S19-T42: the export (RGPD art. 15 and 20) is a JSON file with all the account holds; it is
+# recorded, as the account's own action.
+async def test_the_export_is_a_json_attachment_of_all_the_account_holds(
+    api: Api, mailer: Any, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    async with api() as client:
+        await signed_up(client, mailer)
+        answer = await client.post("/v1/account/export")
+
+    assert answer.status_code == 200, answer.text
+    assert answer.headers["content-type"] == "application/json"
+    assert answer.headers["content-disposition"] == 'attachment; filename="compte-paroles.json"'
+    assert answer.headers["cache-control"] == "no-store"
+    exported = answer.json()
+    [user] = await humans(session_factory)
+    assert exported["format"] == "paroles.account-export/1"
+    assert exported["account"] | {"created_at": None} == {
+        "id": str(user.id),
+        "handle": HANDLE,
+        "email": EMAIL,
+        "kind": "human",
+        "roles": [],
+        "public_profile": True,
+        "created_at": None,
+    }
+    assert [terms["version"] for terms in exported["terms"]] == [TERMS_VERSION]
+    [session] = exported["sessions"]
+    assert set(session) == {"created_at", "expires_at", "revoked_at"}  # never a token
+    [link] = exported["links"]
+    assert (link["purpose"], set(link)) == (
+        "sign_up",
+        {"purpose", "created_at", "expires_at", "used_at"},
+    )
+    assert [event["action"] for event in exported["audit"]] == [
+        "app_user.created",
+        "app_user.exported",
+    ]
+    for value in ("token", "hash", "fingerprint"):
+        assert value not in answer.text
+    [recorded] = await table(
+        session_factory, "SELECT * FROM audit_event WHERE action = 'app_user.exported'"
+    )
+    assert (recorded.actor_id, recorded.target_id, recorded.details) == (user.id, user.id, {})
+
+
+# S19-T44: deletion is an anonymization: the account stays (its contributions and their history
+# point to it) under a random handle, without its address, its sessions or its links.
+async def test_deleting_an_account_anonymizes_it_and_ends_its_sessions(
+    api: Api,
+    mailer: Any,
+    session_factory: async_sessionmaker[AsyncSession],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure_logging("DEBUG")
+    async with api() as client:
+        await signed_up(client, mailer)
+        await link_for(client, mailer, "/v1/auth/login-link", {"email": EMAIL})  # not opened
+        capsys.readouterr()
+        deleted = await client.post("/v1/account/deletion", json={"handle": f" {HANDLE.upper()} "})
+        after = await client.get("/v1/account")
+        logged = capsys.readouterr().out
+        # The address is free again.
+        again = await link_for(client, mailer, "/v1/auth/sign-up", sign_up(handle="nouveau-depart"))
+
+    assert deleted.status_code == 204, deleted.text
+    assert "max-age=0" in deleted.headers["set-cookie"].lower()
+    assert after.status_code == 401
+    [user] = await table(session_factory, "SELECT * FROM app_user WHERE kind = 'human'")
+    assert re.fullmatch(r"deleted-user-[0-9a-f]{12}", user.handle)
+    assert (user.email_hash, user.email_encrypted, user.public_profile) == (None, None, False)
+    assert user.deleted_at is not None
+    assert await table(session_factory, "SELECT * FROM user_session") == []
+    [left] = await links(session_factory)  # only the sign-up asked after the deletion
+    assert left.token_hash == sha256(again)
+    # The CGU accepted stay: the proof of the licence the account gave its contributions.
+    assert len(await table(session_factory, "SELECT * FROM terms_acceptance")) == 1
+    [event] = await table(
+        session_factory, "SELECT * FROM audit_event WHERE action = 'app_user.deleted'"
+    )
+    assert (event.actor_id, event.target_id, event.details) == (user.id, user.id, {})
+    # A line to replay the deletion after a backup is restored: the account's id, nothing more.
+    assert "account_deleted" in logged
+    assert str(user.id) in logged
+    assert HANDLE not in logged
+    assert "camille" not in logged
+
+
+async def test_deletion_needs_the_handle_typed_again(
+    api: Api, mailer: Any, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    async with api() as client:
+        await signed_up(client, mailer)
+        refused = await client.post("/v1/account/deletion", json={"handle": "autre-pseudo"})
+        still = await client.get("/v1/account")
+
+    assert refused.status_code == 422, refused.text
+    assert "autre-pseudo" not in refused.text
+    assert still.status_code == 200
+    [user] = await humans(session_factory)
+    assert user.deleted_at is None
+
+
+# A link asked for before the deletion opens nothing after it.
+async def test_a_link_asked_for_before_the_deletion_is_refused(
+    api: Api, mailer: Any, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    async with api() as client:
+        await signed_up(client, mailer)
+        token = await link_for(client, mailer, "/v1/auth/login-link", {"email": EMAIL})
+        await client.post("/v1/account/deletion", json={"handle": HANDLE})
+        opened = await client.post("/v1/auth/session", json={"token": token})
+
+    assert opened.status_code == 410
+    assert await table(session_factory, "SELECT * FROM user_session") == []
+
+
+# S19-T45 (acceptance): what the account contributed stays, under its new handle.
+async def test_after_deletion_a_contribution_shows_the_anonymous_handle(
+    api: Api,
+    mailer: Any,
+    session_factory: async_sessionmaker[AsyncSession],
+    owner_engine: Engine,
+) -> None:
+    statement_id = (await load_an_sitting(session_factory))["9000006"]
+    async with api() as client:
+        await signed_up(client, mailer)
+        [user] = await humans(session_factory)
+        # As if the account had contributed it (community contributions come with S24).
+        with owner_engine.begin() as connection:
+            connection.execute(
+                text("UPDATE statement SET contributor_id = :user WHERE id = :id"),
+                {"user": user.id, "id": statement_id},
+            )
+        before = (await client.get(f"/v1/statements/{statement_id}")).json()
+        await client.post("/v1/account/deletion", json={"handle": HANDLE})
+        after = (await client.get(f"/v1/statements/{statement_id}")).json()
+
+    assert (before["contributor"], before["contributor_kind"]) == (HANDLE, "human")
+    assert re.fullmatch(r"deleted-user-[0-9a-f]{12}", after["contributor"])
+    assert after["contributor_kind"] == "human"
+    assert after["text"] == before["text"]
+
+
+# --- Deletion by an operator (a request received by mail; the replay after a restore) ---
+
+
+async def delete_account(*arguments: str) -> tuple[int, str]:
+    done = await asyncio.to_thread(CliRunner().invoke, cli, ["admin", "delete-account", *arguments])
+    said = [line for line in done.output.splitlines(keepends=True) if not line.startswith("{")]
+    return done.exit_code, "".join(said)
+
+
+async def test_an_operator_deletes_an_account_from_the_command_line(
+    session_factory: async_sessionmaker[AsyncSession],
+    uow_factory: Callable[[], SqlUnitOfWork],
+    commands_use_test_database: pytest.MonkeyPatch,
+) -> None:
+    owner = await an_account(session_factory)
+    assert await add_moderator(uow_factory(), "modo-exemple", now=lambda: datetime.now(UTC))
+
+    by_handle = await delete_account(HANDLE, "--as", "modo-exemple")
+    again = await delete_account(str(owner.id), "--as", "modo-exemple")
+
+    assert by_handle[0] == 0, by_handle[1]
+    assert str(owner.id) in by_handle[1]
+    assert HANDLE not in by_handle[1]  # what the terminal keeps: the id only
+    [user] = await humans(session_factory)
+    assert user.deleted_at is not None
+    [operator] = await table(
+        session_factory, "SELECT id FROM app_user WHERE handle = 'modo-exemple'"
+    )
+    [event] = await table(
+        session_factory, "SELECT * FROM audit_event WHERE action = 'app_user.deleted'"
+    )
+    assert (event.actor_id, event.target_id) == (operator.id, owner.id)
+    # Deleting a deleted account changes nothing and says so (the replay is safe to run twice).
+    assert again[0] == 0, again[1]
+    assert "already deleted" in again[1]
+    assert (
+        len(
+            await table(
+                session_factory, "SELECT * FROM audit_event WHERE action = 'app_user.deleted'"
+            )
+        )
+        == 1
+    )
+
+
+async def test_only_a_moderator_deletes_an_account_from_the_command_line(
+    session_factory: async_sessionmaker[AsyncSession],
+    commands_use_test_database: pytest.MonkeyPatch,
+) -> None:
+    await an_account(session_factory)
+    await an_account(session_factory, email="autre@example.org", handle="autre-pseudo")
+
+    refused = await delete_account(HANDLE, "--as", "autre-pseudo")
+    unknown = await delete_account("personne", "--as", "autre-pseudo")
+
+    assert refused[0] == 1
+    assert unknown[0] == 1
+    assert all(user.deleted_at is None for user in await humans(session_factory))
+
+
+# S19-T46: the decisions of a deleted moderator stay signed by the moderation, never by a handle.
+async def test_a_deleted_moderator_still_signs_as_the_moderation(
+    api: Api,
+    session_factory: async_sessionmaker[AsyncSession],
+    uow_factory: Callable[[], SqlUnitOfWork],
+    commands_use_test_database: pytest.MonkeyPatch,
+) -> None:
+    statement_id = (await load_an_sitting(session_factory))["9000006"]
+    now = lambda: datetime.now(UTC)  # noqa: E731
+    for handle in ("modo-exemple", "modo-autre"):
+        assert await add_moderator(uow_factory(), handle, now=now)
+    moderate = ModerateStatement(uow_factory)
+    for action in (ModerationActionKind.HIDE, ModerationActionKind.RESTORE):
+        await moderate.run(
+            statement_id,
+            action,
+            facts="Des faits constatés.",
+            ground="La règle appliquée.",
+            moderator_handle="modo-exemple",
+        )
+
+    code, said = await delete_account("modo-exemple", "--as", "modo-autre")
+    async with api() as client:
+        history = await client.get(f"/v1/statements/{statement_id}/revisions")
+
+    assert code == 0, said
+    restored, hidden, _created = history.json()["revisions"]
+    for version in (restored, hidden):
+        assert version["author"] == {"handle": None, "kind": "moderation"}
+    [deleted] = await table(session_factory, "SELECT * FROM app_user WHERE deleted_at IS NOT NULL")
+    assert (deleted.kind, deleted.roles) == ("admin", ["moderator"])

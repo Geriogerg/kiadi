@@ -90,7 +90,7 @@ from paroles.domain.ids import (
 )
 from paroles.domain.revisions import Revision
 from paroles.domain.segmentation import carry_ids
-from paroles.ports.repositories import ChangeContext
+from paroles.ports.repositories import AuditEntry, ChangeContext
 
 MAX_PAGE_SIZE = 200
 
@@ -845,6 +845,12 @@ class SqlUserRepository:
         )
         return None if stored is None else bytes(stored)
 
+    async def email_hash_of(self, user_id: UserId) -> str | None:
+        found: str | None = await self._session.scalar(
+            select(AppUserRow.email_hash).where(AppUserRow.id == user_id)
+        )
+        return found
+
     async def anonymize(self, user: AppUser) -> None:
         await _write(
             self._session,
@@ -906,3 +912,20 @@ class SqlAuditLog:
             .limit(1)
         )
         return found is not None
+
+    async def of_actor(self, actor_id: UserId) -> Sequence[AuditEntry]:
+        rows = await self._session.scalars(
+            select(AuditEventRow)
+            .where(AuditEventRow.actor_id == actor_id)
+            .order_by(AuditEventRow.created_at, AuditEventRow.id)
+        )
+        return [
+            AuditEntry(
+                action=row.action,
+                created_at=row.created_at,
+                target_type=row.target_type,
+                target_id=row.target_id,
+                details=row.details,
+            )
+            for row in rows
+        ]
