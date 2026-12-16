@@ -2,6 +2,8 @@
 
 > **Projet de texte, à relire par un juriste avant la mise en ligne.**
 
+Version du 16 décembre 2026.
+
 Cette page dit ce que le site fait, ce qu’il ne fait pas, et comment les contenus sont modérés. Textes de
 référence : la loi pour la confiance dans l’économie numérique (LCEN) et le règlement européen sur les services
 numériques (DSA).
