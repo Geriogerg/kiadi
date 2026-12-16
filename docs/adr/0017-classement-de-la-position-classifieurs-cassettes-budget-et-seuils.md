@@ -1,6 +1,6 @@
 # 0017. Classement de la position : classifieurs, cassettes, budget et seuils (S10)
 
-- Statut : proposed
+- Statut : proposed (en partie remplacé par ADR-0030 : le NLI sert en production, sa licence est à trancher avant la mise en ligne publique)
 - Date : 2026-12-07
 - Décideur(s) : mainteneur
 

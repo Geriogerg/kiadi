@@ -1,6 +1,6 @@
 # 0010. Résultat avec synthèse et conclusion chiffrée ; neutralité reportée ; TDD
 
-- Statut : accepted
+- Statut : accepted (en partie remplacé par ADR-0030 : la synthèse est reportée à la couche LLM ; colonnes et conclusion calculée par le code inchangées)
 - Date : 2026-12-02
 - Décideur(s) : mainteneur
 - Remplace en partie : ADR-0005 (« jamais de prose affichée »), principes 2 et 3 de `CLAUDE.md` avant cette date

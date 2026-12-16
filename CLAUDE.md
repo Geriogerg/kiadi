@@ -1,8 +1,12 @@
 # CLAUDE.md — paroles
 
 Open, collaborative platform that indexes **real, sourced public statements** of public figures (France first, international later) and lets users test a
-*hypothesis* ("X supports Y") against them. Retrieval + stance classification; results show sourced quotes "for" and "against",
-a summary of what was said and a percentage conclusion (ADR-0010).
+*hypothesis* ("X supports Y") against them. Retrieval + stance classification; results show sourced quotes "for" and "against"
+and a percentage conclusion (ADR-0010).
+**Current direction (2026-12-15, ADR-0030): a working product WITHOUT an LLM first, tested locally.** From S32, stance comes from the
+local NLI model; the LLM summary and Mistral are off until the "LLM layer" after the MVP; no paid service and no server
+(S17b) until the product works on the maintainer's Mac and S08b is measured. Order: S32 → S33 → S34 → S35 → S36 (redesign,
+to define) → S08b → S17b, legal checklist, S18 → LLM layer (`docs/05-roadmap.md`).
 Project codename: `paroles` (final name TBD).
 
 ## Non-negotiable principles (read before every task)
@@ -10,8 +14,9 @@ Project codename: `paroles` (final name TBD).
 1. **Facts only.** Only verbatim words of the person, always linked to an original source (+ timestamp for audio/video).
    A journalist's paraphrase is NEVER a quote. `statement.is_direct_quote` is always true.
 2. **Everything shown rests on sources** (ADR-0010). A search result has a "Pour" and a "Contre" column of sourced passages,
-   a summary and a conclusion. The summary is written by the LLM from the displayed passages ONLY: each sentence points to the
-   passages it rests on, and any text in quotation marks must appear verbatim in a passage (checked in code, else not shown).
+   and a conclusion. A summary is postponed to the LLM layer (ADR-0030); when it comes back, it is written by the LLM from the
+   displayed passages ONLY: each sentence points to the passages it rests on, and any text in quotation marks must appear
+   verbatim in a passage (checked in code, else not shown).
    The conclusion (e.g. "75 % pour, 9 passages sur 12") is computed by code from the stance labels, never by the LLM.
    Political neutrality (balance grid, fairness metrics, wording review) is postponed: do not add it back unless asked.
 3. **Full traceability.** Every statement → source URL, archive, contributor (bot or human), revision history with reasons.
@@ -58,15 +63,19 @@ seed dataset), `data/cache/` (Wikidata responses).
   cryptography (Fernet: e-mail addresses encrypted at rest, ADR-0027); mail through stdlib smtplib behind a port;
   sentry-sdk (errors to GlitchTip, as a plain client that collects nothing) and prometheus-client (`/metrics`), ADR-0028
 - PostgreSQL 18 + pgvector (halfvec 1024, HNSW) + French FTS (`paroles_fr` config, unaccent)
-- ML (behind ports): Qwen3-Embedding-0.6B / BGE-M3, bge-reranker-v2-m3, Mistral Small (stance and summary, structured
-  output), NLI baseline; after the MVP: Voxtral (ASR + diarization, Mistral API) for audio sources (ADR-0011)
-- Data sources: MVP = Assemblée nationale plenary records only (17th legislature, ADR-0011); vie-publique and audio after the MVP
+- ML (behind ports): Qwen3-Embedding-0.6B / BGE-M3, bge-reranker-v2-m3, local NLI (mDeBERTa-v3 XNLI) for the stance in
+  the MVP (S32, ADR-0030; training-data licence to settle before going public); Mistral Small (stance and summary,
+  structured output) kept in the code but off until the LLM layer; after the MVP: Voxtral (ASR + diarization, Mistral API)
+  for audio sources (ADR-0011)
+- Data sources: MVP = Assemblée nationale plenary records (17th legislature; 16th and 15th at S35), statements added by
+  hand by the maintainer (S33) and tweets added by their URL (S34, X only, ADR-0030); vie-publique and audio after the MVP
 - Frontend: Next.js 16 (App Router), React 19, TypeScript strict, Tailwind (shadcn/ui planned, not installed: ADR-0023),
   types generated from OpenAPI; Vitest + Testing Library, Playwright + axe
 - Ops: Docker Compose, GitHub Actions (CI only, `ci.yml`); error reports to GlitchTip and LLM traces to Langfuse (EU) when
   their settings are set (S16, ADR-0028; no text ever leaves); S17 (ADR-0029): one EU VPS with Docker Compose and Caddy,
   a release tag deploys the password-protected staging (API image on GHCR), daily jobs by a systemd timer, backups
-  encrypted with age and sent by rclone to object storage, `make demo` without any key
+  encrypted with age and sent by rclone to object storage, `make demo` without any key; the server itself (S17b) waits
+  for a product that works locally (ADR-0030)
 
 ## Repository map
 
@@ -162,6 +171,10 @@ entry of this format through `paroles import`; a source is an adapter that produ
 
 - Do not modify `evals/datasets/*/test.jsonl` (locked) or tune prompts/thresholds on the test split.
 - Do not download media from YouTube on the server, nor store audio/video files (temp only, deleted after transcription).
+- Do not scrape X (Twitter), nor call its paid API without a new ADR: a tweet enters only by its URL, added and confirmed by the maintainer,
+  and only if its author is a registered account of the person (ADR-0030). Fixtures hold fictional tweets only.
+- Do not turn the LLM back on (stance by Mistral, summary) before the LLM layer, nor add a paid service, without the
+  maintainer's go-ahead (ADR-0030).
 - Do not store full press articles publicly; only the person's direct quote + link (+ private snapshot in V2).
 - Do not let an import or any other code lift a moderation decision: only `moderation restore` makes a hidden statement
   public again, and nothing does for a `removed_legal` one.

@@ -138,7 +138,7 @@ Conventions (ADR-0017, harnais `paroles eval stance`, procédure `docs/ops/eval-
 - bootstrap percentile sur les hypothèses (1 000 tirages, graine 42) ; les tirages où un chiffre n'est pas défini sont écartés et comptés (`undefined`) ;
 - un run d'évaluation n'a ni budget, ni journal (`llm_usage`), ni cache : il affiche ce qu'il a coûté.
 
-**Synthèse** (ADR-0010) : relecture manuelle de 30 synthèses du split dev ; part des phrases dont les passages cités soutiennent bien le contenu (fidélité, cible ≥ 95 %) ; la vérification automatique des renvois et des citations mot pour mot est un test unitaire, pas une métrique.
+**Synthèse** (ADR-0010 ; reportée à la couche LLM par ADR-0030, rien à mesurer avant) : relecture manuelle de 30 synthèses du split dev ; part des phrases dont les passages cités soutiennent bien le contenu (fidélité, cible ≥ 95 %) ; la vérification automatique des renvois et des citations mot pour mot est un test unitaire, pas une métrique.
 
 **Bout en bout** (sur 30 hypothèses de test) : proportion de passages affichés dans la bonne colonne parmi ceux affichés (précision affichée) et rappel des passages *gold* pertinents.
 
@@ -154,6 +154,11 @@ Conventions (ADR-0017, harnais `paroles eval stance`, procédure `docs/ops/eval-
 Thèmes (S14, ADR-0025) : `evals/configs/topics/centroid.yaml` et `centroid-arbiter.yaml` (payant). `paroles eval topics` donne le F1 micro (borne ≥ 0,75 dans `evals/thresholds.yaml`) et macro avec leur intervalle, et les chiffres par thème ; un thème jamais annoté n'a pas de mesure. Aucune mesure avant l'annotation (S08b) : le seuil de 0,55 vient de la lecture des scores, pas d'un F1.
 
 Position (S10, ADR-0017) : une configuration par système dans `evals/configs/stance/` : (a) `majority.yaml`, (b) `nli.yaml` (mDeBERTa-v3 XNLI, révision épinglée), (c) `mistral-small-zero.yaml`, (d) `mistral-small-fewshot.yaml` (la production, Mistral Small 4 `mistral-small-2603`), (e) `mistral-large.yaml` (Mistral Large 4 `mistral-large-4-0`, qui raisonne toujours). L'option (f) n'est pas construite.
+
+Depuis ADR-0030 (15 décembre 2026), **(b) NLI est le système de production du MVP** : S08b le mesure d'abord sur dev, et
+les bornes de `evals/thresholds.yaml` (F1 macro ≥ 0,70, inversion critique ≤ 3 %) s'appliquent à lui. S'il ne les tient
+pas : régler ses seuils sur dev, essayer un autre modèle NLI, ou entraîner un classifieur sur les annotations. Les
+configurations Mistral (c, d, e) se mesurent avec la couche LLM, sur le même split, avant de rallumer Mistral.
 
 ## 7.4 Suivi des résultats dans le temps
 

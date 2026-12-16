@@ -48,6 +48,11 @@ Tu m'as demandé de signaler les mauvaises idées. En voici sept, chacune avec l
 
 ## 1.5 Évolution du périmètre (26/11/2026)
 
+> **Recentrage du 15/12/2026 (ADR-0030)** : d'abord un produit sans LLM, testé en local. La position vient d'un modèle NLI
+> local, la synthèse attend la couche LLM, aucun service payant ni serveur avant un produit qui marche sur le Mac. Les
+> données s'enrichissent des 16ᵉ et 15ᵉ législatures, de saisies à la main et de tweets ajoutés par leur adresse (X
+> seulement, sans moissonnage). Voir `05-roadmap.md`, « Recentrage ».
+
 - **Cible finale internationale** : toutes les personnalités publiques, tous pays. Le MVP reste français (sources collectées FR), mais le schéma, la recherche et le pipeline sont **multilingues et indépendants du pays** dès S01 (`person.country_codes`, `statement.language`, FTS par langue, embeddings multilingues).
 - **Deux couches de données** (ADR-0009, `03-architecture.md` §3.7) :
   1. **données collectées** par la plateforme (au MVP : l'Assemblée nationale seule, ADR-0011 ; ensuite vie-publique, l'audio, puis d'autres pays via des adaptateurs) ;

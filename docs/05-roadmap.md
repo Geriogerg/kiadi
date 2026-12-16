@@ -12,6 +12,26 @@
   5. Fais mettre à jour par Claude : `docs/` concerné, ADR si nécessaire, case cochée dans `docs/05-roadmap.md`.
 - Les prompts supposent que `CLAUDE.md` et `docs/` sont présents à la racine (Claude les lit). Ils restent volontairement précis sur le **quoi** et les **contraintes**, et laissent Claude proposer le **comment** en mode plan.
 
+### Recentrage du 15 décembre 2026 (ADR-0030)
+
+Décision du mainteneur : **d'abord un produit qui marche, sans LLM, testé en local**, puis l'hébergement, puis le LLM.
+
+- **Recherche sans LLM** : on saisit une phrase et une personne ; le site rend les colonnes « Pour » et « Contre » de
+  passages sourcés. Les passages sont trouvés comme avant (plein texte, vecteurs, reranker, tous locaux) ; leur position
+  vient d'un **modèle NLI local** (déjà dans le dépôt pour l'évaluation), plus du LLM. Le pourcentage reste calculé par le
+  code. Pas de synthèse : elle revient avec la couche LLM.
+- **Tout en local** : aucun service payant tant que le produit n'est pas validé sur le Mac. S17b (le serveur) attend.
+- **Agrandir la base** : PostgreSQL reste la base (un Postgres hébergé, Supabase ou autre, reste possible plus tard par une
+  sauvegarde restaurée) ; la base grandit par les imports : autres législatures, saisie à la main, tweets.
+- **X seulement, par adresse collée** : pas de moissonnage (contraire aux conditions de X) ; l'API payante de X reste
+  une option pour plus tard (⚠️ environ 0,005 $ par tweet lu, à vérifier, voir ADR-0030).
+- **La refonte du site** se définit plus tard avec le mainteneur.
+
+Nouvel ordre : **S32** recherche sans LLM → **S33** saisie à la main → **S34** comptes X et tweets par adresse →
+**S35** autres législatures de l'Assemblée nationale → **refonte** (S36, à définir) → **S08b** (annotation, mesure du NLI)
+→ **S17b**, checklist juridique, **S18** → **couche LLM** (R06, synthèse, Mistral comparé au NLI ; R08 si la latence manque
+sa cible). Les étapes S32 à S36 sont décrites dans la section « Recentrage », après la phase 4.
+
 ### Vue d'ensemble et calendrier indicatif
 
 | Phase | Étapes | Effort | Semaines (15 h/sem.) |
@@ -22,6 +42,7 @@
 | Revue du backend (décembre 2026) | R01 à R16 | ~37 h fermes (+ ~6 h sous condition : R08, R10) | +3 environ, réparties avant S12, avant S08b et avant la mise en ligne |
 | 3. Interface | S12 à S14 | ~28 h | 10 à 11 |
 | 4. Mise en ligne du MVP | S15 à S18 | ~20 h | 12 à 13 (+ marge → **démo vers la semaine 16**) |
+| Recentrage : sans LLM, en local (ADR-0030) | S32 à S35 (+ S36, refonte, à définir) | ~26 h (+ la refonte) | +2 environ, avant S08b |
 | Sources (après le MVP, ADR-0011) | S05 (audio), S31 (vie-publique) | ~24 h | selon les priorités ; S31 attend un accès de la DILA |
 | V2. Contribution et vérification automatique | S19 à S25 | ~60 h | +4 à 5 |
 | V3. Validation communautaire | S26 à S29 | ~45 h | +3 à 4 |
@@ -313,6 +334,9 @@ Show EXPLAIN ANALYZE of the hybrid query on the demo dataset.
   - **S08a, outillage** : fait (détail ci-dessous).
   - **S08b, annotation** : reportée juste avant S18, pour construire le produit d'abord. Les hypothèses sont écrites dès maintenant (`evals/datasets/v1/hypotheses.jsonl`), avant que le produit existe, pour qu'elles ne penchent pas vers ce qu'il sait déjà faire ; elles ne changent plus. Restent : importer et vectoriser le jeu de départ complet, construire le *pool*, ~15 h d'annotation, la seconde passe sur 30 %, l'arbitrage, α ≥ 0,67, le split, `DATASHEET.md`. Puis les mesures reportées de S09, S10 et S14.
   - **Condition de mise en ligne publique** : S08b faite et ses mesures publiées (S18).
+  - **Recentrage (ADR-0030)** : S08b vient après S32 à S36. Elle mesure d'abord le **NLI**, le classifieur de production ;
+    Mistral se mesure avec la couche LLM. Le *pool* se construit sur la base agrandie par S35 (les identifiants des passages
+    se figent à l'annotation).
 - **S08a : outillage fait (7 décembre 2026)** (ADR-0014, accepté) :
   - **Annotation** :
     - Label Studio 1.23.2 en local (`make annotate`), configuration `evals/annotation/label_studio.xml` ;
@@ -658,6 +682,9 @@ Done when: make gen-api, make lint and make test-int are green.
 
 ### R06 · Premier appel réel à Mistral
 
+> **Reporté à la couche LLM (ADR-0030).** Le produit du MVP n'appelle plus Mistral : R06 se fait quand le LLM revient,
+> après un produit qui marche, en même temps que la comparaison de Mistral au NLI sur le même split.
+
 - **Objectif** : voir une fois le produit fonctionner de bout en bout, et mesurer ce qui n'a jamais été mesuré (constats M-03, M-18).
 - **Prérequis** : une clé Mistral ; R03 (sinon la cassette est à refaire sous le nouveau prompt) ; R02 de préférence.
 - **Tâches** : un test `live` par adaptateur (un cas de classement, une synthèse) ; enregistrer la cassette du jeu de fumée et brancher le test des seuils ; tolérer la ponctuation finale et les espaces avant `; : ! ?` dans `locate_evidence` ; lancer 10 à 20 recherches réelles sur une base jetable et noter la latence, le coût, les refus de preuve et de synthèse ; relever les limites du compte.
@@ -709,6 +736,7 @@ Done when: make test-int is green and ADR-0018's "two streams" debt is removed f
 ### R08 · Latence : fenêtre glissante, délais bornés, recherche identique réutilisée
 
 > **Étape sous condition** : à lancer seulement si les mesures de R06 (`docs/ops/eval-stance.md`) montrent qu'une cible de latence de S11 est manquée (premier résultat en 4 s, tout en 15 s, second appel identique en 500 ms). M-10 et M-11 reposent sur des estimations : si les cibles tiennent, cocher l'étape « sans objet » ; si les chiffres désignent une autre cause, réécrire ses tâches avant de la lancer.
+> Depuis ADR-0030, la première mesure de latence est celle du NLI, à S32 : R08 se rouvre si elle manque ces cibles.
 
 - **Objectif** : rendre les cibles de S11 atteignables et mesurables (constats M-10, M-11).
 - **Prérequis** : R06 (ses mesures décident si l'étape a lieu) ; R07.
@@ -1047,6 +1075,9 @@ Goal: topics + profile page.
 
 Pas de mise en ligne publique avant que S08b soit faite et que les mesures de S09, S10 et S14 soient publiées (plan révisé du 7 décembre 2026).
 
+Recentrage du 15 décembre 2026 (ADR-0030) : S17b et S18 viennent après S32 à S36 et S08b. Le produit se teste d'abord en
+local.
+
 ### S15 · Signalements, droit de réponse et pages légales (minimum avant la mise en ligne)
 
 - **Tâches** : formulaire de notification DSA (catégories, explication motivée, nom et e-mail si requis, déclaration de bonne foi) ; accusé de réception par e-mail ; file d'administration ; `moderation_action` avec exposé des motifs ; masquage conservatoire en un clic ; formulaire de droit de réponse ; pages Mentions légales, Confidentialité, CGU, Point de contact (DSA), Méthodologie ; journal d'audit.
@@ -1143,6 +1174,8 @@ Goal: production-grade observability and guards.
 - **Critères d'acceptation** : sur une machine vierge, `git clone && make demo` mène à une recherche fonctionnelle en moins de 10 min ; un tag `v0.1.0` déploie sur le VPS ; la restauration d'une sauvegarde est testée et documentée (`docs/ops/restore.md`).
 - **Durée** : 6 h.
 - **S17a, code fait (15 décembre 2026)** (ADR-0029, proposé). S17b, le serveur lui-même, se fait avec le mainteneur.
+  - **Reporté (ADR-0030)** : S17b attend un produit qui marche en local (S32 à S36) et S08b. Depuis S32, `make demo`
+    classe les passages avec le NLI (ses poids sont dans l'image) ; Langfuse ne sert qu'avec la couche LLM.
   - **Décisions validées par le mainteneur** : GlitchTip hébergé dans l'UE (pas auto-hébergé) ; l'image de l'API publique
     sur GHCR, le site construit sur le serveur avec les `SITE_*` de son `.env`.
   - **Serveur** : `docker-compose.prod.yml` (`db` sur un réseau interne, `migrate` une fois, `api`, `web`, `caddy` à
@@ -1203,7 +1236,7 @@ Goal: deployment + one-command local demo.
 
 ### S18 · Publication des évaluations et README « portfolio »
 
-- **Prérequis** : S08b (annotation) et les mesures reportées de S09, S10 et S14.
+- **Prérequis** : S32 à S36 (ADR-0030), S08b (annotation) et les mesures reportées de S09, S10 et S14.
 - **Tâches** : `README.md` (problème, principes, démo GIF, architecture, résultats chiffrés, limites connues) ; `docs/methodology.md` finalisée ; `LEADERBOARD.md` ; billet technique (optionnel) ; analyse des erreurs publiée ; licences en place.
 - **Critères d'acceptation** : un lecteur externe comprend en 2 minutes ce que fait la plateforme, ce qu'elle ne fait pas, et à quel point elle se trompe.
 - **Durée** : 4 h.
@@ -1216,6 +1249,190 @@ Include: problem, non-negotiable principles, what the platform does NOT do, arch
 evaluation results with CIs and error analysis, known limitations and biases (coverage imbalance, ASR errors, LLM drift), how to run (make demo),
 how to contribute (V2 roadmap), licenses. Keep claims strictly supported by results files.
 ```
+
+---
+
+## Recentrage : un produit sans LLM, testé en local (ADR-0030)
+
+Décision du mainteneur du 15 décembre 2026 : un produit qui marche sur le Mac, sans LLM ni service payant, avant
+l'hébergement (S17b) et avant la couche LLM. Ces étapes viennent avant S08b : l'annotation fige les passages, et elle doit
+porter sur la base agrandie et sur le classifieur de production.
+
+### S32 · Recherche sans LLM : position par NLI local, synthèse éteinte
+
+- **Objectif** : sans aucune clé, une recherche (une phrase et une personne) rend les colonnes « Pour » et « Contre »,
+  les passages nuancés et la conclusion chiffrée, avec une position donnée par le modèle NLI local. Aucun appel réseau.
+- **Prérequis** : S11, S17a ; `uv sync --all-groups --extra ml` (torch et transformers).
+- **Tâches** :
+  - un réglage du moteur de position (par exemple `PAROLES_STANCE_ENGINE = nli | mistral | none`, `nli` par défaut) lu
+    par `asgi.py::claim_models` ; le classifieur NLI (`adapters/ml/nli_stance.py`) branché derrière le port
+    `StanceClassifier` existant, sans `llm_usage` (rien n'est payé) ni budget ; jugements en cache dans `stance_judgment`
+    (`engine = nli`, `engine_version` = révision épinglée, `prompt_version` = empreinte des seuils) ;
+  - la synthèse éteinte par défaut (réglage explicite pour la rallumer avec la couche LLM) ; raison affichée existante
+    (`unavailable`) ou nouvelle raison, à décider au plan (un changement d'API passe par `make gen-api`) ;
+  - le modèle chargé une fois par processus, appelé hors de la boucle d'événements, par lots ; `method_version` et
+    `/v1/methodology` disent `nli` et sa révision ;
+  - les poids NLI dans l'image (`paroles index warm-up`) et dans `make demo` ;
+  - les textes publics : `docs/methodology.md` (comment le NLI range les passages, ce qu'il ne sait pas faire : contexte non
+    lu, pas de `nuanced` sur les cas de contrôle), `docs/legal/pages/confidentialite.md` (Mistral n'est plus un
+    sous-traitant du MVP), le site sans bloc de synthèse quand il n'y en a pas ;
+  - la docstring de `nli_stance.py` (« evaluation only ») et ADR-0017 alignés sur ADR-0030 ;
+  - mesurer la latence du classement de 20 passages sur le Mac.
+- **Fichiers** : `asgi.py`, `settings.py`, `adapters/ml/nli_stance.py`, `application/search_claim.py`,
+  `api/methodology.py`, `backend/Dockerfile`, `docs/methodology.md`, `docs/legal/pages/confidentialite.md`,
+  `frontend/src/…` (synthèse absente), `.env.example`.
+- **Critères d'acceptation** :
+  - sans clé Mistral, `make api` puis `make web` : une recherche réelle remplit « Pour », « Contre » ou « Nuancé », et
+    la conclusion est calculée ;
+  - chaque jugement stocké porte `engine = nli` et la révision épinglée ; une seconde recherche identique ne reclasse rien ;
+  - aucun appel réseau sortant pendant une recherche (test) ;
+  - la latence du classement de 20 passages sur le Mac est mesurée et notée ici (cibles de S11 : premier résultat en 4 s,
+    tout en 15 s) ;
+  - la page méthodologie et la page de confidentialité décrivent ce que fait le site.
+- **Tests** : choix du moteur par réglage (unitaire) ; recherche de bout en bout avec un faux NLI (intégration) ; pas de
+  `llm_usage` pour un jugement NLI ; synthèse absente par défaut ; e2e : une recherche sans synthèse ; test `ml` local
+  avec le vrai modèle.
+- **Risques** : qualité inconnue (S08b) ; latence sur processeur ; licence des données d'entraînement (checklist
+  juridique, point 24) ; aucun `nuanced` rendu.
+- **Durée** : 6 h.
+
+**Prompt Claude Code :**
+```
+Read CLAUDE.md, ADR-0030, ADR-0017, docs/03-architecture.md §3.5 (claims), backend/src/paroles/asgi.py,
+adapters/ml/nli_stance.py and application/search_claim.py.
+Goal: a search without any key and without any network call classifies the passages with the local NLI model.
+1) A setting picks the stance engine (nli by default, mistral, none). claim_models builds the NLI classifier behind the
+   existing StanceClassifier port: no llm_usage row, no budget, judgments cached in stance_judgment with engine "nli",
+   the pinned revision and a version of the thresholds. The model loads once per process and runs off the event loop.
+2) The summary is off unless a setting turns it on; the stream says why there is none. Any API change goes through
+   make gen-api.
+3) method_version and /v1/methodology name the NLI engine; the image and make demo bundle its weights (index warm-up).
+4) Update docs/methodology.md, docs/legal/pages/confidentialite.md, the nli_stance docstring and the frontend (no summary
+   block when there is none).
+Tests first: engine choice, end-to-end search with a fake NLI, no outbound call, no summary by default, e2e page.
+Measure the latency of 20 passages on my Mac with the real model and write it in docs/05-roadmap.md.
+```
+
+### S33 · Saisie d'une prise de parole à la main
+
+- **Objectif** : le mainteneur ajoute une prise de parole en une commande, sans écrire de JSON, pour tester le produit sur
+  ses propres exemples.
+- **Prérequis** : S03, S32.
+- **Tâches** : une commande `paroles add statement` (options ou questions posées une à une) : personne (QID ou nom pris
+  dans le registre, jamais un nom libre), adresse de la source, type de source, date (avec sa précision), langue, licence,
+  texte exact (ou fichier) ; elle construit une entrée `paroles.statement/1` (attribution `manual`, adaptateur `manual`),
+  l'affiche, demande confirmation, puis la passe par le même code que `paroles import` ; l'entrée est aussi ajoutée à un
+  fichier local hors du dépôt (`data/manual/`, ignoré par git) pour pouvoir reconstruire la base ; les passages créés sont
+  vectorisés et reçoivent leurs thèmes tout de suite, pour être trouvés par la recherche.
+- **Fichiers** : `cli/add.py` (ou `cli/data.py`), `application/…`, `.gitignore`, `docs/ops/dev.md`.
+- **Critères d'acceptation** :
+  - une prise de parole ajoutée est trouvée par `paroles search` et sur le site, avec sa source ;
+  - la même entrée ajoutée deux fois ne crée pas de doublon ;
+  - refus sans adresse, sans licence, avec une personne absente du registre ou un texte vide ; rien n'est écrit avant la
+    confirmation ;
+  - aucun chemin d'écriture nouveau : l'entrée passe par la validation et le pipeline de l'import.
+- **Tests** : construction de l'entrée (unitaire) ; refus (paramétré) ; ajout puis recherche (intégration) ; idempotence.
+- **Risques** : une saisie inexacte d'une personne réelle : la commande rappelle la règle (mots exacts, source réelle) ;
+  les données saisies restent locales.
+- **Durée** : 4 h.
+
+**Prompt Claude Code :**
+```
+Read CLAUDE.md, docs/11-format-entree.md, ADR-0011 and ADR-0030, and the code of `paroles import`.
+Goal: `paroles add statement` lets the maintainer add one statement by hand, through the same validation and
+pipeline as `paroles import` (never a direct write). It builds a paroles.statement/1 entry (attribution manual, adapter
+manual), shows it, asks for confirmation, imports it, appends it to a git-ignored file in data/manual/, then embeds and
+labels the new passages so the search finds them. The person comes from the registry, never from a free name.
+Tests first: entry building, refusals, add then search (integration), idempotency. Document it in docs/ops/dev.md.
+```
+
+### S34 · Comptes X des personnes et tweets saisis par leur adresse
+
+- **Objectif** : une personne a ses comptes X ; le mainteneur colle l'adresse d'un tweet, l'outil en lit le texte, le
+  mainteneur confirme, et le tweet apparaît dans les résultats : « Contre · X · 22/03/2023 · lien ».
+- **Prérequis** : S02, S33.
+- **Tâches** :
+  - comptes X de la personne : propriété Wikidata P2002 lue à `registry sync`, plus une surcharge dans `persons.yaml`
+    (comptes vérifiés à la main) ; stockés sur la personne (migration) ; affichés sur la page de profil ;
+  - `paroles add tweet URL --person QID` : adresse `x.com` ou `twitter.com` reconnue (`/status/<id>`) ; texte lu par le
+    point oEmbed public de X (`publish.x.com/oembed`, sans clé ; ⚠️ à vérifier en vrai), au travers du client protégé
+    contre les adresses internes ; texte, compte auteur et date extraits de la réponse ; le compte doit être un compte
+    enregistré de la personne ; retweet refusé ; dans une citation de tweet, seul le texte de la personne ; affichage,
+    confirmation, puis le chemin de S33 (source `social_post`, éditeur `x.com`, licence `all-rights-reserved`,
+    `external_id` = identifiant du tweet, adresse canonique, date au jour) ;
+  - si oEmbed ne répond pas : le texte recopié à la main avec l'adresse, signalé comme tel dans la provenance ;
+  - affichage : le type de source « X » et la date sur la carte d'un passage (`fr.ts`) ;
+  - pas de moissonnage, aucune clé de l'API de X.
+- **Fichiers** : `adapters/sources/x_oembed.py`, `adapters/sources/wikidata.py`, `domain/…`, migration, `cli/add.py`,
+  `data/registry/persons.yaml` (schéma), `frontend/src/…`, `docs/11-format-entree.md`.
+- **Critères d'acceptation** :
+  - un tweet ajouté par son adresse est trouvé par la recherche et affiché avec « X », sa date et son lien ;
+  - refus : compte qui n'est pas celui de la personne, retweet, adresse qui n'est pas un tweet ;
+  - aucun tweet réel dans le dépôt : les fixtures sont des réponses oEmbed fictives (compte et texte inventés) ;
+  - les tests n'appellent jamais X.
+- **Tests** : analyse de l'adresse (paramétré) ; lecture d'une réponse oEmbed fictive (texte, compte, date) ; refus ;
+  comptes lus de Wikidata (réponse enregistrée) ; ajout puis recherche (intégration) ; carte « X » (frontend).
+- **Risques** : le point oEmbed n'est pas contractuel ; un tweet supprimé laisse un lien mort (archive à S21) ; questions
+  juridiques au point 25 de la checklist.
+- **Durée** : 8 h.
+
+**Prompt Claude Code :**
+```
+Read CLAUDE.md, ADR-0030, docs/11-format-entree.md, adapters/sources/wikidata.py and the S33 command.
+Goal: persons have X accounts (Wikidata P2002 at registry sync, plus a checked override in persons.yaml), and
+`paroles add tweet URL --person QID` adds one tweet: parse the URL, read the text through X's public oEmbed endpoint
+(through the SSRF-safe client), check that the author is a registered account of the person, refuse retweets, keep only
+the person's own text, show it, ask for confirmation, then import it through the S33 path (social_post, x.com,
+all-rights-reserved, external_id = tweet id, day precision). No scraping, no X API key. Fixtures are fictional oEmbed
+answers (invented account and text); tests never call X. The passage card shows "X" and the date.
+Check first that the oEmbed endpoint still answers without a key, and stop and tell me if it does not.
+```
+
+### S35 · Plus de données : autres législatures de l'Assemblée nationale
+
+- **Objectif** : agrandir la base avec les comptes rendus des 16ᵉ et 15ᵉ législatures (2017–2024), pour les personnes du
+  registre ; vérifier que la recherche tient à cette taille.
+- **Prérequis** : R09 ; accord du mainteneur avant toute reconstruction de la base de dev.
+- **Tâches** :
+  - examiner les données ouvertes de l'Assemblée nationale pour ces législatures (⚠️ le format des comptes rendus de la 15ᵉ
+    peut différer de celui de la 17ᵉ : le montrer avant de coder) ;
+  - `paroles adapt an` pour une législature donnée ; l'attribution reste celle des identifiants officiels ;
+  - importer, découper, vectoriser, attribuer les thèmes ; noter les volumes ;
+  - mesurer la taille de la base et la latence de la recherche (EXPLAIN de la recherche vectorielle et plein texte) ;
+  - écrire dans `docs/ops/dev.md` comment passer plus tard à un Postgres hébergé (Supabase ou autre, région UE) :
+    extensions nécessaires (pgvector, `unaccent`), configuration `paroles_fr`, sauvegarde puis restauration.
+- **Critères d'acceptation** :
+  - Jean-Luc Mélenchon (député de 2017 à 2022) a des prises de parole de la 15ᵉ législature ;
+  - un réimport ne crée pas de doublon ;
+  - la recherche garde les cibles de latence de S11 à la nouvelle taille.
+- **Tests** : l'adaptateur sur un petit extrait de chaque législature (fixture sous Licence Ouverte) ; idempotence.
+- **Risques** : format différent ; temps de vectorisation (lot sur GPU possible, `docs/ops/gpu-batch.md`) ; R10 devient
+  sans objet tant que S08b n'est pas faite.
+- **Durée** : 8 h.
+
+**Prompt Claude Code :**
+```
+Read CLAUDE.md, ADR-0011, ADR-0030, adapters/sources/an_syceron.py and docs/ops/dev.md.
+Goal: import the National Assembly records of the 16th and 15th legislatures for the persons of the registry.
+Step 1: find the open data files of both legislatures, show me their format next to the 17th's, and STOP.
+Step 2: let `paroles adapt an` take a legislature; fixtures are short Etalab excerpts; tests first.
+Do not rebuild my dev database without my go-ahead. Then measure the database size and the search latency, and document
+in docs/ops/dev.md how to move later to a hosted Postgres (extensions, FTS config, dump and restore).
+```
+
+### S36 · Refonte du site (à définir)
+
+> **À définir avec le mainteneur.** Le contenu (un nouveau style pour les mêmes pages, ou de nouvelles pages et un nouveau
+> parcours de recherche) se décide après S35. Contraintes connues : les colonnes « Pour » et « Contre » avec leurs sources,
+> la conclusion calculée par le code, les citations dans leur langue d'origine ; les textes dans `src/i18n/fr.ts` ; l'API
+> par `src/lib/paroles.ts` ; polices et images servies par le site (CSP) ; tests axe et e2e gardés ; shadcn/ui demanderait
+> un ADR (ADR-0023).
+
+### Couche LLM (après un produit qui marche)
+
+Quand le produit sans LLM est validé : R06 (premier appel réel), Mistral comparé au NLI sur le même split avant de
+l'allumer, la synthèse rallumée avec ses contrôles (ADR-0010, ADR-0019), Langfuse vérifié, R08 si la latence manque sa
+cible. Chaque appel payant est annoncé avec son coût avant d'être lancé.
 
 ---
 
@@ -1437,11 +1654,14 @@ Goal: bridging-based validation of contributions.
 
 - [x] S00 · [x] S01 · [x] S02 · [x] S03 · [x] S04 · [x] S06
 - [x] S07 · [x] S08a (outillage) · [x] S09 (code ; mesures à S08b) · [x] S10 (code ; cassette à la clé Mistral, mesures à S08b) · [x] S11 (code ; latence à mesurer à S17 avec la clé)
-- Revue du backend, avant S12 : [x] R01 · [x] R02 · [x] R03 · [x] R04 · [x] R05 · [ ] R06 (reporté par le mainteneur le 2026-12-09 : la partie sans appel payant est faite, le reste attend, `docs/ops/eval-stance.md` §5 ; S12 avance sans lui)
+- Revue du backend, avant S12 : [x] R01 · [x] R02 · [x] R03 · [x] R04 · [x] R05 · [ ] R06 (reporté par le mainteneur le 2026-12-09 : la partie sans appel payant est faite, le reste attend, `docs/ops/eval-stance.md` §5 ; S12 avance sans lui ; reporté à la couche LLM le 2026-12-15, ADR-0030)
 - [x] S12 (code ; `EventSource` et shadcn/ui écartés, ADR-0023) · [x] S13 (code ; le critère « archive en deux clics » n'est prouvé que sur des données fictives : aucune source réelle n'a d'archive avant S21 ; mesures de la méthodologie à S08b ; ADR-0024) · [x] R16 · [x] S14 (code ; le critère « F1 micro ≥ 0,75 » n'est pas démontré : l'échantillon `topics_v1` est annoté à S08b ; liste de 28 thèmes à relire, seuil 0,55 provisoire, arbitre Mistral jamais appelé ; ADR-0025 et ADR-0026)
 - Revue du backend, avant S08b : [x] R09 (base reconstruite le 2026-12-09 : 2 436 prises de parole, 5 083 passages, `docs/ops/dev.md`) · [x] R11 · [x] R12 (22 hypothèses sur 78 sans résultat plein texte au lieu de 60, inchangé après R09 ; le critère se compte sur les 64 attendues dans le corpus : 12, décision du mainteneur du 2026-12-09, ADR-0022) · [x] R13 (pool à 20 : 1 729 candidats au lieu de 936 sur la base reconstruite après R09 ; révision d'ADR-0016)
 - Revue du backend, sous condition : [ ] R08 (si les mesures de R06 montrent une cible de latence manquée) · [ ] R10 (si l'adaptateur change après l'annotation)
-- [x] S15 · [x] R07 · [x] R14 · [x] R15 (`docs/legal/retention.md` à jour le 2026-12-09 ; purge quotidienne en production depuis S17) · [x] S16 (code fait le 2026-12-10 ; restent à vérifier sur le serveur, S17b : l'erreur dans GlitchTip, le compte Langfuse, la note Observatory) · [x] S17a (code fait le 2026-12-15, ADR-0029) · [ ] S17b (le serveur, avec le mainteneur) · [ ] S08b (annotation, puis mesures de S09, S10, S14) · [ ] S18 → **Démo MVP**
+- [x] S15 · [x] R07 · [x] R14 · [x] R15 (`docs/legal/retention.md` à jour le 2026-12-09 ; purge quotidienne en production depuis S17) · [x] S16 (code fait le 2026-12-10 ; restent à vérifier sur le serveur, S17b : l'erreur dans GlitchTip, le compte Langfuse, la note Observatory) · [x] S17a (code fait le 2026-12-15, ADR-0029)
+- Recentrage du 2026-12-15 (ADR-0030), dans cet ordre : [ ] S32 (recherche sans LLM, NLI) · [ ] S33 (saisie à la main) · [ ] S34 (comptes X, tweets par adresse) · [ ] S35 (autres législatures) · [ ] S36 (refonte, à définir)
+- Puis : [ ] S08b (annotation, puis mesures du NLI, de S09 et de S14) · [ ] S17b (le serveur, avec le mainteneur) · [ ] checklist juridique · [ ] S18 → **Démo MVP**
+- Couche LLM, après un produit qui marche : R06 et R08 (ci-dessus) · [ ] synthèse rallumée · [ ] Mistral comparé au NLI sur le même split
 - [ ] S19 … S25 → **V2**
 - [ ] S26 … S29 → **V3**
 - [ ] S30 → **international**

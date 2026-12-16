@@ -1,6 +1,6 @@
 # 0029. Déploiement, sauvegardes et démo : une release étiquetée déploie la préproduction, des sauvegardes chiffrées hors du serveur, une démo sans clé (S17)
 
-- Statut : proposed
+- Statut : proposed (mise en service reportée par ADR-0030 : le produit se teste d'abord en local)
 - Date : 2026-12-15
 - Décideur(s) : mainteneur (étape S17 de la feuille de route ; plan, liste de tests et deux choix approuvés : GlitchTip hébergé dans l'UE, image de l'API publique sur GHCR et site construit sur le serveur)
 - Précise : [ADR-0006](0006-procrastinate-file-taches.md) (pas de worker : les tâches du jour passent par un minuteur systemd), [ADR-0011](0011-format-entree-unique-jeu-assemblee.md) (préproduction derrière un mot de passe), [ADR-0027](0027-signalements-moderation-et-droit-de-reponse.md) (anciennes clés de chiffrement gardées aussi longtemps que les sauvegardes), [ADR-0028](0028-observabilite-couts-et-securite.md) (journaux gardés 90 jours)

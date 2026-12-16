@@ -31,6 +31,12 @@
 | R25 | **Cibles de latence manquées** : lots en série, reprises de 30 s, recherche recalculée à chaque appel, reranker à 17,5 s pour 50 passages sur processeur (M-10, M-11, M-17) | Technique | 3 | 1 | Mesure d'abord, avec `claim_streamed` et la durée du `POST` (étape R06, puis S17) ; étape R08 seulement si une cible est manquée ; reranker éteint au MVP | Premier résultat > 4 s au 95ᵉ centile |
 | R26 | **Garde-fous d'outillage inactifs sans que personne le voie** : hooks Claude non exécutables, `.env.example` cassé, documents qui décrivent des fichiers absents (M-01, M-02) | Organisation | 2 | 2 | Étape R01 : tests sur le mode des hooks, sur `.env.example` et sur les chemins ignorés | Un hook qui ne s'affiche plus dans une session |
 | R27 | **Données personnelles hors des durées annoncées** : adresse IP dans le journal d'accès, hypothèse dans une erreur SQL, aucune purge ; une adresse e-mail personnelle dans l'historique git public (M-13, M-15, C-02) | Juridique | 2 | 2 | Étapes R14 (journaux) et R15 (purge, droits étroits) avant la mise en ligne ; décision du mainteneur sur l'historique git | Une adresse dans la sortie du serveur ; une `claim_query` de plus de 12 mois |
+| R28 | **Classement NLI trop faible** : un modèle entraîné sur des phrases courtes, qui ne lit pas le contexte et ne rend jamais `nuanced` sur les cas de contrôle, range mal des débats parlementaires (ADR-0030) ; précise R2 | ML et réputation | 3 | 3 | Mesure sur dev à S08b avant toute mise en ligne ; seuils réglés sur dev ; autre modèle NLI ou classifieur entraîné sur les annotations ; nombre de passages affiché avec la conclusion | F1 macro < 0,70 ou inversion critique > 3 % sur dev |
+| R29 | **Licence des données d'entraînement du NLI** (CC BY-NC) incompatible avec la mise en ligne (ADR-0030) | Juridique | 2 | 2 | Point 24 de la checklist juridique avant la mise en ligne ; classifieur entraîné sur nos propres annotations en repli | Avis du juriste défavorable |
+| R30 | **Tweets : point oEmbed de X fermé ou modifié, tweet supprimé après sa saisie** (ADR-0030) | Données et juridique | 2 | 1 | Saisie du texte à la main avec l'adresse en repli ; archive (S21) ; retrait par la modération ; point 25 de la checklist | `paroles add tweet` en échec ; lien mort signalé |
+
+Depuis ADR-0030, le LLM est éteint jusqu'à la couche LLM : R19, R20 et R22 dorment tant qu'il n'est pas rallumé, et se
+revérifient à ce moment-là.
 
 ### Les trois paris à surveiller en priorité
 

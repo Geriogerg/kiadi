@@ -1,5 +1,8 @@
 # Déployer la préproduction (S17, ADR-0029)
 
+> **Reporté (ADR-0030, 15 décembre 2026).** Ce guide sert quand le produit aura été validé en local (étapes S32 à S36 et
+> S08b de `docs/05-roadmap.md`). Rien ici n'est à faire avant.
+
 Un tag `vX.Y.Z` poussé sur GitHub déploie la préproduction : un seul serveur, Docker Compose, Caddy devant. Le site
 reste derrière un mot de passe tant que la liste de contrôle juridique n'est pas terminée (ADR-0011).
 

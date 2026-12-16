@@ -31,3 +31,4 @@
 | 0027 | [Signalements, modération et droit de réponse : file en ligne de commande, identité chiffrée, retrait légal par la visibilité (S15)](0027-signalements-moderation-et-droit-de-reponse.md) | proposed | 2026-12-10 |
 | 0028 | [Observabilité, coûts et sécurité : erreurs vers GlitchTip sans collecte, traces Langfuse sans texte, en-têtes posés par les applications (S16)](0028-observabilite-couts-et-securite.md) | proposed | 2026-12-10 |
 | 0029 | [Déploiement, sauvegardes et démo : une release étiquetée déploie la préproduction, des sauvegardes chiffrées hors du serveur, une démo sans clé (S17)](0029-deploiement-sauvegardes-chiffrees-et-demo-sans-cle.md) | proposed | 2026-12-15 |
+| 0030 | [Un produit sans LLM d'abord : position par NLI locale, synthèse reportée, tout tester en local, tweets par adresse collée](0030-produit-sans-llm-d-abord-nli-locale-tests-en-local-et-x-par-adresse.md) | proposed | 2026-12-15 |

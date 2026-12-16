@@ -4,14 +4,15 @@
 > (backend, API et site en squelette) et le chemin d'entrée des données (format d'entrée unique, import, adaptateur
 > des comptes rendus de l'Assemblée nationale). Le backend contient aussi le découpage en passages, les vecteurs et la
 > recherche hybride (`paroles index`, `paroles search`), le classement de la position et la synthèse, un harnais
-> d'évaluation et l'API de recherche par affirmation (`/v1/claims`). Le classement et la synthèse n'ont encore jamais
-> tourné avec le vrai modèle de langage, et le harnais n'a pas encore de données annotées : rien de cela n'est mesuré.
+> d'évaluation et l'API de recherche par affirmation (`/v1/claims`). Le harnais n'a pas encore de données annotées :
+> rien de cela n'est mesuré. Depuis le 15 décembre 2026 (ADR-0030), le projet vise d'abord un produit **sans modèle de
+> langage (LLM)**, testé en local : la position des passages viendra d'un petit modèle local, et la synthèse attendra.
 > `paroles` est un nom de code provisoire.
 
 `paroles` est une plateforme ouverte, en cours de construction, qui vise à indexer des **prises de parole publiques,
 réelles et sourcées**, de personnalités publiques (la France d'abord). On y saisira une **hypothèse**, et la plateforme
 présentera les passages qui vont dans son sens et ceux qui vont contre, chacun avec son contexte et un lien vers sa source
-d'origine, puis une synthèse de ces passages et une conclusion chiffrée.
+d'origine, puis une conclusion chiffrée. Une synthèse rédigée automatiquement viendra plus tard (ADR-0030).
 
 ## Principes
 
@@ -19,9 +20,9 @@ d'origine, puis une synthèse de ces passages et une conclusion chiffrée.
    toujours reliés à celle-ci (avec l'horodatage pour un audio ou une vidéo). Une paraphrase de journaliste n'est jamais
    une citation. Des erreurs de transcription ou d'attribution restent possibles : elles peuvent être signalées.
 2. **Tout ce qui est affiché repose sur des sources.** Les passages sont classés en deux colonnes, « Pour » et
-   « Contre ». La synthèse est rédigée automatiquement à partir de ces seuls passages, et chacune de ses phrases renvoie
-   aux passages qui la fondent. La conclusion (par exemple « 75 % pour, 9 passages sur 12 ») est calculée à partir du
-   classement des passages : elle mesure les passages trouvés dans les sources couvertes, pas l'opinion de la personne.
+   « Contre ». Quand une synthèse rédigée automatiquement sera ajoutée, elle le sera à partir de ces seuls passages, et
+   chacune de ses phrases renverra aux passages qui la fondent. La conclusion (par exemple « 75 % pour, 9 passages
+   sur 12 ») est calculée à partir du classement des passages : elle mesure les passages trouvés dans les sources couvertes, pas l'opinion de la personne.
    Le classement est automatique et peut être erroné.
 3. **Traçabilité complète.** Chaque prise de parole garde sa source, son archive, son contributeur et l'historique de
    ses modifications. Chaque résultat produit par un modèle garde le moteur utilisé, sa version et celle du prompt.
@@ -105,4 +106,4 @@ Voir [`CONTRIBUTING.md`](CONTRIBUTING.md), le [code de conduite](CODE_OF_CONDUCT
 
 **In English.** `paroles` (working title) is an open platform, under construction and not yet online, that aims to index
 real, sourced public statements of public figures. A user enters a hypothesis; the platform shows the passages for and against it, with
-their context and original source, a summary built only from those passages, and a percentage conclusion. Documentation is in French.
+their context and original source, and a percentage conclusion; a summary built only from those passages comes later. Documentation is in French.
