@@ -53,8 +53,10 @@ Config lives in `.env` (copy of `.env.example`; app variables prefixed `PAROLES_
 `PAROLES_APP_DATABASE_URL` is the restricted role `paroles_app` used by the API, the worker, the imports and the tests.
 There is no fallback to the owner: without it the application refuses to start. `make migrate` applies the migrations
 and lets the role log in. Reports and reply requests need `PAROLES_PII_KEY` (a Fernet key; without it `POST /v1/reports`
-and `POST /v1/replies` answer 503); mail is `PAROLES_MAIL_BACKEND=console` in dev (nothing is sent); production also
-needs smtp and `PAROLES_PUBLIC_SITE_URL` in https. The legal pages read
+and `POST /v1/replies` answer 503); accounts (S19) need it and `PAROLES_AUTH_SECRET` (else the account routes answer
+503). Mail is `PAROLES_MAIL_BACKEND=console` in dev (nothing is sent; a sign-in link is printed by `make api`); production
+also needs smtp and `PAROLES_PUBLIC_SITE_URL` in https. The site and the API share the host `localhost` in dev, or
+the session cookie does not follow. The legal pages read
 `SITE_PUBLISHER`, `SITE_PUBLICATION_DIRECTOR`, `SITE_HOST`, `SITE_CONTACT_EMAIL` at build. Busy ports: `POSTGRES_PORT` / `API_PORT` in `.env`, `make api API_PORT=8001`. Native API via
 `make api`. `make api` and `make up-full` are alternatives, not both on the same port. Real data stays out of git: `data/raw/` (archives), `data/seed/` (converted
 seed dataset), `data/cache/` (Wikidata responses).
@@ -121,6 +123,7 @@ entry of this format through `paroles import`; a source is an adapter that produ
 | Eval | Retrieval (S09): `uv run paroles eval retrieval --config ../evals/configs/<x>.yaml --dataset ../evals/datasets/v1 [--split dev]` → `evals/results/` + `LEADERBOARD.md` (`docs/ops/eval-retrieval.md`) · `uv run paroles eval leaderboard --results ../evals/results` · Stance (S10): `uv run paroles eval stance --config ../evals/configs/stance/<x>.yaml (--dataset ../evals/datasets/v1 [--split dev] \| --cases tests/fixtures/stance/smoke.jsonl [--cassette F [--record]])` (`docs/ops/eval-stance.md`; Mistral runs are paid, NLI needs `--extra ml`) · Themes (S14): `uv run paroles eval topics-sample \| topics-import \| topics --dataset ../evals/datasets/topics_v1` (`docs/ops/eval-topics.md`) |
 | Registry | `cd backend && uv run paroles registry validate` (checks `data/registry/*.yaml`) · `uv run paroles registry sync [--dry-run] [--refresh]` (persons.yaml + Wikidata → database; needs `make migrate` and `make seed`) |
 | Vectors, search | `uv sync --all-groups --extra ml` (torch, transformers; not in CI) · `uv run paroles index embed [--model] [--device auto] [--replace]` · GPU machine: `index export-texts` → `index embed-file` → `index import-vectors` (`docs/ops/gpu-batch.md`) · `uv run paroles search Q… "hypothesis"` · `uv run pytest -m ml` (real models, local) · `uv run python ../scripts/explain_search.py` · themes: `uv run paroles topics assign [--threshold] [--arbitrate --budget-eur N]` (after each import; labels the passages from their stored vectors; `--arbitrate` is paid) |
+| Accounts (S19) | sign up at `/inscription`, open the link `make api` prints · `uv run paroles admin delete-account HANDLE_OR_ID --as MODERATOR` (an anonymization; replays a deletion after a restore, `docs/ops/restore.md`) (`docs/ops/dev.md`, « Comptes ») |
 | Moderation (S15) | `uv run paroles admin add-moderator HANDLE` (once) · `uv run paroles moderation queue [--status] [--category]` · `moderation show REPORT --as HANDLE` · `moderation hide\|restore\|remove-legal STATEMENT --as HANDLE --facts "…" --ground "…" [--report ID]` (refused without both reasons) · `moderation reject REPORT --as … --facts … --ground …` · `moderation acknowledge-pending` · `moderation reply show\|verify --means "…"\|publish\|refuse --reason "…" REPLY --as HANDLE` (`docs/ops/dev.md`) |
 | Ops (S16, S17) | `uv run paroles ops costs [--month YYYY-MM]` (LLM spend from `llm_usage`) · `ops budget-alert` (one mail a month from 80 % of the budget; daily in production) · `ops rotate-pii-key [--dry-run]` (after moving the former key to `PAROLES_PII_OLD_KEYS`) · `ops purge [--dry-run]` (retention) · `make audit` (known vulnerabilities of both lock files) (`docs/ops/dev.md`) · S17: deploy = push a tag `vX.Y.Z` (`docs/ops/deploy.md`; a migration must keep the previous release working) · restore: `backup.sh restore latest` in the `backup` service (`docs/ops/restore.md`) |
 | Import | `uv run paroles import FILE --as bot:an [--dry-run]` (maintainer only; validates the whole file, then the persons) · `uv run paroles export --out FILE` · `uv run paroles data schema` (JSON Schema of the format) · from S04: `uv run paroles adapt an --zip PATH --out ../data/seed/an-17.jsonl` · `uv run paroles segment` (cuts into passages the statements that lack current ones; the import cuts those it writes) |
@@ -145,6 +148,11 @@ entry of this format through `paroles import`; a source is an adapter that produ
   is never logged, never echoed in an error, never written to `audit_event.details`; only the `moderation show` and
   `moderation reply show` commands print it, and record that they did. A moderation decision always carries its facts
   and its ground, and changes a statement's visibility through the repository (a revision with a fixed public reason).
+- Accounts (ADR-0032): the address, a token (link or session) and the handle are never logged, never in an error,
+  never in `audit_event.details`; tokens are stored as SHA-256 only. Only the account routes read the session cookie
+  (`api/deps.py::get_session_token`), and every account route that changes something checks the
+  `Origin` (`require_trusted_origin`). In the frontend only the account calls send cookies (`credentials: "include"`); every
+  other call is `"omit"`. A link or sign-in request answers the same whether the address has an account or not.
 - Nothing sent to an outside service holds text or personal data (ADR-0028): an error report holds the error and the
   request id, never the request; an LLM trace holds model, prompt version, tokens, duration and cost, never the
   hypothesis, a passage or the answer. Security headers are set by the applications (`api/security.py`,

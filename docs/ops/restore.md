@@ -84,6 +84,16 @@ Sur le serveur, depuis `/opt/paroles`, sous le compte `paroles` :
 - **Signalements et demandes de droit de réponse reçus depuis** : perdus, et rien ne les liste ; leurs auteurs ont
   reçu un accusé de réception avec une référence. ⚠️ À construire : une ligne de journal à la réception, avec la
   seule référence.
+- **Comptes supprimés depuis** : chaque suppression a laissé une ligne `account_deleted` (identifiant du compte
+  seulement). La sauvegarde contient encore leur adresse : refaire chaque suppression **avant de rouvrir le site**,
+  sinon une adresse effacée à la demande de son titulaire revient.
+  ```sh
+  sudo journalctl --since "2027-01-10 03:30:12 UTC" -o cat | grep '"account_deleted"'
+  cd backend && uv run paroles admin delete-account <account_id> --as MODÉRATEUR
+  ```
+  Un compte créé après la sauvegarde n'existe plus : « Refused » se lit alors comme « rien à faire ».
+- **Comptes créés et sessions ouvertes depuis** : perdus ; leurs titulaires s'inscrivent de nouveau. Les cookies de
+  session émis depuis ne correspondent plus à rien et sont effacés à la visite suivante.
 - **Imports** faits depuis : les relancer (`paroles import`, puis `paroles topics assign`).
 - **Clé des adresses** changée depuis la sauvegarde : remettre l'ancienne clé dans `PAROLES_PII_OLD_KEYS`, puis
   `paroles ops rotate-pii-key` (`docs/ops/dev.md`).

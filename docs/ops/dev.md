@@ -150,7 +150,8 @@ en heure creuse, puis `VACUUM ANALYZE claim_query`.
   ```
 
   La perdre, ou la changer, rend illisibles les adresses déjà enregistrées : `show` affiche alors le reste de la
-  demande avec « Address: unreadable with the key of this server ». Il n'y a pas encore de rotation de clé.
+  demande avec « Address: unreadable with the key of this server ». Pour la changer sans rien perdre :
+  « Changer la clé des adresses e-mail » plus bas (S16).
 - **E-mails** `PAROLES_MAIL_BACKEND` : `console` (défaut) n'envoie rien et journalise seulement qu'un message
   partirait, sans adresse ni contenu ; la demande est alors notée comme accusée. `smtp` demande `PAROLES_SMTP_HOST` et
   `PAROLES_MAIL_FROM`. Les liens des messages partent de `PAROLES_PUBLIC_SITE_URL`. La production exige la clé,
@@ -203,6 +204,54 @@ uv run paroles moderation reply refuse <id> --as … --reason "<pourquoi>"
   d'une prise de parole dit seulement qu'elle a été modérée, signé « la modération » : le modérateur n'y est pas nommé.
 - Dans la file, une demande de réponse reçue depuis plus de deux jours est marquée `J+2`, vérifiée ou non, jusqu'à sa
   publication ou son refus : la réponse est due dans les trois jours de sa réception ⚠️ (à confirmer par le juriste).
+
+## Comptes (S19, ADR-0032)
+
+### Se connecter en local
+
+1. Mettre dans `.env` les deux clés (ne jamais les committer) :
+   - `PAROLES_PII_KEY` (la même que pour les signalements, plus haut) : elle chiffre l'adresse d'un compte ;
+   - `PAROLES_AUTH_SECRET` : la clé de l'empreinte par laquelle un compte est retrouvé
+     (`openssl rand -hex 32`). La changer perd tous les comptes, jusqu'à ce que les empreintes soient recalculées.
+
+   Sans l'une des deux, les routes de compte répondent 503 et les pages le disent.
+2. `make migrate` si ce n'est pas fait (migrations 0029 et 0030), puis `make api` et `make web`.
+3. Ouvrir `http://localhost:3000/inscription`, choisir une adresse (une adresse de test, `@example.org`, suffit :
+   rien n'est envoyé) et un pseudonyme, accepter les CGU.
+4. Avec `PAROLES_MAIL_BACKEND=console` (défaut), le terminal de `make api` imprime le lien du courriel
+   (`mail_not_sent … link=http://localhost:3000/connexion/lien#…`) : l'ouvrir dans le même navigateur, puis cliquer
+   sur « Me connecter ». Le compte est créé à ce moment-là. Seule la console imprime un lien : un vrai serveur de
+   courriel ne le voit que dans le message.
+
+Le site et l'API doivent partager le même hôte pour que le cookie de session suive : `localhost` des deux côtés
+(c'est ce que font `make web` et `PAROLES_API_CORS_ORIGINS` par défaut). Un site ouvert sur `127.0.0.1:3000` avec
+l'API sur `localhost:8000` ne garde pas la session. En http, le cookie s'appelle `paroles_session` ; derrière https,
+`__Host-paroles_session`, marqué `Secure`.
+
+### Réglages
+
+| Variable | Effet | Défaut |
+|---|---|---|
+| `PAROLES_AUTH_SECRET` | Clé de l'empreinte des adresses (HMAC) | Aucune : comptes indisponibles (503) |
+| `PAROLES_LOGIN_LINK_TTL_S` | Durée de validité d'un lien envoyé | 900 (15 minutes) |
+| `PAROLES_SESSION_TTL_S` | Durée d'une session | 2 592 000 (30 jours) |
+| `PAROLES_LINK_CLIENT_LIMIT`, `PAROLES_LINK_CLIENT_WINDOW_S` | Liens demandés par un même client dans la fenêtre | 10 par heure |
+| `PAROLES_LINK_ADDRESS_HOURLY_LIMIT`, `PAROLES_LINK_ADDRESS_DAILY_LIMIT` | Liens envoyés à une même adresse (comptés pareil, qu'elle ait un compte ou non) | 3 par heure, 6 par jour |
+
+Les requêtes du site qui changent quelque chose doivent venir d'une origine de `PAROLES_API_CORS_ORIGINS` ou de
+celle de `PAROLES_PUBLIC_SITE_URL` (en-tête `Origin`), sinon 403 : un `curl` sans `-H "Origin: http://localhost:3000"`
+est refusé.
+
+### Supprimer un compte à la place de son titulaire
+
+```bash
+cd backend && uv run paroles admin delete-account HANDLE_OU_ID --as MODÉRATEUR
+```
+
+Même effet que la suppression depuis `/compte` : pseudonyme remplacé par `deleted-user-…`, adresse effacée, liens
+et sessions supprimés, audit `app_user.deleted` au nom du modérateur, et une ligne `account_deleted` (identifiant du
+compte seulement) dans le journal. Un compte robot est refusé ; un compte déjà supprimé ne change pas
+(« Nothing to do »).
 
 ## Observabilité, coûts et sécurité (S16, ADR-0028)
 
@@ -266,8 +315,8 @@ ne sert pas `/metrics` au public (`deploy/security.caddy`).
 
 ### Changer la clé des adresses e-mail
 
-`PAROLES_PII_KEY` chiffre l'adresse de l'auteur d'un signalement ou d'une demande de droit de réponse. Pour la changer
-sans perdre les adresses déjà enregistrées :
+`PAROLES_PII_KEY` chiffre l'adresse de l'auteur d'un signalement ou d'une demande de droit de réponse, et celle d'un
+compte ou d'une inscription en attente (S19). Pour la changer sans perdre les adresses déjà enregistrées :
 
 1. générer une clé : `uv run python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"` ;
 2. mettre la clé actuelle dans `PAROLES_PII_OLD_KEYS` (`["<ancienne clé>"]`) et la nouvelle dans `PAROLES_PII_KEY` ;

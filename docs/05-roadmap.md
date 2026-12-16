@@ -1571,6 +1571,32 @@ Acceptance: >=95% correct turns on fixtures, zero interviewer questions stored a
 - **Critères d'acceptation** : inscription, connexion et déconnexion testées en E2E ; suppression de compte = anonymisation du contributeur (les contributions restent sous `deleted-user-xxxx`, conformément aux CGU) ; aucun e-mail en clair en base.
 - **Durée** : 8 h.
 
+- **Résultat (2026-12-16)** (ADR-0032) :
+  - **sans bibliothèque** (FastAPI Users écartée) : lien par courriel seulement, jeton à usage unique de 15 minutes
+    gardé sous son SHA-256, lien `…/connexion/lien#<jeton>` envoyé au clic sur un bouton ; session dans un cookie
+    `HttpOnly`, `SameSite=Lax`, 30 jours, `Secure` et `__Host-` derrière https ; contrôle de l'`Origin` sur chaque
+    route qui change quelque chose (CSRF) ; même réponse pour toute adresse (pas d'énumération) ; adresse chiffrée
+    (`PAROLES_PII_KEY`) et retrouvée par une empreinte HMAC (`PAROLES_AUTH_SECRET`) ; CGU versionnées
+    (`2026-12-16`, lue dans `cgu.md`) ; export JSON et suppression par anonymisation, aussi en ligne de commande
+    (`paroles admin delete-account`) ; liens et sessions purgés le lendemain de leur fin (migration 0030) ;
+  - **critères d'acceptation** : inscription, connexion et déconnexion en E2E (`frontend/tests/e2e/account.spec.ts` :
+    inscription par le lien reçu puis déconnexion, nouvelle connexion, export et suppression ; axe ; sans
+    JavaScript) ; suppression = anonymisation en `deleted-user-<12 hex>`, les contributions restent
+    (`test_deleting_an_account_anonymizes_it_and_ends_its_sessions`,
+    `test_after_deletion_a_contribution_shows_the_anonymous_handle`) ; aucune adresse ni aucun jeton en clair en
+    base (`test_no_address_nor_token_is_stored_in_clear` parcourt toutes les colonnes de texte, JSON et binaires), ni
+    dans les journaux, l'audit ou les erreurs
+    (`test_no_address_token_handle_or_hash_reaches_the_logs_answers_or_audit`) ;
+  - **écarts** : pas d'OAuth GitHub ni de captcha en local ; une preuve de travail sans cookie ni service tiers (type
+    ALTCHA, avec un délimiteur après l'expiration, CVE-2025-68113) est à construire avant l'ouverture publique, avec
+    OAuth ; la vérification de l'e-mail est l'ouverture du lien ; un seul jeu de CGU, sans route de nouvelle
+    acceptation (à faire quand le texte changera) ;
+  - **à trancher** : réutilisation d'un pseudonyme libéré par une suppression (avant S20) ; ⚠️ conservation d'un an
+    des données d'identification (décret n° 2021-1362) et durée d'inactivité, avec le juriste ; limite des retours
+    par compte (S24) ; routes de modération authentifiées (S25) ;
+  - **en local** : ajouter `PAROLES_AUTH_SECRET` à `.env`, puis `make migrate` (migrations 0029 et 0030) ; le lien
+    s'imprime dans le terminal de `make api` (`docs/ops/dev.md`, « Comptes »).
+
 **Prompt Claude Code :**
 ```
 Read CLAUDE.md, docs/adr (auth ADR), docs/08-legal-checklist.md (RGPD items).
@@ -1761,7 +1787,7 @@ Goal: bridging-based validation of contributions.
 - Revue du backend, avant S08b : [x] R09 (base reconstruite le 2026-12-09 : 2 436 prises de parole, 5 083 passages, `docs/ops/dev.md`) · [x] R11 · [x] R12 (22 hypothèses sur 78 sans résultat plein texte au lieu de 60, inchangé après R09 ; le critère se compte sur les 64 attendues dans le corpus : 12, décision du mainteneur du 2026-12-09, ADR-0022) · [x] R13 (pool à 20 : 1 729 candidats au lieu de 936 sur la base reconstruite après R09 ; révision d'ADR-0016)
 - Revue du backend, sous condition : [ ] R08 (si les mesures de R06 montrent une cible de latence manquée) · [ ] R10 (si l'adaptateur change après l'annotation)
 - [x] S15 · [x] R07 · [x] R14 · [x] R15 (`docs/legal/retention.md` à jour le 2026-12-09 ; purge quotidienne en production depuis S17) · [x] S16 (code fait le 2026-12-10 ; restent à vérifier sur le serveur, S17b : l'erreur dans GlitchTip, le compte Langfuse, la note Observatory) · [x] S17a (code fait le 2026-12-15, ADR-0029)
-- Recentrage (ADR-0030, ADR-0031), dans cet ordre : [x] S32 (recherche sans LLM, NLI ; code fait le 2026-12-16) · [ ] S19 · [ ] S20 · [ ] S21 (avec les tweets, ex-S34) · [ ] S24 (absorbe S33) · [ ] S25 · [ ] S37 (jeux de données de la communauté) · [ ] S22 (relecture humaine tant que la transcription n'est pas branchée) · [ ] S35 (autres législatures) · [ ] S36 (refonte, à définir)
+- Recentrage (ADR-0030, ADR-0031), dans cet ordre : [x] S32 (recherche sans LLM, NLI ; code fait le 2026-12-16) · [x] S19 (comptes par lien envoyé par courriel ; fait le 2026-12-16) · [ ] S20 · [ ] S21 (avec les tweets, ex-S34) · [ ] S24 (absorbe S33) · [ ] S25 · [ ] S37 (jeux de données de la communauté) · [ ] S22 (relecture humaine tant que la transcription n'est pas branchée) · [ ] S35 (autres législatures) · [ ] S36 (refonte, à définir)
 - Puis : [ ] S08b (annotation, puis mesures du NLI, de S09 et de S14) · [ ] S17b (le serveur, avec le mainteneur) · [ ] checklist juridique · [ ] S18 → **Démo MVP**
 - Couche LLM, après un produit qui marche : R06 et R08 (ci-dessus) · [ ] synthèse rallumée · [ ] Mistral comparé au NLI sur le même split · [ ] S23
 - **V2** : S19 à S25 et S37 sont dans la liste du recentrage ci-dessus (ADR-0031) ; S33 et S34 y sont absorbées
