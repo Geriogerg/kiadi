@@ -66,7 +66,8 @@ seed dataset), `data/cache/` (Wikidata responses).
   sentry-sdk (errors to GlitchTip, as a plain client that collects nothing) and prometheus-client (`/metrics`), ADR-0028
 - PostgreSQL 18 + pgvector (halfvec 1024, HNSW) + French FTS (`paroles_fr` config, unaccent)
 - ML (behind ports): Qwen3-Embedding-0.6B / BGE-M3, bge-reranker-v2-m3, local NLI (mDeBERTa-v3 XNLI) for the stance in
-  the MVP (S32, ADR-0030; training-data licence to settle before going public); Mistral Small (stance and summary,
+  the MVP (S32, ADR-0030: `PAROLES_STANCE_ENGINE=nli`, `PAROLES_SUMMARY_ENGINE=none` by default; a Mistral key alone
+  turns nothing on; training-data licence to settle before going public); Mistral Small (stance and summary,
   structured output) kept in the code but off until the LLM layer; after the MVP: Voxtral (ASR + diarization, Mistral API)
   for audio sources (ADR-0011)
 - Data sources: MVP = Assemblée nationale plenary records (17th legislature; 16th and 15th at S35), statements added by
@@ -110,7 +111,7 @@ entry of this format through `paroles import`; a source is an adapter that produ
 | Task | Command |
 |---|---|
 | Install | `cd backend && uv sync --all-groups` · `cd frontend && pnpm install` |
-| Run stack | `make db`, `make migrate` and `make seed` (first time and after a new migration), then `make api` (:8000, `API_PORT=` to change) and `make web` (open http://localhost:3000, the origin CORS allows; the browser calls the API at `NEXT_PUBLIC_API_URL`, set by `make web`; the Next server, for the pages it renders itself, at `API_INTERNAL_URL` if set) in separate terminals · `make up-full` (all in Docker, instead of `make api`) · `make down` · `make help` · `make demo DEMO_VERSION=vX.Y.Z DEMO_DUMP=… DEMO_SHA256=…` (then just `DEMO_VERSION`; `make demo-down`; `docs/ops/demo.md`) |
+| Run stack | `make db`, `make migrate` and `make seed` (first time and after a new migration), `make models` (once: the model weights; `make api` runs offline, `HF_HUB_OFFLINE=1`), then `make api` (:8000, `API_PORT=` to change) and `make web` (open http://localhost:3000, the origin CORS allows; the browser calls the API at `NEXT_PUBLIC_API_URL`, set by `make web`; the Next server, for the pages it renders itself, at `API_INTERNAL_URL` if set) in separate terminals · `make up-full` (all in Docker, instead of `make api`) · `make down` · `make help` · `make demo DEMO_VERSION=vX.Y.Z DEMO_DUMP=… DEMO_SHA256=…` (then just `DEMO_VERSION`; `make demo-down`; `docs/ops/demo.md`) |
 | Tests (fast) | `make test` (= `uv run pytest -m "not slow and not integration and not ml and not live and not stack"`) |
 | Tests (all CI) | `make test-int` (= all except `ml`/`live`/`stack`, starts Postgres via testcontainers) · `make test-stack` (builds the production images and runs them; minutes, CI `stack.yml`) · frontend `pnpm test` · e2e `make e2e` (= `cd frontend && pnpm e2e`: Playwright builds the web app and starts it with a test API on testcontainers and fake models; needs Docker, and once `pnpm exec playwright install chromium`) |
 | Lint/type | `make lint` (ruff check, ruff format --check, mypy --strict, lint-imports, eslint, tsc) · `make fmt` |

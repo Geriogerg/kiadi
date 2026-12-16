@@ -188,9 +188,12 @@ sequenceDiagram
 
 ### 3.3.5 Recherche par affirmation
 
-> **Recentrage (ADR-0030, 15 décembre 2026).** Ce qui suit décrit le code tel qu'il est. À partir de S32, le classifieur
-> de production est le **modèle NLI local** (`adapters/ml/nli_stance.py`) à la place de Mistral : aucun appel réseau,
-> aucune ligne `llm_usage`, pas de budget ; la **synthèse est éteinte** jusqu'à la couche LLM. Les passages, le cache des
+> **Recentrage (ADR-0030, fait à S32 le 16 décembre 2026).** Les réglages nomment les moteurs :
+> `PAROLES_STANCE_ENGINE` (`nli` par défaut, `mistral`, `none`) et `PAROLES_SUMMARY_ENGINE` (`none` par défaut,
+> `mistral`). Par défaut, le classifieur est le **modèle NLI local** (`adapters/ml/nli_stance.py`) : aucun appel
+> réseau (`HF_HUB_OFFLINE=1` dans l'image et `make api`), aucune ligne `llm_usage`, pas de budget ; la **synthèse est
+> éteinte** (`method.summary` vaut `null`, le flux envoie la raison `unavailable` et le site n'affiche pas de bloc de
+> synthèse). Ce qui suit décrit aussi le chemin Mistral, gardé pour la couche LLM. Les passages, le cache des
 > jugements, la conclusion calculée par le code et le flux SSE ne changent pas.
 
 ```mermaid

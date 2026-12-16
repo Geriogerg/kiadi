@@ -1302,6 +1302,28 @@ porter sur la base agrandie et sur le classifieur de production.
   juridique, point 24) ; aucun `nuanced` rendu.
 - **Durée** : 6 h.
 
+- **Résultat (2026-12-16)** :
+  - réglages `PAROLES_STANCE_ENGINE` (`nli` par défaut, `mistral`, `none`) et `PAROLES_SUMMARY_ENGINE` (`none` par
+    défaut, `mistral`) ; une clé Mistral seule n'allume plus rien (avant S32, une clé laissée dans `.env` envoyait
+    chaque recherche à Mistral) ; un moteur `mistral` sans clé arrête l'API au démarrage ;
+  - le modèle NLI lit une paire à la fois (son tokenizer n'est pas sûr entre threads) ; ni budget ni ligne
+    `llm_usage` ; jugements stockés avec `engine = nli` et la révision épinglée ;
+  - **sortie réseau** : transformers interroge le Hub de Hugging Face à chaque chargement d'un modèle, même à une
+    révision épinglée en cache (26 tentatives vers huggingface.co au chargement des deux modèles) ; `make api` tourne
+    donc avec `HF_HUB_OFFLINE=1`, comme l'image, et `make models` télécharge les poids une fois
+    (`tests/ml/test_search_offline.py`, `tests/integration/test_api_claims_local.py`) ;
+  - **latence sur le Mac (Apple M5, processeur)** : chargement du modèle 1,7 s une fois par processus ; 20 passages
+    de 156 à 209 mots classés en 2,25 s, le premier lot de 5 en 0,55 s (`mps` : 1,85 s et 0,44 s). Recherche réelle
+    par `make api` sur la base de dev : à froid, premier passage en 3,8 s et tout en 5,5 s (chargement des deux
+    modèles compris) ; à chaud, 0,66 s et 2,1 s ; la même recherche relancée : 0,12 s, rien n'est reclassé. Cibles
+    de S11 (4 s et 15 s) tenues ; R08 ne se rouvre pas ;
+  - **qualité, à mesurer à S08b** : sur les 32 cas de contrôle (`tests/fixtures/stance/smoke.jsonl`), F1 macro
+    0,489 [0,383 ; 0,580], aucune inversion critique, aucun `nuanced` rendu, et des passages qui prennent position
+    rangés « hors sujet » (son erreur la plus fréquente). Sur la base de dev, une recherche a rangé 18 passages sur 20
+    « hors sujet » ; une autre a conclu sur 12 passages « contre » dont plusieurs semblent mal lus. R28 se confirme :
+    S08b décidera des seuils (réglés sur dev) ou d'un autre modèle ;
+  - restent hors du code : la licence des données d'entraînement (checklist juridique, point 24).
+
 **Prompt Claude Code :**
 ```
 Read CLAUDE.md, ADR-0030, ADR-0017, docs/03-architecture.md §3.5 (claims), backend/src/paroles/asgi.py,
@@ -1736,7 +1758,7 @@ Goal: bridging-based validation of contributions.
 - Revue du backend, avant S08b : [x] R09 (base reconstruite le 2026-12-09 : 2 436 prises de parole, 5 083 passages, `docs/ops/dev.md`) · [x] R11 · [x] R12 (22 hypothèses sur 78 sans résultat plein texte au lieu de 60, inchangé après R09 ; le critère se compte sur les 64 attendues dans le corpus : 12, décision du mainteneur du 2026-12-09, ADR-0022) · [x] R13 (pool à 20 : 1 729 candidats au lieu de 936 sur la base reconstruite après R09 ; révision d'ADR-0016)
 - Revue du backend, sous condition : [ ] R08 (si les mesures de R06 montrent une cible de latence manquée) · [ ] R10 (si l'adaptateur change après l'annotation)
 - [x] S15 · [x] R07 · [x] R14 · [x] R15 (`docs/legal/retention.md` à jour le 2026-12-09 ; purge quotidienne en production depuis S17) · [x] S16 (code fait le 2026-12-10 ; restent à vérifier sur le serveur, S17b : l'erreur dans GlitchTip, le compte Langfuse, la note Observatory) · [x] S17a (code fait le 2026-12-15, ADR-0029)
-- Recentrage (ADR-0030, ADR-0031), dans cet ordre : [ ] S32 (recherche sans LLM, NLI) · [ ] S19 · [ ] S20 · [ ] S21 (avec les tweets, ex-S34) · [ ] S24 (absorbe S33) · [ ] S25 · [ ] S37 (jeux de données de la communauté) · [ ] S22 (relecture humaine tant que la transcription n'est pas branchée) · [ ] S35 (autres législatures) · [ ] S36 (refonte, à définir)
+- Recentrage (ADR-0030, ADR-0031), dans cet ordre : [x] S32 (recherche sans LLM, NLI ; code fait le 2026-12-16) · [ ] S19 · [ ] S20 · [ ] S21 (avec les tweets, ex-S34) · [ ] S24 (absorbe S33) · [ ] S25 · [ ] S37 (jeux de données de la communauté) · [ ] S22 (relecture humaine tant que la transcription n'est pas branchée) · [ ] S35 (autres législatures) · [ ] S36 (refonte, à définir)
 - Puis : [ ] S08b (annotation, puis mesures du NLI, de S09 et de S14) · [ ] S17b (le serveur, avec le mainteneur) · [ ] checklist juridique · [ ] S18 → **Démo MVP**
 - Couche LLM, après un produit qui marche : R06 et R08 (ci-dessus) · [ ] synthèse rallumée · [ ] Mistral comparé au NLI sur le même split · [ ] S23
 - **V2** : S19 à S25 et S37 sont dans la liste du recentrage ci-dessus (ADR-0031) ; S33 et S34 y sont absorbées

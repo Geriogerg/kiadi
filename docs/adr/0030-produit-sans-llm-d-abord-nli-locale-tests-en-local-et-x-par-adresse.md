@@ -106,9 +106,9 @@ classifieur.
   - ⚠️ **Licence des données d'entraînement du NLI** (non commerciale) : acceptable pour les tests en local ; à trancher
     avant toute mise en ligne publique (`docs/08-legal-checklist.md`, point 24). Sorties possibles : un site sans aucun usage
     commercial (à confirmer par le juriste), ou un classifieur entraîné sur nos propres annotations de S08b.
-  - Latence : le NLI tourne sur le processeur ; ⚠️ temps par passage non mesuré sur le Mac ni sur un VPS.
-  - Le texte public de la méthodologie et les pages légales décrivent aujourd'hui Mistral et la synthèse : ils changent
-    avec le code de S32, pas avant.
+  - Latence : le NLI tourne sur le processeur ; mesurée à S32 sur le Mac (20 passages en 2,25 s, voir la mise en œuvre
+    ci-dessous) ; ⚠️ pas encore sur un VPS.
+  - Le texte public de la méthodologie et les pages légales décrivaient Mistral et la synthèse : réécrits à S32.
   - Les tweets dépendent d'un point oEmbed non contractuel : s'il disparaît, la saisie se fait en recopiant le texte à la
     main. Un tweet supprimé laisse un lien mort : il faut une archive.
 - Suivi (conditions pour réviser cette décision) :
@@ -117,3 +117,15 @@ classifieur.
   - Couche LLM : comparer Mistral au NLI sur le même split avant de l'allumer ; rallumer la synthèse avec ses contrôles
     (ADR-0019).
   - Revenir sur l'API payante de X si plus de quelques dizaines de tweets par semaine sont saisis.
+
+## Mise en œuvre (S32, 16 décembre 2026)
+
+- Les moteurs se choisissent par réglage, jamais par la seule présence d'une clé : `PAROLES_STANCE_ENGINE` (`nli` par
+  défaut, `mistral`, `none`) et `PAROLES_SUMMARY_ENGINE` (`none` par défaut, `mistral`). Un moteur `mistral` sans
+  `PAROLES_MISTRAL_API_KEY` arrête l'API au démarrage.
+- Le classifieur local n'a ni budget ni ligne `llm_usage` (`ClassifyStance(monthly_budget_eur=None)`) ; ses jugements
+  sont stockés avec `engine = nli`, la révision épinglée et la version de ses seuils.
+- Aucun appel réseau pendant une recherche : transformers interroge le Hub de Hugging Face à chaque chargement d'un
+  modèle, même épinglé et en cache. L'image et `make api` tournent avec `HF_HUB_OFFLINE=1` ; `make models`
+  (`paroles index warm-up`) télécharge les poids, et l'image les embarque.
+- Mesures et première lecture de la qualité : `docs/05-roadmap.md`, S32, « Résultat ».
