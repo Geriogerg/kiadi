@@ -155,6 +155,8 @@ def delete_account_command(
 
     Safe to run again. The account is named by its id only in what is printed.
     """
+    # Its line `account_deleted` is what a restore replays: JSON, as the API writes it.
+    configure_logging(get_settings().log_level)
     try:
         deletion = asyncio.run(_delete_account(account, operator))
     except DomainError as exc:

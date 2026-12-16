@@ -89,11 +89,19 @@ Sur le serveur, depuis `/opt/paroles`, sous le compte `paroles` :
   sinon une adresse effacée à la demande de son titulaire revient.
   ```sh
   sudo journalctl --since "2027-01-10 03:30:12 UTC" -o cat | grep '"account_deleted"'
-  cd backend && uv run paroles admin delete-account <account_id> --as MODÉRATEUR
+  docker compose --file docker-compose.prod.yml run --rm ops paroles admin delete-account <account_id> --as MODÉRATEUR
   ```
-  Un compte créé après la sauvegarde n'existe plus : « Refused » se lit alors comme « rien à faire ».
+  La ligne est la même que la suppression vienne de la page `/compte` ou de `paroles admin delete-account`.
+  `Refused: no account has this handle or id` veut dire « rien à faire » (compte créé après la sauvegarde) ;
+  `Refused: … is not a moderator account` veut dire que le compte de modération n'existait pas encore à l'heure de
+  la sauvegarde : le recréer d'abord (`paroles admin add-moderator`).
 - **Comptes créés et sessions ouvertes depuis** : perdus ; leurs titulaires s'inscrivent de nouveau. Les cookies de
   session émis depuis ne correspondent plus à rien et sont effacés à la visite suivante.
+- **Déconnexions depuis** : annulées, une session fermée depuis la sauvegarde est de nouveau ouverte (jusqu'à
+  30 jours). Fermer toutes les sessions avant de rouvrir le site ; chacun se reconnecte par un nouveau lien :
+  ```sh
+  docker compose --file docker-compose.prod.yml exec -T db psql -U paroles -d paroles -c 'DELETE FROM user_session'
+  ```
 - **Imports** faits depuis : les relancer (`paroles import`, puis `paroles topics assign`).
 - **Clé des adresses** changée depuis la sauvegarde : remettre l'ancienne clé dans `PAROLES_PII_OLD_KEYS`, puis
   `paroles ops rotate-pii-key` (`docs/ops/dev.md`).

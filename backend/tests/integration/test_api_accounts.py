@@ -8,6 +8,7 @@ here. Every address is fictional (example.org) and every handle is made up.
 
 import asyncio
 import hashlib
+import json
 import re
 from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
@@ -881,6 +882,48 @@ async def test_an_operator_deletes_an_account_from_the_command_line(
         )
         == 1
     )
+
+
+# After a restore, deletions are replayed from their log line (docs/ops/restore.md): the command
+# writes it as JSON, as the API does, even as the first thing its process runs.
+async def test_the_command_line_deletion_leaves_the_line_a_restore_replays(
+    session_factory: async_sessionmaker[AsyncSession],
+    uow_factory: Callable[[], SqlUnitOfWork],
+    commands_use_test_database: pytest.MonkeyPatch,
+) -> None:
+    owner = await an_account(session_factory)
+    assert await add_moderator(uow_factory(), "modo-exemple", now=lambda: datetime.now(UTC))
+    configured = structlog.get_config()
+    structlog.reset_defaults()  # a fresh process: nothing has set up the logs yet
+    try:
+        done = await asyncio.to_thread(
+            CliRunner().invoke, cli, ["admin", "delete-account", HANDLE, "--as", "modo-exemple"]
+        )
+    finally:
+        structlog.configure(**configured)
+
+    assert done.exit_code == 0, done.output
+    lines = [json.loads(line) for line in done.output.splitlines() if line.startswith("{")]
+    assert [(line["event"], line["account"]) for line in lines if "account" in line] == [
+        ("account_deleted", str(owner.id))
+    ]
+
+
+# A handle is stored trimmed and in lower case (domain/accounts.py): the operator may type it
+# as the request quoted it.
+async def test_the_operator_names_an_account_as_its_owner_typed_it(
+    session_factory: async_sessionmaker[AsyncSession],
+    uow_factory: Callable[[], SqlUnitOfWork],
+    commands_use_test_database: pytest.MonkeyPatch,
+) -> None:
+    await an_account(session_factory)
+    assert await add_moderator(uow_factory(), "modo-exemple", now=lambda: datetime.now(UTC))
+
+    done = await delete_account(" Camille-Temoin ", "--as", " Modo-Exemple")
+
+    assert done[0] == 0, done[1]
+    [user] = await humans(session_factory)
+    assert user.deleted_at is not None
 
 
 async def test_only_a_moderator_deletes_an_account_from_the_command_line(

@@ -130,6 +130,8 @@ class DeleteAccount:
             NotFoundError: If no account has this handle or id.
             InvariantViolationError: If it is an import bot's.
         """
+        # Handles are stored trimmed and in lower case: as their owner may have typed them.
+        operator, account = operator.strip().lower(), account.strip().lower()
         async with self._uow_factory() as uow:
             asking = await uow.users.get_by_handle(operator)
             if asking is None or not is_moderator(asking):
