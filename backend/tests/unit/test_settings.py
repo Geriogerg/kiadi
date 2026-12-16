@@ -470,6 +470,13 @@ def test_prod_refuses_to_start_without_the_account_key() -> None:
         "http://[0:0:0:0:0:0:0:1]:3000",
         "http://lecteur@localhost:3000",
         "https://parôles.example",
+        # A browser writes these hosts otherwise, or refuses them (WHATWG URL).
+        "http://[::ffff:127.0.0.1]:3000",
+        "http://[fe80::1%25en0]:3000",
+        "http://%41:3000",
+        "http://127.1:3000",
+        "http://0x7f.1:3000",
+        "http://256.1.1.1:3000",
     ],
 )
 def test_cors_origins_are_plain_origins_in_every_environment(origin: str) -> None:
@@ -526,6 +533,8 @@ def test_the_trusted_origins_are_the_cors_origins_and_the_public_site() -> None:
         ("http://localhost:80", "http://localhost"),
         ("http://[::1]:3000/compte", "http://[::1]:3000"),
         ("http://[0:0:0:0:0:0:0:1]:3000/", "http://[::1]:3000"),
+        ("http://[::ffff:127.0.0.1]:3000/", "http://[::ffff:7f00:1]:3000"),
+        ("http://[1:0:0:2:0:0:0:3]/", "http://[1:0:0:2::3]"),
         ("https://Paroles.Example:8443/accueil", "https://paroles.example:8443"),
     ],
 )
@@ -545,17 +554,30 @@ def test_the_client_link_window_is_at_most_a_day() -> None:
 
 
 # Review (S19): an IPv6 host is an origin as any other, written as a browser sends it.
-def test_a_cors_origin_may_be_an_ipv6_host() -> None:
-    settings = Settings(_env_file=None, database_url=DB_URL, api_cors_origins=["http://[::1]:3000"])  # type: ignore[arg-type]  # parsed
+@pytest.mark.parametrize("origin", ["http://[::1]:3000", "http://[::ffff:7f00:1]:3000"])
+def test_a_cors_origin_may_be_an_ipv6_host(origin: str) -> None:
+    settings = Settings(_env_file=None, database_url=DB_URL, api_cors_origins=[origin])  # type: ignore[arg-type]  # parsed
 
-    assert settings.api_cors_origins == ["http://[::1]:3000"]
+    assert settings.api_cors_origins == [origin]
 
 
 # Review (S19): the public site must have an origin a browser can send: else the server would
 # start, then refuse every account request (or fail when it builds the trusted origins).
 @pytest.mark.parametrize(
     "site",
-    ["https://paroles.example:99999", "https://paroles.example:0", "https://parôles.example"],
+    [
+        "https://paroles.example:99999",
+        "https://paroles.example:0",
+        "https://parôles.example",
+        "http://127.1:3000",
+        "http://[fe80::1%25en0]:3000",
+        # The links of the mails are built on it: a query, a fragment or credentials would
+        # carry their path away, or go into every mail.
+        "https://paroles.example?x=1",
+        "https://paroles.example/#a",
+        "https://paroles.example/?",
+        "https://lecteur:secret@paroles.example",
+    ],
 )
 def test_the_public_site_url_names_an_origin(site: str) -> None:
     with pytest.raises(ValidationError, match="public_site_url"):

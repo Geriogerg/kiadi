@@ -87,8 +87,9 @@ d'usage `application/accounts.py` l'implémente. OAuth GitHub viendra s'y ajoute
    (dont l'export, qui écrit dans l'audit : c'est un POST). Les origines admises sont `PAROLES_API_CORS_ORIGINS` et
    celle de `PAROLES_PUBLIC_SITE_URL`, écrites comme un navigateur les envoie (minuscules, sans le port par défaut du
    schéma, une adresse IPv6 abrégée entre crochets, un nom accentué en punycode `xn--…` ; `settings.browser_origin`) ;
-   une origine CORS écrite autrement, ou une adresse du site sans origine valable (port hors de 1-65535), est
-   refusée au démarrage. La feuille de l'OWASP admet la vérification de l'origine, avec refus d'un
+   une origine CORS écrite autrement, ou une adresse du site sans origine valable (port hors de 1-65535, hôte qu'un
+   navigateur réécrirait comme `127.1` ou refuserait comme une zone IPv6) ou avec une requête, un fragment ou des
+   identifiants (les liens des courriels sont bâtis sur elle), est refusée au démarrage. La feuille de l'OWASP admet la vérification de l'origine, avec refus d'un
    `Origin` absent pour les routes sensibles.
 8. **CORS** : `allow_credentials=True` avec des origines explicites ; `*`, `null` et toute valeur qui n'est pas une
    origine (chemin, barre finale) sont refusés dans tous les environnements. Les méthodes restent GET et POST.

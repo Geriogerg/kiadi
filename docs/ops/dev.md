@@ -246,7 +246,9 @@ export, suppression) doivent venir d'une origine de `PAROLES_API_CORS_ORIGINS` o
 `PAROLES_PUBLIC_SITE_URL` (en-tête `Origin`), sinon 403 : un `curl` sans `-H "Origin: http://localhost:3000"` est
 refusé. Les autres routes ne regardent pas l'`Origin`. Une origine s'écrit comme le navigateur l'envoie : en
 minuscules, sans `:80` ni `:443`, une adresse IPv6 abrégée entre crochets (`http://[::1]:3000`), un nom accentué en
-punycode (`xn--…`) ; une origine CORS écrite autrement empêche l'API de démarrer.
+punycode (`xn--…`), une adresse IPv4 en quatre nombres ; une origine CORS écrite autrement empêche l'API de
+démarrer. `PAROLES_PUBLIC_SITE_URL` suit la même règle et peut avoir un chemin, mais ni requête, ni fragment, ni
+identifiants.
 
 ### Supprimer un compte à la place de son titulaire
 

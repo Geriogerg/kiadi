@@ -2,6 +2,7 @@
 """Application configuration, the only place where environment variables are read."""
 
 import ipaddress
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Literal, Self
@@ -28,6 +29,14 @@ SummaryEngine = Literal["none", "mistral"]
 _COMMIT = r"^[0-9a-f]{40}$"
 # The port a browser leaves out of an origin, by scheme.
 _DEFAULT_PORTS = {"http": 80, "https": 443}
+# A host name a browser sends as it is written: no percent-encoding, no space, nothing the URL
+# standard forbids or rewrites (a narrower set than it allows).
+_HOST_NAME = re.compile(r"[a-z0-9_.-]+")
+# A last label the URL standard reads as a number: the host is then an IPv4 address.
+_NUMERIC_LABEL = re.compile(r"[0-9]+|0x[0-9a-f]*")
+# The 16-bit pieces of an IPv6 address, and the fewest zero pieces written "::".
+_IPV6_PIECES = 8
+_IPV6_SHORTEST_RUN = 2
 # The most bytes one character takes in UTF-8.
 _BYTES_PER_CHAR = 4
 
@@ -52,9 +61,47 @@ def browser_origin(url: str) -> str:
         port = 0
     if port == 0:
         raise ValueError("a port outside 1-65535")
+    return f"{parts.scheme}://{_browser_host(host)}" + (
+        "" if port in (None, default) else f":{port}"
+    )
+
+
+def _browser_host(host: str) -> str:
+    """``host`` (lower case) as a browser writes it in an origin.
+
+    Raises:
+        ValueError: If a browser would write it otherwise (``127.1``, ``%41``) or refuse it
+            (an IPv6 zone, ``256.1.1.1``).
+    """
     if ":" in host:
-        host = f"[{ipaddress.IPv6Address(host).compressed}]"
-    return f"{parts.scheme}://{host}" + ("" if port in (None, default) else f":{port}")
+        address = ipaddress.IPv6Address(host)
+        if address.scope_id is not None:
+            raise ValueError("an IPv6 host with a zone")
+        return f"[{_ipv6_text(address)}]"
+    if _HOST_NAME.fullmatch(host) is None:
+        raise ValueError("a host a browser would rewrite")
+    labels = host.split(".")
+    last = labels[-1] or (labels[-2] if len(labels) > 1 else "")
+    if _NUMERIC_LABEL.fullmatch(last):
+        ipaddress.IPv4Address(host)  # only the four decimal numbers a browser writes
+    return host
+
+
+def _ipv6_text(address: ipaddress.IPv6Address) -> str:
+    """An IPv6 address as the URL standard writes it: eight hex pieces, the first longest run of
+    two zero pieces or more written ``::``. Python writes an IPv4-mapped one dotted."""
+    pieces = [(int(address) >> shift) & 0xFFFF for shift in range(112, -16, -16)]
+    start = length = 0
+    for index in range(_IPV6_PIECES):
+        run = 0
+        while index + run < _IPV6_PIECES and pieces[index + run] == 0:
+            run += 1
+        if run > length:
+            start, length = index, run
+    written = [f"{piece:x}" for piece in pieces]
+    if length < _IPV6_SHORTEST_RUN:
+        return ":".join(written)
+    return ":".join(written[:start]) + "::" + ":".join(written[start + length :])
 
 
 def _is_browser_origin(origin: str) -> bool:
@@ -76,14 +123,19 @@ def _plain_origins(origins: list[str]) -> list[str]:
 
 
 def _site_with_origin(url: str) -> str:
-    """The public site must have an origin a browser can send (the account routes trust it)."""
+    """The public site must have an origin a browser can send (the account routes trust it),
+    and no query, fragment nor credentials: the links of the mails are built on it."""
     try:
         browser_origin(url)
+        bare = not ("?" in url or "#" in url or urlsplit(url).username is not None)
     except ValueError:
+        bare = False
+    if not bare:
         raise ValueError(
-            "public_site_url must be an http(s) address whose host is in ASCII (punycode) "
-            "and whose port is 1-65535"
-        ) from None
+            "public_site_url must be an http(s) address (a path at most: no query, fragment "
+            "nor credentials) whose host a browser writes as it is (lower-case ASCII or "
+            "punycode, an IPv4 address in four numbers) and whose port is 1-65535"
+        )
     return url
 
 
