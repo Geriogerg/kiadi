@@ -1575,10 +1575,16 @@ Acceptance: >=95% correct turns on fixtures, zero interviewer questions stored a
   - **sans bibliothèque** (FastAPI Users écartée) : lien par courriel seulement, jeton à usage unique de 15 minutes
     gardé sous son SHA-256, lien `…/connexion/lien#<jeton>` envoyé au clic sur un bouton ; session dans un cookie
     `HttpOnly`, `SameSite=Lax`, 30 jours, `Secure` et `__Host-` derrière https ; contrôle de l'`Origin` sur chaque
-    route qui change quelque chose (CSRF) ; même réponse pour toute adresse (pas d'énumération) ; adresse chiffrée
+    route de compte qui change quelque chose (CSRF) ; même réponse pour toute adresse, même au-delà de sa limite
+    (pas d'énumération ; seule la limite par client répond 429) ; adresse chiffrée
     (`PAROLES_PII_KEY`) et retrouvée par une empreinte HMAC (`PAROLES_AUTH_SECRET`) ; CGU versionnées
     (`2026-12-16`, lue dans `cgu.md`) ; export JSON et suppression par anonymisation, aussi en ligne de commande
     (`paroles admin delete-account`) ; liens et sessions purgés le lendemain de leur fin (migration 0030) ;
+  - **revue** (schéma et cinq relectures croisées) : un ordre de verrous unique (suppression contre ouverture d'un
+    lien, contre une demande de lien, deux suppressions) ; limite par adresse silencieuse ; origines comparées comme
+    un navigateur les écrit ; erreurs des routes de compte en `no-store` ; appels du site hors compte en
+    `credentials: "same-origin"` (la préproduction protégée par mot de passe) ; `add-moderator` sans pseudonyme dans
+    l'audit ; ligne `account_deleted` aussi en ligne de commande ;
   - **critères d'acceptation** : inscription, connexion et déconnexion en E2E (`frontend/tests/e2e/account.spec.ts` :
     inscription par le lien reçu puis déconnexion, nouvelle connexion, export et suppression ; axe ; sans
     JavaScript) ; suppression = anonymisation en `deleted-user-<12 hex>`, les contributions restent
@@ -1593,7 +1599,9 @@ Acceptance: >=95% correct turns on fixtures, zero interviewer questions stored a
     acceptation (à faire quand le texte changera) ;
   - **à trancher** : réutilisation d'un pseudonyme libéré par une suppression (avant S20) ; ⚠️ conservation d'un an
     des données d'identification (décret n° 2021-1362) et durée d'inactivité, avec le juriste ; limite des retours
-    par compte (S24) ; routes de modération authentifiées (S25) ;
+    par compte (S24) ; routes de modération authentifiées (S25) ; qui connaît une adresse peut épuiser ses limites
+    (preuve de travail à l'ouverture) ; rotation de `PAROLES_AUTH_SECRET` (non construite) ; droit `UPDATE` de
+    `app_user` à restreindre par colonnes ;
   - **en local** : ajouter `PAROLES_AUTH_SECRET` à `.env`, puis `make migrate` (migrations 0029 et 0030) ; le lien
     s'imprime dans le terminal de `make api` (`docs/ops/dev.md`, « Comptes »).
 

@@ -24,8 +24,9 @@ un pseudonyme : le site vous envoie un lien, et le compte est créé quand vous 
 passe. Le site enregistre :
 
 - votre adresse électronique, chiffrée. Elle sert seulement à vous envoyer les liens de connexion que vous
-  demandez, et n’est jamais affichée sur le site. Pour retrouver votre compte quand vous demandez un lien, le site
-  garde aussi une empreinte de l’adresse, calculée avec une clé secrète ;
+  demandez. Elle n’est jamais publiée : seule la page [Mon compte](/compte) vous la montre, quand vous êtes
+  connecté. Pour retrouver votre compte quand vous demandez un lien, le site garde aussi une empreinte de
+  l’adresse, calculée avec une clé secrète ;
 - votre pseudonyme, qui sera affiché avec vos contributions ;
 - la version des conditions d’utilisation que vous avez acceptée, et la date ;
 - pour chaque lien de connexion demandé : sa date, la date à laquelle il a servi, et l’empreinte de la connexion
@@ -36,13 +37,16 @@ passe. Le site enregistre :
   suppression du compte, sans votre adresse.
 
 Quand vous ouvrez un lien de connexion, le site dépose un cookie de session. Il sert seulement à vous reconnaître
-quand vous êtes connecté : il n’est envoyé qu’avec les demandes de votre compte, il ne sert pas à mesurer
-l’audience et il n’est lu par aucun autre site. Il est effacé quand vous vous déconnectez.
+quand vous êtes connecté : votre navigateur l’envoie avec chaque demande faite au site, mais le site ne le lit que
+pour les demandes de votre compte. Il ne sert pas à mesurer l’audience et il n’est envoyé à aucun autre site. Il
+est effacé quand vous vous déconnectez.
 
 Le courriel qui porte le lien ne contient rien d’autre que ce lien et des explications.
 
-Sur la page [Mon compte](/compte), vous pouvez voir ces données, les télécharger dans un fichier, vous déconnecter
-et supprimer votre compte. La suppression efface votre adresse, ferme vos sessions et supprime vos liens de
+Sur la page [Mon compte](/compte), vous pouvez voir votre adresse, votre pseudonyme et la version des conditions
+acceptée ; télécharger dans un fichier ces données, vos liens de connexion, vos sessions et les actions du journal
+sur votre compte (sans les empreintes, calculées avec une clé secrète du site) ; vous déconnecter et supprimer
+votre compte. La suppression efface votre adresse, ferme vos sessions et supprime vos liens de
 connexion. Ce que vous avez contribué reste publié, sous un pseudonyme anonyme ; l’acceptation des conditions
 d’utilisation est gardée avec ce pseudonyme anonyme.
 

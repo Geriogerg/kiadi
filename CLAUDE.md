@@ -151,8 +151,9 @@ entry of this format through `paroles import`; a source is an adapter that produ
 - Accounts (ADR-0032): the address, a token (link or session) and the handle are never logged, never in an error,
   never in `audit_event.details`; tokens are stored as SHA-256 only. Only the account routes read the session cookie
   (`api/deps.py::get_session_token`), and every account route that changes something checks the
-  `Origin` (`require_trusted_origin`). In the frontend only the account calls send cookies (`credentials: "include"`); every
-  other call is `"omit"`. A link or sign-in request answers the same whether the address has an account or not.
+  `Origin` (`require_trusted_origin`). In the frontend the account calls are `credentials: "include"`; every other call
+  is `"same-origin"` (`"omit"` would strip the staging's Basic auth). A link or sign-in request answers the same whether
+  the address has an account or not, also over its per-address limit (only the per-client limit answers 429).
 - Nothing sent to an outside service holds text or personal data (ADR-0028): an error report holds the error and the
   request id, never the request; an LLM trace holds model, prompt version, tokens, duration and cost, never the
   hypothesis, a passage or the answer. Security headers are set by the applications (`api/security.py`,

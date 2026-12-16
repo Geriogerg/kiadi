@@ -298,8 +298,8 @@ d'authentification : un lien envoyé par courriel, puis une session dans un cook
   (409). Chaque demande acceptée écrit une ligne `login_link`, même pour une adresse sans compte (sans jeton ni
   courriel) : les limites comptent pareil dans les deux cas. Une inscription pour une adresse déjà inscrite envoie
   un lien de connexion à l'adresse enregistrée. Le courriel part après la réponse (tâche de fond de FastAPI,
-  `AuthService.deliver`) : la durée de la réponse ne dit rien non plus. L'adresse n'est déchiffrée que pour
-  l'envoi.
+  `AuthService.deliver`) : la durée de la réponse ne dit rien non plus ; il ne part pas si son lien a été effacé
+  entre-temps (compte supprimé). L'adresse n'est déchiffrée que pour l'envoi.
 - **Adresse** : ASCII seulement. Le compte est retrouvé par `email_hash`, HMAC de l'adresse en minuscules avec
   `PAROLES_AUTH_SECRET` ; l'adresse est chiffrée par `PAROLES_PII_KEY` (Fernet). Sans l'une des deux clés, les
   routes de compte répondent 503.
@@ -314,13 +314,20 @@ d'authentification : un lien envoyé par courriel, puis une session dans un cook
   (`PAROLES_SESSION_TTL_S`), gardé en base sous son SHA-256 (`user_session`). Derrière https : `Secure`, nommé
   `__Host-paroles_session` ; sinon `paroles_session`. Un seul assistant (`session_cookie`) le pose et l'efface,
   avec les mêmes attributs. Seules les routes de compte lisent le cookie (`get_session_token`, un test le
-  vérifie) ; le frontend n'envoie ses cookies (`credentials: "include"`) qu'avec les appels de compte, tous les
-  autres partent en `"omit"`.
-- **Requêtes qui changent quelque chose** : CORS avec `allow_credentials`, et un contrôle de l'en-tête `Origin`
-  (`require_trusted_origin`) : il doit être l'une des origines de `PAROLES_API_CORS_ORIGINS` ou celle de
-  `PAROLES_PUBLIC_SITE_URL`, sinon 403 (un `Origin` absent aussi).
-- **Limites** (en base, sous verrou consultatif) : 10 liens par heure et par client (empreinte de l'adresse IP) ;
-  3 par heure et 6 par jour pour une même adresse électronique ; au-delà, 429.
+  vérifie) ; dans le frontend, les appels de compte partent en `credentials: "include"`, tous les autres en
+  `"same-origin"` (`"omit"` retirerait aussi l'authentification HTTP de la préproduction protégée par mot de
+  passe) : en production, où le site et l'API ont la même origine, le cookie les accompagne, mais aucune autre
+  route ne le lit.
+- **Requêtes de compte qui changent quelque chose** : CORS avec `allow_credentials`, et sur ces routes seulement
+  un contrôle de l'en-tête `Origin` (`require_trusted_origin`) : il doit être l'une des origines de
+  `PAROLES_API_CORS_ORIGINS` ou celle de `PAROLES_PUBLIC_SITE_URL`, sinon 403 (un `Origin` absent aussi). Les
+  origines sont comparées telles qu'un navigateur les écrit (minuscules, sans le port par défaut, IPv6 entre
+  crochets) ; une origine CORS écrite autrement est refusée au démarrage.
+- **Limites** (en base, sous verrou consultatif, comptées sur les lignes `login_link`) : 10 demandes par heure et
+  par client (empreinte de l'adresse IP ; les deux routes de lien partagent ce compteur ; fenêtre d'un jour au
+  plus, la durée de vie des lignes), au-delà 429 + `Retry-After` ; 3 par heure et 6 par jour pour une même adresse
+  électronique, au-delà la même réponse `202`, sans ligne ni courriel : la limite d'une adresse ne dit pas qu'elle
+  a un compte. Qui connaît une adresse peut ainsi l'empêcher de recevoir un lien (ADR-0032, conséquences).
 - **Compte** (`GET /v1/account`, `POST /v1/account/export`, `POST /v1/account/deletion`) : l'export est un
   fichier JSON (`paroles.account-export/1` : compte, CGU acceptées, dates des sessions et des liens, actions du
   compte dans l'audit ; jamais un jeton ni une empreinte) et écrit `app_user.exported`. La suppression demande le
@@ -328,7 +335,8 @@ d'authentification : un lien envoyé par courriel, puis une session dans un cook
   effacées, `deleted_at` posé, liens et sessions supprimés, acceptations des CGU gardées, audit `app_user.deleted`
   et ligne de journal `account_deleted` (identifiant du compte seulement), relue après une restauration
   (`docs/ops/restore.md`). Un opérateur peut supprimer un compte : `paroles admin delete-account COMPTE --as
-  MODÉRATEUR`.
+  MODÉRATEUR`. Ordre des verrous, le même partout : verrou consultatif de l'adresse, lignes de ses liens, ligne du
+  compte (relue) ; une suppression attend l'ouverture d'un lien en cours, deux suppressions n'en font qu'une.
 - **Ce qui n'est jamais écrit** : ni l'adresse, ni un jeton, ni le pseudonyme dans un journal, un événement
   d'audit ou une erreur (`test_api_accounts.py` cherche ces valeurs dans toute la base, les journaux, l'audit et
   les erreurs). La console de développement imprime le lien d'un courriel (`Mail.console_link`), jamais un
@@ -603,7 +611,7 @@ login_link (                              -- S19 : lien envoyé par courriel (in
   id uuid PK, purpose text,               -- sign_up | login
   token_hash text UNIQUE NULL,            -- SHA-256 du jeton, jamais le jeton ; NULL : adresse sans compte, rien n'est envoyé
   user_id FK app_user NULL, email_hash text, client_fingerprint_hash text,  -- comptés par les limites
-  email_encrypted bytea NULL, handle text NULL, terms_version text NULL,     -- inscription en attente, oubliés à l'ouverture
+  email_encrypted bytea NULL, handle text NULL, terms_version text NULL,     -- inscription en attente ; adresse et pseudonyme oubliés à l'ouverture
   created_at, expires_at, used_at         -- usage unique ; supprimé avec le compte et le lendemain de l'expiration
 )
 user_session (id uuid PK, user_id FK app_user, token_hash text UNIQUE, created_at, expires_at, revoked_at)  -- S19
@@ -715,8 +723,8 @@ pipeline_step (id uuid PK, entity_type text, entity_id uuid, step text, status t
 | `POST /v1/reports` | Signalement d'une prise de parole ou d'un passage (`application/send_report.py`) : `{target_type, target_id, category, explanation, reporter_name?, reporter_email?, good_faith}` → `201 {reference, acknowledged}` ; jamais affiché. Explication de 20 à 5 000 caractères ; nom et adresse exigés pour les six catégories de contenu illicite (`defamation`, `privacy`, `private_person`, `copyright`, `fake_or_deepfake`, `other_illegal`), facultatifs pour les autres ; `good_faith` doit être vrai. `acknowledged` dit si l'accusé de réception est parti. 404 (contenu inconnu ou non public, sans distinction), 422 (jamais le texte reçu, ni le nom d'un champ inconnu), 429 + `Retry-After` (5 par heure et par client), 503 (pas de clé `PAROLES_PII_KEY`) | MVP (fait, S15) |
 | `POST /v1/replies` | Demande de droit de réponse (`application/request_reply.py`) : `{statement_id, requester_name, requester_capacity (person \| representative), requester_email, text}` → `201 {reference, acknowledged}`. Rien n'est affiché avant qu'un modérateur ait vérifié le demandeur et publié la réponse (`paroles moderation reply …`). Texte de 5 000 caractères au plus (`PAROLES_REPLY_MAX_CHARS`). Mêmes erreurs que `POST /v1/reports`, avec sa propre limite par client | MVP (fait, S15 ; traitement en ligne de commande) |
 | `GET /v1/methodology` | `{method_version, method}` : la méthode qu'une recherche lancée maintenant enregistrerait (modèles, versions des prompts, seuils, §3.3.5) et son empreinte ; les deux `null` sur un serveur sans modèles de recherche. Les mesures publiées viendront avec le premier résultat (S08b, ADR-0024) | MVP (fait, S13 ; mesures : S08b) |
-| `POST /v1/auth/sign-up` | Inscription (§3.3.8) : `{email, handle, terms_version}` → `202 {valid_for_s}` pour toute adresse ; 409 (pseudonyme pris, version des CGU dépassée : `errors[{loc: ["body", champ]}]`), 422, 429 + `Retry-After`, 403 (origine), 503 (clés absentes) | V2 (fait, S19) |
-| `POST /v1/auth/login-link` | Lien de connexion : `{email}` → `202 {valid_for_s}` pour toute adresse ; aucun courriel pour une adresse sans compte ; 422, 429, 403, 503 | V2 (fait, S19) |
+| `POST /v1/auth/sign-up` | Inscription (§3.3.8) : `{email, handle, terms_version}` → `202 {valid_for_s}` pour toute adresse, même au-delà de sa limite ; 409 (pseudonyme pris, version des CGU dépassée : `errors[{loc: ["body", champ]}]`), 422, 429 + `Retry-After` (limite par client), 403 (origine), 503 (clés absentes) | V2 (fait, S19) |
+| `POST /v1/auth/login-link` | Lien de connexion : `{email}` → `202 {valid_for_s}` pour toute adresse, même au-delà de sa limite ; aucun courriel pour une adresse sans compte ; 422, 429 + `Retry-After` (limite par client), 403, 503 | V2 (fait, S19) |
 | `POST /v1/auth/session` | Ouvrir le lien : `{token}` → `200 {account{handle, roles}}` et le cookie de session ; 409 (pseudonyme pris entre-temps), 410 (lien qui a servi, expiré ou inconnu), 422, 403, 503 | V2 (fait, S19) |
 | `GET /v1/auth/session` | Qui est connecté : `{account{handle, roles} \| null}` ; efface un cookie qui ne correspond à aucune session ouverte | V2 (fait, S19) |
 | `POST /v1/auth/logout` | Ferme la session (`revoked_at`) et efface le cookie → 204 ; 403 | V2 (fait, S19) |
@@ -729,7 +737,7 @@ pipeline_step (id uuid PK, entity_type text, entity_id uuid, step text, status t
 | `POST /v1/contributions/{id}/votes` | Vote utile / pas utile, avec motifs | V3 |
 | `/admin/*` | Modération, annotation ; transcriptions et validation des attributions (avec l'audio, après le MVP) | MVP (admin) |
 
-Conventions : chaque réponse porte `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` et une politique de contenu `default-src 'none'` ; un corps de plus de 128 Kio est refusé (413) ; `GET /metrics` (hors contrat) ne répond qu'avec le jeton `PAROLES_METRICS_TOKEN` (S16, ADR-0028) ; pagination par curseur ; limitation de débit par IP sur `POST /v1/claims/search`, `POST /v1/reports` et `POST /v1/replies` (un compteur par route) ; en-têtes `X-Method-Version` et `X-Robots-Tag: noindex` sur toutes les réponses de recherche, sur les fiches de personnes et sur toute erreur ; CORS laisse lire `X-Request-ID`, `Retry-After`, `X-Method-Version` et `Location` aux origines autorisées, et leur permet d'envoyer des cookies (`allow_credentials`, S19 ; aucune autre origine ne reçoit `Access-Control-Allow-Origin`). Les routes de compte (`/v1/auth/*`, `/v1/account*`) répondent avec `Cache-Control: no-store` et `X-Robots-Tag: noindex`, et celles qui changent quelque chose exigent une origine autorisée (§3.3.8). Erreurs au format `application/problem+json` (RFC 9457), toutes construites par le modèle `Problem` (`type`, `title`, `status`, `instance`, `detail`, `request_id` ; `errors` pour un 422, sans jamais la valeur envoyée ; `retry_after_s` pour un 429).
+Conventions : chaque réponse porte `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` et une politique de contenu `default-src 'none'` ; un corps de plus de 128 Kio est refusé (413) ; `GET /metrics` (hors contrat) ne répond qu'avec le jeton `PAROLES_METRICS_TOKEN` (S16, ADR-0028) ; pagination par curseur ; limitation de débit par IP sur `POST /v1/claims/search`, `POST /v1/reports` et `POST /v1/replies` (un compteur par route), et sur les deux routes de lien (`/v1/auth/sign-up`, `/v1/auth/login-link` : un compteur pour les deux) ; en-têtes `X-Method-Version` et `X-Robots-Tag: noindex` sur toutes les réponses de recherche, sur les fiches de personnes et sur toute erreur ; CORS laisse lire `X-Request-ID`, `Retry-After`, `X-Method-Version` et `Location` aux origines autorisées, et leur permet d'envoyer des cookies (`allow_credentials`, S19 ; aucune autre origine ne reçoit `Access-Control-Allow-Origin`). Les routes de compte (`/v1/auth/*`, `/v1/account*`) répondent avec `Cache-Control: no-store` et `X-Robots-Tag: noindex`, erreurs comprises, et celles qui changent quelque chose exigent une origine autorisée (§3.3.8). Erreurs au format `application/problem+json` (RFC 9457), toutes construites par le modèle `Problem` (`type`, `title`, `status`, `instance`, `detail`, `request_id` ; `errors` pour un 422, sans jamais la valeur envoyée ; `retry_after_s` pour un 429).
 
 **Contrat (R05, ADR-0020).** Le document OpenAPI est versionné dans `docs/schemas/openapi.json` ; `make gen-api` l'exporte (`python -m paroles.api.contract`), puis génère les types du frontend (`frontend/src/lib/api/schema.d.ts`, openapi-typescript). Deux contrôles : un test compare le document au code (`test_the_openapi_document_matches_its_snapshot`), la CI régénère le client et refuse toute différence. Dans le document :
 - chaque route `/v1` déclare ses erreurs (404, 409, 422, 429, 503 selon la route) en `application/problem+json` vers `Problem`, et ses en-têtes (`Location`, `X-Method-Version`, `Retry-After`) ;

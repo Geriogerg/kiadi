@@ -100,7 +100,7 @@ Le développement utilise les mêmes droits que la production : l'application ne
 | Rôle | Variable | Utilisé par | Peut |
 |---|---|---|---|
 | Propriétaire (`POSTGRES_USER`) | `PAROLES_DATABASE_URL` | `make migrate`, `make seed` | tout |
-| `paroles_app` | `PAROLES_APP_DATABASE_URL` | `make api`, `paroles registry sync`, `paroles import`, `paroles ops purge`, `paroles moderation …`, `paroles admin add-moderator`, le worker, les tests | lire et écrire ; jamais modifier `revision` ni `audit_event`, ni le texte d'un passage, ni modifier ou supprimer une recherche (`claim_query`), ni réécrire une décision de modération, ni supprimer un signalement ou une demande de droit de réponse, ni créer de table |
+| `paroles_app` | `PAROLES_APP_DATABASE_URL` | `make api`, `paroles registry sync`, `paroles import`, `paroles ops purge`, `paroles moderation …`, `paroles admin add-moderator`, `paroles admin delete-account`, le worker, les tests | lire et écrire ; jamais modifier `revision` ni `audit_event`, ni le texte d'un passage, ni modifier ou supprimer une recherche (`claim_query`), ni réécrire une décision de modération, ni supprimer un signalement, une demande de droit de réponse ou un compte (`app_user` : une suppression de compte est une anonymisation ; seuls ses liens et ses sessions sont supprimés), ni créer de table |
 
 Dans `.env` :
 
@@ -126,11 +126,12 @@ cd backend && uv run paroles ops purge --dry-run   # compte ce qui partirait, ne
 cd backend && uv run paroles ops purge             # empreintes > 30 jours effacées, recherches et retours > 12 mois supprimés,
                                                    # signalements clos depuis plus de 3 ans supprimés (leurs décisions restent),
                                                    # demandes de droit de réponse refusées depuis plus de 3 ans supprimées,
-                                                   # auteur des réponses publiées depuis plus de 3 ans effacé (la réponse reste)
+                                                   # auteur des réponses publiées depuis plus de 3 ans effacé (la réponse reste),
+                                                   # liens de connexion et sessions supprimés le lendemain de leur fin (S19)
 ```
 
 La commande tourne avec `paroles_app` et appelle la fonction `purge_expired_client_data()` du propriétaire
-(migrations 0018, 0020, 0026 et 0028) : les durées de `docs/legal/retention.md` et l'horloge sont celles de la base, la commande ne choisit
+(migrations 0018, 0020, 0026, 0028 et 0030) : les durées de `docs/legal/retention.md` et l'horloge sont celles de la base, la commande ne choisit
 rien. En production, la tâche du jour la lance (`docs/ops/deploy.md`). Tout se fait dans une transaction : une première purge sur une base
 qui a déjà des mois de recherches en supprime beaucoup d'un coup et verrouille ces lignes jusqu'à la fin ; la lancer
 en heure creuse, puis `VACUUM ANALYZE claim_query`.
@@ -153,7 +154,8 @@ en heure creuse, puis `VACUUM ANALYZE claim_query`.
   demande avec « Address: unreadable with the key of this server ». Pour la changer sans rien perdre :
   « Changer la clé des adresses e-mail » plus bas (S16).
 - **E-mails** `PAROLES_MAIL_BACKEND` : `console` (défaut) n'envoie rien et journalise seulement qu'un message
-  partirait, sans adresse ni contenu ; la demande est alors notée comme accusée. `smtp` demande `PAROLES_SMTP_HOST` et
+  partirait, sans adresse ni contenu ; la demande est alors notée comme accusée. Pour un lien de connexion (S19), il
+  journalise aussi le lien, jamais l'adresse (« Comptes » plus bas). `smtp` demande `PAROLES_SMTP_HOST` et
   `PAROLES_MAIL_FROM`. Les liens des messages partent de `PAROLES_PUBLIC_SITE_URL`. La production exige la clé,
   `smtp`, l'hôte, l'expéditeur et l'adresse du site en `https`, et refuse un compte SMTP sans TLS. Une configuration
   refusée dit ce qui manque sans jamais afficher une valeur lue.
@@ -212,14 +214,15 @@ uv run paroles moderation reply refuse <id> --as … --reason "<pourquoi>"
 1. Mettre dans `.env` les deux clés (ne jamais les committer) :
    - `PAROLES_PII_KEY` (la même que pour les signalements, plus haut) : elle chiffre l'adresse d'un compte ;
    - `PAROLES_AUTH_SECRET` : la clé de l'empreinte par laquelle un compte est retrouvé
-     (`openssl rand -hex 32`). La changer perd tous les comptes, jusqu'à ce que les empreintes soient recalculées.
+     (`openssl rand -hex 32`). La changer perd tous les comptes, jusqu'à ce que les empreintes soient recalculées
+     (rien ne le fait encore, ADR-0032 : ne pas la changer).
 
    Sans l'une des deux, les routes de compte répondent 503 et les pages le disent.
 2. `make migrate` si ce n'est pas fait (migrations 0029 et 0030), puis `make api` et `make web`.
 3. Ouvrir `http://localhost:3000/inscription`, choisir une adresse (une adresse de test, `@example.org`, suffit :
    rien n'est envoyé) et un pseudonyme, accepter les CGU.
 4. Avec `PAROLES_MAIL_BACKEND=console` (défaut), le terminal de `make api` imprime le lien du courriel
-   (`mail_not_sent … link=http://localhost:3000/connexion/lien#…`) : l'ouvrir dans le même navigateur, puis cliquer
+   dans une ligne JSON (`{"event": "mail_not_sent", …, "link": "http://localhost:3000/connexion/lien#…"}`) : l'ouvrir dans le même navigateur, puis cliquer
    sur « Me connecter ». Le compte est créé à ce moment-là. Seule la console imprime un lien : un vrai serveur de
    courriel ne le voit que dans le message.
 
@@ -235,12 +238,14 @@ l'API sur `localhost:8000` ne garde pas la session. En http, le cookie s'appelle
 | `PAROLES_AUTH_SECRET` | Clé de l'empreinte des adresses (HMAC) | Aucune : comptes indisponibles (503) |
 | `PAROLES_LOGIN_LINK_TTL_S` | Durée de validité d'un lien envoyé | 900 (15 minutes) |
 | `PAROLES_SESSION_TTL_S` | Durée d'une session | 2 592 000 (30 jours) |
-| `PAROLES_LINK_CLIENT_LIMIT`, `PAROLES_LINK_CLIENT_WINDOW_S` | Liens demandés par un même client dans la fenêtre | 10 par heure |
-| `PAROLES_LINK_ADDRESS_HOURLY_LIMIT`, `PAROLES_LINK_ADDRESS_DAILY_LIMIT` | Liens envoyés à une même adresse (comptés pareil, qu'elle ait un compte ou non) | 3 par heure, 6 par jour |
+| `PAROLES_LINK_CLIENT_LIMIT`, `PAROLES_LINK_CLIENT_WINDOW_S` | Demandes de lien d'un même client dans la fenêtre (un jour au plus), inscription et connexion ensemble ; au-delà, 429 | 10 par heure |
+| `PAROLES_LINK_ADDRESS_HOURLY_LIMIT`, `PAROLES_LINK_ADDRESS_DAILY_LIMIT` | Liens envoyés à une même adresse (comptés pareil, qu'elle ait un compte ou non) ; au-delà, la même réponse 202, sans courriel : rien ne dit que la limite est atteinte | 3 par heure, 6 par jour |
 
-Les requêtes du site qui changent quelque chose doivent venir d'une origine de `PAROLES_API_CORS_ORIGINS` ou de
-celle de `PAROLES_PUBLIC_SITE_URL` (en-tête `Origin`), sinon 403 : un `curl` sans `-H "Origin: http://localhost:3000"`
-est refusé.
+Les requêtes de compte qui changent quelque chose (inscription, demande de lien, ouverture de session, déconnexion,
+export, suppression) doivent venir d'une origine de `PAROLES_API_CORS_ORIGINS` ou de celle de
+`PAROLES_PUBLIC_SITE_URL` (en-tête `Origin`), sinon 403 : un `curl` sans `-H "Origin: http://localhost:3000"` est
+refusé. Les autres routes ne regardent pas l'`Origin`. Une origine s'écrit comme le navigateur l'envoie : en
+minuscules, sans `:80` ni `:443` ; une origine CORS écrite autrement empêche l'API de démarrer.
 
 ### Supprimer un compte à la place de son titulaire
 

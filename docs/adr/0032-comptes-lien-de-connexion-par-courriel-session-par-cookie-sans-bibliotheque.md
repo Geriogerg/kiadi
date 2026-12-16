@@ -61,11 +61,14 @@ d'usage `application/accounts.py` l'implémente. OAuth GitHub viendra s'y ajoute
    seul le moteur « console » écrit, jamais l'adresse ; la production refuse déjà ce moteur.
 2. **Le compte naît quand le lien est ouvert** : l'adresse est prouvée par construction, aucun compte non vérifié ne
    réserve un pseudonyme. En attendant, l'inscription vit dans une ligne `login_link` (adresse chiffrée, pseudonyme,
-   version des CGU) ; à l'ouverture, ces champs sont effacés de la ligne.
+   version des CGU) ; à l'ouverture, l'adresse et le pseudonyme sont effacés de la ligne (la version des CGU reste,
+   comme dans `terms_acceptance`).
 3. **Le site ne dit jamais si une adresse a un compte.** Inscription et demande de lien répondent toujours `202` et
    le même corps. Tous les refus qui ne dépendent pas de l'adresse (forme, pseudonyme, pseudonyme pris, version des
    CGU) passent avant de la chercher ; chaque demande acceptée laisse une ligne (même sans lien), pour que les limites
-   se comportent de même ; les courriels partent après la réponse. Une inscription avec une adresse connue envoie un
+   se comportent de même ; au-delà de la limite d'une adresse, la réponse est encore `202` et le même corps, sans
+   ligne ni courriel (seule la limite par client répond `429`, et elle ne dépend pas de l'adresse) ; les courriels
+   partent après la réponse, et pas un courriel dont le lien a été effacé entre-temps (compte supprimé). Une inscription avec une adresse connue envoie un
    lien de connexion ; une demande de connexion pour une adresse inconnue n'envoie rien.
 4. **Un lien va toujours à l'adresse enregistrée**, jamais à celle tapée dans la requête. Les adresses des comptes sont
    en ASCII seulement, et la forme de recherche ne met en minuscules que les lettres A à Z : deux boîtes différentes ne
@@ -81,19 +84,25 @@ d'usage `application/accounts.py` l'implémente. OAuth GitHub viendra s'y ajoute
    `__Host-` sans `Secure` serait ignoré par le navigateur).
 7. **CSRF** : `SameSite=Lax` et l'origine vérifiée (option 2) sur toute requête non sûre de `/v1/auth` et `/v1/account`
    (dont l'export, qui écrit dans l'audit : c'est un POST). Les origines admises sont `PAROLES_API_CORS_ORIGINS` et
-   celle de `PAROLES_PUBLIC_SITE_URL`. La feuille de l'OWASP admet la vérification de l'origine, avec refus d'un
+   celle de `PAROLES_PUBLIC_SITE_URL`, écrites comme un navigateur les envoie (minuscules, sans le port par défaut du
+   schéma, une adresse IPv6 entre crochets) ; une origine CORS écrite autrement est refusée au démarrage. La feuille de l'OWASP admet la vérification de l'origine, avec refus d'un
    `Origin` absent pour les routes sensibles.
 8. **CORS** : `allow_credentials=True` avec des origines explicites ; `*`, `null` et toute valeur qui n'est pas une
    origine (chemin, barre finale) sont refusés dans tous les environnements. Les méthodes restent GET et POST.
-   Le site n'envoie le cookie qu'aux appels du compte (`credentials: "include"`) et le retire explicitement des autres
-   (`credentials: "omit"`), même en production où l'origine est la même : une recherche, un signalement ou un retour
-   ne sont jamais liés à un compte.
+   Les appels du compte envoient le cookie (`credentials: "include"`) ; les autres sont en `credentials:
+   "same-origin"` : en développement (autre origine) ils n'envoient rien, en production (même origine) ils envoient
+   le cookie comme toute requête du site, mais seules les routes du compte le lisent (`api/deps.py::
+   get_session_token`) : une recherche, un signalement ou un retour ne sont jamais liés à un compte. `"omit"`, retenu
+   d'abord, retirait aussi l'authentification HTTP de la préproduction protégée par mot de passe (Caddy) : chaque
+   appel du navigateur y aurait reçu 401.
 9. **Clés** : `PAROLES_AUTH_SECRET` est la clé HMAC de l'empreinte des adresses (exigée en production). La changer
-   demande de recalculer les empreintes à partir des adresses déchiffrées : faisable, non construit en S19. L'adresse
+   demande de recalculer les empreintes à partir des adresses déchiffrées : faisable, non construit en S19 ; d'ici
+   là, ne pas la changer (chaque compte deviendrait introuvable par son adresse, qui pourrait se réinscrire). L'adresse
    est chiffrée par `PAROLES_PII_KEY`, dont la rotation couvre désormais `app_user`. Sans l'une de ces clés, les routes
    des comptes répondent 503, comme les formulaires.
-10. **Anti-abus** : limites en base par client (10 demandes par heure) et par adresse (3 par heure, 6 par jour)
-    (option 3). La preuve de travail (option 2) est retenue pour l'ouverture publique ; à construire alors avec un
+10. **Anti-abus** : limites en base par client (10 demandes par heure, sur une fenêtre d'un jour au plus : elles se
+    comptent sur les liens, gardés un jour après leur expiration) et par adresse (3 par heure, 6 par jour, sans le
+    dire : point 3) (option 3). La preuve de travail (option 2) est retenue pour l'ouverture publique ; à construire alors avec un
     séparateur non numérique après l'expiration et une signature sur le sel, pour éviter CVE-2025-68113 (ALTCHA v1).
 11. **CGU versionnées** : la version (`2026-12-16`) est écrite dans le code et dans `docs/legal/pages/cgu.md`
     (« Version du 16 décembre 2026 ») ; un test les garde égales. L'inscription envoie la version qu'elle a montrée ;
@@ -106,11 +115,17 @@ d'usage `application/accounts.py` l'implémente. OAuth GitHub viendra s'y ajoute
     (ADR-0027). Contributions, révisions et audit pointent toujours vers la ligne : chaque page publique montre le
     nouveau pseudonyme aussitôt. L'acceptation des CGU reste, rattachée au compte anonymisé, comme preuve de la licence
     acceptée. Un journal `account_deleted` (identifiant seul) permet de rejouer la suppression après la restauration
-    d'une sauvegarde ; `paroles admin delete-account` le fait, et sert aux demandes reçues par courriel.
+    d'une sauvegarde ; `paroles admin delete-account` le fait, et sert aux demandes reçues par courriel. Tous les
+    chemins prennent les verrous dans le même ordre (verrou consultatif de l'adresse, puis les lignes de ses liens,
+    puis la ligne du compte, relue) : une suppression attend un lien en train de s'ouvrir puis ferme sa session ; un
+    lien demandé pendant une suppression ne lui survit pas ; deux suppressions simultanées n'en font qu'une.
 13. **Export** : `POST /v1/account/export` rend un fichier JSON (compte, adresse, rôles, acceptations des CGU, dates
-    des sessions et des liens, actions du compte dans l'audit). Les contributions s'y ajouteront avec S24.
+    des sessions et des liens, actions du compte dans l'audit), sans les empreintes (de l'adresse, des connexions) ni
+    les jetons. Les contributions s'y ajouteront avec S24.
 14. **Audit** : `app_user.created`, `app_user.exported`, `app_user.deleted`, avec l'identifiant du compte seulement,
-    jamais le pseudonyme d'une personne, son adresse, un jeton ou une empreinte (l'audit ne s'efface pas).
+    jamais le pseudonyme d'une personne, son adresse, un jeton ou une empreinte (l'audit ne s'efface pas). Les
+    connexions ne sont pas dans l'audit : la table `user_session` les garde jusqu'au lendemain de leur fin, ce qui
+    suffit tant que seuls des contributeurs se connectent (celles des administrateurs viendront avec S25).
 15. **Durées** (`docs/legal/retention.md`, page de confidentialité) : liens supprimés le lendemain de leur expiration ;
     sessions de 30 jours au plus, supprimées le lendemain de leur fin ; adresse gardée tant que le compte existe.
 16. **Cookie** : strictement nécessaire au service demandé (se connecter), il ne demande pas de consentement ; la page
@@ -127,6 +142,10 @@ d'usage `application/accounts.py` l'implémente. OAuth GitHub viendra s'y ajoute
     l'ouverture publique ;
   - un pseudonyme libéré par une suppression peut être repris par quelqu'un d'autre : à trancher avant les profils
     publics (S20) ;
+  - qui connaît une adresse peut épuiser ses limites (6 demandes par jour suffisent) et empêcher son propriétaire de
+    recevoir un lien tant qu'il continue ; la preuve de travail (point 10) le rendra coûteux à l'ouverture publique,
+    et OAuth GitHub offrira un autre chemin ;
+  - les limites d'une adresse se comptent sur ses liens : une suppression, qui les efface, les remet à zéro ;
   - en développement, le site et l'API doivent partager l'hôte (`localhost` des deux côtés) pour que le cookie suive ;
   - `add-moderator` n'écrit plus le pseudonyme dans l'audit (`app_user.created` : le type, les rôles et l'origine ;
     l'identifiant du compte le désigne) ; les événements écrits avant gardent le leur (l'audit ne se modifie pas) :
@@ -138,4 +157,7 @@ d'usage `application/accounts.py` l'implémente. OAuth GitHub viendra s'y ajoute
 - Suivi :
   - à la mise en ligne : OAuth GitHub, preuve de travail, avis du juriste (cookie, conservation, CGU) ;
   - S20 : profil public et réutilisation des pseudonymes ; S24 : contributions dans l'export, limite des retours par
-    compte ; S25 : routes de modération authentifiées et audit des connexions d'administrateur ; S37 : rôle `importer`.
+    compte ; S25 : routes de modération authentifiées et audit des connexions d'administrateur ; S37 : rôle `importer` ;
+  - base (relecture du schéma) : le droit `UPDATE` du rôle applicatif sur `app_user` porte sur toute la table
+    (antérieur à S19 : `add-moderator` et l'anonymisation en ont besoin), à restreindre par colonnes ; index pour la
+    purge des liens (`expires_at`) et des sessions quand leur nombre le demandera.
