@@ -61,6 +61,8 @@ def browser_origin(url: str) -> str:
         port = 0
     if port == 0:
         raise ValueError("a port outside 1-65535")
+    if "[" in parts.netloc and ":" not in host:
+        raise ValueError("a name in brackets (only an IPv6 address goes there)")
     return f"{parts.scheme}://{_browser_host(host)}" + (
         "" if port in (None, default) else f":{port}"
     )

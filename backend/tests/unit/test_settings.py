@@ -571,6 +571,8 @@ def test_a_cors_origin_may_be_an_ipv6_host(origin: str) -> None:
         "https://parôles.example",
         "http://127.1:3000",
         "http://[fe80::1%25en0]:3000",
+        # In brackets but not IPv6: Python reads the name inside, a browser refuses it.
+        "http://[v1.abc]/",
         # The links of the mails are built on it: a query, a fragment or credentials would
         # carry their path away, or go into every mail.
         "https://paroles.example?x=1",
