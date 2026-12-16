@@ -1,0 +1,353 @@
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { StrictMode } from "react";
+import { renderToStaticMarkup, renderToString } from "react-dom/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AccountNav } from "@/components/account-nav";
+import { AccountPanel } from "@/components/account-panel";
+import { LinkLanding } from "@/components/link-landing";
+import { LoginForm } from "@/components/login-form";
+import { SignUpForm } from "@/components/sign-up-form";
+import { fr } from "@/i18n/fr";
+import { forgetSession, setSession, useSession } from "@/lib/session";
+import { json, problem } from "../support/fixtures";
+import { stubFetch } from "../support/fetch";
+
+const push = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
+
+const TERMS = "2026-12-16";
+const EMAIL = "camille.temoin@example.org";
+const HANDLE = "camille-temoin";
+const ACCOUNT = { handle: HANDLE, roles: [] };
+const TOKEN = "a".repeat(43);
+const DETAILS = {
+  handle: HANDLE,
+  email: EMAIL,
+  created_at: "2026-12-16T09:30:00Z",
+  roles: [],
+  terms_version: TERMS,
+};
+
+beforeEach(() => push.mockReset());
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  forgetSession();
+  window.history.replaceState(null, "", "/");
+});
+
+function type(name: string, value: string): void {
+  fireEvent.change(screen.getByRole("textbox", { name }), { target: { value } });
+}
+
+function press(name: string): void {
+  fireEvent.click(screen.getByRole("button", { name }));
+}
+
+function SessionProbe() {
+  const session = useSession();
+  return <output>{session.status}</output>;
+}
+
+describe("AccountNav", () => {
+  it("asks who is signed in, then offers to sign in", async () => {
+    const sent = stubFetch(() => json({ account: null }));
+    render(<AccountNav />);
+
+    const link = await screen.findByRole("link", { name: fr.account.nav.signIn });
+    expect(link.getAttribute("href")).toBe("/connexion");
+    expect(sent.map((request) => request.url)).toEqual(["http://api.test/v1/auth/session"]);
+  });
+
+  it("names the account signed in, with a link to it", async () => {
+    stubFetch(() => json({ account: ACCOUNT }));
+    render(<AccountNav />);
+
+    const link = await screen.findByRole("link", { name: fr.account.nav.accountLabel(HANDLE) });
+    expect(link.textContent).toBe(`@${HANDLE}`);
+    expect(link.getAttribute("href")).toBe("/compte");
+  });
+
+  it("shows nothing before the browser knows", () => {
+    expect(renderToStaticMarkup(<AccountNav />)).toBe("");
+  });
+});
+
+describe("SignUpForm", () => {
+  function fill(email = EMAIL, handle = HANDLE, accept = true): void {
+    type(fr.account.emailLabel, email);
+    type(fr.account.signUp.handleLabel, handle);
+    if (accept) fireEvent.click(screen.getByRole("checkbox", { name: fr.account.signUp.terms }));
+  }
+
+  it("sends the address, the handle and the version of the CGU it shows, then says the link left", async () => {
+    const sent = stubFetch(() => json({ valid_for_s: 900 }, 202));
+    render(<SignUpForm termsVersion={TERMS} />);
+
+    fill(` ${EMAIL} `, " Camille-Temoin ");
+    press(fr.account.signUp.submit);
+
+    expect((await screen.findByRole("status")).textContent).toBe(fr.account.sent(15));
+    expect(sent).toEqual([
+      {
+        url: "http://api.test/v1/auth/sign-up",
+        method: "POST",
+        body: { email: EMAIL, handle: HANDLE, terms_version: TERMS },
+      },
+    ]);
+  });
+
+  it("links to the CGU and to what the site keeps of an account", () => {
+    render(<SignUpForm termsVersion={TERMS} />);
+
+    expect(
+      screen.getByRole("link", { name: fr.account.signUp.termsLink }).getAttribute("href"),
+    ).toBe("/cgu");
+    expect(screen.getByRole("link", { name: fr.account.privacy }).getAttribute("href")).toBe(
+      "/confidentialite#compte",
+    );
+  });
+
+  it.each([
+    ["an address with an accent", "camille@exémple.org", HANDLE, true, fr.account.errors.email],
+    ["no address", "pas-une-adresse", HANDLE, true, fr.account.errors.email],
+    ["a short handle", EMAIL, "c", true, fr.account.signUp.errors.handle],
+    ["a handle with a space", EMAIL, "camille temoin", true, fr.account.signUp.errors.handle],
+    ["the CGU not accepted", EMAIL, HANDLE, false, fr.account.signUp.errors.terms],
+  ])("refuses %s before sending anything", (_, email, handle, accept, message) => {
+    const sent = stubFetch(() => json({ valid_for_s: 900 }, 202));
+    render(<SignUpForm termsVersion={TERMS} />);
+
+    fill(email, handle, accept);
+    press(fr.account.signUp.submit);
+
+    expect(screen.getByRole("alert").textContent).toBe(message);
+    expect(sent).toEqual([]);
+  });
+
+  it.each([
+    [
+      problem(409, { errors: [{ loc: ["body", "handle"], msg: "taken", type: "taken" }] }),
+      fr.account.signUp.errors.taken,
+    ],
+    [
+      problem(409, { errors: [{ loc: ["body", "terms_version"], msg: "stale", type: "stale" }] }),
+      fr.account.signUp.errors.stale,
+    ],
+    [problem(429, { retry_after_s: 600 }), fr.account.errors.limited(10)],
+    [problem(503), fr.account.errors.unavailable],
+    [problem(422), fr.account.errors.invalid],
+  ])("says why the API refused it (%#)", async (answer, message) => {
+    stubFetch(() => answer);
+    render(<SignUpForm termsVersion={TERMS} />);
+
+    fill();
+    press(fr.account.signUp.submit);
+
+    expect((await screen.findByRole("alert")).textContent).toBe(message);
+  });
+});
+
+describe("LoginForm", () => {
+  it("sends the address and says a link left, whatever the address", async () => {
+    const sent = stubFetch(() => json({ valid_for_s: 900 }, 202));
+    render(<LoginForm />);
+
+    type(fr.account.emailLabel, EMAIL);
+    press(fr.account.login.submit);
+
+    expect((await screen.findByRole("status")).textContent).toBe(fr.account.sent(15));
+    expect(sent.map((request) => request.body)).toEqual([{ email: EMAIL }]);
+  });
+
+  it("refuses an address that cannot be an account's", () => {
+    const sent = stubFetch(() => json({ valid_for_s: 900 }, 202));
+    render(<LoginForm />);
+
+    type(fr.account.emailLabel, "camille@exémple.org");
+    press(fr.account.login.submit);
+
+    expect(screen.getByRole("alert").textContent).toBe(fr.account.errors.email);
+    expect(sent).toEqual([]);
+  });
+});
+
+describe("LinkLanding", () => {
+  function open(hash: string): void {
+    window.history.replaceState(null, "", `/connexion/lien${hash}`);
+    render(
+      <StrictMode>
+        <LinkLanding />
+        <SessionProbe />
+      </StrictMode>,
+    );
+  }
+
+  // A mail scanner that opens the page, even running its scripts, signs nobody in: the token
+  // is sent only when the button is pressed, and once.
+  it("sends the token only when its button is pressed, once", async () => {
+    const sent = stubFetch(() => json({ account: ACCOUNT }));
+    open(`#${TOKEN}`);
+    await act(async () => {});
+    expect(sent).toEqual([]);
+
+    const button = screen.getByRole("button", { name: fr.account.link.submit });
+    fireEvent.click(button);
+    fireEvent.click(button);
+
+    await vi.waitFor(() => expect(push).toHaveBeenCalledWith("/compte"));
+    expect(sent).toEqual([
+      { url: "http://api.test/v1/auth/session", method: "POST", body: { token: TOKEN } },
+    ]);
+    // The token leaves the address: neither the history nor a copied address keeps it.
+    expect(window.location.hash).toBe("");
+    expect(screen.getByRole("status").textContent).toBe("signed-in");
+  });
+
+  // The page comes from the server, which does not know the address: the browser reads the
+  // token when it takes the page over, not only when it draws the page itself.
+  it("reads the token when the browser takes over the page the server sent", async () => {
+    stubFetch(() => json({ account: ACCOUNT }));
+    window.history.replaceState(null, "", `/connexion/lien#${TOKEN}`);
+    const container = document.body.appendChild(document.createElement("div"));
+    container.innerHTML = renderToString(<LinkLanding />);
+
+    render(<LinkLanding />, { container, hydrate: true });
+
+    expect(await screen.findByRole("button", { name: fr.account.link.submit })).toBeDefined();
+  });
+
+  it.each([
+    [problem(410), fr.account.link.gone, fr.account.link.askAgain, "/connexion"],
+    [problem(409), fr.account.link.taken, fr.account.link.signUpAgain, "/inscription"],
+  ])("says why a link opens nothing, and where to go (%#)", async (answer, message, name, href) => {
+    stubFetch(() => answer);
+    open(`#${TOKEN}`);
+
+    press(fr.account.link.submit);
+
+    expect((await screen.findByRole("alert")).textContent).toBe(message);
+    expect(screen.getByRole("link", { name }).getAttribute("href")).toBe(href);
+    expect(window.location.hash).toBe("");
+  });
+
+  it("without a token, sends nothing and offers a new link", () => {
+    const sent = stubFetch(() => json({ account: ACCOUNT }));
+    open("");
+
+    expect(screen.getByText(fr.account.link.noToken)).toBeDefined();
+    expect(screen.queryByRole("button", { name: fr.account.link.submit })).toBeNull();
+    expect(screen.getByRole("link", { name: fr.account.link.askAgain }).getAttribute("href")).toBe(
+      "/connexion",
+    );
+    expect(sent).toEqual([]);
+  });
+});
+
+describe("AccountPanel", () => {
+  it("shows the account, its address and the CGU it accepted", async () => {
+    stubFetch(() => json(DETAILS));
+    render(<AccountPanel />);
+
+    const details = await screen.findByRole("definition", { name: fr.account.page.email });
+    expect(details.textContent).toBe(EMAIL);
+    expect(screen.getByRole("definition", { name: fr.account.page.handle }).textContent).toBe(
+      `@${HANDLE}`,
+    );
+    expect(screen.getByRole("definition", { name: fr.account.page.createdAt }).textContent).toBe(
+      "16 décembre 2026",
+    );
+    expect(screen.getByRole("definition", { name: fr.account.page.terms }).textContent).toBe(
+      fr.account.page.termsVersion("16 décembre 2026"),
+    );
+  });
+
+  it("without a session, offers to sign in", async () => {
+    stubFetch(() => problem(401));
+    render(<AccountPanel />);
+
+    expect(await screen.findByText(fr.account.page.signedOut)).toBeDefined();
+    expect(screen.getByRole("link", { name: fr.account.nav.signIn }).getAttribute("href")).toBe(
+      "/connexion",
+    );
+  });
+
+  it("saves the export as a file", async () => {
+    const saved: string[] = [];
+    vi.stubGlobal(
+      "URL",
+      class extends URL {
+        static override createObjectURL = () => "blob:compte";
+        static override revokeObjectURL = (url: string) => void saved.push(`revoked ${url}`);
+      },
+    );
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      saved.push(`${this.download} ${this.href}`);
+    });
+    const sent = stubFetch((request) =>
+      request.url.endsWith("/export")
+        ? json({ format: "paroles.account-export/1" })
+        : json(DETAILS),
+    );
+    render(<AccountPanel />);
+
+    fireEvent.click(await screen.findByRole("button", { name: fr.account.page.export }));
+
+    await vi.waitFor(() =>
+      expect(saved).toEqual(["compte-paroles.json blob:compte", "revoked blob:compte"]),
+    );
+    expect(sent.map((request) => `${request.method} ${request.url}`)).toEqual([
+      "GET http://api.test/v1/account",
+      "POST http://api.test/v1/account/export",
+    ]);
+    click.mockRestore();
+  });
+
+  it("signs out: the session ends, every reader knows, the reader goes home", async () => {
+    const sent = stubFetch((request) =>
+      request.url.endsWith("/logout") ? new Response(null, { status: 204 }) : json(DETAILS),
+    );
+    setSession(ACCOUNT);
+    render(
+      <>
+        <AccountPanel />
+        <SessionProbe />
+      </>,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: fr.account.page.logout }));
+
+    await vi.waitFor(() => expect(push).toHaveBeenCalledWith("/"));
+    expect(sent.at(-1)?.url).toBe("http://api.test/v1/auth/logout");
+    expect(screen.getByRole("status").textContent).toBe("signed-out");
+  });
+
+  it("deletes the account only once its handle is typed", async () => {
+    const sent = stubFetch((request) =>
+      request.url.endsWith("/deletion") ? new Response(null, { status: 204 }) : json(DETAILS),
+    );
+    setSession(ACCOUNT);
+    render(<AccountPanel />);
+    const remove = await screen.findByRole("button", { name: fr.account.page.deletion.submit });
+
+    fireEvent.click(remove);
+    expect(sent.map((request) => request.url)).toEqual(["http://api.test/v1/account"]);
+    expect(remove.getAttribute("aria-disabled")).toBe("true");
+    type(fr.account.page.deletion.confirmLabel, ` ${HANDLE.toUpperCase()} `);
+    fireEvent.click(remove);
+
+    const done = await screen.findByText(fr.account.page.deletion.done);
+    expect(
+      within(done.parentElement as HTMLElement)
+        .getByRole("link")
+        .getAttribute("href"),
+    ).toBe("/");
+    expect(sent.at(-1)).toEqual({
+      url: "http://api.test/v1/account/deletion",
+      method: "POST",
+      body: { handle: HANDLE },
+    });
+  });
+});

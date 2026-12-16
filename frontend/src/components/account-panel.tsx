@@ -1,0 +1,232 @@
+"use client";
+
+// "Mon compte" (S19): what the account holds, its export, signing out, and its deletion once
+// its handle is typed again. Read in the browser: the session cookie never reaches the server
+// that renders the site.
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useId, useState } from "react";
+import { fr } from "@/i18n/fr";
+import { formatDay, formatSpoken } from "@/lib/format";
+import {
+  ApiError,
+  deleteAccount,
+  exportAccount,
+  getAccount,
+  logout,
+  type AccountDetails,
+} from "@/lib/paroles";
+import { setSession } from "@/lib/session";
+import { cleanHandle, HANDLE_MAX_CHARS } from "@/components/account-common";
+import { focusControl } from "@/components/intake";
+import { button, control, link, muted, panel, quietButton } from "@/components/styles";
+
+type State =
+  | { kind: "loading" }
+  | { kind: "signed-out" }
+  | { kind: "failed"; message: string }
+  | { kind: "ready"; account: AccountDetails }
+  | { kind: "deleted" };
+
+function failure(error: unknown): State {
+  if (error instanceof ApiError && error.status === 401) return { kind: "signed-out" };
+  const unavailable = error instanceof ApiError && error.status === 503;
+  return {
+    kind: "failed",
+    message: unavailable ? fr.account.page.errors.unavailable : fr.account.page.errors.other,
+  };
+}
+
+/** Save a file the browser holds, under ``name``. */
+function save(file: Blob, name: string): void {
+  const url = URL.createObjectURL(file);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = name;
+  anchor.click();
+  URL.revokeObjectURL(url);
+}
+
+function Details({ account }: { account: AccountDetails }) {
+  const id = useId();
+  const rows: [string, string][] = [
+    [fr.account.page.handle, `@${account.handle}`],
+    [fr.account.page.email, account.email ?? ""],
+    [fr.account.page.createdAt, formatDay(account.created_at)],
+  ];
+  if (account.terms_version !== null) {
+    rows.push([
+      fr.account.page.terms,
+      fr.account.page.termsVersion(formatSpoken(account.terms_version)),
+    ]);
+  }
+  return (
+    <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2">
+      {rows.map(([term, value], index) => (
+        <div key={term} className="contents">
+          <dt id={`${id}-${index}`} className="font-medium">
+            {term}
+          </dt>
+          <dd aria-labelledby={`${id}-${index}`} className="[overflow-wrap:anywhere]">
+            {value}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+export function AccountPanel() {
+  const id = useId();
+  const router = useRouter();
+  const [state, setState] = useState<State>({ kind: "loading" });
+  const [busy, setBusy] = useState<"export" | "logout" | "delete" | null>(null);
+  const [typed, setTyped] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let current = true;
+    getAccount().then(
+      (account) => current && setState({ kind: "ready", account }),
+      (caught: unknown) => {
+        if (!current) return;
+        const next = failure(caught);
+        if (next.kind === "signed-out") setSession(null);
+        setState(next);
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, []);
+
+  async function act(what: "export" | "logout" | "delete", run: () => Promise<void>) {
+    if (busy !== null) return;
+    setBusy(what);
+    setError(null);
+    try {
+      await run();
+    } catch (caught) {
+      const next = failure(caught);
+      if (next.kind === "signed-out") {
+        setSession(null);
+        setState(next);
+      } else if (next.kind === "failed") {
+        setError(next.message);
+      }
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  if (state.kind === "loading") return <p className={muted}>{fr.account.page.loading}</p>;
+  if (state.kind === "failed") return <p role="alert">{state.message}</p>;
+  if (state.kind === "signed-out") {
+    return (
+      <div className="flex flex-col gap-4">
+        <p>{fr.account.page.signedOut}</p>
+        <p>
+          <Link href="/connexion" className={link}>
+            {fr.account.nav.signIn}
+          </Link>
+        </p>
+      </div>
+    );
+  }
+  if (state.kind === "deleted") {
+    return (
+      <div className="flex flex-col gap-4">
+        <p>{fr.account.page.deletion.done}</p>
+        <Link href="/" className={link}>
+          {fr.account.page.backHome}
+        </Link>
+      </div>
+    );
+  }
+  const { account } = state;
+  const confirmed = cleanHandle(typed) === account.handle;
+  return (
+    <div className="flex flex-col gap-8">
+      <Details account={account} />
+      <div className="flex flex-col gap-2">
+        <p className={muted}>{fr.account.page.exportHint}</p>
+        <div className="flex flex-wrap gap-4">
+          <button
+            type="button"
+            className={quietButton}
+            aria-disabled={busy !== null}
+            onClick={() =>
+              void act("export", async () =>
+                save(await exportAccount(), fr.account.page.exportFile),
+              )
+            }
+          >
+            {busy === "export" ? fr.account.page.exporting : fr.account.page.export}
+          </button>
+          <button
+            type="button"
+            className={quietButton}
+            aria-disabled={busy !== null}
+            onClick={() =>
+              void act("logout", async () => {
+                await logout();
+                setSession(null);
+                router.push("/");
+              })
+            }
+          >
+            {fr.account.page.logout}
+          </button>
+        </div>
+      </div>
+      {error !== null && (
+        <p role="alert" className="font-medium">
+          {error}
+        </p>
+      )}
+      <section aria-labelledby={`${id}-deletion`} className={`${panel} flex flex-col gap-3`}>
+        <h2 id={`${id}-deletion`} className="text-xl font-semibold">
+          {fr.account.page.deletion.title}
+        </h2>
+        <p>{fr.account.page.deletion.explanation}</p>
+        <label htmlFor={`${id}-confirm`} className="font-medium">
+          {fr.account.page.deletion.confirmLabel}
+        </label>
+        <input
+          id={`${id}-confirm`}
+          type="text"
+          className={control}
+          autoComplete="off"
+          autoCapitalize="none"
+          spellCheck={false}
+          maxLength={HANDLE_MAX_CHARS + 4}
+          value={typed}
+          onChange={(event) => setTyped(event.target.value)}
+        />
+        <div>
+          <button
+            type="button"
+            className={button}
+            aria-disabled={!confirmed || busy !== null}
+            onClick={() => {
+              if (!confirmed) {
+                setError(fr.account.page.errors.mismatch);
+                focusControl(`${id}-confirm`);
+                return;
+              }
+              void act("delete", async () => {
+                await deleteAccount(cleanHandle(typed));
+                setSession(null);
+                setState({ kind: "deleted" });
+              });
+            }}
+          >
+            {busy === "delete"
+              ? fr.account.page.deletion.deleting
+              : fr.account.page.deletion.submit}
+          </button>
+        </div>
+      </section>
+    </div>
+  );
+}

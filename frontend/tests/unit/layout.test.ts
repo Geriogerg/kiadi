@@ -2,6 +2,7 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import { createElement, isValidElement, type ReactNode } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import RootLayout, { metadata } from "@/app/layout";
+import { AccountNav } from "@/components/account-nav";
 import { SiteFooter } from "@/components/site-footer";
 import { fr } from "@/i18n/fr";
 
@@ -41,5 +42,14 @@ describe("the site footer", () => {
     const page = RootLayout({ children: null });
 
     expect(holds(page, SiteFooter)).toBe(true);
+  });
+});
+
+describe("the site header", () => {
+  // Signing in, or reaching one's account, from every page.
+  it("holds the link to the account", () => {
+    const page = RootLayout({ children: null });
+
+    expect(holds(page, AccountNav)).toBe(true);
   });
 });

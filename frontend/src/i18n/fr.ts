@@ -566,4 +566,102 @@ export const fr = {
       other: "Votre signalement n’a pas pu être envoyé. Vérifiez votre connexion, puis réessayez.",
     },
   },
+  // Accounts (S19, ADR-0032): a link sent by mail, no password.
+  account: {
+    nav: {
+      signIn: "Se connecter",
+      account: (handle: string) => `@${handle}`,
+      accountLabel: (handle: string) => `Mon compte (@${handle})`,
+    },
+    emailLabel: "Votre adresse électronique",
+    privacy: "Ce que le site enregistre pour un compte",
+    sending: "Envoi…",
+    // The same answer whatever the address: the site never says whether it has an account.
+    sent: (minutes: number) =>
+      `Si cette adresse peut recevoir un compte, un lien vient d’y être envoyé. Il est valable ${minutes} minutes et ne sert qu’une fois. Pensez à regarder dans les courriers indésirables.`,
+    errors: {
+      email: "Indiquez une adresse électronique valide, écrite sans accent ni caractère spécial.",
+      invalid:
+        "Cette demande n’a pas pu être lue. Vérifiez l’adresse électronique et le pseudonyme.",
+      gone: "La demande n’a pas pu être envoyée. Vérifiez votre connexion, puis réessayez.",
+      limited: (minutes: number) =>
+        minutes <= 1
+          ? "Trop de liens demandés. Réessayez dans une minute."
+          : `Trop de liens demandés. Réessayez dans ${minutes} minutes.`,
+      unavailable: "Les comptes ne sont pas disponibles sur ce serveur pour le moment.",
+      other: "La demande n’a pas pu être envoyée. Vérifiez votre connexion, puis réessayez.",
+    },
+    signUp: {
+      title: "Créer un compte",
+      intro:
+        "Un compte sert à contribuer au site. Vous recevez un lien par courriel : votre compte est créé quand vous l’ouvrez. Il n’y a pas de mot de passe.",
+      emailHint: "Le lien y est envoyé. Votre adresse n’est jamais affichée sur le site.",
+      handleLabel: "Pseudonyme",
+      handleHint:
+        "De 2 à 31 caractères : lettres minuscules sans accent, chiffres, « - » et « _ ». Il est affiché avec vos contributions : n’y mettez pas votre nom si vous ne voulez pas qu’il soit public.",
+      terms: "J’ai lu et j’accepte les conditions générales d’utilisation.",
+      termsLink: "Lire les conditions générales d’utilisation",
+      submit: "Recevoir le lien d’inscription",
+      signInInstead: "Vous avez déjà un compte ? Se connecter",
+      errors: {
+        handle:
+          "Le pseudonyme doit compter de 2 à 31 caractères (lettres minuscules sans accent, chiffres, « - » et « _ ») et commencer par une lettre ou un chiffre.",
+        terms: "Cochez l’acceptation des conditions générales d’utilisation pour créer un compte.",
+        taken: "Ce pseudonyme est déjà pris. Choisissez-en un autre.",
+        stale:
+          "Les conditions générales d’utilisation ont changé depuis l’ouverture de cette page. Rechargez la page pour lire la nouvelle version.",
+      },
+    },
+    login: {
+      title: "Se connecter",
+      intro:
+        "Indiquez l’adresse électronique de votre compte : un lien de connexion y est envoyé. Il n’y a pas de mot de passe.",
+      submit: "Recevoir un lien de connexion",
+      signUpInstead: "Pas encore de compte ? En créer un",
+    },
+    link: {
+      title: "Connexion",
+      intro: "Appuyez sur le bouton pour vous connecter. Le lien ne sert qu’une fois.",
+      submit: "Me connecter",
+      sending: "Connexion…",
+      noToken:
+        "Ce lien est incomplet. Ouvrez le lien entier reçu par courriel, ou demandez-en un nouveau.",
+      gone: "Ce lien n’est plus valable : il a déjà servi, ou il a expiré. Demandez-en un nouveau.",
+      taken:
+        "Ce pseudonyme a été pris entre-temps par quelqu’un d’autre. Recommencez l’inscription avec un autre pseudonyme.",
+      askAgain: "Demander un nouveau lien",
+      signUpAgain: "Recommencer l’inscription",
+    },
+    page: {
+      title: "Mon compte",
+      loading: "Chargement du compte…",
+      signedOut: "Vous n’êtes pas connecté.",
+      handle: "Pseudonyme",
+      email: "Adresse électronique",
+      createdAt: "Compte créé le",
+      terms: "Conditions générales acceptées",
+      termsVersion: (date: string) => `version du ${date}`,
+      export: "Télécharger mes données",
+      exportHint:
+        "Un fichier JSON avec tout ce que le site garde de votre compte : adresse, sessions, liens demandés, conditions acceptées, actions.",
+      exporting: "Préparation du fichier…",
+      exportFile: "compte-paroles.json",
+      logout: "Se déconnecter",
+      deletion: {
+        title: "Supprimer mon compte",
+        explanation:
+          "Votre adresse est effacée et vos sessions sont fermées. Ce que vous avez contribué reste publié, sous un pseudonyme anonyme (deleted-user-…). La suppression est définitive.",
+        confirmLabel: "Pour confirmer, tapez votre pseudonyme",
+        submit: "Supprimer définitivement mon compte",
+        deleting: "Suppression…",
+        done: "Votre compte est supprimé.",
+      },
+      errors: {
+        mismatch: "Le pseudonyme tapé n’est pas celui de ce compte.",
+        unavailable: "Les comptes ne sont pas disponibles sur ce serveur pour le moment.",
+        other: "La demande n’a pas abouti. Vérifiez votre connexion, puis réessayez.",
+      },
+      backHome: "Retour à l’accueil",
+    },
+  },
 } as const;

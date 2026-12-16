@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as resultPage from "@/app/recherche/[id]/page";
 import SearchPage, * as searchPage from "@/app/recherche/page";
@@ -11,6 +11,10 @@ import MethodologyPage, * as methodologyPage from "@/app/methodologie/page";
 import * as statementPage from "@/app/parole/[id]/page";
 import ProfilePage, * as profilePage from "@/app/personne/[id]/page";
 import ReplyPage, * as replyPage from "@/app/droit-de-reponse/page";
+import SignUpPage, * as signUpPage from "@/app/inscription/page";
+import LoginPage, * as loginPage from "@/app/connexion/page";
+import LinkPage, * as linkPage from "@/app/connexion/lien/page";
+import AccountPage, * as accountPage from "@/app/compte/page";
 import { fr } from "@/i18n/fr";
 import {
   json,
@@ -114,6 +118,68 @@ describe("the report page", () => {
     // A fixed title: nothing of the content reported goes into it.
     expect(reportPage.metadata.title).toBe(fr.report.title);
     expect("generateMetadata" in reportPage).toBe(false);
+  });
+});
+
+describe("the account pages", () => {
+  // Nothing typed (an address, a handle) and no token ever goes into a title.
+  it.each([
+    ["/inscription", signUpPage, fr.account.signUp.title],
+    ["/connexion", loginPage, fr.account.login.title],
+    ["/connexion/lien", linkPage, fr.account.link.title],
+    ["/compte", accountPage, fr.account.page.title],
+  ] as const)("%s has a fixed title", (_, module, title) => {
+    expect(module.metadata.title).toBe(title);
+    expect("generateMetadata" in module).toBe(false);
+  });
+
+  it("the sign-up page sends the version of the CGU the site shows", async () => {
+    const sent = stubFetch(() => json({ valid_for_s: 900 }, 202));
+    render(<SignUpPage />);
+
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(fr.account.signUp.title);
+    expect(screen.getByText(fr.account.signUp.intro)).toBeDefined();
+    expect(
+      screen.getByRole("link", { name: fr.account.signUp.signInInstead }).getAttribute("href"),
+    ).toBe("/connexion");
+    fireEvent.change(screen.getByRole("textbox", { name: fr.account.emailLabel }), {
+      target: { value: "camille@example.org" },
+    });
+    fireEvent.change(screen.getByRole("textbox", { name: fr.account.signUp.handleLabel }), {
+      target: { value: "camille" },
+    });
+    fireEvent.click(screen.getByRole("checkbox", { name: fr.account.signUp.terms }));
+    fireEvent.click(screen.getByRole("button", { name: fr.account.signUp.submit }));
+
+    await screen.findByRole("status");
+    // docs/legal/pages/cgu.md: "Version du 16 décembre 2026."
+    expect(sent[0]?.body).toMatchObject({ terms_version: "2026-12-16" });
+  });
+
+  it("the sign-in page shows the form under one heading", () => {
+    render(<LoginPage />);
+
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(fr.account.login.title);
+    expect(screen.getByText(fr.account.login.intro)).toBeDefined();
+    expect(screen.getByRole("textbox", { name: fr.account.emailLabel })).toBeDefined();
+  });
+
+  it("the page of a mailed link waits for its button", () => {
+    const sent = stubFetch(() => json({}));
+    window.history.replaceState(null, "", "/connexion/lien#jeton-de-test");
+    render(<LinkPage />);
+
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(fr.account.link.title);
+    expect(screen.getByRole("button", { name: fr.account.link.submit })).toBeDefined();
+    expect(sent).toEqual([]);
+  });
+
+  it("the account page asks for the account", async () => {
+    stubFetch(() => problem(401));
+    render(<AccountPage />);
+
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(fr.account.page.title);
+    expect(await screen.findByText(fr.account.page.signedOut)).toBeDefined();
   });
 });
 

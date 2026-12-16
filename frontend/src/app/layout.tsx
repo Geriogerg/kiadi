@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { AccountNav } from "@/components/account-nav";
 import { MethodBanner } from "@/components/method-banner";
 import { SiteFooter } from "@/components/site-footer";
 import { link } from "@/components/styles";
@@ -36,6 +37,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             <Link href="/methodologie" className={link}>
               {fr.nav.methodology}
             </Link>
+            <AccountNav />
           </nav>
         </header>
         {/* Permanent: how to read what the site shows (roadmap S12). */}
