@@ -48,8 +48,10 @@ class RotatePiiKey:
         async with self._uow_factory() as uow:
             done = await self._rotate(uow.reports, write=not dry_run)
             done += await self._rotate(uow.replies, write=not dry_run)
-            done += await self._rotate(uow.users, write=not dry_run)
+            # The links before the accounts: the order every path of the accounts takes
+            # (ADR-0032), or a deletion meanwhile and this would wait for each other.
             done += await self._rotate(uow.login_links, write=not dry_run)
+            done += await self._rotate(uow.users, write=not dry_run)
             if dry_run or not done.rewritten:
                 return done  # nothing was changed: nothing to record
             await uow.audit.record(

@@ -118,8 +118,10 @@ d'usage `application/accounts.py` l'implémente. OAuth GitHub viendra s'y ajoute
     acceptée. Un journal `account_deleted` (identifiant seul) permet de rejouer la suppression après la restauration
     d'une sauvegarde ; `paroles admin delete-account` le fait, et sert aux demandes reçues par courriel. Tous les
     chemins prennent les verrous dans le même ordre (verrou consultatif de l'adresse, puis les lignes de ses liens,
-    puis la ligne du compte, relue) : une suppression attend un lien en train de s'ouvrir puis ferme sa session ; un
-    lien demandé pendant une suppression ne lui survit pas ; deux suppressions simultanées n'en font qu'une.
+    puis la ligne du compte, relue ; `ops rotate-pii-key` prend aussi les liens avant les comptes) : une suppression
+    attend un lien en train de s'ouvrir puis ferme sa session ; un lien demandé pendant une suppression ne lui survit
+    pas ; deux suppressions simultanées n'en font qu'une ; une suppression et une rotation de la clé s'attendent
+    l'une l'autre sans se bloquer.
 13. **Export** : `POST /v1/account/export` rend un fichier JSON (compte, adresse, rôles, acceptations des CGU, dates
     des sessions et des liens, actions du compte dans l'audit), sans les empreintes (de l'adresse, des connexions) ni
     les jetons. Les contributions s'y ajouteront avec S24.

@@ -18,6 +18,7 @@ from typing import Any
 import httpx
 import pytest
 import structlog
+from cryptography.fernet import Fernet
 from sqlalchemy import Engine, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from typer.testing import CliRunner
@@ -28,6 +29,7 @@ from paroles.api.app import create_app
 from paroles.application.accounts import Accounts, DeleteAccount
 from paroles.application.add_moderator import add_moderator
 from paroles.application.moderate_statement import ModerateStatement
+from paroles.application.rotate_pii_key import RotatePiiKey
 from paroles.cli.main import app as cli
 from paroles.domain.accounts import TERMS_VERSION, email_lookup_hash
 from paroles.domain.entities import AppUser
@@ -1483,3 +1485,70 @@ async def test_the_mail_of_a_link_erased_before_it_leaves_is_not_sent(
     await accounts.deliver(pending)
 
     assert mailer.sent == []
+
+
+class PausedRotation(SqlUnitOfWork):
+    """The unit of work of a key rotation, stopped as it is about to lock the addresses of
+    ``store`` until the test lets it go on."""
+
+    def __init__(
+        self,
+        session_factory: async_sessionmaker[AsyncSession],
+        *,
+        store: str,
+        reached: asyncio.Event,
+        go: asyncio.Event,
+    ) -> None:
+        super().__init__(session_factory)
+        self._store, self._reached, self._go = store, reached, go
+
+    async def __aenter__(self) -> "PausedRotation":
+        await super().__aenter__()
+        repository = getattr(self, self._store)
+        lock = repository.encrypted_addresses
+
+        async def locking(*arguments: Any, **named: Any) -> Any:
+            self._reached.set()
+            await self._go.wait()
+            return await lock(*arguments, **named)
+
+        repository.encrypted_addresses = locking  # the pause point
+        return self
+
+
+# Review (S19): a key rotation takes the links before the accounts, as a deletion does, so the
+# two never wait for each other. The address still has a sign-up waiting (a second click on
+# the button): its row holds the encrypted address, and both lock it.
+@pytest.mark.parametrize("store", ["login_links", "users"])
+async def test_a_deletion_during_a_key_rotation_waits_for_it(
+    session_factory: async_sessionmaker[AsyncSession], mailer: Any, store: str
+) -> None:
+    accounts = accounts_on(lambda: SqlUnitOfWork(session_factory), mailer)
+    first, second = [
+        await accounts.request_sign_up(
+            email=EMAIL, handle=HANDLE, terms_version=TERMS_VERSION, fingerprint="client-a"
+        )
+        for _ in range(2)
+    ]
+    assert first is not None
+    assert second is not None
+    opened = await accounts.open_session(first.token)
+    waiting = "SELECT id FROM login_link WHERE email_encrypted IS NOT NULL"
+    assert len(await table(session_factory, waiting)) == 1
+
+    reached, go = asyncio.Event(), asyncio.Event()
+    rotation = RotatePiiKey(
+        lambda: PausedRotation(session_factory, store=store, reached=reached, go=go),
+        FernetCipher(Fernet.generate_key().decode(), old_keys=[PII_KEY]),
+    )
+    rotating = asyncio.create_task(rotation.run())
+    await reached.wait()  # the rotation is about to lock the addresses of the store
+    deleting = asyncio.create_task(
+        DeleteAccount(lambda: SqlUnitOfWork(session_factory)).run(opened.user.id, by=opened.user.id)
+    )
+    await asyncio.sleep(0.3)  # the deletion takes what it can before it waits
+    go.set()
+
+    _, deleted = await asyncio.wait_for(asyncio.gather(rotating, deleting), timeout=30)
+    assert deleted.done
+    assert await table(session_factory, waiting) == []

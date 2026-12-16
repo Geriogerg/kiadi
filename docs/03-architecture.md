@@ -338,7 +338,8 @@ d'authentification : un lien envoyé par courriel, puis une session dans un cook
   et ligne de journal `account_deleted` (identifiant du compte seulement), relue après une restauration
   (`docs/ops/restore.md`). Un opérateur peut supprimer un compte : `paroles admin delete-account COMPTE --as
   MODÉRATEUR`. Ordre des verrous, le même partout : verrou consultatif de l'adresse, lignes de ses liens, ligne du
-  compte (relue) ; une suppression attend l'ouverture d'un lien en cours, deux suppressions n'en font qu'une.
+  compte (relue) ; `ops rotate-pii-key` prend aussi les liens avant les comptes. Une suppression attend l'ouverture
+  d'un lien en cours ou une rotation de la clé, deux suppressions n'en font qu'une.
 - **Ce qui n'est jamais écrit** : ni l'adresse, ni un jeton, ni le pseudonyme dans un journal, un événement
   d'audit ou une erreur (`test_api_accounts.py` cherche ces valeurs dans toute la base, les journaux, l'audit et
   les erreurs). La console de développement imprime le lien d'un courriel (`Mail.console_link`), jamais un
