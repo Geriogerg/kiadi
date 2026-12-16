@@ -1,8 +1,11 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """The NLI baseline of the stance evaluation without its model (roadmap S10, ADR-0017)."""
 
+import asyncio
 import subprocess
 import sys
+import threading
+import time
 
 import pytest
 
@@ -87,3 +90,27 @@ def test_building_the_nli_classifier_neither_loads_its_model_nor_imports_torch()
         "False",
         "False",
     ]
+
+
+# S32-T2: a search classifies its passages several at once, each in a thread; the tokenizer of
+# the model is not thread-safe ("Already borrowed"), so the model reads one pair at a time.
+async def test_calls_to_the_model_run_one_at_a_time() -> None:
+    lock = threading.Lock()
+    in_flight, most = 0, 0
+
+    def model(premise: str, hypothesis: str) -> tuple[float, float, float]:
+        nonlocal in_flight, most
+        with lock:
+            in_flight += 1
+            most = max(most, in_flight)
+        time.sleep(0.02)  # a forward pass takes time: the other threads would come in
+        with lock:
+            in_flight -= 1
+        return 0.8, 0.1, 0.1
+
+    classifier = NliStanceClassifier(revision=REVISION, probabilities=model)
+
+    outcomes = await asyncio.gather(*(classifier.classify(HYPOTHESIS, PASSAGE) for _ in range(5)))
+
+    assert all(outcome.result is not None for outcome in outcomes)
+    assert most == 1

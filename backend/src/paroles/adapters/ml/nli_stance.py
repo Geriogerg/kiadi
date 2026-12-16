@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""The NLI baseline of the stance evaluation (roadmap S10, ADR-0017). Evaluation only.
+"""The stance classifier of the MVP: a local NLI model (roadmap S10 and S32, ADR-0017, ADR-0030).
 
 A natural language inference model reads the passage as the premise and the user's hypothesis
 as the hypothesis, and gives the probabilities of entailment, neutral and contradiction;
@@ -8,10 +8,13 @@ model was trained on single premises. The evidence is the whole passage (the mod
 nothing); the confidence is the probability of the class that gave the label, none for
 ``nuanced``.
 
-The model is mDeBERTa-v3 trained on XNLI and multilingual NLI data. Its weights are under the
-MIT licence, but part of its training data is not licensed for commercial use: like X-Stance,
-it is a yardstick of the evaluation, never deployed. torch and transformers come with the
-``ml`` extra and are imported when the model is first used, at a pinned revision.
+The model is mDeBERTa-v3 trained on XNLI and multilingual NLI data. It was the baseline of the
+evaluation (S10); since ADR-0030 it classifies the passages of a search, on this machine: no
+network call, nothing paid. Its weights are under the MIT licence, but part of its training data
+is not licensed for commercial use: to settle before the site opens (legal checklist, item 24).
+torch and transformers come with the ``ml`` extra and are imported when the model is first used,
+at a pinned revision. The model reads one pair at a time: a search classifies several passages
+at once, each in a thread, and the tokenizer of the model is not thread-safe.
 """
 
 import asyncio
@@ -68,6 +71,7 @@ class NliStanceClassifier:
         self._probabilities = probabilities or self._model_probabilities
         self._clock = clock
         self._lock = threading.Lock()
+        self._reading = threading.Lock()
         self._loaded: tuple[Any, Any, Any, tuple[int, int, int]] | None = None
 
     @property
@@ -86,7 +90,7 @@ class NliStanceClassifier:
     async def classify(self, hypothesis: str, passage: StanceInput) -> StanceOutcome:
         started = self._clock()
         entailment, neutral, contradiction = await asyncio.to_thread(
-            self._probabilities, passage.text, hypothesis
+            self._one_at_a_time, passage.text, hypothesis
         )
         latency = self._clock() - started
         label = nli_label(
@@ -107,6 +111,10 @@ class NliStanceClassifier:
 
     async def aclose(self) -> None:
         """Nothing to release."""
+
+    def _one_at_a_time(self, premise: str, hypothesis: str) -> tuple[float, float, float]:
+        with self._reading:
+            return self._probabilities(premise, hypothesis)
 
     def _model_probabilities(self, premise: str, hypothesis: str) -> tuple[float, float, float]:
         import torch  # noqa: PLC0415 (optional dependency, loaded on first use)
