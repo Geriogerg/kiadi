@@ -216,8 +216,9 @@ def test_the_restored_database_is_at_the_last_migration(
     assert "Persons: 2," in server.restored
 
 
-# The API holds the model of the queries in memory: what it takes, once a search has loaded it,
-# goes into the sizing of the server (docs/ops/deploy.md).
+# The API holds the model of the queries and, since S32, the NLI model in memory: what it takes,
+# once a search has loaded them, goes into the sizing of the server (docs/ops/deploy.md). Measured:
+# 2.9 GiB with the embedder alone (S17), 3.6 GiB with the NLI model (S32).
 def test_the_api_stays_under_its_memory_limit(server: Server) -> None:
     container = _ok(compose(server.env, "ps", "--quiet", "api", shell=SHELL)).strip()
     stats = _ok(docker("stats", "--no-stream", "--format", "{{json .}}", container))
@@ -225,7 +226,7 @@ def test_the_api_stays_under_its_memory_limit(server: Server) -> None:
     print(f"API memory after a search: {usage}")  # noqa: T201 (recorded in the output of the run)
 
     used, limit = (_gib(part) for part in usage.split(" / "))
-    assert limit == 4
+    assert limit == 5
     assert used < 0.9 * limit
 
 

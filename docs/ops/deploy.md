@@ -16,13 +16,15 @@ Restaurer une sauvegarde : `docs/ops/restore.md`. Lancer la démo sur un poste :
 |---|---|---|
 | `db` | PostgreSQL 18 + pgvector, sur le réseau interne `data` seulement (aucun port ouvert) | 1 Go |
 | `migrate` | une fois à chaque démarrage : `alembic upgrade head`, `paroles admin enable-app-role`, `paroles admin seed` | 512 Mo |
-| `api` | l'image `ghcr.io/geriogerg/paroles-api:<release>`, avec les poids des modèles (aucun accès à Hugging Face) | 4 Go |
+| `api` | l'image `ghcr.io/geriogerg/paroles-api:<release>`, avec les poids des modèles (aucun accès à Hugging Face) | 5 Go |
 | `web` | le site, construit sur le serveur avec les `SITE_*` du `.env` | 512 Mo |
 | `caddy` | TLS (Let's Encrypt), mot de passe de préproduction, en-têtes de `deploy/security.caddy` | 256 Mo |
 | `ops`, `backup` | profil `ops` : lancés par les tâches du jour ou à la main, jamais en permanence | 1 Go, 512 Mo |
 
-Compter un serveur de 8 Go : l'API occupe environ 3 Go après une recherche (mesuré par
-`test_the_api_stays_under_its_memory_limit`), et le site se construit pendant que l'ancienne version tourne encore.
+Compter un serveur de 8 Go au moins : l'API occupe 3,6 Go après une recherche depuis S32 (le modèle des vecteurs et le
+modèle NLI, mesuré par `test_the_api_stays_under_its_memory_limit` ; 2,9 Go avant S32), et le site se construit
+pendant que l'ancienne version tourne encore. Les plafonds des services permanents font 6,75 Go : la marge laissée à
+la construction du site est mince. ⚠️ Si un déploiement manque de mémoire, prendre 16 Go (à trancher à S17b).
 
 Les journaux vont dans journald, gardés 89 jours au plus (`deploy/journald.conf`) : aucune entrée n'a plus de
 90 jours (`docs/legal/retention.md`).

@@ -116,8 +116,9 @@ services:
       timeout: 5s
       retries: 6
       start_period: 30s
-    # The embedding model in float32 (about 2.4 GB), torch and the application.
-    mem_limit: 4g
+    # The embedding model in float32 (about 2.4 GB), the NLI model in float32 (about 1 GB, S32),
+    # torch and the application: 3.6 GiB measured after a search (test_production_stack).
+    mem_limit: 5g
     logging: *logging
     restart: unless-stopped
 

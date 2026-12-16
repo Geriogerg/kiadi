@@ -1322,6 +1322,9 @@ porter sur la base agrandie et sur le classifieur de production.
     rangés « hors sujet » (son erreur la plus fréquente). Sur la base de dev, une recherche a rangé 18 passages sur 20
     « hors sujet » ; une autre a conclu sur 12 passages « contre » dont plusieurs semblent mal lus. R28 se confirme :
     S08b décidera des seuils (réglés sur dev) ou d'un autre modèle ;
+  - **mémoire** : l'API de l'image occupe 3,6 Go après une recherche (2,9 Go avant S32) ; son plafond passe de 4 à
+    5 Go (`docker-compose.prod.yml`), un serveur de 8 Go reste possible mais serré (`docs/ops/deploy.md`, à trancher
+    à S17b) ;
   - restent hors du code : la licence des données d'entraînement (checklist juridique, point 24).
 
 **Prompt Claude Code :**

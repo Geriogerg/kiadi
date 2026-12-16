@@ -176,13 +176,15 @@ def test_the_database_has_no_way_out() -> None:
     assert "ports" not in compose["services"]["db"]
 
 
-# An 8 GB server: the API holds the embedding model in float32 (about 2.4 GB).
+# An 8 GB server: the API holds the embedding model and, since S32, the NLI model, both in float32
+# (3.6 GiB after a search); what is left goes to the system and to the build of the site during a
+# deploy (docs/ops/deploy.md).
 def test_every_service_has_a_memory_limit() -> None:
     services = _services()
 
     for name, service in services.items():
         assert _bytes(service["mem_limit"]) > 0, name
-    assert sum(_bytes(services[name]["mem_limit"]) for name in LONG_RUNNING) <= 6 * GIB
+    assert sum(_bytes(services[name]["mem_limit"]) for name in LONG_RUNNING) <= 7 * GIB
 
 
 def _template() -> dict[str, str]:
