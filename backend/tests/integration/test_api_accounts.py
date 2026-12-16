@@ -16,6 +16,7 @@ from typing import Any
 
 import httpx
 import pytest
+import structlog
 from sqlalchemy import Engine, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from typer.testing import CliRunner
@@ -928,3 +929,206 @@ async def test_a_deleted_moderator_still_signs_as_the_moderation(
         assert version["author"] == {"handle": None, "kind": "moderation"}
     [deleted] = await table(session_factory, "SELECT * FROM app_user WHERE deleted_at IS NOT NULL")
     assert (deleted.kind, deleted.roles) == ("admin", ["moderator"])
+
+
+# --- What holds for every account route (C10) ---
+
+# Every route that changes something, with a valid body.
+UNSAFE = [
+    ("/v1/auth/sign-up", sign_up()),
+    ("/v1/auth/login-link", {"email": EMAIL}),
+    ("/v1/auth/session", {"token": "x" * 43}),
+    ("/v1/auth/logout", None),
+    ("/v1/account/export", None),
+    ("/v1/account/deletion", {"handle": HANDLE}),
+]
+
+
+# S19-T37 (CSRF): a page of another site, or a request without an Origin, changes nothing, even
+# with the cookie of a session.
+@pytest.mark.parametrize("request_", UNSAFE, ids=[path for path, _ in UNSAFE])
+@pytest.mark.parametrize("origin", ["http://elsewhere.example", "null", None])
+async def test_unsafe_account_routes_refuse_another_origin_or_none(
+    api: Api,
+    mailer: Any,
+    session_factory: async_sessionmaker[AsyncSession],
+    request_: tuple[str, Any],
+    origin: str | None,
+) -> None:
+    path, body = request_
+    async with api() as client:
+        await signed_up(client, mailer)
+        sent = len(mailer.sent)
+        if origin is None:
+            del client.headers["Origin"]
+        else:
+            client.headers["Origin"] = origin
+        refused = await client.post(path, json=body)
+        client.headers["Origin"] = SITE
+        still = await client.get("/v1/account")
+
+    assert refused.status_code == 403, refused.text
+    assert "set-cookie" not in refused.headers
+    assert still.status_code == 200  # still signed in, nothing deleted
+    assert len(mailer.sent) == sent
+    assert len(await links(session_factory)) == 1
+
+
+# S19-T38
+@pytest.mark.parametrize(
+    ("method", "path", "body"),
+    [
+        ("GET", "/v1/account", None),
+        ("POST", "/v1/account/export", None),
+        ("POST", "/v1/account/deletion", {"handle": HANDLE}),
+    ],
+)
+async def test_account_routes_without_a_session_answer_401(
+    api: Api, method: str, path: str, body: Any
+) -> None:
+    async with api() as client:
+        anonymous = await client.request(method, path, json=body)
+        client.cookies.set(COOKIE, "x" * 43)
+        unknown = await client.request(method, path, json=body)
+
+    for answer in (anonymous, unknown):
+        assert answer.status_code == 401, answer.text
+        assert answer.headers["content-type"] == "application/problem+json"
+
+
+# S19-T39: an answer about an account is kept by no cache and indexed by no engine.
+async def test_account_answers_are_never_stored_nor_indexed(api: Api, mailer: Any) -> None:
+    async with api() as client:
+        answers = [
+            await client.get("/v1/auth/session"),
+            await client.post("/v1/auth/login-link", json={"email": "autre@example.org"}),
+        ]
+        token = await link_for(client, mailer, "/v1/auth/sign-up", sign_up())
+        answers += [
+            await client.post("/v1/auth/session", json={"token": token}),
+            await client.get("/v1/account"),
+            await client.post("/v1/account/export"),
+            await client.post("/v1/auth/logout"),
+        ]
+        await signed_up(client, mailer, email="autre-encore@example.org", handle="autre-pseudo")
+        answers.append(await client.post("/v1/account/deletion", json={"handle": "autre-pseudo"}))
+
+    assert [answer.status_code for answer in answers] == [200, 202, 200, 200, 200, 204, 204]
+    for answer in answers:
+        assert answer.headers["cache-control"] == "no-store", answer.request.url
+        assert answer.headers["x-robots-tag"] == "noindex", answer.request.url
+
+
+# S19-T40
+async def test_account_routes_answer_503_without_their_keys(api: Api) -> None:
+    for missing in ("pii_key", "auth_secret"):
+        async with api(**{missing: None}) as client:
+            answers = [
+                await client.get("/v1/auth/session"),
+                await client.get("/v1/account"),
+                *[await client.post(path, json=body) for path, body in UNSAFE],
+            ]
+
+        assert {answer.status_code for answer in answers} == {503}, missing
+
+
+def witnesses(*values: str) -> list[str]:
+    """What must never be found, lowered (a search ignores case)."""
+    return [value.lower() for value in values]
+
+
+async def whole_flow(client: httpx.AsyncClient, mailer: Any) -> list[str]:
+    """Sign up, sign in again, look at the account, export it, sign out, then fail a few
+    requests: every way the address, a token or the handle could leak. Returns the tokens."""
+    opened = await signed_up(client, mailer)
+    cookie = opened.headers["set-cookie"].split(";")[0].removeprefix(f"{COOKIE}=")
+    token = await link_for(client, mailer, "/v1/auth/login-link", {"email": EMAIL})
+    await client.post("/v1/auth/session", json={"token": token})
+    await client.get("/v1/account")
+    await client.post("/v1/account/export")
+    await client.post("/v1/auth/session", json={"token": token})  # 410: used
+    await client.post("/v1/auth/sign-up", json=sign_up(email="Camille.Temoin@example.org"))
+    await client.post("/v1/account/deletion", json={"handle": "pas-le-bon"})  # 422
+    await client.post("/v1/auth/logout")
+    return [token_of(mail) for mail in mailer.sent] + [cookie]
+
+
+# S19-T47 (acceptance: no address in clear in the database): every text, JSON and binary column
+# of every table, read as the owner.
+async def test_no_address_nor_token_is_stored_in_clear(
+    api: Api, mailer: Any, owner_engine: Engine
+) -> None:
+    async with api() as client:
+        tokens = await whole_flow(client, mailer)
+
+    found = []
+    with owner_engine.connect() as connection:
+        columns = connection.execute(
+            text(
+                "SELECT table_name, column_name, data_type FROM information_schema.columns"
+                " WHERE table_schema = 'public' AND data_type IN"
+                " ('text', 'character varying', 'jsonb', 'json', 'bytea', 'ARRAY')"
+            )
+        ).all()
+        assert len(columns) > 50  # the scan reads the whole schema
+        for table_name, column, data_type in columns:
+            for witness in witnesses("camille.temoin", "example.org", *tokens):
+                if data_type == "bytea":
+                    where = f"position(convert_to(:witness, 'UTF8') in \"{column}\") > 0"
+                else:
+                    where = f"lower(\"{column}\"::text) LIKE '%' || :witness || '%'"
+                count = connection.execute(
+                    text(f'SELECT count(*) FROM "{table_name}" WHERE {where}'),  # noqa: S608 (catalog names)
+                    {"witness": witness},
+                ).scalar_one()
+                if count:
+                    found.append((table_name, column, witness[:12]))
+
+    assert found == []
+
+
+# S19-T48: nothing that names the person or opens their account reaches a log line, an answer or
+# the audit (which is never erased).
+async def test_no_address_token_handle_or_hash_reaches_the_logs_answers_or_audit(
+    api: Api,
+    mailer: Any,
+    session_factory: async_sessionmaker[AsyncSession],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    capsys.readouterr()
+    answers: list[httpx.Response] = []
+
+    async def keep(response: httpx.Response) -> None:
+        await response.aread()
+        answers.append(response)
+
+    # The app sets its own level: DEBUG, so that every line it could write is read.
+    async with api(log_level="DEBUG") as client:
+        client.event_hooks["response"] = [keep]
+        tokens = await whole_flow(client, mailer)
+        structlog.get_logger("probe").debug("probe_line")
+    logged = capsys.readouterr()
+
+    [link] = (await links(session_factory))[:1]
+    secret = witnesses(
+        EMAIL,
+        "camille.temoin",
+        HANDLE,
+        link.email_hash,
+        link.client_fingerprint_hash,
+        *tokens,
+    )
+    events = await table(
+        session_factory, "SELECT action, details::text AS details FROM audit_event"
+    )
+    where = {
+        "log": (logged.out + logged.err).lower(),
+        "audit": " ".join(f"{event.action} {event.details}" for event in events).lower(),
+        "errors": " ".join(answer.text for answer in answers if answer.status_code >= 400).lower(),
+    }
+    leaks = [
+        (place, value[:12]) for place, said in where.items() for value in secret if value in said
+    ]
+    assert leaks == []
+    assert any(answer.status_code >= 400 for answer in answers)  # refusals were read too
+    assert "probe_line" in where["log"]  # a debug line would have been read

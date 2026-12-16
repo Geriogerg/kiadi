@@ -1,16 +1,21 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 from collections.abc import AsyncIterator
+from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
 import structlog
 from cryptography.fernet import Fernet
 from fastapi import Depends, FastAPI
+from fastapi.dependencies.models import Dependant
 from fastapi.responses import StreamingResponse
+from fastapi.routing import APIRoute, iter_route_contexts
 from pydantic import BaseModel, ConfigDict
 
+import paroles.api
 from paroles.api.app import create_app
-from paroles.api.deps import get_database_check
+from paroles.api.deps import get_database_check, get_session_token
 from paroles.api.errors import PROBLEM_JSON
 from paroles.api.security import require_trusted_origin
 from paroles.settings import Settings
@@ -392,3 +397,38 @@ async def test_a_body_that_hides_its_length_is_cut_at_the_limit(small_bodies: Fa
     assert too_large.status_code == 413
     assert too_large.headers["content-type"] == PROBLEM_JSON
     assert small_bodies.state.read == 1
+
+
+def _calls(dependant: Dependant) -> set[Any]:
+    """Every function a route's dependencies call, at any depth."""
+    found = {dependant.call}
+    for sub in dependant.dependencies:
+        found |= _calls(sub)
+    return found
+
+
+# S19 (ADR-0032, 8): a search, a notice, a request for a right of reply or feedback is never tied
+# to an account: no route but those of the account reads the session cookie, and only
+# get_session_token reads a cookie at all.
+def test_only_the_account_routes_read_the_session(app: FastAPI) -> None:
+    # FastAPI keeps an included router whole in app.routes: its routes, as the OpenAPI document
+    # lists them.
+    reading = {
+        (method, context.path)
+        for context in iter_route_contexts(app.routes)
+        if isinstance(context.original_route, APIRoute)
+        and get_session_token in _calls(context.original_route.dependant)
+        for method in context.methods or ()
+    }
+
+    assert reading == {
+        ("GET", "/v1/auth/session"),
+        ("POST", "/v1/auth/logout"),
+        ("GET", "/v1/account"),
+        ("POST", "/v1/account/export"),
+        ("POST", "/v1/account/deletion"),
+    }
+    api = Path(paroles.api.__file__).parent
+    assert [path.name for path in sorted(api.glob("*.py")) if "cookies" in path.read_text()] == [
+        "deps.py"
+    ]
