@@ -326,8 +326,10 @@ d'authentification : un lien envoyé par courriel, puis une session dans un cook
 - **Limites** (en base, sous verrou consultatif, comptées sur les lignes `login_link`) : 10 demandes par heure et
   par client (empreinte de l'adresse IP ; les deux routes de lien partagent ce compteur ; fenêtre d'un jour au
   plus, la durée de vie des lignes), au-delà 429 + `Retry-After` ; 3 par heure et 6 par jour pour une même adresse
-  électronique, au-delà la même réponse `202`, sans ligne ni courriel : la limite d'une adresse ne dit pas qu'elle
-  a un compte. Qui connaît une adresse peut ainsi l'empêcher de recevoir un lien (ADR-0032, conséquences).
+  électronique, au-delà la même réponse `202`, sans courriel : la limite d'une adresse ne dit pas qu'elle a un
+  compte. Une demande écartée ainsi laisse une ligne sous une empreinte tirée au hasard, qui ne nomme aucune
+  adresse : son client la compte (sinon il pourrait demander sans fin, et son compteur dirait quelles demandes ont
+  été écartées), l'adresse non (son titulaire qui réessaie ne repousse pas son attente). Qui connaît une adresse peut ainsi l'empêcher de recevoir un lien (ADR-0032, conséquences).
 - **Compte** (`GET /v1/account`, `POST /v1/account/export`, `POST /v1/account/deletion`) : l'export est un
   fichier JSON (`paroles.account-export/1` : compte, CGU acceptées, dates des sessions et des liens, actions du
   compte dans l'audit ; jamais un jeton ni une empreinte) et écrit `app_user.exported`. La suppression demande le

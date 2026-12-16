@@ -239,7 +239,7 @@ l'API sur `localhost:8000` ne garde pas la session. En http, le cookie s'appelle
 | `PAROLES_LOGIN_LINK_TTL_S` | Durée de validité d'un lien envoyé | 900 (15 minutes) |
 | `PAROLES_SESSION_TTL_S` | Durée d'une session | 2 592 000 (30 jours) |
 | `PAROLES_LINK_CLIENT_LIMIT`, `PAROLES_LINK_CLIENT_WINDOW_S` | Demandes de lien d'un même client dans la fenêtre (un jour au plus), inscription et connexion ensemble ; au-delà, 429 | 10 par heure |
-| `PAROLES_LINK_ADDRESS_HOURLY_LIMIT`, `PAROLES_LINK_ADDRESS_DAILY_LIMIT` | Liens envoyés à une même adresse (comptés pareil, qu'elle ait un compte ou non) ; au-delà, la même réponse 202, sans courriel : rien ne dit que la limite est atteinte | 3 par heure, 6 par jour |
+| `PAROLES_LINK_ADDRESS_HOURLY_LIMIT`, `PAROLES_LINK_ADDRESS_DAILY_LIMIT` | Liens envoyés à une même adresse (comptés pareil, qu'elle ait un compte ou non) ; au-delà, la même réponse 202, sans courriel : rien ne dit que la limite est atteinte (la demande compte encore pour la limite du client) | 3 par heure, 6 par jour |
 
 Les requêtes de compte qui changent quelque chose (inscription, demande de lien, ouverture de session, déconnexion,
 export, suppression) doivent venir d'une origine de `PAROLES_API_CORS_ORIGINS` ou de celle de

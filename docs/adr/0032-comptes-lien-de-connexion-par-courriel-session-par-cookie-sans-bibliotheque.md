@@ -67,7 +67,8 @@ d'usage `application/accounts.py` l'implémente. OAuth GitHub viendra s'y ajoute
    le même corps. Tous les refus qui ne dépendent pas de l'adresse (forme, pseudonyme, pseudonyme pris, version des
    CGU) passent avant de la chercher ; chaque demande acceptée laisse une ligne (même sans lien), pour que les limites
    se comportent de même ; au-delà de la limite d'une adresse, la réponse est encore `202` et le même corps, sans
-   ligne ni courriel (seule la limite par client répond `429`, et elle ne dépend pas de l'adresse) ; les courriels
+   courriel ; la ligne gardée ne nomme aucune adresse (une empreinte tirée au hasard) : elle compte pour la limite
+   du client, seule à répondre `429`, et pas pour celle de l'adresse ; les courriels
    partent après la réponse, et pas un courriel dont le lien a été effacé entre-temps (compte supprimé). Une inscription avec une adresse connue envoie un
    lien de connexion ; une demande de connexion pour une adresse inconnue n'envoie rien.
 4. **Un lien va toujours à l'adresse enregistrée**, jamais à celle tapée dans la requête. Les adresses des comptes sont

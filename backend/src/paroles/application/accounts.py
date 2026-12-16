@@ -209,6 +209,7 @@ class Accounts:
             if await uow.users.get_by_handle(chosen) is not None:
                 raise HandleTakenError("This handle is taken.")
             if not await self._within_limits(uow, fingerprint, email_hash, now=now):
+                await self._keep_dropped(uow, fingerprint, now=now)
                 return None
             owner = await uow.users.get_by_email_hash(email_hash)
             if owner is None:
@@ -244,6 +245,7 @@ class Accounts:
         now = self._clock()
         async with self._uow_factory() as uow:
             if not await self._within_limits(uow, fingerprint, email_hash, now=now):
+                await self._keep_dropped(uow, fingerprint, now=now)
                 return None
             owner = await uow.users.get_by_email_hash(email_hash)
             stored = None if owner is None else await uow.users.address_of(owner.id)
@@ -412,6 +414,17 @@ class Accounts:
             if await limit.reached(uow.link_addresses, email_hash, now=now):
                 return False
         return True
+
+    async def _keep_dropped(self, uow: UnitOfWork, fingerprint: str, *, now: datetime) -> None:
+        """Keep a request dropped over its address's limits for its client's count: else a
+        client could ask without end, and its count would tell which requests were dropped.
+        Kept under a digest drawn at random, which names no address: the address's own count
+        stays where it was, and its owner's next try is not pushed back."""
+        unnamed = secrets.token_hex(32)
+        await uow.login_links.add(
+            self._link(LinkPurpose.LOGIN, unnamed, fingerprint, now=now, token=None)
+        )
+        await uow.commit()
 
     def _link(
         self,

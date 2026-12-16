@@ -353,7 +353,8 @@ async def test_link_requests_are_limited_per_address_without_saying_so(
 ) -> None:
     # Review of S19: a 429 for an address would tell anyone that links were asked for it
     # lately, and when (its owner signs in). Over its limit, a request is answered as any
-    # other; nothing leaves and nothing is stored. Only a client's own count gets a 429.
+    # other; nothing leaves, and what is stored names no address (its client still counts
+    # it). Only a client's own count gets a 429.
     await an_account(session_factory)
     # From three clients, and for the address written in three ways: one address.
     answers = []
@@ -364,7 +365,26 @@ async def test_link_requests_are_limited_per_address_without_saying_so(
     assert [answer.status_code for answer in answers] == [202, 202, 202]
     assert comparable(answers[2]) == comparable(answers[0])
     assert len(mailer.sent) == 2
-    assert len(await table(session_factory, "SELECT id FROM login_link")) == 2
+    address = email_lookup_hash(EMAIL, key=AUTH_SECRET)
+    rows = await table(session_factory, "SELECT * FROM login_link ORDER BY created_at")
+    assert [row.email_hash == address for row in rows] == [True, True, False]
+    dropped = rows[-1]
+    assert (dropped.token_hash, dropped.user_id, dropped.email_encrypted) == (None, None, None)
+
+
+# Review (S19): a request dropped over its address's limit still counts for its client: else a
+# client could ask without end, and a 429 on a fresh address would tell whether the request
+# before it was dropped (that links were asked for that address lately).
+async def test_a_request_dropped_over_its_address_limit_still_counts_for_its_client(
+    api: Api, mailer: Any
+) -> None:
+    async with api(link_client_limit=3, link_address_hourly_limit=1) as client:
+        answers = [
+            await client.post("/v1/auth/login-link", json={"email": email})
+            for email in (EMAIL, EMAIL, "frais@example.org", "frais-encore@example.org")
+        ]
+
+    assert [answer.status_code for answer in answers] == [202, 202, 202, 429]
 
 
 # S19-T29: the mail leaves after the answer, so the answer cannot say it failed; the log says
