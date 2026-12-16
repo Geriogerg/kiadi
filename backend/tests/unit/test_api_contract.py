@@ -172,6 +172,9 @@ def test_every_operation_has_a_short_id(document: dict[str, Any]) -> None:
         "send_reply_request",
         "request_sign_up",
         "request_login_link",
+        "open_session",
+        "get_session",
+        "close_session",
     }
 
 
@@ -192,6 +195,9 @@ ERRORS = {
     # S19: the account routes that change something refuse another origin (403).
     "request_sign_up": {"403", "409", "422", "429", "503"},
     "request_login_link": {"403", "422", "429", "503"},
+    "open_session": {"403", "409", "410", "422", "503"},
+    "get_session": {"503"},
+    "close_session": {"403", "503"},
 }
 
 

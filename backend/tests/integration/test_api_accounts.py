@@ -6,6 +6,7 @@ As the application role, with a mailer that records what it is asked to send and
 here. Every address is fictional (example.org) and every handle is made up.
 """
 
+import asyncio
 import hashlib
 import re
 from collections.abc import AsyncIterator, Callable
@@ -15,7 +16,7 @@ from typing import Any
 
 import httpx
 import pytest
-from sqlalchemy import text
+from sqlalchemy import Engine, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from paroles.adapters.crypto import FernetCipher
@@ -36,7 +37,8 @@ SITE = "http://localhost:3000"
 AUTH_SECRET = "not-a-real-account-key"
 EMAIL = "camille.temoin@example.org"
 HANDLE = "camille-temoin"
-LINK = re.compile(re.escape(SITE) + r"/connexion/lien#([A-Za-z0-9_-]{43})")
+# The link of a mail, on the site the settings name.
+LINK = re.compile(r"https?://[^/\s]+/connexion/lien#([A-Za-z0-9_-]{43})")
 
 Api = Callable[..., AbstractAsyncContextManager[httpx.AsyncClient]]
 
@@ -69,11 +71,14 @@ def api(migrated_url: str, app_url: str, mailer: Any) -> Api:
         settings = Settings(_env_file=None, **(options | overrides))
         app = create_app(settings, mailer=mailer)
         transport = httpx.ASGITransport(app=app, client=(client_address, 50000))
-        async with httpx.AsyncClient(
-            transport=transport, base_url="http://test", headers={"Origin": SITE}
-        ) as client:
-            yield client
-        await app.state.engine.dispose()
+        try:
+            async with httpx.AsyncClient(
+                transport=transport, base_url="http://test", headers={"Origin": SITE}
+            ) as client:
+                yield client
+        finally:
+            # Also when the test fails inside: a connection left open would fail another.
+            await app.state.engine.dispose()
 
     return open_api
 
@@ -393,3 +398,267 @@ async def test_without_their_keys_the_link_routes_answer_503(api: Api, mailer: A
 
         assert [answer.status_code for answer in answers] == [503, 503], missing
     assert mailer.sent == []
+
+
+# --- Opening a link: the session (C8) ---
+
+COOKIE = "paroles_session"  # over plain http; __Host-paroles_session behind https
+
+
+async def link_for(client: httpx.AsyncClient, mailer: Any, path: str, body: Any) -> str:
+    """Ask for a link; the token of the mail it sends."""
+    answer = await client.post(path, json=body)
+    assert answer.status_code == 202, answer.text
+    return token_of(mailer.sent[-1])
+
+
+async def signed_up(client: httpx.AsyncClient, mailer: Any, **changes: Any) -> httpx.Response:
+    """Sign up and open the link: the client holds the session cookie."""
+    token = await link_for(client, mailer, "/v1/auth/sign-up", sign_up(**changes))
+    opened = await client.post("/v1/auth/session", json={"token": token})
+    assert opened.status_code == 200, opened.text
+    return opened
+
+
+async def table(session_factory: async_sessionmaker[AsyncSession], query: str) -> list[Any]:
+    async with session_factory() as session:
+        return list(await session.execute(text(query)))
+
+
+# S19-T30: the account is born when its link is opened, with the address the sign-up kept
+# (encrypted), the CGU it accepted, and an audit event that names no one.
+async def test_opening_a_sign_up_link_creates_the_account(
+    api: Api, mailer: Any, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    async with api() as client:
+        token = await link_for(client, mailer, "/v1/auth/sign-up", sign_up())
+        opened = await client.post("/v1/auth/session", json={"token": token})
+
+    assert opened.status_code == 200, opened.text
+    assert opened.json() == {"account": {"handle": HANDLE, "roles": []}}
+    assert opened.headers["cache-control"] == "no-store"
+    [user] = await humans(session_factory)
+    assert (user.handle, user.deleted_at) == (HANDLE, None)
+    assert user.email_hash == email_lookup_hash(EMAIL, key=AUTH_SECRET)
+    assert FernetCipher(PII_KEY).decrypt(bytes(user.email_encrypted)) == EMAIL
+    [accepted] = await table(session_factory, "SELECT * FROM terms_acceptance")
+    assert (accepted.user_id, accepted.version) == (user.id, TERMS_VERSION)
+    [created] = await table(
+        session_factory,
+        "SELECT * FROM audit_event WHERE action = 'app_user.created'",
+    )
+    assert (created.actor_id, created.target_type, created.target_id) == (
+        user.id,
+        "app_user",
+        user.id,
+    )
+    assert created.details == {"kind": "human", "origin": "sign-up"}  # never the handle
+    # The link forgot what the account now holds.
+    [link] = await links(session_factory)
+    assert link.used_at is not None
+    assert (link.email_encrypted, link.handle) == (None, None)
+
+
+# S19-T31: the cookie holds an opaque token, only its hash is stored, and no script reads it.
+async def test_opening_a_link_sets_an_httponly_lax_session_cookie(
+    api: Api, mailer: Any, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    async with api() as client:
+        opened = await signed_up(client, mailer)
+
+    cookie = opened.headers["set-cookie"]
+    value = cookie.split(";")[0].removeprefix(f"{COOKIE}=")
+    attributes = {part.strip().lower() for part in cookie.split(";")[1:]}
+    assert attributes == {"httponly", "max-age=2592000", "path=/", "samesite=lax"}
+    [session] = await table(session_factory, "SELECT * FROM user_session")
+    assert session.token_hash == sha256(value)
+    assert (session.expires_at - session.created_at).total_seconds() == 2592000
+
+
+async def test_behind_https_the_session_cookie_is_secure_and_bound_to_the_host(
+    api: Api, mailer: Any
+) -> None:
+    site = "https://paroles.example"
+    async with api(public_site_url=site, api_cors_origins=[site]) as client:
+        client.headers["Origin"] = site
+        token = await link_for(client, mailer, "/v1/auth/sign-up", sign_up())
+        opened = await client.post("/v1/auth/session", json={"token": token})
+
+    assert opened.status_code == 200, opened.text
+    name, *attributes = opened.headers["set-cookie"].split(";")
+    assert name.startswith("__Host-paroles_session=")
+    assert {part.strip().lower() for part in attributes} == {
+        "httponly",
+        "max-age=2592000",
+        "path=/",
+        "samesite=lax",
+        "secure",
+    }
+
+
+async def test_opening_a_login_link_signs_the_account_in(
+    api: Api, mailer: Any, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    await an_account(session_factory)
+
+    async with api() as client:
+        token = await link_for(client, mailer, "/v1/auth/login-link", {"email": EMAIL})
+        opened = await client.post("/v1/auth/session", json={"token": token})
+        session = await client.get("/v1/auth/session")
+
+    assert opened.status_code == 200, opened.text
+    assert session.json() == {"account": {"handle": HANDLE, "roles": []}}
+
+
+# S19-T32: a link is used once, and not after its 15 minutes; an unknown one is refused alike.
+async def test_a_link_opens_once_and_not_after_it_expires(
+    api: Api,
+    mailer: Any,
+    session_factory: async_sessionmaker[AsyncSession],
+    owner_engine: Engine,
+) -> None:
+    await an_account(session_factory)
+    async with api() as client:
+        token = await link_for(client, mailer, "/v1/auth/login-link", {"email": EMAIL})
+        late = await link_for(client, mailer, "/v1/auth/login-link", {"email": EMAIL})
+        # An hour ago (as the owner: the application role never changes a link's dates).
+        with owner_engine.begin() as connection:
+            connection.execute(
+                text(
+                    "UPDATE login_link SET created_at = created_at - interval '1 hour',"
+                    " expires_at = expires_at - interval '1 hour' WHERE token_hash = :hashed"
+                ),
+                {"hashed": sha256(late)},
+            )
+
+        first = await client.post("/v1/auth/session", json={"token": token})
+        again = await client.post("/v1/auth/session", json={"token": token})
+        expired = await client.post("/v1/auth/session", json={"token": late})
+        unknown = await client.post("/v1/auth/session", json={"token": "x" * 43})
+
+    assert first.status_code == 200
+    for refused in (again, expired, unknown):
+        assert refused.status_code == 410, refused.text
+        assert refused.json()["detail"] == "This link is unknown, used or expired."
+        assert "set-cookie" not in refused.headers
+    assert len(await table(session_factory, "SELECT * FROM user_session")) == 1
+
+
+async def test_two_requests_with_one_link_open_one_session(
+    api: Api, mailer: Any, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    async with api() as client:
+        token = await link_for(client, mailer, "/v1/auth/sign-up", sign_up())
+    async with api() as first, api() as second:
+        answers = await asyncio.gather(
+            first.post("/v1/auth/session", json={"token": token}),
+            second.post("/v1/auth/session", json={"token": token}),
+        )
+
+    assert sorted(answer.status_code for answer in answers) == [200, 410]
+    assert len(await humans(session_factory)) == 1
+    assert len(await table(session_factory, "SELECT * FROM user_session")) == 1
+
+
+# S19-T33: two people chose the same handle; the first to open the link has it.
+async def test_a_sign_up_link_whose_handle_was_taken_meanwhile_is_refused(
+    api: Api, mailer: Any, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    async with api() as client:
+        mine = await link_for(client, mailer, "/v1/auth/sign-up", sign_up())
+        theirs = await link_for(
+            client, mailer, "/v1/auth/sign-up", sign_up(email="dominique@example.org")
+        )
+        first = await client.post("/v1/auth/session", json={"token": theirs})
+        second = await client.post("/v1/auth/session", json={"token": mine})
+
+    assert first.status_code == 200
+    assert second.status_code == 409, second.text
+    assert second.json()["errors"] == [{"loc": ["body", "handle"], "msg": "taken", "type": "taken"}]
+    assert len(await humans(session_factory)) == 1
+
+
+# An address signed up twice: the first link opened makes the account; the second is refused
+# (never a second account, never a 500), and a sign-in link is a request away.
+async def test_a_sign_up_link_whose_address_got_an_account_meanwhile_is_refused(
+    api: Api, mailer: Any, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    async with api() as client:
+        first = await link_for(client, mailer, "/v1/auth/sign-up", sign_up())
+        second = await link_for(client, mailer, "/v1/auth/sign-up", sign_up(handle="autre-pseudo"))
+        opened = await client.post("/v1/auth/session", json={"token": first})
+        refused = await client.post("/v1/auth/session", json={"token": second})
+
+    assert (opened.status_code, refused.status_code) == (200, 410)
+    assert [user.handle for user in await humans(session_factory)] == [HANDLE]
+
+
+# S19-T34: the header of every page asks who is signed in; nobody is not an error.
+async def test_the_session_route_names_the_account_or_nobody(
+    api: Api, mailer: Any, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    async with api() as client:
+        nobody = await client.get("/v1/auth/session")
+        await signed_up(client, mailer)
+        somebody = await client.get("/v1/auth/session")
+        client.cookies.set(COOKIE, "x" * 43)
+        stranger = await client.get("/v1/auth/session")
+
+    assert nobody.status_code == 200
+    assert nobody.json() == {"account": None}
+    assert nobody.headers["cache-control"] == "no-store"
+    assert somebody.json() == {"account": {"handle": HANDLE, "roles": []}}
+    assert stranger.json() == {"account": None}
+    # A cookie the server does not know is cleared.
+    assert stranger.headers["set-cookie"].startswith(f'{COOKIE}=""; ')
+    assert "max-age=0" in stranger.headers["set-cookie"].lower()
+
+
+async def test_an_expired_session_names_nobody(api: Api, mailer: Any, owner_engine: Engine) -> None:
+    async with api() as client:
+        await signed_up(client, mailer)
+        with owner_engine.begin() as connection:
+            connection.execute(
+                text(
+                    "UPDATE user_session SET created_at = created_at - interval '31 days',"
+                    " expires_at = expires_at - interval '31 days'"
+                )
+            )
+        answer = await client.get("/v1/auth/session")
+
+    assert answer.json() == {"account": None}
+
+
+# S19-T35: signing out ends the session on the server, not only in the browser.
+async def test_logout_revokes_the_session_and_clears_the_cookie(
+    api: Api, mailer: Any, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    async with api() as client:
+        opened = await signed_up(client, mailer)
+        kept = opened.headers["set-cookie"].split(";")[0].removeprefix(f"{COOKIE}=")
+        closed = await client.post("/v1/auth/logout")
+        client.cookies.set(COOKIE, kept)  # a copy of the cookie kept elsewhere
+        after = await client.get("/v1/auth/session")
+
+    assert closed.status_code == 204
+    cleared = closed.headers["set-cookie"]
+    name, *attributes = cleared.split(";")
+    assert name == f'{COOKIE}=""'
+    # Cleared with the attributes it was set with: else a browser keeps it.
+    assert {part.strip().lower() for part in attributes} >= {
+        "httponly",
+        "max-age=0",
+        "path=/",
+        "samesite=lax",
+    }
+    assert after.json() == {"account": None}
+    [session] = await table(session_factory, "SELECT * FROM user_session")
+    assert session.revoked_at is not None
+
+
+async def test_logout_without_a_session_still_clears_the_cookie(api: Api) -> None:
+    async with api() as client:
+        closed = await client.post("/v1/auth/logout")
+
+    assert closed.status_code == 204
+    assert "max-age=0" in closed.headers["set-cookie"].lower()

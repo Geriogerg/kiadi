@@ -10,27 +10,40 @@ No answer is stored by a cache nor indexed.
 from collections.abc import Iterator
 from contextlib import contextmanager
 from http import HTTPStatus
-from typing import Annotated
+from typing import Annotated, Any
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from paroles.api.deps import get_accounts, get_client_fingerprint, no_index, no_store
+from paroles.api.deps import (
+    get_accounts,
+    get_client_fingerprint,
+    get_session_token,
+    get_settings_of,
+    no_index,
+    no_store,
+)
 from paroles.api.errors import FieldConflictError, RetryLaterError, problem_responses
 from paroles.api.intake import RAW
 from paroles.api.security import require_trusted_origin
+from paroles.domain.entities import AppUser
 from paroles.domain.errors import (
     HandleTakenError,
     InvariantViolationError,
+    LinkUnusableError,
     RateLimitedError,
     StaleTermsError,
 )
 from paroles.domain.moderation import EMAIL_MAX_CHARS
 from paroles.ports.auth import AuthService, PendingMail
+from paroles.settings import Settings
 
 # The longest handle (domain.accounts) and the longest version of the CGU that may be sent.
 _HANDLE_MAX_CHARS = 31
 _TERMS_VERSION_MAX_CHARS = 32
+# A token is 43 characters (32 random bytes): anything much longer is not one.
+_TOKEN_MAX_CHARS = 128
+_TAKEN = "This handle is taken."
 
 auth_router = APIRouter(
     prefix="/v1/auth", tags=["accounts"], dependencies=[Depends(no_index), Depends(no_store)]
@@ -54,6 +67,27 @@ class LoginLinkIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     email: str = Field(max_length=RAW * EMAIL_MAX_CHARS)
+
+
+class TokenIn(BaseModel):
+    """The token of a link sent by mail, as the page of the link read it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    token: str = Field(min_length=1, max_length=_TOKEN_MAX_CHARS)
+
+
+class AccountOut(BaseModel):
+    """Who is signed in, as every page's header shows it: never the address."""
+
+    handle: str
+    roles: list[str]
+
+
+class SessionOut(BaseModel):
+    """The account of the session; null when nobody is signed in."""
+
+    account: AccountOut | None
 
 
 class LinkSentOut(BaseModel):
@@ -145,3 +179,90 @@ async def request_login_link(
         mail = await accounts.request_login_link(email=body.email, fingerprint=fingerprint)
     _send_after(background, accounts, mail)
     return LinkSentOut(valid_for_s=accounts.link_ttl_s)
+
+
+def _account(user: AppUser) -> AccountOut:
+    return AccountOut(handle=user.handle, roles=list(user.roles))
+
+
+def session_cookie(response: Response, settings: Settings, token: str | None) -> None:
+    """Set the session cookie, or clear it (``token`` None), with the same attributes either
+    way: a browser keeps a cookie cleared with other ones (a ``__Host-`` cookie without
+    ``Secure`` is even refused). No script reads it; it goes with the site's own requests and
+    its top-level navigations only."""
+    attributes: dict[str, Any] = {
+        "key": settings.session_cookie_name,
+        "path": "/",
+        "secure": settings.session_cookie_secure,
+        "httponly": True,
+        "samesite": "lax",
+    }
+    if token is None:
+        response.delete_cookie(**attributes)
+    else:
+        response.set_cookie(value=token, max_age=settings.session_ttl_s, **attributes)
+
+
+@auth_router.post(
+    "/session",
+    dependencies=[Depends(require_trusted_origin)],
+    responses=problem_responses(
+        HTTPStatus.FORBIDDEN,
+        HTTPStatus.CONFLICT,
+        HTTPStatus.GONE,
+        HTTPStatus.UNPROCESSABLE_ENTITY,
+        HTTPStatus.SERVICE_UNAVAILABLE,
+    ),
+)
+async def open_session(
+    body: TokenIn,
+    accounts: Annotated[AuthService, Depends(get_accounts)],
+    settings: Annotated[Settings, Depends(get_settings_of)],
+    response: Response,
+) -> SessionOut:
+    """Open the link sent by mail: the session cookie is set, and a sign-up link creates its
+    account first. Sent by the page of the link when its button is pressed, never on load."""
+    try:
+        opened = await accounts.open_session(body.token)
+    except LinkUnusableError:
+        raise HTTPException(
+            HTTPStatus.GONE, detail="This link is unknown, used or expired."
+        ) from None
+    except HandleTakenError:
+        raise FieldConflictError(_TAKEN, field="handle", reason="taken") from None
+    session_cookie(response, settings, opened.token)
+    return SessionOut(account=_account(opened.user))
+
+
+@auth_router.get("/session", responses=problem_responses(HTTPStatus.SERVICE_UNAVAILABLE))
+async def get_session(
+    accounts: Annotated[AuthService, Depends(get_accounts)],
+    settings: Annotated[Settings, Depends(get_settings_of)],
+    token: Annotated[str | None, Depends(get_session_token)],
+    response: Response,
+) -> SessionOut:
+    """Who is signed in: the handle and the roles, or nobody."""
+    signed_in = None if token is None else await accounts.signed_in(token)
+    if signed_in is None:
+        if token is not None:
+            session_cookie(response, settings, None)  # a cookie of no session: forgotten
+        return SessionOut(account=None)
+    return SessionOut(account=_account(signed_in.user))
+
+
+@auth_router.post(
+    "/logout",
+    status_code=HTTPStatus.NO_CONTENT,
+    dependencies=[Depends(require_trusted_origin)],
+    responses=problem_responses(HTTPStatus.FORBIDDEN, HTTPStatus.SERVICE_UNAVAILABLE),
+)
+async def close_session(
+    accounts: Annotated[AuthService, Depends(get_accounts)],
+    settings: Annotated[Settings, Depends(get_settings_of)],
+    token: Annotated[str | None, Depends(get_session_token)],
+    response: Response,
+) -> None:
+    """Sign out: the session ends on the server, and the cookie is cleared."""
+    if token is not None:
+        await accounts.close_session(token)
+    session_cookie(response, settings, None)

@@ -5,8 +5,9 @@ by mail. ``paroles.application.accounts`` implements it."""
 from dataclasses import dataclass, field
 from typing import Protocol
 
+from paroles.domain.entities import AppUser
 from paroles.domain.enums import LinkPurpose
-from paroles.domain.ids import LoginLinkId
+from paroles.domain.ids import LoginLinkId, SessionId
 
 
 @dataclass(frozen=True, slots=True)
@@ -19,6 +20,23 @@ class PendingMail:
     purpose: LinkPurpose
     address_encrypted: bytes = field(repr=False)
     token: str = field(repr=False)
+
+
+@dataclass(frozen=True, slots=True)
+class OpenedSession:
+    """A session just opened: the token its cookie holds (only its hash is stored) and its
+    account."""
+
+    token: str = field(repr=False)
+    user: AppUser
+
+
+@dataclass(frozen=True, slots=True)
+class SignedIn:
+    """The account of a session, and the session."""
+
+    user: AppUser
+    session_id: SessionId
 
 
 class AuthService(Protocol):
@@ -56,4 +74,24 @@ class AuthService(Protocol):
 
     async def deliver(self, mail: PendingMail) -> None:
         """Send the mail of a link. A failure is logged by the link, never by the address."""
+        ...
+
+    async def open_session(self, token: str) -> OpenedSession:
+        """Use the link of ``token`` and open a session for its account; a sign-up link
+        creates the account first, with the address and the CGU it kept.
+
+        Raises:
+            LinkUnusableError: If the link is unknown, used or expired, names an account that
+                is gone, or (a sign-up) its address got an account since.
+            HandleTakenError: If a sign-up's handle was taken since.
+        """
+        ...
+
+    async def signed_in(self, session_token: str) -> SignedIn | None:
+        """The account of the session of this token, if it is neither revoked nor expired and
+        the account is not deleted."""
+        ...
+
+    async def close_session(self, session_token: str) -> None:
+        """Revoke the session of this token, if it is active."""
         ...

@@ -18,14 +18,23 @@ from paroles.application.intake import ClientLimit
 from paroles.domain.accounts import (
     TERMS_VERSION,
     LoginLink,
+    UserSession,
     account_email,
     email_lookup_hash,
     new_handle,
 )
-from paroles.domain.enums import LinkPurpose
-from paroles.domain.errors import HandleTakenError, MailError, PiiCipherError, StaleTermsError
-from paroles.domain.ids import LoginLinkId, UserId, uuid7
-from paroles.ports.auth import PendingMail
+from paroles.domain.entities import AppUser
+from paroles.domain.enums import LinkPurpose, UserKind
+from paroles.domain.errors import (
+    ConflictError,
+    HandleTakenError,
+    LinkUnusableError,
+    MailError,
+    PiiCipherError,
+    StaleTermsError,
+)
+from paroles.domain.ids import LoginLinkId, SessionId, UserId, uuid7
+from paroles.ports.auth import OpenedSession, PendingMail, SignedIn
 from paroles.ports.crypto import PiiCipher
 from paroles.ports.mail import Mail, Mailer
 from paroles.ports.repositories import UnitOfWork
@@ -52,6 +61,7 @@ class Accounts:
         lookup_key: str,
         site_url: str,
         link_ttl_s: int,
+        session_ttl_s: int,
         client_limit: int,
         client_window_s: int,
         address_hourly_limit: int,
@@ -64,6 +74,7 @@ class Accounts:
         self._lookup_key = lookup_key
         self._site_url = site_url.rstrip("/")
         self._link_ttl = timedelta(seconds=link_ttl_s)
+        self._session_ttl = timedelta(seconds=session_ttl_s)
         self._client_limit = ClientLimit(client_limit, client_window_s)
         self._address_limits = (
             ClientLimit(address_hourly_limit, 3600),
@@ -137,6 +148,81 @@ class Accounts:
             await uow.login_links.add(link)
             await uow.commit()
         return _pending(link, stored, token)
+
+    async def open_session(self, token: str) -> OpenedSession:
+        now = self._clock()
+        session_token = secrets.token_urlsafe(_TOKEN_BYTES)
+        async with self._uow_factory() as uow:
+            link = await uow.login_links.use(token_hash(token), now=now)
+            if link is None:
+                raise LinkUnusableError("unknown, used or expired link")
+            if link.purpose is LinkPurpose.SIGN_UP:
+                user = await self._create_account(uow, link, now=now)
+            else:
+                found = None if link.user_id is None else await uow.users.get(link.user_id)
+                if found is None or found.deleted_at is not None:
+                    raise LinkUnusableError("the account of the link is gone")
+                user = found
+            await uow.sessions.add(
+                UserSession(
+                    id=SessionId(uuid7()),
+                    user_id=user.id,
+                    token_hash=token_hash(session_token),
+                    created_at=now,
+                    expires_at=now + self._session_ttl,
+                )
+            )
+            await uow.commit()
+        return OpenedSession(token=session_token, user=user)
+
+    async def signed_in(self, session_token: str) -> SignedIn | None:
+        async with self._uow_factory() as uow:
+            found = await uow.sessions.active(token_hash(session_token), now=self._clock())
+        if found is None:
+            return None
+        session, user = found
+        return SignedIn(user=user, session_id=session.id)
+
+    async def close_session(self, session_token: str) -> None:
+        now = self._clock()
+        async with self._uow_factory() as uow:
+            found = await uow.sessions.active(token_hash(session_token), now=now)
+            if found is not None:
+                await uow.sessions.revoke(found[0].id, at=now)
+                await uow.commit()
+
+    async def _create_account(self, uow: UnitOfWork, link: LoginLink, *, now: datetime) -> AppUser:
+        """The account a sign-up link kept, with its address and the CGU it accepted.
+
+        Raises:
+            LinkUnusableError: If the address got an account since the link was asked for.
+            HandleTakenError: If the handle was taken since.
+        """
+        if link.handle is None or link.email_encrypted is None or link.terms_version is None:
+            raise LinkUnusableError("a sign-up link without its account")  # the CHECKs forbid it
+        if await uow.users.get_by_email_hash(link.email_hash) is not None:
+            raise LinkUnusableError("the address got an account since")
+        if await uow.users.get_by_handle(link.handle) is not None:
+            raise HandleTakenError("This handle is taken.")
+        user = AppUser(id=UserId(uuid7()), kind=UserKind.HUMAN, handle=link.handle, created_at=now)
+        try:
+            await uow.users.add_with_address(
+                user, email_hash=link.email_hash, email_encrypted=link.email_encrypted
+            )
+        except ConflictError:
+            # Another link made this account, or took the handle, at the same instant: a new
+            # link says which.
+            raise LinkUnusableError("the account was made at the same instant") from None
+        await uow.terms.accept(user.id, link.terms_version, at=now)
+        # The account only: never the handle of a person, nor anything about the address.
+        await uow.audit.record(
+            "app_user.created",
+            actor_id=user.id,
+            target_type="app_user",
+            target_id=user.id,
+            details={"kind": UserKind.HUMAN.value, "origin": "sign-up"},
+        )
+        return user
 
     async def deliver(self, mail: PendingMail) -> None:
         link = f"{self._site_url}/connexion/lien#{mail.token}"

@@ -52,6 +52,11 @@ class StaleTermsError(ConflictError):
     """A sign-up accepted a version of the CGU that is no longer the current one (S19)."""
 
 
+class LinkUnusableError(DomainError):
+    """A link sent by mail is unknown, used, expired, or names an account that is gone
+    (roadmap S19). The message never holds the token."""
+
+
 class InvalidCursorError(DomainError):
     """The cursor of a paged list is not one this server gave."""
 

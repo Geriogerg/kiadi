@@ -239,6 +239,7 @@ def build_accounts(engine: AsyncEngine, settings: Settings, mailer: Mailer) -> A
         lookup_key=settings.auth_secret.get_secret_value(),
         site_url=settings.public_site_url,
         link_ttl_s=settings.login_link_ttl_s,
+        session_ttl_s=settings.session_ttl_s,
         client_limit=settings.link_client_limit,
         client_window_s=settings.link_client_window_s,
         address_hourly_limit=settings.link_address_hourly_limit,
@@ -258,6 +259,12 @@ def get_accounts(request: Request) -> AuthService:
             HTTPStatus.SERVICE_UNAVAILABLE, detail="Accounts are not available on this server."
         )
     return accounts
+
+
+def get_session_token(request: Request) -> str | None:
+    """The token the session cookie holds, if the browser sent one."""
+    settings: Settings = request.app.state.settings
+    return request.cookies.get(settings.session_cookie_name)
 
 
 def get_method_in_use(request: Request) -> MethodVersion | None:
