@@ -342,7 +342,10 @@ describe("AccountPanel", () => {
     stubFetch(() => problem(401));
     render(<AccountPanel />);
 
-    expect(await screen.findByText(fr.account.page.signedOut)).toBeDefined();
+    const signedOut = await screen.findByText(fr.account.page.signedOut);
+    // It takes the place of the account, and the keyboard: a screen reader says it.
+    expect(signedOut.getAttribute("role")).toBe("status");
+    expect(document.activeElement).toBe(signedOut);
     expect(screen.getByRole("link", { name: fr.account.nav.signIn }).getAttribute("href")).toBe(
       "/connexion",
     );
@@ -407,6 +410,27 @@ describe("AccountPanel", () => {
     expect(screen.getByRole("status").textContent).toBe("signed-out");
   });
 
+  // The refusal is read with the field it is about, and stays with it.
+  it("refuses a handle that is not the account's, on its own field", async () => {
+    const sent = stubFetch(() => json(DETAILS));
+    render(<AccountPanel />);
+    const section = await screen.findByRole("region", { name: fr.account.page.deletion.title });
+    const field = within(section).getByRole("textbox", {
+      name: fr.account.page.deletion.confirmLabel,
+    });
+    expect(field.getAttribute("aria-invalid")).toBeNull();
+    type(fr.account.page.deletion.confirmLabel, "autre-pseudo");
+
+    fireEvent.click(within(section).getByRole("button", { name: fr.account.page.deletion.submit }));
+
+    const error = within(section).getByRole("alert");
+    expect(error.textContent).toBe(fr.account.page.errors.mismatch);
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(field.getAttribute("aria-describedby")).toBe(error.id);
+    expect(document.activeElement).toBe(field);
+    expect(sent).toHaveLength(1);
+  });
+
   it("deletes the account only once its handle is typed", async () => {
     const sent = stubFetch((request) =>
       request.url.endsWith("/deletion") ? new Response(null, { status: 204 }) : json(DETAILS),
@@ -422,6 +446,8 @@ describe("AccountPanel", () => {
     fireEvent.click(remove);
 
     const done = await screen.findByText(fr.account.page.deletion.done);
+    expect(done.getAttribute("role")).toBe("status");
+    expect(document.activeElement).toBe(done);
     expect(
       within(done.parentElement as HTMLElement)
         .getByRole("link")

@@ -37,6 +37,11 @@ function failure(error: unknown): State {
   };
 }
 
+// A stable callback: React calls it when the view that takes the place of the account appears.
+function focusOnMount(node: HTMLElement | null): void {
+  node?.focus();
+}
+
 // How long the address of a saved file stays valid: WebKit can fail a download whose blob
 // address was let go before the download started.
 const SAVED_FILE_LIFETIME_MS = 60_000;
@@ -90,7 +95,8 @@ export function AccountPanel() {
   const [state, setState] = useState<State>({ kind: "loading" });
   const [busy, setBusy] = useState<"export" | "logout" | "delete" | null>(null);
   const [typed, setTyped] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  // A failure of an action, or the refusal of the typed handle (shown with its field).
+  const [error, setError] = useState<{ message: string; onConfirm: boolean } | null>(null);
 
   useEffect(() => {
     let current = true;
@@ -125,7 +131,7 @@ export function AccountPanel() {
         setSession(null);
         setState(next);
       } else if (next.kind === "failed") {
-        setError(next.message);
+        setError({ message: next.message, onConfirm: false });
       }
     } finally {
       setBusy(null);
@@ -139,7 +145,9 @@ export function AccountPanel() {
   if (state.kind === "signed-out") {
     return (
       <div className="flex flex-col gap-4">
-        <p>{fr.account.page.signedOut}</p>
+        <p role="status" tabIndex={-1} ref={focusOnMount}>
+          {fr.account.page.signedOut}
+        </p>
         <p>
           <Link href="/connexion" className={link}>
             {fr.account.nav.signIn}
@@ -151,7 +159,9 @@ export function AccountPanel() {
   if (state.kind === "deleted") {
     return (
       <div className="flex flex-col gap-4">
-        <p>{fr.account.page.deletion.done}</p>
+        <p role="status" tabIndex={-1} ref={focusOnMount}>
+          {fr.account.page.deletion.done}
+        </p>
         <Link href="/" className={link}>
           {fr.account.page.backHome}
         </Link>
@@ -194,9 +204,9 @@ export function AccountPanel() {
           </button>
         </div>
       </div>
-      {error !== null && (
+      {error !== null && !error.onConfirm && (
         <p role="alert" className="font-medium">
-          {error}
+          {error.message}
         </p>
       )}
       <section aria-labelledby={`${id}-deletion`} className={`${panel} flex flex-col gap-3`}>
@@ -215,9 +225,16 @@ export function AccountPanel() {
           autoCapitalize="none"
           spellCheck={false}
           maxLength={HANDLE_MAX_CHARS + 4}
+          aria-invalid={error?.onConfirm === true ? true : undefined}
+          aria-describedby={error?.onConfirm === true ? `${id}-confirm-error` : undefined}
           value={typed}
           onChange={(event) => setTyped(event.target.value)}
         />
+        {error?.onConfirm === true && (
+          <p id={`${id}-confirm-error`} role="alert" className="font-medium">
+            {error.message}
+          </p>
+        )}
         <div>
           <button
             type="button"
@@ -225,7 +242,7 @@ export function AccountPanel() {
             aria-disabled={!confirmed || busy !== null}
             onClick={() => {
               if (!confirmed) {
-                setError(fr.account.page.errors.mismatch);
+                setError({ message: fr.account.page.errors.mismatch, onConfirm: true });
                 focusControl(`${id}-confirm`);
                 return;
               }
