@@ -17,9 +17,22 @@ from paroles.domain.contribution_entry import PAYLOAD_VERSION, StatementProposal
 from paroles.domain.entities import AppUser, Contribution, Person
 from paroles.domain.entry_format import EntryV1
 from paroles.domain.enums import ContributionKind, PersonStatus
-from paroles.domain.errors import NotFoundError, ProposalRefusedError
+from paroles.domain.errors import AccountGoneError, NotFoundError, ProposalRefusedError
 from paroles.domain.ids import ContributionId, PersonId, UserId, uuid7
 from paroles.ports.repositories import UnitOfWork
+
+
+async def _held(uow: UnitOfWork, contributor: AppUser) -> None:
+    """Hold the account before a change of its contributions (the lock rule, ADR-0033): such
+    changes are made one after the other, and after a deletion of it.
+
+    Raises:
+        AccountGoneError: If it was deleted meanwhile, while the change waited for it.
+    """
+    account = await uow.users.hold(contributor.id)
+    if account is None or account.deleted_at is not None:
+        raise AccountGoneError("the account was deleted")
+
 
 # One answer for a person that does not exist and for one a reader cannot see.
 NO_SUCH_PERSON = "choose a person of the site"
@@ -85,12 +98,13 @@ class Contributions:
             ProposalRefusedError: If the proposal breaks a rule; its field says where. The
                 message never holds what was sent.
             RateLimitedError: If the account already sent ``limit`` in the window.
+            AccountGoneError: If the account was deleted while the submission waited for it.
         """
         now = self._clock()
         async with self._uow_factory() as uow:
-            # The lock rule (ADR-0033): the account first, then what is changed. Held, the
-            # account's contributions are counted right: two at once cannot both pass.
-            await uow.users.hold(contributor.id)
+            # The account first, then what is changed. Held, the account's contributions are
+            # counted right: two at once cannot both pass.
+            await _held(uow, contributor)
             count, oldest = await uow.contributions.recent(
                 contributor.id, since=self._limit.since(now)
             )
@@ -167,9 +181,10 @@ class Contributions:
             NotFoundError: If there is none of this ID, or it is another account's.
             InvalidTransition: If it is no longer waiting: its checks started, it was decided
                 or withdrawn.
+            AccountGoneError: If the account was deleted while the withdrawal waited for it.
         """
         async with self._uow_factory() as uow:
-            await uow.users.hold(contributor.id)
+            await _held(uow, contributor)
             found = await uow.contributions.lock_for_contributor(contribution_id, contributor.id)
             if found is None:
                 raise NotFoundError("no such contribution of this account")

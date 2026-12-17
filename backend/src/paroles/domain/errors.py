@@ -61,6 +61,10 @@ class StaleTermsError(ConflictError):
     """A sign-up accepted a version of the CGU that is no longer the current one (S19)."""
 
 
+class AccountGoneError(DomainError):
+    """The account was deleted while a change of it waited: it is signed out (S20)."""
+
+
 class LinkUnusableError(DomainError):
     """A link sent by mail is unknown, used, expired, or names an account that is gone
     (roadmap S19). The message never holds the token."""

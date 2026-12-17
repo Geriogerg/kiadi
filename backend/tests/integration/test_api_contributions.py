@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from tests.conftest import RecordingMailer
 
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
+from paroles.application.accounts import DeleteAccount
 from paroles.application.contributions import Contributions
 from paroles.domain.accounts import UserSession
 from paroles.domain.contribution_entry import StatementProposal, proposal_entry
@@ -581,3 +582,35 @@ async def test_deleting_an_account_withdraws_its_submitted_contributions(
             before[found].created_at,
             before[found].contributor_id,
         )
+
+
+# S20-T19 (the lock rule, ADR-0033): a change that passed its session check, then waited behind
+# the deletion of its account, finds the account deleted: refused as signed out, nothing written.
+async def test_a_change_waiting_behind_the_deletion_of_its_account_is_refused(
+    api: Api,
+    mailer: RecordingMailer,
+    persons: Persons,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    async with api() as client:
+        await signed_up(client, mailer)
+        waiting = await submitted(client, persons, "Mots qui attendent.")
+        [account] = await rows(session_factory, "SELECT id FROM app_user WHERE kind = 'human'")
+        deleting_uow, reached, go = paused(session_factory)
+        deleting = asyncio.create_task(DeleteAccount(deleting_uow).run(account.id, by=account.id))
+        await reached.wait()  # the deletion is written, not committed
+
+        changes = [
+            asyncio.create_task(client.post(PATH, json=proposal(persons.active, text="Mots."))),
+            asyncio.create_task(client.post(withdrawal(waiting))),
+        ]
+        await asyncio.sleep(0.3)  # both passed their session check, and wait for the account
+        go.set()
+        submission, withdrawn = await asyncio.wait_for(asyncio.gather(*changes), timeout=30)
+
+    assert (await deleting).done
+    for answer in (submission, withdrawn):
+        assert answer.status_code == 401, answer.text
+        assert answer.headers["cache-control"] == "no-store"
+    [row] = await contributions_of_people(session_factory)
+    assert (row.status, row.decision_reason) == ("withdrawn", BY_DELETION)

@@ -28,6 +28,7 @@ from paroles.domain.contribution_entry import MediaSpan, StatementProposal
 from paroles.domain.entry_format import DEFAULT_MAX_TEXT_CHARS, PartialDateText
 from paroles.domain.enums import ContributionKind, ContributionStatus, SourceKind
 from paroles.domain.errors import (
+    AccountGoneError,
     InvalidCursorError,
     InvalidTransition,
     NotFoundError,
@@ -47,6 +48,8 @@ _RAW_LANGUAGE_CHARS = RAW * 35
 CONTRIBUTIONS_PAGE = 20
 CONTRIBUTIONS_PAGE_MAX = 50
 
+# An account deleted while its change waited: as a session that ended (api/accounts.py).
+SIGNED_OUT = "Sign in first."
 # One answer for a contribution that does not exist and for another account's.
 NO_SUCH_CONTRIBUTION = "No such contribution."
 
@@ -207,6 +210,8 @@ async def submit_contribution(
         raise RetryLaterError(
             "Too many contributions were sent: try again later.", over.retry_after_s
         ) from None
+    except AccountGoneError:
+        raise HTTPException(HTTPStatus.UNAUTHORIZED, detail=SIGNED_OUT) from None
     response.headers["Location"] = f"{router.prefix}/{view.contribution.id}"
     return _out(view)
 
@@ -288,4 +293,6 @@ async def withdraw_contribution(
         raise HTTPException(
             HTTPStatus.CONFLICT, detail="Only a contribution waiting for its checks is withdrawn."
         ) from None
+    except AccountGoneError:
+        raise HTTPException(HTTPStatus.UNAUTHORIZED, detail=SIGNED_OUT) from None
     return _out(view)
