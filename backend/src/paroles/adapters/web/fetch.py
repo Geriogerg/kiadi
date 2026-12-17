@@ -9,6 +9,7 @@ The client ignores the environment (an ``HTTPS_PROXY`` would route around the ba
 nothing here logs: a failure is a fixed code.
 """
 
+import contextlib
 import ipaddress
 from collections.abc import AsyncIterable, AsyncIterator, Awaitable, Callable, Iterable
 from datetime import datetime
@@ -80,7 +81,9 @@ class CheckedBackend(httpcore.AsyncNetworkBackend):
 
     async def _public_addresses(self, host: str) -> list[IPAddress]:
         literal = _ip(host)
-        answers = [literal] if literal is not None else [_ip(a) for a in await self._resolve(host)]
+        answers: list[IPAddress | None] = (
+            [literal] if literal is not None else [_ip(a) for a in await self._resolve(host)]
+        )
         public = [a for a in answers if a is not None and is_public_address(a)]
         if len(public) != len(answers):
             raise _refused("private_address")
@@ -94,9 +97,24 @@ class CheckedBackend(httpcore.AsyncNetworkBackend):
         local_address: str | None = None,
         socket_options: Iterable[httpcore.SOCKET_OPTION] | None = None,
     ) -> httpcore.AsyncNetworkStream:
-        await self._public_addresses(host)
+        # The checked address, never the name again: a second lookup could answer another.
+        # httpcore then starts TLS for the name of the site it was asked for.
+        addresses = await self._public_addresses(host)
+        for address in addresses[:-1]:
+            with contextlib.suppress(httpcore.ConnectError, httpcore.ConnectTimeout):
+                return await self._connect(address, port, timeout, local_address, socket_options)
+        return await self._connect(addresses[-1], port, timeout, local_address, socket_options)
+
+    async def _connect(
+        self,
+        address: IPAddress,
+        port: int,
+        timeout: float | None,  # noqa: ASYNC109 (httpcore's interface)
+        local_address: str | None,
+        socket_options: Iterable[httpcore.SOCKET_OPTION] | None,
+    ) -> httpcore.AsyncNetworkStream:
         return await self._inner.connect_tcp(
-            host,
+            str(address),
             port,
             timeout=timeout,
             local_address=local_address,

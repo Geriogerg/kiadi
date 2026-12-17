@@ -308,3 +308,34 @@ async def test_only_plain_web_addresses_are_fetched(url: str) -> None:
 
     assert result == FetchFailure(FetchOutcome.REFUSED, "unsupported_address")
     assert network.connections == []
+
+
+# --- C2: the connection goes where the check looked, TLS names the site ---------------------------
+
+
+async def test_the_connection_goes_to_the_checked_address_and_tls_names_the_site() -> None:
+    network = FakeNetwork()
+    network.serve(f"https://{SITE}/article", page())
+    resolver = FakeResolver({SITE: [PUBLIC_V4]})
+
+    result = await fetch(network, resolver, f"https://{SITE}/article")
+
+    assert isinstance(result, FetchedPage)
+    assert result.final_url == f"https://{SITE}/article"
+    # Never the name: a second lookup could answer another address than the one checked.
+    assert set(network.connections) == {(PUBLIC_V4, 443)}
+    assert {stream.tls_name for stream in network.streams} == {SITE}
+    assert {sent.headers["host"] for sent in network.sent} == {SITE}
+    assert set(resolver.lookups) == {SITE}
+
+
+async def test_a_public_address_that_does_not_answer_gives_way_to_the_next() -> None:
+    network = FakeNetwork()
+    network.serve(f"https://{SITE}/article", page())
+    network.unreachable.add(PUBLIC_V4)
+
+    result = await fetch(network, {SITE: [PUBLIC_V4, OTHER_PUBLIC_V4]}, f"https://{SITE}/article")
+
+    assert isinstance(result, FetchedPage)
+    assert network.connections[:2] == [(PUBLIC_V4, 443), (OTHER_PUBLIC_V4, 443)]
+    assert {sent.address for sent in network.sent} == {OTHER_PUBLIC_V4}
