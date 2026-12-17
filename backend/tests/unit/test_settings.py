@@ -634,3 +634,19 @@ def test_fetch_settings_have_safe_defaults() -> None:
     ):
         with pytest.raises(ValidationError, match=name):
             Settings(_env_file=None, database_url=DB_URL, **{name: refused})  # type: ignore[arg-type]  # parsed
+
+
+# S21 (ADR-0034 point 5): when an account is regular. Its thresholds count from zero.
+def test_the_regular_account_settings_are_adr_0034() -> None:
+    settings = Settings(_env_file=None, database_url=DB_URL)  # type: ignore[arg-type]  # parsed
+    assert settings.contributor_regular_min_age_days == 30
+    assert settings.contributor_regular_min_published == 10
+    assert settings.contributor_regular_clean_days == 90
+
+    for name in (
+        "contributor_regular_min_age_days",
+        "contributor_regular_min_published",
+        "contributor_regular_clean_days",
+    ):
+        with pytest.raises(ValidationError, match=name):
+            Settings(_env_file=None, database_url=DB_URL, **{name: -1})  # type: ignore[arg-type]  # parsed

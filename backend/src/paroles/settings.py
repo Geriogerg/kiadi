@@ -328,6 +328,13 @@ class Settings(BaseSettings):
     contribution_max_quote_chars: int = Field(default=3000, ge=1, le=DEFAULT_MAX_TEXT_CHARS)
     contribution_limit: int = Field(default=20, ge=1)
     contribution_window_s: int = Field(default=24 * 3600, ge=1)
+    # When an account is regular (ADR-0034 point 5): at least this many days old, this many
+    # contributions that published a new statement, nothing hidden or removed by moderation, and
+    # no contradiction nor refusal in the last clean days. A new account's unverifiable
+    # contributions wait for review; a regular one's are published unverifiable.
+    contributor_regular_min_age_days: int = Field(default=30, ge=0)
+    contributor_regular_min_published: int = Field(default=10, ge=0)
+    contributor_regular_clean_days: int = Field(default=90, ge=0)
 
     # Reading a source page (S21, ADR-0034 point 16). One deadline for the whole fetch (robots.txt,
     # redirects, body); the most bytes received, and once decompressed; the redirections followed
