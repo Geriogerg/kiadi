@@ -326,6 +326,13 @@ class UserRepository(AddressStore, Protocol):
         deletions of it are done one after the other."""
         ...
 
+    async def hold(self, user_id: UserId) -> AppUser | None:
+        """The account as committed now, held until the end of the transaction for a change
+        of its contributions (S20, ADR-0033): such changes are made one after the other, and
+        after a deletion that holds it (``lock``). What only points at the account (a session,
+        a contribution) may still be written meanwhile."""
+        ...
+
     async def anonymize(self, user: AppUser) -> None:
         """Store a deleted account (``domain.accounts.anonymized``): its new handle, no public
         profile, its time of deletion, and neither its address nor the hash of it."""

@@ -915,6 +915,14 @@ class SqlUserRepository:
         )
         return None if row is None else mappers.app_user_to_domain(row)
 
+    async def hold(self, user_id: UserId) -> AppUser | None:
+        # FOR NO KEY UPDATE: waits for a deletion (FOR UPDATE) and for another change of the
+        # account's contributions; never for an insert that points at the account (KEY SHARE).
+        row = await self._session.get(
+            AppUserRow, user_id, with_for_update={"key_share": True}, populate_existing=True
+        )
+        return None if row is None else mappers.app_user_to_domain(row)
+
     async def anonymize(self, user: AppUser) -> None:
         await _write(
             self._session,

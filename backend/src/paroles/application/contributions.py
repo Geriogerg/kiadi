@@ -65,6 +65,8 @@ class Contributions:
         """
         now = self._clock()
         async with self._uow_factory() as uow:
+            # The lock rule (ADR-0033): the account first, then what is changed.
+            await uow.users.hold(contributor.id)
             person = await uow.persons.get(person_id)
             # A person a reader can see: one proposed or refused is answered as unknown.
             if (
@@ -139,6 +141,7 @@ class Contributions:
                 or withdrawn.
         """
         async with self._uow_factory() as uow:
+            await uow.users.hold(contributor.id)
             found = await uow.contributions.lock_for_contributor(contribution_id, contributor.id)
             if found is None:
                 raise NotFoundError("no such contribution of this account")

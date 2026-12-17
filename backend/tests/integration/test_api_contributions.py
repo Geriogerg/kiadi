@@ -3,9 +3,10 @@
 with their source; the proposal waits, stored as an entry of the format, for the checks of
 S21. Nothing is published here. Fictional persons and invented words only."""
 
+import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -14,6 +15,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from tests.conftest import RecordingMailer
 
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
+from paroles.application.contributions import Contributions
+from paroles.domain.accounts import UserSession
 from paroles.domain.contribution_entry import StatementProposal, proposal_entry
 from paroles.domain.entities import AppUser, Person
 from paroles.domain.entry_format import EntryV1, PartialDate
@@ -25,10 +28,10 @@ from paroles.domain.enums import (
     SourceKind,
     UserKind,
 )
-from paroles.domain.ids import PersonId, UserId, uuid7
+from paroles.domain.ids import PersonId, SessionId, UserId, uuid7
 from paroles.ports.repositories import ChangeContext
 
-from .conftest import Api, account_api, signed_up
+from .conftest import Api, account_api, an_account, paused, signed_up
 
 pytestmark = pytest.mark.integration
 
@@ -439,3 +442,68 @@ async def test_a_contributor_withdraws_only_a_submitted_contribution(
     assert statuses == {waiting["id"]: "withdrawn"} | {
         each["id"]: status for status, each in checked.items()
     }
+
+
+# --- What waits for what ------------------------------------------------------------------------
+
+
+def words(text_: str) -> StatementProposal:
+    return StatementProposal(
+        text=text_, language="fr", source_url=URL, source_kind=SourceKind.PRESS_ARTICLE
+    )
+
+
+async def a_session(session_factory: async_sessionmaker[AsyncSession], user: AppUser) -> None:
+    now = datetime.now(UTC)
+    async with SqlUnitOfWork(session_factory) as uow:
+        await uow.sessions.add(
+            UserSession(
+                id=SessionId(uuid7()),
+                user_id=user.id,
+                token_hash="0" * 64,
+                created_at=now,
+                expires_at=now + timedelta(days=1),
+            )
+        )
+        await uow.commit()
+
+
+# S20-T16 (the lock rule, ADR-0033): every change to the contributions of an account first holds
+# the account. Two changes of one account are made one after the other (its quota counts right;
+# a deletion never passes between); two accounts never wait for each other.
+async def test_changes_to_the_contributions_of_one_account_wait_for_each_other(
+    session_factory: async_sessionmaker[AsyncSession], persons: Persons
+) -> None:
+    camille = await an_account(session_factory)
+    dominique = await an_account(session_factory, email="dominique@example.org", handle="dominique")
+    direct = Contributions(lambda: SqlUnitOfWork(session_factory), max_quote_chars=3000)
+    person = persons.active.id
+    earlier = await direct.submit(camille, person_id=person, proposal=words("Mots d'avant."))
+    holding_uow, reached, go = paused(session_factory)
+    holding = asyncio.create_task(
+        Contributions(holding_uow, max_quote_chars=3000).submit(
+            camille, person_id=person, proposal=words("Mots qui tiennent le compte.")
+        )
+    )
+    await reached.wait()  # written, not committed
+
+    waiting = [
+        asyncio.create_task(
+            direct.submit(camille, person_id=person, proposal=words("Mots qui attendent."))
+        ),
+        asyncio.create_task(direct.withdraw(camille, earlier.contribution.id)),
+    ]
+    elsewhere = await asyncio.wait_for(
+        direct.submit(dominique, person_id=person, proposal=words("Mots d'un autre compte.")),
+        timeout=10,
+    )
+    # What only points at the account is written meanwhile: a sign-in on another device.
+    await asyncio.wait_for(a_session(session_factory, camille), timeout=10)
+    await asyncio.sleep(0.3)  # each change of the same account reaches what is held
+    assert [task.done() for task in waiting] == [False, False]
+    go.set()
+
+    held, after, withdrawn = await asyncio.wait_for(asyncio.gather(holding, *waiting), timeout=30)
+    assert held.contribution.created_at < after.contribution.created_at
+    assert withdrawn.contribution.status.value == "withdrawn"
+    assert elsewhere.contribution.contributor_id == dominique.id
