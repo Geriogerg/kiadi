@@ -12,6 +12,7 @@ import gzip
 import importlib.metadata
 import socket
 import ssl
+import tracemalloc
 import zlib
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -606,6 +607,24 @@ async def test_size_time_status_and_type_limits(
         assert unread(network) > 0
     elif left_unread is not None:
         assert unread(network) == left_unread
+
+
+async def test_a_gzip_bomb_is_never_inflated_past_the_cap_at_once() -> None:
+    # In one piece: without max_length, zlib would inflate all of it before any check ran, and
+    # the bomb would still end as too_large. Only the memory it took tells them apart.
+    network = FakeNetwork()
+    network.serve(URL, gzipped(gzip_bomb(10_000_000)))
+
+    async with make_fetcher(network, {SITE: [PUBLIC_V4]}) as fetcher:
+        tracemalloc.start()
+        try:
+            result = await fetcher.fetch(URL)
+            _now, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+
+    assert result == TOO_LARGE
+    assert peak < 20 * CAP  # about 4 * CAP; 24 MB without max_length
 
 
 async def test_a_trickled_body_ends_at_the_deadline() -> None:
