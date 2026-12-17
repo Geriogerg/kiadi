@@ -308,6 +308,23 @@ def test_an_address_that_leads_to_x_is_refused() -> None:
         assert decided(checks, tier)[0] is ContributionStatus.AUTO_REJECTED
 
 
+# ADR-0034 point 3: a page that ends at an address the entry format cannot keep (longer than its
+# 2048 characters) is an error of its check, decided at once: never an exception the worker
+# would take for a failed attempt and fetch again, hours later, with the same result.
+def test_a_final_address_the_format_cannot_keep_is_an_error_not_a_retry() -> None:
+    reader = FakeReader()
+
+    checks = check(entry(), fetched(f"{ARTICLE_URL}?ref={'a' * 2100}"), reader=reader)
+
+    assert found(checks) == {
+        CheckKind.SCHEMA_VALID: (PASS, "valid"),
+        CheckKind.URL_REACHABLE: (ERROR, "unsupported_address"),
+    }
+    assert reader.read == []
+    assert checks.entry == entry()
+    assert decided(checks, ContributorTier.NEW)[0] is ContributionStatus.AWAITING_REVIEW
+
+
 def test_a_reading_that_takes_too_long_leaves_the_quote_unverifiable() -> None:
     checks = check(entry(), fetched(), reader=FakeReader(page=None))
 

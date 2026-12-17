@@ -19,10 +19,12 @@ from datetime import datetime
 from types import MappingProxyType
 from urllib.parse import urlsplit
 
+from pydantic import TypeAdapter, ValidationError
+
 from paroles.domain.contribution import CheckOutcome
 from paroles.domain.contribution_entry import MEDIA_KINDS
 from paroles.domain.entities import VerificationCheck
-from paroles.domain.entry_format import FORMAT_V1, EntryV1
+from paroles.domain.entry_format import FORMAT_V1, EntryV1, HttpUrlText
 from paroles.domain.enums import CheckKind, CheckResult, PublisherKind, SourceKind, TrustTier
 from paroles.domain.ids import ContributionId, VerificationCheckId, uuid7
 from paroles.domain.publishers import PublisherMatch, RegisteredPublishers
@@ -194,6 +196,18 @@ def _not_fetched(entry: EntryV1, failure: FetchFailure) -> EntryChecks | TryLate
     return EntryChecks((_VALID, refused), TrustTier.UNVERIFIED, entry)
 
 
+_KEPT_URL = TypeAdapter(HttpUrlText)
+
+
+def _keeps(url: str) -> bool:
+    """Whether the entry format keeps ``url`` as a source's address (its length, its shape)."""
+    try:
+        _KEPT_URL.validate_python(url)
+    except ValidationError:
+        return False
+    return True
+
+
 def _publisher_finding(match: PublisherMatch | None) -> Finding:
     if match is None:
         return Finding(CheckKind.PUBLISHER_ALLOWLIST, CheckResult.FAIL, "unknown_publisher")
@@ -211,6 +225,10 @@ def _read(
     publishers: RegisteredPublishers,
     names: Sequence[str],
 ) -> EntryChecks:
+    if not _keeps(fetched.final_url):
+        # The page ended at an address no source can keep: an error, decided at once (point 3).
+        unkept = Finding(CheckKind.URL_REACHABLE, CheckResult.ERROR, "unsupported_address")
+        return EntryChecks((_VALID, unkept), TrustTier.UNVERIFIED, entry)
     match = publishers.for_url(fetched.final_url)
     trusted = match is not None and match.over_https
     page = reader.read_page(fetched.text)
