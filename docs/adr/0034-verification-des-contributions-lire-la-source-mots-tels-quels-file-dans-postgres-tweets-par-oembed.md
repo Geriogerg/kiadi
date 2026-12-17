@@ -77,6 +77,8 @@ le 2026-12-17), la confirmation par compte (option 2, même date).
    S37 et S25). La page est réduite à son article par trafilatura (sans commentaires, après retrait des
    publications de réseaux sociaux intégrées), en paragraphes ; le texte complet est gardé à part. Les mots sont
    comparés après normalisation (NFKC, casse, apostrophes et guillemets unifiés), à l'intérieur d'un paragraphe.
+   Un nombre est un seul mot avec son signe et ses groupes de chiffres (« -5 », « 1 200 », « 1,5 »), et les signes
+   %, €, $, £, °, ‰ sont des mots : changer ou retirer l'un d'eux change la citation, et le texte gardé les garde.
    Un contrôle `text_match` **réussit** seulement si les mots sont contigus, au moins 4 (sauf une citation entière),
    commencent et finissent sur une limite (phrase, paragraphe, guillemet), tiennent dans **un seul** passage entre
    guillemets (« », “ ”, guillemets droits appariés, un paragraphe `<quote>`) — sauf chez un éditeur `official` ou
@@ -84,7 +86,9 @@ le 2026-12-17), la confirmation par compte (option 2, même date).
    points de suspension à l'intérieur. Sinon :
    - mots trouvés mais une condition manque → **à relire**, avec son code (`too_short`, `partial_sentence`,
      `outside_quotation_marks`, `across_quotations`, `incise`, `question_turn`, `elided`, `incise_removed`,
-     `outside_article`) ;
+     `outside_article`, `final_mark` quand la citation termine en affirmation la question de la page ou
+     l'inverse) ;
+   - mots trouvés seulement sans leurs accents → **à relire** (`accents`), jamais un échec ;
    - mots absents, mais une suite de mots de la page de même longueur où au plus deux mots diffèrent, chacun d'au
      plus deux lettres, jamais une négation, un chiffre ou un nombre → **à relire** (`near_match`). Une fenêtre de
      mots, sans score : aucune bibliothèque de proximité ;
@@ -183,8 +187,13 @@ le 2026-12-17), la confirmation par compte (option 2, même date).
     deux côtés. Premier run sur dev (17 décembre 2026, 276 cas,
     `evals/results/2026-12-17_58dfb3d_verification_text_v1-dev_verbatim.json`) : faux positifs 0,000 [0,000–0,021],
     rappel dans le périmètre 1,000 [0,926–1,000], accord 0,967 ; les 9 cas montrés à tort sont des limites connues
-    (6 autres orateurs, 3 traductions). Un test de la CI tient les bornes sur dev ; test est lu une fois, à la fin
-    de S21. ⚠️ Pages synthétiques : la mesure sur de vraies pages vient avec S08b.
+    (6 autres orateurs, 3 traductions). La relecture de ce run a trouvé ce que le jeu ne voyait pas : un signe ou un
+    symbole changé passait (-5 % pour 5 %, 2 % pour 2 €) et le texte gardé perdait un % final ou un signe initial ;
+    corrigé par des tests unitaires (méthode `verbatim/2`, mêmes chiffres sur dev :
+    `evals/results/2026-12-17_5afa63f_verification_text_v1-dev_verbatim.json`). Les cas générés ne sont jamais une
+    suite de mots de leur page et ne peuvent pas passer : le taux des **cas écrits à la main** est donné à part,
+    0,000 [0,000–0,080] sur 44 cas, la borne haute qu'il faut lire. Un test de la CI tient les bornes sur dev ; test
+    est lu une fois, à la fin de S21. ⚠️ Pages synthétiques : la mesure sur de vraies pages vient avec S08b.
 21. **Dépendances** : trafilatura (Apache-2.0, extraction de l'article ; il tire lxml, htmldate, courlan,
     dateparser, sous licences permissives), lu dans un processus fils sans réseau ; httpcore et anyio, déjà installés
     par httpx, déclarés directement parce que le transport les utilise. rapidfuzz, prévu d'abord, n'est pas pris : la

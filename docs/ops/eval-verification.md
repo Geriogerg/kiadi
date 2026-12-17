@@ -37,6 +37,7 @@ Le rapport donne, avec leur intervalle de Wilson à 95 % :
 | Chiffre | Sur quels cas | Ce qu'il dit |
 |---|---|---|
 | `false_positive_rate` | ce qui n'est pas les mots de la personne tels quels | part de ces cas qui passent : **le chiffre de sécurité** |
+| `false_positive_rate_written` | les mêmes, écrits à la main | les cas générés (un mot changé, une négation…) ne sont jamais une suite de mots de leur page et ne peuvent pas passer : ce chiffre-ci, avec sa borne haute, dit ce que le jeu prouve vraiment |
 | `in_scope_recall` | les vraies citations sous une forme acceptée | part qui passe |
 | `recall` | toutes les vraies citations | part qui passe (les autres vont en relecture) |
 | `review_share` | tous les cas | part envoyée en relecture |
@@ -65,8 +66,15 @@ plus tout faux positif.
   `domain/quote_match.py`, gardée avec chaque contrôle).
 - **Ne jamais ouvrir** `test.jsonl`, ni les pages de la moitié test (`LOCK.json`, `test_pages`).
 
-Ce que le premier run a corrigé (17 décembre 2026) : une application JavaScript dont l'avis disait « Vous devez
-activer JavaScript » allait en relecture au lieu d'une erreur ; la règle accepte maintenant toute forme de la demande.
+Ce que les premiers runs ont corrigé (17 décembre 2026) :
+
+- une application JavaScript dont l'avis disait « Vous devez activer JavaScript » allait en relecture au lieu d'une
+  erreur ; la règle accepte maintenant toute forme de la demande ;
+- la relecture du run (agent `ml-evaluator`) a trouvé ce que le jeu ne contient pas : un signe ou un symbole changé
+  passait (-5 % pour 5 %, 2 % pour 2 €), et le texte gardé perdait un % final ou un signe initial. Les nombres, leurs
+  signes et les symboles sont maintenant des mots (méthode `verbatim/2`) ; une question rendue en affirmation va en
+  relecture (`final_mark`), comme des mots trouvés seulement sans leurs accents (`accents`). Ces cas sont dans les
+  tests unitaires ; le jeu ne les a pas (une prochaine version du jeu devrait en générer).
 
 ## 4. Mesurer sur test, une seule fois
 
@@ -86,5 +94,8 @@ mesure demande une nouvelle version du jeu.
 - Pages synthétiques : la mesure sur de vraies pages vient avec S08b.
 - Une vérification mot pour mot ne sait pas qui parle : les mots d'un autre orateur cité entre guillemets sur la
   même page, ou une traduction, passent. Ils sont comptés à part (« montrés à tort »), jamais dans les bornes.
-- Avec environ 200 cas « pas ses mots » par moitié, aucun faux positif donne une borne haute de l'intervalle autour
-  de 0,02 : la borne de 0,01 porte sur la valeur, pas sur l'intervalle.
+- Avec environ 180 cas « pas ses mots » par moitié, aucun faux positif donne une borne haute de l'intervalle autour
+  de 0,02 ; parmi eux, 44 seulement sont écrits à la main (borne haute autour de 0,08). La borne de 0,01 porte sur la
+  valeur, pas sur l'intervalle : un faux positif la tient, deux la dépassent. Un test refuse en plus tout faux
+  positif sur dev.
+- Un tweet qui cite quelqu'un d'autre entre guillemets passe (même limite que l'autre orateur).

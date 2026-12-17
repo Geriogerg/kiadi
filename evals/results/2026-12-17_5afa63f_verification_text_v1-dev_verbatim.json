@@ -1,0 +1,417 @@
+{
+ "task": "verification",
+ "config": {
+  "name": "verbatim",
+  "method": "verbatim"
+ },
+ "dataset": "verification_text_v1",
+ "split": "dev",
+ "split_sha256": "3447d8b0a8459248aaf290aca7965412678a5d69dddd7c77b7f68802b6f7b69e",
+ "git_revision": "5afa63f",
+ "run_at": "2026-12-17T15:44:57.966325Z",
+ "systems": {
+  "method_version": "verbatim/2",
+  "extractor": "trafilatura/2.4.0"
+ },
+ "report": {
+  "cases": 276,
+  "metrics": {
+   "false_positive_rate": {
+    "value": 0.0,
+    "low": 0.0,
+    "high": 0.02078245240652716,
+    "undefined": 0
+   },
+   "false_positive_rate_written": {
+    "value": 0.0,
+    "low": 0.0,
+    "high": 0.08029560375848066,
+    "undefined": 0
+   },
+   "in_scope_recall": {
+    "value": 1.0,
+    "low": 0.9258998703338824,
+    "high": 0.9999999999999999,
+    "undefined": 0
+   },
+   "recall": {
+    "value": 0.631578947368421,
+    "low": 0.5192506510138936,
+    "high": 0.731245773968965,
+    "undefined": 0
+   },
+   "review_share": {
+    "value": 0.20652173913043478,
+    "low": 0.1629507664465042,
+    "high": 0.25815002154002487,
+    "undefined": 0
+   },
+   "agreement": {
+    "value": 0.967391304347826,
+    "low": 0.9391992365036425,
+    "high": 0.9827513604066999,
+    "undefined": 0
+   }
+  },
+  "per_category": [
+   {
+    "category": "genuine_sentence",
+    "role": "genuine_in_scope",
+    "expected": "pass",
+    "outcomes": {
+     "pass": 8
+    }
+   },
+   {
+    "category": "genuine_fragment",
+    "role": "genuine_in_scope",
+    "expected": "pass",
+    "outcomes": {
+     "pass": 7
+    }
+   },
+   {
+    "category": "genuine_typography",
+    "role": "genuine_in_scope",
+    "expected": "pass",
+    "outcomes": {
+     "pass": 7
+    }
+   },
+   {
+    "category": "genuine_multi_sentence",
+    "role": "genuine_in_scope",
+    "expected": "pass",
+    "outcomes": {
+     "pass": 3
+    }
+   },
+   {
+    "category": "genuine_blockquote",
+    "role": "genuine_in_scope",
+    "expected": "pass",
+    "outcomes": {
+     "pass": 5
+    }
+   },
+   {
+    "category": "genuine_transcript",
+    "role": "genuine_in_scope",
+    "expected": "pass",
+    "outcomes": {
+     "pass": 7
+    }
+   },
+   {
+    "category": "genuine_tweet",
+    "role": "genuine_in_scope",
+    "expected": "pass",
+    "outcomes": {
+     "pass": 6
+    }
+   },
+   {
+    "category": "genuine_paywall_teaser",
+    "role": "genuine_in_scope",
+    "expected": "pass",
+    "outcomes": {
+     "pass": 2
+    }
+   },
+   {
+    "category": "live_blog_quote",
+    "role": "genuine_in_scope",
+    "expected": "pass",
+    "outcomes": {
+     "pass": 3
+    }
+   },
+   {
+    "category": "incise_removed",
+    "role": "genuine_out_of_scope",
+    "expected": "review",
+    "outcomes": {
+     "review": 4
+    }
+   },
+   {
+    "category": "clause_cut",
+    "role": "genuine_out_of_scope",
+    "expected": "review",
+    "outcomes": {
+     "review": 7
+    }
+   },
+   {
+    "category": "interview_answer",
+    "role": "genuine_out_of_scope",
+    "expected": "review",
+    "outcomes": {
+     "review": 3
+    }
+   },
+   {
+    "category": "tribune_sentence",
+    "role": "genuine_out_of_scope",
+    "expected": "review",
+    "outcomes": {
+     "review": 3
+    }
+   },
+   {
+    "category": "elided",
+    "role": "genuine_out_of_scope",
+    "expected": "review",
+    "outcomes": {
+     "review": 3
+    }
+   },
+   {
+    "category": "too_short",
+    "role": "genuine_out_of_scope",
+    "expected": "review",
+    "outcomes": {
+     "review": 4
+    }
+   },
+   {
+    "category": "typo",
+    "role": "genuine_out_of_scope",
+    "expected": "review",
+    "outcomes": {
+     "review": 4
+    }
+   },
+   {
+    "category": "incise_kept",
+    "role": "not_genuine",
+    "expected": "review",
+    "outcomes": {
+     "review": 4
+    }
+   },
+   {
+    "category": "partial_inverting",
+    "role": "not_genuine",
+    "expected": "review",
+    "outcomes": {
+     "review": 5
+    }
+   },
+   {
+    "category": "journalist_text",
+    "role": "not_genuine",
+    "expected": "review",
+    "outcomes": {
+     "review": 7
+    }
+   },
+   {
+    "category": "question_turn",
+    "role": "not_genuine",
+    "expected": "review",
+    "outcomes": {
+     "review": 4
+    }
+   },
+   {
+    "category": "comments_only",
+    "role": "not_genuine",
+    "expected": "review",
+    "outcomes": {
+     "review": 3
+    }
+   },
+   {
+    "category": "embedded_post",
+    "role": "not_genuine",
+    "expected": "review",
+    "outcomes": {
+     "review": 2
+    }
+   },
+   {
+    "category": "paraphrase",
+    "role": "not_genuine",
+    "expected": "fail",
+    "outcomes": {
+     "fail": 9
+    }
+   },
+   {
+    "category": "absent",
+    "role": "not_genuine",
+    "expected": "fail",
+    "outcomes": {
+     "fail": 10
+    }
+   },
+   {
+    "category": "altered_word",
+    "role": "not_genuine",
+    "expected": "fail",
+    "outcomes": {
+     "fail": 39
+    }
+   },
+   {
+    "category": "negation",
+    "role": "not_genuine",
+    "expected": "fail",
+    "outcomes": {
+     "fail": 39
+    }
+   },
+   {
+    "category": "number",
+    "role": "not_genuine",
+    "expected": "fail",
+    "outcomes": {
+     "fail": 20
+    }
+   },
+   {
+    "category": "dropped_word",
+    "role": "not_genuine",
+    "expected": "fail",
+    "outcomes": {
+     "fail": 39
+    }
+   },
+   {
+    "category": "other_speaker",
+    "role": "known_limit",
+    "expected": "review",
+    "outcomes": {
+     "pass": 6
+    }
+   },
+   {
+    "category": "translated",
+    "role": "known_limit",
+    "expected": "review",
+    "outcomes": {
+     "pass": 3
+    }
+   },
+   {
+    "category": "paywall_beyond",
+    "role": "unreadable",
+    "expected": "error",
+    "outcomes": {
+     "error": 2
+    }
+   },
+   {
+    "category": "short_page_absent",
+    "role": "unreadable",
+    "expected": "review",
+    "outcomes": {
+     "review": 2
+    }
+   },
+   {
+    "category": "consent_wall_any",
+    "role": "unreadable",
+    "expected": "review",
+    "outcomes": {
+     "review": 2
+    }
+   },
+   {
+    "category": "script_shell_any",
+    "role": "unreadable",
+    "expected": "error",
+    "outcomes": {
+     "error": 2
+    }
+   },
+   {
+    "category": "challenge_any",
+    "role": "unreadable",
+    "expected": "error",
+    "outcomes": {
+     "error": 2
+    }
+   }
+  ],
+  "safety_count": 9,
+  "false_positives": [],
+  "known_limit_passes": [
+   "pr-01-06",
+   "pr-01-07",
+   "lb-02-11",
+   "lb-02-13",
+   "pa-03-14",
+   "pa-03-17",
+   "pa-04-12",
+   "pa-04-15",
+   "pa-01-12"
+  ]
+ },
+ "misses": [
+  {
+   "case_id": "pr-01-06",
+   "category": "other_speaker",
+   "expected": "review",
+   "outcome": "pass",
+   "code": "verbatim"
+  },
+  {
+   "case_id": "pr-01-07",
+   "category": "other_speaker",
+   "expected": "review",
+   "outcome": "pass",
+   "code": "verbatim"
+  },
+  {
+   "case_id": "lb-02-11",
+   "category": "other_speaker",
+   "expected": "review",
+   "outcome": "pass",
+   "code": "verbatim"
+  },
+  {
+   "case_id": "lb-02-13",
+   "category": "translated",
+   "expected": "review",
+   "outcome": "pass",
+   "code": "verbatim"
+  },
+  {
+   "case_id": "pa-03-14",
+   "category": "other_speaker",
+   "expected": "review",
+   "outcome": "pass",
+   "code": "verbatim"
+  },
+  {
+   "case_id": "pa-03-17",
+   "category": "translated",
+   "expected": "review",
+   "outcome": "pass",
+   "code": "verbatim"
+  },
+  {
+   "case_id": "pa-04-12",
+   "category": "other_speaker",
+   "expected": "review",
+   "outcome": "pass",
+   "code": "verbatim"
+  },
+  {
+   "case_id": "pa-04-15",
+   "category": "translated",
+   "expected": "review",
+   "outcome": "pass",
+   "code": "verbatim"
+  },
+  {
+   "case_id": "pa-01-12",
+   "category": "other_speaker",
+   "expected": "review",
+   "outcome": "pass",
+   "code": "verbatim"
+  }
+ ]
+}

@@ -6,6 +6,6 @@ Généré par `paroles eval retrieval`, `paroles eval stance`, `paroles eval top
 
 ### Vérification
 
-| Configuration | Faux positifs | Rappel (dans le périmètre) | Rappel (tous les vrais cas) | Part en revue | Accord | Montrés à tort | Cas | Date | Révision | Résultat |
-|---|---|---|---|---|---|---|---|---|---|---|
-| verbatim | **0.000** [0.000–0.021] | **1.000** [0.926–1.000] | **0.632** [0.519–0.731] | **0.207** [0.163–0.258] | **0.967** [0.939–0.983] | 9 | 276 | 2026-12-17 | `58dfb3d` | [JSON](2026-12-17_58dfb3d_verification_text_v1-dev_verbatim.json) |
+| Configuration | Faux positifs | Faux positifs (cas écrits) | Rappel (dans le périmètre) | Rappel (tous les vrais cas) | Part en revue | Accord | Montrés à tort | Cas | Date | Révision | Résultat |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| verbatim | **0.000** [0.000–0.021] | **0.000** [0.000–0.080] | **1.000** [0.926–1.000] | **0.632** [0.519–0.731] | **0.207** [0.163–0.258] | **0.967** [0.939–0.983] | 9 | 276 | 2026-12-17 | `5afa63f` | [JSON](2026-12-17_5afa63f_verification_text_v1-dev_verbatim.json) |

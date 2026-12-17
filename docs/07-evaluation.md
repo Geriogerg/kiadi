@@ -140,7 +140,7 @@ Conventions (ADR-0017, harnais `paroles eval stance`, procédure `docs/ops/eval-
 
 **Vérification des citations** (S21, ADR-0034 point 20, harnais `paroles eval verification`, procédure `docs/ops/eval-verification.md`) :
 - chaque cas a une catégorie, qui fixe le résultat attendu (`pass`, `review`, `fail`, `error`) et son rôle : vraie citation sous une forme acceptée, vraie citation sous une autre forme, pas les mots de la personne tels quels, limite connue, page illisible ;
-- **taux de faux positifs** = part des cas « pas ses mots tels quels » qui passent (**métrique de sécurité**, borne ≤ 0,01 sur la valeur) ; **rappel dans le périmètre** = part des vraies citations sous une forme acceptée qui passent (borne ≥ 0,90) ; rappel de toutes les vraies citations, part en relecture, accord avec le résultat attendu ;
+- **taux de faux positifs** = part des cas « pas ses mots tels quels » qui passent (**métrique de sécurité**, borne ≤ 0,01 sur la valeur), donné aussi parmi les seuls cas écrits à la main (les cas générés ne peuvent pas passer une vérification mot pour mot) ; **rappel dans le périmètre** = part des vraies citations sous une forme acceptée qui passent (borne ≥ 0,90) ; rappel de toutes les vraies citations, part en relecture, accord avec le résultat attendu ;
 - intervalles de Wilson à 95 % sur les cas ; les limites connues (autre orateur, traduction) qui passent sont comptées à part avec les faux positifs (« montrés à tort »), jamais dans les bornes ;
 - chaque page est lue par le lecteur de la production (trafilatura), dans le processus : les pages sont celles du jeu ; un tweet comme le texte de son auteur ;
 - le run garde chaque cas dont le résultat n'est pas celui attendu, avec son code, pour l'analyse des erreurs.
