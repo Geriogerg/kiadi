@@ -351,6 +351,7 @@ def small_bodies() -> FastAPI:
             app_database_url="postgresql+psycopg://paroles_app:unused@localhost:1/unused",
             max_body_bytes=1024,
             reply_max_chars=200,
+            contribution_max_quote_chars=200,
         )
     )
     app.state.read = 0

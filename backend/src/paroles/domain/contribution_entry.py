@@ -15,6 +15,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from urllib.parse import urlsplit, urlunsplit
 
+from pydantic import ValidationError
+
 from paroles.domain.entry_format import FORMAT_V1, EntryV1, Licence, PartialDate
 from paroles.domain.enums import AttributionMethod, SourceKind
 from paroles.domain.errors import ProposalRefusedError
@@ -188,4 +190,17 @@ def proposal_entry(
         },
     }
     present = {key: value for key, value in data.items() if value is not None}
-    return EntryV1.model_validate(present, context={"max_text_chars": max_quote_chars})
+    try:
+        return EntryV1.model_validate(present, context={"max_text_chars": max_quote_chars})
+    except ValidationError as error:
+        first = error.errors(include_input=False, include_url=False)[0]
+        raise ProposalRefusedError(_proposal_field(first["loc"]), first["msg"]) from None
+
+
+# Where a field of the entry comes from in what the contributor sent.
+_SENT_AS = {"locator": "timestamp"}
+
+
+def _proposal_field(loc: tuple[int | str, ...]) -> tuple[str, ...]:
+    head, *rest = (str(part) for part in loc)
+    return (_SENT_AS.get(head, head), *rest)

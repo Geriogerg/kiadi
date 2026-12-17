@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
+from paroles.domain.entry_format import DEFAULT_MAX_TEXT_CHARS
 from paroles.settings import Settings, get_settings
 
 DB_URL = "postgresql+psycopg://user:not-a-real-password@localhost:5432/paroles_test"
@@ -584,3 +585,29 @@ def test_a_cors_origin_may_be_an_ipv6_host(origin: str) -> None:
 def test_the_public_site_url_names_an_origin(site: str) -> None:
     with pytest.raises(ValidationError, match="public_site_url"):
         Settings(_env_file=None, database_url=DB_URL, public_site_url=site)  # type: ignore[arg-type]  # parsed
+
+
+# S20-T9: what a contributor may send, and how often: a short quotation, 20 a day by default.
+def test_contribution_settings_have_safe_defaults_and_bounds() -> None:
+    settings = Settings(_env_file=None, database_url=DB_URL)  # type: ignore[arg-type]  # parsed
+    assert settings.contribution_max_quote_chars == 3000
+    assert settings.contribution_limit == 20
+    assert settings.contribution_window_s == 24 * 3600
+
+    for name, refused in (
+        ("contribution_max_quote_chars", 0),
+        ("contribution_max_quote_chars", DEFAULT_MAX_TEXT_CHARS + 1),
+        ("contribution_limit", 0),
+        ("contribution_window_s", 0),
+    ):
+        with pytest.raises(ValidationError, match=name):
+            Settings(_env_file=None, database_url=DB_URL, **{name: refused})  # type: ignore[arg-type]  # parsed
+    # A body holds the longest quote, as it holds the longest reply.
+    with pytest.raises(ValidationError, match="max_body_bytes"):
+        Settings(
+            _env_file=None,
+            database_url=DB_URL,  # type: ignore[arg-type]  # parsed
+            max_body_bytes=20_000,
+            reply_max_chars=1000,
+            contribution_max_quote_chars=5001,
+        )

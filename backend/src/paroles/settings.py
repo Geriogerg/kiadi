@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 from pydantic import AfterValidator, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from paroles.domain.entry_format import DEFAULT_MAX_TEXT_CHARS
 from paroles.domain.moderation import REPLY_MAX_CHARS_LIMIT
 from paroles.domain.segmentation import MIN_WORDS
 from paroles.domain.stance import check_pinned_model
@@ -321,6 +322,13 @@ class Settings(BaseSettings):
     link_address_hourly_limit: int = Field(default=3, ge=1)
     link_address_daily_limit: int = Field(default=6, ge=1)
 
+    # Contributions (S20, ADR-0033). The longest quote a contributor may send, in characters once
+    # trimmed: a short quotation, which keeps the rights of its source. Contributions an account
+    # may send in its window (withdrawn ones count); over it, 429.
+    contribution_max_quote_chars: int = Field(default=3000, ge=1, le=DEFAULT_MAX_TEXT_CHARS)
+    contribution_limit: int = Field(default=20, ge=1)
+    contribution_window_s: int = Field(default=24 * 3600, ge=1)
+
     # Where `paroles ops budget-alert` writes when the month's LLM spending reaches 80 % of
     # llm_monthly_budget_eur: an address of the operator, never committed.
     alert_email: str | None = None
@@ -339,13 +347,14 @@ class Settings(BaseSettings):
     metrics_token: SecretStr | None = None
 
     @model_validator(mode="after")
-    def _a_body_holds_the_longest_reply(self) -> Self:
-        needed = _BYTES_PER_CHAR * self.reply_max_chars
-        if self.max_body_bytes < needed:
-            raise ValueError(
-                f"max_body_bytes must be at least {needed}: a reply of reply_max_chars "
-                "characters would be refused (PAROLES_MAX_BODY_BYTES)"
-            )
+    def _a_body_holds_the_longest_text(self) -> Self:
+        for longest in ("reply_max_chars", "contribution_max_quote_chars"):
+            needed = _BYTES_PER_CHAR * getattr(self, longest)
+            if self.max_body_bytes < needed:
+                raise ValueError(
+                    f"max_body_bytes must be at least {needed}: a text of {longest} "
+                    "characters would be refused (PAROLES_MAX_BODY_BYTES)"
+                )
         return self
 
     @model_validator(mode="after")

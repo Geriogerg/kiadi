@@ -200,3 +200,45 @@ def test_media_needs_a_timestamp_within_a_day_and_text_takes_none(
     with pytest.raises(ProposalRefusedError) as refused:
         entry_of(proposed)
     assert refused.value.field == field
+
+
+# S20-T9: a contribution quotes words; a short quotation keeps the rights of its source
+# (PAROLES_CONTRIBUTION_MAX_QUOTE_CHARS, counted once trimmed).
+def test_a_quote_is_at_most_the_configured_length() -> None:
+    assert entry_of(proposal(text=f"  {TEXT}\n"), max_quote_chars=len(TEXT)).text == TEXT
+
+    with pytest.raises(ProposalRefusedError) as refused:
+        entry_of(proposal(text=TEXT), max_quote_chars=len(TEXT) - 1)
+
+    assert refused.value.field == ("text",)
+    assert TEXT not in str(refused.value)
+    assert "longer than" in str(refused.value)
+
+
+# What the format refuses is refused on the field the contributor sent, without its value.
+@pytest.mark.parametrize(
+    ("changes", "field", "sent"),
+    [
+        ({"text": ""}, ("text",), None),
+        ({"text": "   \n"}, ("text",), None),
+        ({"text": "Des mots\x00 cachés"}, ("text",), "Des mots"),
+        ({"language": "francais-du-sud-ouest"}, ("language",), "francais"),
+        ({"language": "FR"}, ("language",), None),
+        (
+            {"source_url": "https://www.journal-exemple.fr/" + "secret-" * 300},
+            ("source", "url"),
+            "secret-",
+        ),
+    ],
+    ids=["empty", "blank", "control-character", "not-a-language-tag", "upper-case", "too-long-url"],
+)
+def test_a_proposal_the_format_refuses_is_refused_on_its_field(
+    changes: dict[str, Any], field: tuple[str, ...], sent: str | None
+) -> None:
+    with pytest.raises(ProposalRefusedError) as refused:
+        entry_of(proposal(**changes))
+
+    assert refused.value.field == field
+    assert str(refused.value)
+    if sent is not None:
+        assert sent not in str(refused.value)
