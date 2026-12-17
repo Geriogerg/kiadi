@@ -356,6 +356,9 @@ class GuardedFetcher:
             transport=_GuardedTransport(CheckedBackend(network_backend, resolver)),
             trust_env=False,
             follow_redirects=False,
+            # No step gets less than the whole deadline (httpx would give each one 5 s): the
+            # deadline of fetch() is the limit.
+            timeout=httpx.Timeout(timeout_s),
             headers={
                 "User-Agent": f"{ROBOTS_AGENT}/{importlib.metadata.version('paroles')} "
                 f"(+{contact_url})",

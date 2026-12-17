@@ -108,12 +108,14 @@ class FakeStream(httpcore.AsyncNetworkStream):
         self.outgoing: list[tuple[float, bytes]] = []
 
     async def write(self, buffer: bytes, timeout: float | None = None) -> None:  # noqa: ASYNC109 (httpcore's interface)
+        self.network.timeouts.add(timeout)
         self.incoming += buffer
         while b"\r\n\r\n" in self.incoming:
             head, self.incoming = self.incoming.split(b"\r\n\r\n", 1)
             self.outgoing.extend(self.network.answer(self, head))
 
     async def read(self, max_bytes: int, timeout: float | None = None) -> bytes:  # noqa: ASYNC109 (httpcore's interface)
+        self.network.timeouts.add(timeout)
         if not self.outgoing:
             return b""
         delay, data = self.outgoing.pop(0)
@@ -151,6 +153,7 @@ class FakeNetwork(httpcore.AsyncNetworkBackend):
         self.connections: list[tuple[str, int]] = []
         self.streams: list[FakeStream] = []
         self.sent: list[Sent] = []
+        self.timeouts: set[float | None] = set()  # of each connection, write and read
 
     def serve(self, url: str, reply: Reply) -> None:
         self.routes[url] = reply
@@ -168,6 +171,7 @@ class FakeNetwork(httpcore.AsyncNetworkBackend):
         socket_options: Any = None,
     ) -> FakeStream:
         self.connections.append((host, port))
+        self.timeouts.add(timeout)
         if host in self.unreachable:
             raise httpcore.ConnectError("connection refused")
         stream = FakeStream(self, host)
@@ -548,6 +552,17 @@ async def test_a_trickled_body_ends_at_the_deadline() -> None:
 
     assert result == FetchFailure(FetchOutcome.TRANSIENT, "timeout")
     assert anyio.current_time() - started < 2
+
+
+async def test_no_step_has_a_shorter_limit_than_the_deadline() -> None:
+    # httpx would give each connection, read and write 5 s: a slow site would fail before the
+    # deadline the settings give the whole fetch.
+    network = FakeNetwork()
+    network.serve(URL, page())
+
+    await fetch(network, {SITE: [PUBLIC_V4]}, URL, timeout_s=17.0)
+
+    assert network.timeouts == {17.0}
 
 
 @pytest.mark.parametrize(
