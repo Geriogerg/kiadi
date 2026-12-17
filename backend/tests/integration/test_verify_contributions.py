@@ -1295,6 +1295,88 @@ async def test_a_contribution_whose_account_is_deleted_during_its_checks_is_not_
     await nothing_was_decided(site, contribution_id)
 
 
+class Gate:
+    """A point the test lets a worker past: ``reached`` once it is there, then it waits for
+    ``go``."""
+
+    def __init__(self) -> None:
+        self.reached, self.go = asyncio.Event(), asyncio.Event()
+
+    async def wait(self) -> None:
+        self.reached.set()
+        await self.go.wait()
+
+    async def until_reached(self) -> None:
+        await asyncio.wait_for(self.reached.wait(), timeout=LOCK_WAIT_S)
+
+
+# S21 (ADR-0034 point 1): a worker whose lease ended while it read the page finds, at its
+# decision, that its attempt is no longer the step's: another worker took the contribution
+# again and still reads it. The first throws its work away; the second decides.
+async def test_a_worker_whose_attempt_was_taken_again_throws_its_work_away(site: Site) -> None:
+    first_read, second_read = Gate(), Gate()
+    readings = iter((first_read, second_read))
+
+    async def read() -> FetchedPage:
+        await next(readings).wait()
+        return received(KNOWN, article())
+
+    fetcher = FakeFetcher({KNOWN: read})
+    contribution_id = await site.submit()
+    first = asyncio.create_task(site.worker(fetcher).check_next())
+    await first_read.until_reached()
+    site.clock.advance(minutes=15)  # its lease is over
+    second = asyncio.create_task(site.worker(fetcher).check_next())
+    await second_read.until_reached()
+
+    first_read.go.set()
+    first_done = await asyncio.wait_for(first, timeout=30)
+    second_read.go.set()
+    second_done = await asyncio.wait_for(second, timeout=30)
+
+    assert first_done == Checked(contribution_id, "discarded")
+    assert second_done == Checked(contribution_id, "published")
+    assert (await step_of(site, contribution_id)).attempts == 2
+    [statement] = await site.statements()
+    assert statement.contribution_id == contribution_id
+
+
+class ClaimingSlowly(SqlUnitOfWork):
+    """A unit of work that stops before its commit until the test lets it go on."""
+
+    def __init__(self, session_factory: async_sessionmaker[AsyncSession], gate: Gate) -> None:
+        super().__init__(session_factory)
+        self._gate = gate
+
+    async def commit(self) -> None:
+        await self._gate.wait()
+        await super().commit()
+
+
+# S21 (ADR-0034 point 1, docs/03 §3.3.10): two workers that find the same contribution due at
+# the same time: the claim reads it again once it holds the account, and only one takes it.
+async def test_two_workers_find_one_contribution_and_one_takes_it(site: Site) -> None:
+    fetcher = FakeFetcher({KNOWN: received(KNOWN, article())})
+    contribution_id = await site.submit()
+    claim = Gate()
+    unitsofwork = iter([ClaimingSlowly(site.session_factory, claim)])
+    slow = site.worker(fetcher, uow_factory=lambda: next(unitsofwork, None) or site.uow())
+    first = asyncio.create_task(slow.check_next())
+    await claim.until_reached()  # claimed, not committed yet
+    second = asyncio.create_task(site.worker(fetcher).check_next())
+    await waiting_for_the_account(site.session_factory, 1)  # it found the contribution due
+
+    claim.go.set()
+    done = await asyncio.wait_for(asyncio.gather(first, second), timeout=30)
+
+    assert done == [
+        Checked(contribution_id, "published"),
+        Checked(contribution_id, "discarded"),
+    ]
+    assert (await step_of(site, contribution_id)).attempts == 1
+    assert fetcher.calls == [KNOWN]
+
+
 async def free_to_lock(site: Site, contribution_id: ContributionId) -> bool:
     """Whether nobody holds the contribution: a lock taken without waiting, at once let go."""
     async with site.session_factory() as session:
