@@ -776,11 +776,21 @@ class SqlContributionRepository:
         await _flush(self._session)
         return contribution
 
-    async def update(self, contribution: Contribution) -> Contribution:
-        if await self._session.get(ContributionRow, contribution.id) is None:
+    async def set_status(self, contribution: Contribution) -> Contribution:
+        # The application role may change these columns only (migration 0033).
+        written = await self._session.scalar(
+            update(ContributionRow)
+            .where(ContributionRow.id == contribution.id)
+            .values(
+                status=contribution.status,
+                decided_at=contribution.decided_at,
+                decision_reason=contribution.decision_reason,
+            )
+            .returning(ContributionRow.id)
+            .execution_options(synchronize_session="fetch")
+        )
+        if written is None:
             raise NotFoundError(f"contribution {contribution.id} does not exist")
-        await self._session.merge(mappers.contribution_to_row(contribution))
-        await _flush(self._session)
         return contribution
 
 

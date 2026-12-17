@@ -471,10 +471,13 @@ class ContributionRow(Base):
             name="target_required",
         ),
         CheckConstraint("payload_schema_version >= 1", name="payload_schema_version"),
+        # A contributor's own contributions, newest first, and those of the quota's window (S20,
+        # migration 0033); it also serves the foreign key.
+        Index("ix_contribution_contributor_id_created_at", "contributor_id", "created_at", "id"),
     )
 
     id: Mapped[UuidPk]
-    contributor_id: Mapped[UserFk]
+    contributor_id: Mapped[UUID] = mapped_column(ForeignKey("app_user.id"))
     kind: Mapped[ContributionKind]
     payload: Mapped[dict[str, Any]]
     payload_schema_version: Mapped[int] = mapped_column(server_default=sql("1"))

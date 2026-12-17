@@ -256,7 +256,13 @@ class ContributionRepository(Protocol):
         ...
 
     async def add(self, contribution: Contribution) -> Contribution: ...
-    async def update(self, contribution: Contribution) -> Contribution: ...
+    async def set_status(self, contribution: Contribution) -> Contribution:
+        """Write the status and the decision of ``contribution``: what was sent never changes.
+
+        Raises:
+            NotFoundError: If no such contribution exists.
+        """
+        ...
 
 
 class VerificationCheckRepository(Protocol):

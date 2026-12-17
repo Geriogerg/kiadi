@@ -48,6 +48,9 @@ MODERATION_ACTION_UPDATES = {"notified_at"}
 # the account now holds (S19).
 LOGIN_LINK_UPDATES = {"used_at", "email_encrypted", "handle"}
 SESSION_UPDATES = {"revoked_at"}
+# What a contributor sent stays as it was sent: only its status and its decision change (S20,
+# migration 0033).
+CONTRIBUTION_UPDATES = {"status", "decided_at", "decision_reason"}
 
 
 @pytest.fixture
@@ -350,6 +353,8 @@ def test_app_role_privileges_are_exactly_the_intended_ones(engine: Engine) -> No
     expected["user_session"] = {"SELECT", "INSERT", "DELETE"}
     # The CGU an account accepted: proof of the licence, written once.
     expected["terms_acceptance"] = {"SELECT", "INSERT"}
+    # A contribution changes only in CONTRIBUTION_UPDATES (S20, migration 0033).
+    expected["contribution"] = {"SELECT", "INSERT"}
     expected["alembic_version"] = {"SELECT"}
 
     with engine.connect() as connection:
@@ -381,6 +386,7 @@ def test_app_role_privileges_are_exactly_the_intended_ones(engine: Engine) -> No
         | {("moderation_action", column) for column in MODERATION_ACTION_UPDATES}
         | {("login_link", column) for column in LOGIN_LINK_UPDATES}
         | {("user_session", column) for column in SESSION_UPDATES}
+        | {("contribution", column) for column in CONTRIBUTION_UPDATES}
     )
 
 

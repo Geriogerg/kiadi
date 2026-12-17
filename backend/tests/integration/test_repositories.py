@@ -498,7 +498,10 @@ async def test_unverifiable_statements_are_listed_only_on_request(
 # --- Contributions, audit, seed --------------------------------------------------------------
 
 
-async def test_contribution_status_change_is_stored(uow: SqlUnitOfWork, author: AppUser) -> None:
+# S20: what a contributor sent stays as it was sent; only the status and the decision change.
+async def test_only_the_status_and_the_decision_of_a_contribution_change(
+    uow: SqlUnitOfWork, author: AppUser
+) -> None:
     contribution = Contribution(
         id=uuid7(),
         contributor_id=author.id,
@@ -511,15 +514,27 @@ async def test_contribution_status_change_is_stored(uow: SqlUnitOfWork, author: 
         await uow.commit()
 
     async with uow:
-        await uow.contributions.update(replace(contribution, status=ContributionStatus.WITHDRAWN))
+        await uow.contributions.set_status(
+            replace(
+                contribution,
+                status=ContributionStatus.WITHDRAWN,
+                decided_at=NOW,
+                decision_reason="withdrawn by its contributor",
+                payload={"url": "https://exemple.example/changed"},
+            )
+        )
         await uow.commit()
 
     async with uow:
         stored = await uow.contributions.get(contribution.id)
-        assert stored is not None
-        assert stored.status is ContributionStatus.WITHDRAWN
+        assert stored == replace(
+            contribution,
+            status=ContributionStatus.WITHDRAWN,
+            decided_at=NOW,
+            decision_reason="withdrawn by its contributor",
+        )
         with pytest.raises(NotFoundError):
-            await uow.contributions.update(replace(contribution, id=uuid7()))
+            await uow.contributions.set_status(replace(contribution, id=uuid7()))
 
 
 async def test_audit_log_records_an_event(
