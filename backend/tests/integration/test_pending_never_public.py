@@ -29,9 +29,11 @@ from paroles.adapters.sources.an_syceron import SyceronAdapter
 from paroles.adapters.sources.registry_files import load_topics
 from paroles.api.app import create_app
 from paroles.api.deps import ClaimModels
+from paroles.application.contributions import Contributions
 from paroles.application.embed_passages import EmbedPassages
 from paroles.application.export_statements import ExportStatements
 from paroles.application.import_statements import ImportStatements
+from paroles.domain.contribution_entry import StatementProposal
 from paroles.domain.entities import Contribution, Person, Source, Statement
 from paroles.domain.entry_format import EntryV1
 from paroles.domain.enums import (
@@ -397,16 +399,6 @@ async def _waiting(session_factory: async_sessionmaker[AsyncSession]) -> Waiting
             ChangeContext(author_id=contributor.id, reason="test", contribution_id=held.id),
         )
         await uow.passages.replace_for_statement(statement.id, segment_statement(statement))
-        # A contribution just submitted: only its payload says what it is about.
-        await uow.contributions.add(
-            Contribution(
-                id=ContributionId(uuid7()),
-                contributor_id=contributor.id,
-                kind=ContributionKind.ADD_STATEMENT,
-                payload={"text": SUBMITTED_TEXT, "source": {"url": SUBMITTED_URL}},
-                created_at=now,
-            )
-        )
         # A person proposed without a Wikidata ID, not reviewed yet.
         proposed = Person(
             id=PersonId(uuid7()),
@@ -418,6 +410,17 @@ async def _waiting(session_factory: async_sessionmaker[AsyncSession]) -> Waiting
         )
         await uow.persons.add(proposed, context)
         await uow.commit()
+    # A contribution just submitted, as a contributor submits it (S20): it waits for its checks.
+    await Contributions(lambda: SqlUnitOfWork(session_factory), max_quote_chars=3000).submit(
+        contributor,
+        person_id=bruno.id,
+        proposal=StatementProposal(
+            text=SUBMITTED_TEXT,
+            language="fr",
+            source_url=SUBMITTED_URL,
+            source_kind=SourceKind.PRESS_ARTICLE,
+        ),
+    )
     await _label_every_passage(session_factory)
     async with session_factory() as session:
         hidden = list(
@@ -489,6 +492,14 @@ async def test_content_that_waits_never_reaches_a_public_read(
     assert len(exported_before) == 4
     assert waiting.statements
     assert waiting.passages
+    async with session_factory() as session:
+        submitted = await session.execute(
+            text(
+                "SELECT payload->>'text', payload->'source'->>'url' FROM contribution"
+                " WHERE status = 'submitted'"
+            )
+        )
+        assert [tuple(row) for row in submitted] == [(SUBMITTED_TEXT, SUBMITTED_URL)]
     # Nothing changed for a reader.
     for route in PUBLIC_READS:
         assert after[route] == before[route], route
