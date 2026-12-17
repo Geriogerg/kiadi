@@ -287,3 +287,73 @@ def test_a_short_tweet_passes_whole() -> None:
     assert check("Bravo à nos agents !", tweet, publisher=None, context=Context.AUTHOR_TEXT)[
         :2
     ] == (CheckResult.PASS, "verbatim")
+
+
+# A number, its sign and its symbols are words of the quote (found by the ml-evaluator's review of
+# the first dev run: a sign or a symbol changed passed, and the stored text lost them).
+FIGURES = Paragraph(
+    "Le ministre a répondu. « Le chômage a baissé de \u22125 % depuis 2020. La dette atteint "
+    "1 200 milliards d’euros, soit 1,5 point de plus. » Puis il est parti. « Le déficit "
+    "atteint 5 %. » Le taux est de 50 % ou de 5 %."
+)
+
+
+@pytest.mark.parametrize(
+    "quote",
+    [
+        "Le chômage a baissé de 5 % depuis 2020.",  # the sign dropped
+        "Le chômage a baissé de -5 € depuis 2020.",  # another symbol
+        "Le chômage a baissé de -5 depuis 2020.",  # the symbol dropped
+        "La dette atteint 1 200 milliards d’euros, soit 1 5 point de plus.",  # the comma
+        "La dette atteint 1 200 milliards d’euros, soit 1.5 point de plus.",
+        "La dette atteint 1 201 milliards d’euros, soit 1,5 point de plus.",
+    ],
+)
+def test_a_changed_sign_symbol_or_number_never_passes(quote: str) -> None:
+    assert check(quote, page(FIGURES))[0] is CheckResult.FAIL
+
+
+@pytest.mark.parametrize(
+    ("quote", "stored"),
+    [
+        ("Le chômage a baissé de -5% depuis 2020", "Le chômage a baissé de \u22125 % depuis 2020."),
+        ("Le déficit atteint 5 %", "Le déficit atteint 5 %."),
+        (
+            "La dette atteint 1200 milliards d'euros, soit 1,5 point de plus.",
+            "La dette atteint 1 200 milliards d’euros, soit 1,5 point de plus.",
+        ),
+    ],
+)
+def test_a_number_and_its_symbols_are_kept_whole_in_the_stored_text(
+    quote: str, stored: str
+) -> None:
+    result, _, text = check(quote, page(FIGURES))
+
+    assert result is CheckResult.PASS
+    assert text == stored
+
+
+def test_words_stopping_before_a_symbol_of_the_sentence_go_to_review() -> None:
+    result, code, _ = check("Le déficit atteint 5", page(FIGURES))
+
+    assert (result, code) == (CheckResult.NEEDS_REVIEW, "partial_sentence")
+
+
+def test_a_question_quoted_as_a_statement_goes_to_review() -> None:
+    asked = Paragraph("Elle a lancé : « Qui votera pour ce budget ? » Personne n’a répondu.")
+
+    assert check("Qui votera pour ce budget ?", page(asked))[0] is CheckResult.PASS
+    assert check("Qui votera pour ce budget", page(asked))[0] is CheckResult.PASS
+    assert check("Qui votera pour ce budget.", page(asked))[:2] == (
+        CheckResult.NEEDS_REVIEW,
+        "final_mark",
+    )
+
+
+def test_a_quote_typed_without_its_accents_goes_to_review_never_to_failure() -> None:
+    accented = Paragraph("Elle a conclu. « Le collège sera rénové dès l’été prochain. »")
+
+    assert check("Le college sera renove des l'ete prochain.", page(accented))[:2] == (
+        CheckResult.NEEDS_REVIEW,
+        "accents",
+    )

@@ -9,6 +9,11 @@ across two quotations, never with an incise of the journalist or an ellipsis ins
 found in any other form go to review, with a code that says which. A score is never enough:
 « je ne soutiens pas ce projet » is one word away from « je soutiens ce projet ».
 
+A number is one word with its sign and its digit groups, and a percent, currency or degree sign
+is a word: « -5 % » is never « 5 % », nor « 1,5 » « 1 5 ». A quote ending on a statement's mark
+where the page asks a question, or the reverse, goes to review; so do words that match only once
+their accents are left out.
+
 Words absent from the page are contradicted (``fail``) only when the page was read in full:
 an article of at least 120 words, no paywall, no anti-robot page. Otherwise they go to review,
 or give an error when the page could not be read (ADR-0009: unverifiable). A sentence that
@@ -40,7 +45,7 @@ TYPO_WORDS = 2  # words with a typing mistake in one quote
 
 VERBATIM = "verbatim"
 # The version of the checks: stored with every outcome, raised whenever an outcome can change.
-METHOD_VERSION = "verbatim/1"
+METHOD_VERSION = "verbatim/2"
 
 
 class Context(StrEnum):
@@ -83,6 +88,7 @@ class _Token:
     word: str
     hashtag: bool
     mention: bool
+    symbol: bool = False
 
 
 @dataclass(slots=True)
@@ -97,7 +103,19 @@ class _Prepared:
 
 # Soft hyphen, zero-width spaces and joiners: invisible inside a word.
 _HIDDEN_IN_WORDS = "\u00ad\u200b\u200c\u200d\u2060\ufeff"
-_WORD = re.compile(rf"[\w{_HIDDEN_IN_WORDS}]+")
+# A number is one word with its sign and its digit groups (« -5 », « 1 200 », « 1,5 »); a
+# percent, currency or degree sign is a word of its own: changing or dropping one changes the
+# quote, and the stored text keeps it.
+_DIGIT_GROUP_SPACES = " \u00a0\u202f\u2009"
+_SIGNS = "-+\u2212"
+_SYMBOLS = "%\u2030\u20ac$\u00a3\u00a5\u00b0"
+_TOKEN = re.compile(
+    rf"(?P<number>(?:(?<![\w.,])[{_SIGNS}](?=\d))?"
+    rf"(?:(?<!\d)\d{{1,3}}(?:[{_DIGIT_GROUP_SPACES}]\d{{3}})+(?!\d)|\d+)(?:[.,]\d+)*(?!\w))"
+    rf"|(?P<symbol>[{_SYMBOLS}])"
+    rf"|[\w{_HIDDEN_IN_WORDS}]+"
+)
+_NUMBER_SPELLING = str.maketrans({" ": None, "\u2212": "-"})
 _INVISIBLE = dict.fromkeys(map(ord, _HIDDEN_IN_WORDS))
 _LABEL = re.compile(
     r"^\s*(?:(?P<question>q|question)|r|réponse)\s*[-\u2013\u2014:.]\s+", re.IGNORECASE
@@ -109,6 +127,7 @@ _QUOTE_ELLIPSIS = re.compile(
 _SEPARATOR = re.compile(r",|;|\s[\u2013\u2014-]\s|[()]")
 _INVERSION = re.compile(r"\b\w+-t-(?:il|elle|on|ils|elles)\b|\b\w+-(?:il|elle|on|ils|elles)\b")
 _FINAL_MARK = re.compile(r"\s?[.!?\u2026]+")
+_QUOTE_END = re.compile(r"([.!?\u2026]+)[\s\u00bb\u201d\u203a\"]*$")
 _SPACES = re.compile(r"\s+")
 _KEPT_SPACES = frozenset({"\u00a0", "\u202f"})  # the no-break spaces of French typography
 _QUOTATION_MARKS = '\u00ab\u00bb\u201c\u201d\u201e"\u2039\u203a'
@@ -147,6 +166,7 @@ _CODES = (
     "outside_quotation_marks",
     "too_short",
     "partial_sentence",
+    "final_mark",
 )
 
 
@@ -156,13 +176,36 @@ def _fold(word: str) -> str:
 
 def _tokens(text: str, offset: int = 0) -> list[_Token]:
     found: list[_Token] = []
-    for match in _WORD.finditer(text, offset):
+    for match in _TOKEN.finditer(text, offset):
         word = _fold(match.group())
+        if match.group("number"):
+            word = word.translate(_NUMBER_SPELLING)
         if not word:
             continue
         before = text[match.start() - 1] if match.start() > 0 else ""
-        found.append(_Token(match.start(), match.end(), word, before == "#", before == "@"))
+        found.append(
+            _Token(
+                match.start(),
+                match.end(),
+                word,
+                hashtag=before == "#",
+                mention=before == "@",
+                symbol=bool(match.group("symbol")),
+            )
+        )
     return found
+
+
+def _asks(quote: str) -> bool | None:
+    """Whether the quote ends on a question mark; None when it ends on no mark at all."""
+    end = _QUOTE_END.search(quote.rstrip())
+    return None if end is None else "?" in end.group(1)
+
+
+def _bare(word: str) -> str:
+    """The word without its accents."""
+    split = unicodedata.normalize("NFD", word)
+    return unicodedata.normalize("NFC", "".join(c for c in split if not unicodedata.combining(c)))
 
 
 def _words(text: str) -> list[str]:
@@ -247,6 +290,7 @@ def _failures(
     context: Context,
     quotes_required: bool,
     names: Sequence[Sequence[str]],
+    asks: bool | None,
 ) -> list[str]:
     tokens = para.tokens
     span = (tokens[start].start, tokens[end - 1].end)
@@ -267,10 +311,15 @@ def _failures(
             found.append(
                 "across_quotations" if starts_in and ends_in else "outside_quotation_marks"
             )
-        if end - start < MIN_WORDS and not whole:
+        words = sum(not token.symbol for token in tokens[start:end])
+        if words < MIN_WORDS and not whole:
             found.append("too_short")
     if start not in para.starts or end - 1 not in para.ends:
         found.append("partial_sentence")
+    if asks is not None:
+        mark = _FINAL_MARK.match(para.text, span[1])
+        if asks != bool(mark and "?" in mark.group()):
+            found.append("final_mark")
     return sorted(found, key=_CODES.index)
 
 
@@ -288,7 +337,7 @@ def _typo_like(left: str, right: str) -> bool:
     if left == right:
         return True
     special = _NEGATION_WORDS | _NUMBER_WORDS
-    if left in special or right in special or any(c.isdigit() for c in left + right):
+    if left in special or right in special or not (left + right).isalpha():
         return False
     return _edit_distance(left, right) <= TYPO_EDITS
 
@@ -313,6 +362,15 @@ def _near(words: Sequence[str], paras: Sequence[_Prepared]) -> bool:
             if 0 < len(differing) <= TYPO_WORDS and all(_typo_like(q, p) for q, p in differing):
                 return True
     return False
+
+
+def _accents_only(words: Sequence[str], paras: Sequence[_Prepared]) -> bool:
+    """The words are found once their accents are left out on both sides."""
+    bare = [_bare(word) for word in words]
+    return any(
+        any(True for _ in _runs([_bare(token.word) for token in para.tokens], bare))
+        for para in paras
+    )
 
 
 def _in_order(parts: Sequence[Sequence[str]], page: Sequence[str]) -> bool:
@@ -369,6 +427,7 @@ def verify_text(
     attribution names: an incise naming the person is the journalist's.
     """
     words = _words(quote)
+    asks = _asks(quote)
     paras = [_prepare(paragraph) for paragraph in page.paragraphs]
     name_words = [_words(name) for name in names]
     quotes_required = publisher_kind not in (PublisherKind.OFFICIAL, PublisherKind.PARLIAMENT)
@@ -384,6 +443,7 @@ def verify_text(
                 context=context,
                 quotes_required=quotes_required,
                 names=name_words,
+                asks=asks,
             )
             if not failures:
                 return TextMatch(CheckResult.PASS, VERBATIM, _stored(para, start, end))
@@ -410,6 +470,8 @@ def _not_found(  # noqa: PLR0911 (one return per outcome, in the order they are 
         return TextMatch(CheckResult.NEEDS_REVIEW, "incise_removed")
     if words and any(True for _ in _runs(_words(page.full_text), words)):
         return TextMatch(CheckResult.NEEDS_REVIEW, "outside_article")
+    if words and _accents_only(words, paras):
+        return TextMatch(CheckResult.NEEDS_REVIEW, "accents")
     if words and _near(words, paras):
         return TextMatch(CheckResult.NEEDS_REVIEW, "near_match")
     read = sum(len(para.tokens) for para in paras)
