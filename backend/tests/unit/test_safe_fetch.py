@@ -886,6 +886,25 @@ async def test_robots_txt_is_read_again_after_robots_cache_s() -> None:
     assert network.urls == [ROBOTS, URL, URL, ROBOTS, URL]
 
 
+@pytest.mark.parametrize("max_bytes", [CAP, 5_000_000])
+async def test_robots_txt_is_read_up_to_500_kib(max_bytes: int) -> None:
+    # RFC 9309 (2.5) lets a crawler ignore what follows; the rules are parsed in code the
+    # deadline cannot interrupt, so a huge file is never parsed whole, nor refused for its size.
+    padding = "# " + "x" * 97 + "\n"  # 100 bytes
+    text = "User-agent: *\nDisallow: /archives/\n" + padding * 6_000 + "Disallow: /\n"
+    network = FakeNetwork()
+    network.serve(URL, page())
+    network.serve(ROBOTS, robots(text))
+
+    async with make_fetcher(network, {SITE: [PUBLIC_V4]}, max_bytes=max_bytes) as fetcher:
+        allowed = await fetcher.fetch(URL)
+        disallowed = await fetcher.fetch(f"https://{SITE}/archives/a")
+
+    assert isinstance(allowed, FetchedPage)  # "Disallow: /" came after the limit
+    assert disallowed == FetchFailure(FetchOutcome.REFUSED, "robots_disallow")
+    assert network.urls == [ROBOTS, URL]
+
+
 # --- C6: X is never read as a page; one site at a time; who we are -------------------------------
 
 X_ADDRESS = FetchFailure(FetchOutcome.REFUSED, "x_address")

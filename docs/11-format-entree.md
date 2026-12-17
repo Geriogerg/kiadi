@@ -140,7 +140,7 @@ vérifier une contribution, le site télécharge la page de sa source, avec ces 
   vérifiée, et le chiffrement (TLS) se fait au nom du site. Aucun proxy ; seulement http et https sur leurs ports
   habituels, sans nom ni mot de passe dans l'adresse ;
 - **robots.txt est respecté** (RFC 9309) : il est lu pour chaque site sous le nom `paroles-verifier` et gardé une
-  heure ; une page qu'il interdit n'est pas demandée ;
+  heure ; une page qu'il interdit n'est pas demandée ; seuls ses 500 premiers Kio sont lus (la RFC le permet) ;
 - **un seul site** : 5 redirections au plus, suivies une à une, sans quitter le site (avec ou sans `www.`, de http
   vers https) ; chacune repasse par toutes les règles ;
 - **des limites** : 20 secondes pour tout, 5 Mo au plus (reçus, et une fois décompressés), des pages HTML seulement,

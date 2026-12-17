@@ -49,6 +49,9 @@ _TRY_LATER = frozenset({408, 429, *range(500, 600)})
 # else leaves the rules unknown, so nothing is fetched until it is read.
 _SUCCESS = range(200, 300)
 _CLIENT_ERRORS = range(400, 500)
+# Read no further (RFC 9309 2.5: a parsing limit of at least 500 KiB): the rules are parsed in
+# code the deadline cannot interrupt.
+_ROBOTS_MAX_BYTES = 500 * 1024
 _PAGE_TYPES = frozenset({"text/html", "application/xhtml+xml"})
 # A page names its charset in a <meta> near its top when the header does not.
 _SNIFFED_BYTES = 2048
@@ -120,6 +123,10 @@ class _StopFetchError(Exception):
 
 def _refused(code: str) -> _StopFetchError:
     return _StopFetchError(FetchOutcome.REFUSED, code)
+
+
+class _FullError(Exception):
+    """More bytes came than the limit of what is read."""
 
 
 def is_public_address(address: IPAddress) -> bool:
@@ -304,11 +311,14 @@ def _next_hop(current: httpx.URL, location: str) -> httpx.URL:
 
 
 class _Inflater:
-    """Undoes a content encoding without ever holding more than ``limit`` bytes: a gzip bomb
-    stops as soon as it passes the limit, whatever it would grow to."""
+    """Undoes a content encoding without ever holding more than ``limit`` bytes, nor taking
+    more than ``received_limit``: a gzip bomb stops as soon as it passes the limit, whatever it
+    would grow to."""
 
-    def __init__(self, encoding: str, limit: int) -> None:
+    def __init__(self, encoding: str, limit: int, received_limit: int) -> None:
         self._limit = limit
+        self._received_limit = received_limit
+        self._received = 0
         self._out = bytearray()
         coding = encoding.strip().lower()
         if coding in {"", "identity"}:
@@ -321,6 +331,9 @@ class _Inflater:
             raise _refused("bad_encoding")
 
     def feed(self, data: bytes) -> None:
+        self._received += len(data)
+        if self._received > self._received_limit:
+            raise _FullError
         if self._zlib is None:
             self._add(data)
             return
@@ -340,10 +353,14 @@ class _Inflater:
                 raise _refused("bad_encoding") from None
         return bytes(self._out)
 
+    def head(self) -> bytes:
+        """The first ``limit`` bytes, once the limit is passed."""
+        return bytes(self._out[: self._limit])
+
     def _add(self, data: bytes) -> None:
         self._out += data
         if len(self._out) > self._limit:
-            raise _refused("too_large")
+            raise _FullError
 
 
 def _web_encoding(label: str | None) -> str | None:
@@ -511,20 +528,27 @@ class GuardedFetcher:
             fetched_at=self._clock(),
         )
 
-    async def _read_body(self, response: httpx.Response) -> bytes:
+    async def _read_body(self, response: httpx.Response, *, head: int | None = None) -> bytes:
         """The body once decoded; the cap holds for the bytes received and for the bytes they
-        decode to. A declared length over it is refused before the body is read."""
+        decode to. A declared length over it is refused before the body is read. With
+        ``head``, only the first bytes are wanted: reading stops there, and the rest is
+        ignored rather than refused."""
         declared = response.headers.get("content-length", "")
-        if declared.isdigit() and int(declared) > self._max_bytes:
+        if head is None and declared.isdigit() and int(declared) > self._max_bytes:
             raise _refused("too_large")
-        inflater = _Inflater(response.headers.get("content-encoding", ""), self._max_bytes)
-        received = 0
-        async for chunk in response.aiter_raw():
-            received += len(chunk)
-            if received > self._max_bytes:
-                raise _refused("too_large")
-            inflater.feed(chunk)
-        return inflater.finish()
+        inflater = _Inflater(
+            response.headers.get("content-encoding", ""),
+            min(head or self._max_bytes, self._max_bytes),
+            self._max_bytes,
+        )
+        try:
+            async for chunk in response.aiter_raw():
+                inflater.feed(chunk)
+            return inflater.finish()
+        except _FullError:
+            if head is None:
+                raise _refused("too_large") from None
+            return inflater.head()
 
     async def _obey_robots(self, url: httpx.URL) -> None:
         """Refuses a page robots.txt disallows to us, before it is requested; the rules of an
@@ -555,10 +579,9 @@ class GuardedFetcher:
                     return None
                 if response.status_code not in _SUCCESS:
                     raise _StopFetchError(FetchOutcome.TRANSIENT, "robots_unavailable")
+                text = await self._read_body(response, head=_ROBOTS_MAX_BYTES)
                 rules = RobotFileParser()
-                rules.parse(
-                    (await self._read_body(response)).decode("utf-8", "replace").splitlines()
-                )
+                rules.parse(text.decode("utf-8", "replace").splitlines())
                 return rules
         raise _refused("too_many_redirects")
 
