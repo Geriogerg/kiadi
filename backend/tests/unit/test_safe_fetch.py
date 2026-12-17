@@ -615,6 +615,13 @@ async def test_a_site_that_cannot_be_reached_is_tried_later(
         # Without a charset, or with one that is not a text encoding: UTF-8, bytes replaced.
         (page(b"<p>caf\xe9</p>", "text/html"), f"<p>caf{REPLACED}</p>", "text/html"),
         (page(b"<p>caf\xe9</p>", "text/html; charset=rot13"), f"<p>caf{REPLACED}</p>", "text/html"),
+        # Codecs that refuse to replace a byte: never an error out of fetch().
+        (page(b"<p>caf\xe9</p>", "text/html; charset=idna"), f"<p>caf{REPLACED}</p>", "text/html"),
+        (
+            page(b"<p>caf\xe9</p>", "text/html; charset=undefined"),
+            f"<p>caf{REPLACED}</p>",
+            "text/html",
+        ),
         (
             page(PAGE, "Application/XHTML+XML; Charset=UTF-8"),
             PAGE.decode(),

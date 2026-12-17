@@ -297,13 +297,14 @@ class _Inflater:
 
 def _decode(body: bytes, header_charset: str | None) -> str:
     """The text of a page: the charset of its header, else of its own ``<meta>``, else UTF-8;
-    a byte that does not decode is replaced, and a name that is not a text encoding skipped."""
+    a byte that does not decode is replaced. A name that is not a text encoding, or a codec
+    that cannot replace a byte (``idna``, ``undefined``), is skipped."""
     meta = _META_CHARSET.search(body[:_SNIFFED_BYTES])
     for charset in (header_charset, meta.group(1).decode("ascii") if meta else None):
         if charset:
             try:
                 return body.decode(charset, errors="replace")
-            except LookupError:
+            except (LookupError, UnicodeError):
                 continue
     return body.decode("utf-8", errors="replace")
 
