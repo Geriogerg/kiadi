@@ -154,11 +154,16 @@ def decision_locks(
     external: tuple[SourceKind, str] | None,
     person_qid: str,
     text: str,
+    publisher_domain: str | None = None,
 ) -> tuple[str, ...]:
-    """The keys of the advisory locks of a decision, in the order they are taken: the source
-    (its external id, its addresses), sorted and each once, then the person and the words."""
+    """The keys of the advisory locks of a decision, in the order they are taken: the
+    publisher of the page (``publisher_domain``, which the decision may create), then the
+    source (its external id, its addresses), sorted and each once, then the person and the
+    words. Every decision takes them in this order: none waits for a key another holds while
+    holding one that other waits for."""
+    publisher = () if publisher_domain is None else (f"publisher:{publisher_domain}",)
     sources = {f"source-url:{url}" for url in urls}
     if external is not None:
         kind, external_id = external
         sources.add(f"source-id:{kind.value}:{external_id}")
-    return (*sorted(sources), f"quote:{person_qid}:{quote_fingerprint(text)}")
+    return (*publisher, *sorted(sources), f"quote:{person_qid}:{quote_fingerprint(text)}")

@@ -70,10 +70,11 @@ le 2026-12-17), la confirmation par compte (option 2, même date).
    plus les 10 secondes de l'extraction du texte dans son processus enfant (point 16) : 30 secondes en tout, bien
    moins que le bail. La décision se prend dans une seconde transaction, même ordre, si la contribution attend
    encore et si la tentative est encore la nôtre (sinon le travail est jeté) ; puis des verrous consultatifs triés
-   (les adresses de la source, puis la personne et l'empreinte des mots) ; puis les contrôles qui lisent la base ;
-   puis l'écriture. Une contribution prise reste `submitted` jusqu'à sa décision : un retrait ou la suppression du
-   compte pendant la lecture l'emportent, et le travail est jeté (point 12 d'ADR-0032). Toute exception compte comme
-   une tentative ; `last_error` ne garde qu'un code fixe. Procrastinate reste possible plus tard (ADR-0006).
+   (l'éditeur de la page, les adresses de la source, puis la personne et l'empreinte des mots) ; puis les contrôles
+   qui lisent la base ; puis l'écriture. Une contribution prise reste `submitted` jusqu'à sa décision : un retrait
+   ou la suppression du compte pendant la lecture l'emportent, et le travail est jeté (point 12 d'ADR-0032). Toute
+   exception compte comme une tentative ; `last_error` ne garde qu'un code fixe. Procrastinate reste possible plus
+   tard (ADR-0006).
 2. **Les mots tels quels** (`domain/quote_match.py`, utilisé par `verify_entry`, partagé par la file, l'évaluation,
    S37 et S25). La page est réduite à son article par trafilatura (sans commentaires, après retrait des
    publications de réseaux sociaux intégrées), en paragraphes ; le texte complet est gardé à part. Les mots sont

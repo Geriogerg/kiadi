@@ -1081,6 +1081,23 @@ async def test_two_contributions_of_one_new_page_share_one_source(site: Site) ->
     assert len(made) == 1
 
 
+# S21 (ADR-0034 points 1 and 6): two contributions of two new pages of one registered
+# publisher, decided at the same time: the second waits for the first's lock on the publisher,
+# then finds the one it made. One publisher, made once; both published, no attempt spent.
+async def test_two_new_pages_of_one_publisher_make_it_once(site: Site) -> None:
+    fetcher = FakeFetcher(
+        {KNOWN: received(KNOWN, article()), OTHER: received(OTHER, article(SECOND_SAID))}
+    )
+    first = await site.submit()
+    second = await site.submit(OTHER, SECOND_SAID, account=await site.add_account("dominique-t"))
+
+    done = await one_after_the_other(site, fetcher, first, second)
+
+    assert done == [Checked(first, "published"), Checked(second, "published")]
+    assert len(await site.rows("SELECT * FROM publisher")) == 1
+    assert len(await site.rows("SELECT * FROM revision WHERE entity_type = 'publisher'")) == 1
+
+
 # S21-D16 (ADR-0034 points 1 and 7): the same words sent twice and decided at the same time are
 # published once: the second decision waits for the first's locks, then finds its statement.
 async def test_two_identical_quotes_publish_once(site: Site) -> None:

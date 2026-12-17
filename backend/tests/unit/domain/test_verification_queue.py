@@ -151,3 +151,21 @@ def test_a_decision_locks_the_source_then_the_words() -> None:
         f"quote:Q999999901:{quote_fingerprint(TYPED)}",
     )
     assert tweet[:2] == ("source-id:social_post:1", "source-url:https://x.com/compte/status/1")
+
+
+# ADR-0034 points 1 and 6: a decision that may create the publisher of its page locks its domain
+# first, so that two new pages of one publisher make it once.
+def test_a_decision_locks_the_publisher_first() -> None:
+    keys = decision_locks(
+        urls=("https://www.journal-fictif.example/a",),
+        external=None,
+        person_qid="Q999999901",
+        text=TYPED,
+        publisher_domain="journal-fictif.example",
+    )
+
+    assert keys == (
+        "publisher:journal-fictif.example",
+        "source-url:https://www.journal-fictif.example/a",
+        f"quote:Q999999901:{quote_fingerprint(TYPED)}",
+    )

@@ -386,6 +386,7 @@ class VerifyContributions:
                     external=None if ref.external_id is None else (ref.kind, ref.external_id),
                     person_qid=checked.person.wikidata_qid,
                     text=checked.text,
+                    publisher_domain=ref.publisher_domain,
                 )
             )
             # What the locks guard is read from here on: what a decision before held them for

@@ -450,9 +450,10 @@ sequenceDiagram
   copie de côté (`staging/`), puis `verify_entry`. L'audio et la vidéo ne sont jamais téléchargés.
 - **La décision** (T2) reprend le même ordre et vérifie que l'étape porte encore le numéro de la tentative ; sinon
   (retrait, compte supprimé, tentative reprise par un autre), rien n'est écrit et le travail est jeté. Puis des
-  **verrous consultatifs** de transaction (`pg_advisory_xact_lock`), triés : les adresses de la source (soumise et
-  finale) ou son identifiant externe, puis `quote:<QID>:<empreinte des mots>` ; deux contributions sur la même
-  source ou des mêmes mots se décident l'une après l'autre. Puis les contrôles qui lisent la base (la personne est
+  **verrous consultatifs** de transaction (`pg_advisory_xact_lock`), triés : l'éditeur de la page
+  (`publisher:<domaine>`, que la décision peut créer), puis les adresses de la source (soumise et finale) ou son
+  identifiant externe, puis `quote:<QID>:<empreinte des mots>` ; deux contributions sur la même source, des mêmes
+  mots ou de deux pages nouvelles d'un même éditeur se décident l'une après l'autre. Puis les contrôles qui lisent la base (la personne est
   encore active, les doublons), le niveau du compte (`record_of`, point 5), la matrice (`decide_publication`), les
   contrôles (`verification_check`, moteur `paroles-verifier` et sa version), `submitted` → `auto_checking` →
   statut final dans l'audit, et l'écriture (`EntryWriter`, §3.3.9).
