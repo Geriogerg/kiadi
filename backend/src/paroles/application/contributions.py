@@ -14,7 +14,7 @@ from datetime import UTC, datetime
 from paroles.domain.contribution_entry import PAYLOAD_VERSION, StatementProposal, proposal_entry
 from paroles.domain.entities import AppUser, Contribution, Person
 from paroles.domain.entry_format import EntryV1
-from paroles.domain.enums import ContributionKind
+from paroles.domain.enums import ContributionKind, PersonStatus
 from paroles.domain.errors import ProposalRefusedError
 from paroles.domain.ids import ContributionId, PersonId, uuid7
 from paroles.ports.repositories import UnitOfWork
@@ -56,7 +56,12 @@ class Contributions:
         now = self._clock()
         async with self._uow_factory() as uow:
             person = await uow.persons.get(person_id)
-            if person is None or person.wikidata_qid is None:
+            # A person a reader can see: one proposed or refused is answered as unknown.
+            if (
+                person is None
+                or person.status is not PersonStatus.ACTIVE
+                or person.wikidata_qid is None
+            ):
                 raise ProposalRefusedError(("person_id",), NO_SUCH_PERSON)
             entry = proposal_entry(
                 proposal,

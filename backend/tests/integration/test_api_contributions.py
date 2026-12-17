@@ -256,3 +256,39 @@ async def test_a_signed_in_account_submits_a_statement(
     )
     assert await rows(session_factory, "SELECT id FROM source") == []
     assert await rows(session_factory, "SELECT id FROM statement") == []
+
+
+# S20-T12: only a person of the site may be named. A person that does not exist, one proposed and
+# not reviewed, one refused: the same answer, which says nothing of which it is.
+async def test_a_person_that_cannot_be_chosen_is_refused_the_same_way(
+    api: Api,
+    mailer: RecordingMailer,
+    persons: Persons,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    unknown = Person(
+        id=PersonId(uuid7()),
+        display_name="Personne Inconnue",
+        kind=PersonKind.POLITICIAN,
+        layer=DataLayer.CURATED,
+        wikidata_qid="Q987654323",
+    )
+    async with api() as client:
+        await signed_up(client, mailer)
+        answers = [
+            await client.post(PATH, json=proposal(person))
+            for person in (unknown, persons.proposed, persons.rejected)
+        ]
+
+    bodies = []
+    for answer in answers:
+        assert answer.status_code == 422, answer.text
+        body = answer.json()
+        del body["request_id"]
+        bodies.append(body)
+    assert bodies[0]["errors"] == [
+        {"loc": ["body", "person_id"], "msg": "choose a person of the site", "type": "value_error"}
+    ]
+    assert bodies[1] == bodies[0]
+    assert bodies[2] == bodies[0]
+    assert await contributions_of_people(session_factory) == []
