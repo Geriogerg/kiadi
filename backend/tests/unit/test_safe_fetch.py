@@ -687,6 +687,15 @@ async def test_a_tls_error_after_the_handshake_is_tried_later() -> None:
             f"<p>caf{REPLACED}</p>",
             "text/html",
         ),
+        # Python knows these, a page cannot be in them: punycode would take minutes over a few
+        # megabytes (quadratic, and nothing can interrupt it), utf-7 is refused by browsers.
+        (page(b"<p>x-aaa</p>", "text/html; charset=punycode"), "<p>x-aaa</p>", "text/html"),
+        (
+            page(b'<meta charset="punycode"><p>x-aaa</p>', "text/html"),
+            '<meta charset="punycode"><p>x-aaa</p>',
+            "text/html",
+        ),
+        (page(b"<p>+AOk-</p>", "text/html; charset=utf-7"), "<p>+AOk-</p>", "text/html"),
         (
             page(PAGE, "Application/XHTML+XML; Charset=UTF-8"),
             PAGE.decode(),

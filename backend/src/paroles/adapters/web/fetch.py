@@ -9,6 +9,7 @@ The client ignores the environment (an ``HTTPS_PROXY`` would route around the ba
 nothing here logs: a failure is a fixed code.
 """
 
+import codecs
 import contextlib
 import importlib.metadata
 import ipaddress
@@ -52,6 +53,38 @@ _PAGE_TYPES = frozenset({"text/html", "application/xhtml+xml"})
 # A page names its charset in a <meta> near its top when the header does not.
 _SNIFFED_BYTES = 2048
 _META_CHARSET = re.compile(rb"""<meta[^>]+charset\s*=\s*["']?\s*([a-z0-9._:-]+)""", re.IGNORECASE)
+# The encodings a web page can be in (the WHATWG Encoding Standard), by Python's name for them
+# (codecs.lookup). Python knows others no page is written in, and one of them, punycode, takes
+# minutes over a few megabytes, in code the deadline cannot interrupt: they are ignored.
+_WEB_ENCODINGS = frozenset(
+    {
+        "utf-8",
+        "utf-16",
+        "utf-16-le",
+        "utf-16-be",
+        "ascii",
+        *(f"iso8859-{part}" for part in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15, 16)),
+        *(f"cp125{last}" for last in range(9)),
+        "cp874",
+        "tis-620",
+        "cp866",
+        "koi8-r",
+        "koi8-u",
+        "mac-roman",
+        "mac-cyrillic",
+        "gb2312",
+        "gbk",
+        "gb18030",
+        "big5",
+        "big5hkscs",
+        "euc_jp",
+        "iso2022_jp",
+        "shift_jis",
+        "cp932",
+        "euc_kr",
+        "cp949",
+    }
+)
 _GZIP_WBITS = zlib.MAX_WBITS | 16
 # NAT64 (RFC 6052): the last 32 bits are the IPv4 address it reaches.
 _NAT64 = ipaddress.IPv6Network("64:ff9b::/96")
@@ -296,18 +329,25 @@ class _Inflater:
             raise _refused("too_large")
 
 
+def _web_encoding(label: str | None) -> str | None:
+    """Python's name for the encoding ``label`` names, if a web page can be written in it."""
+    if not label:
+        return None
+    try:
+        name = codecs.lookup(label).name
+    except (LookupError, ValueError):  # ValueError: a name with a NUL in it
+        return None
+    return name if name in _WEB_ENCODINGS else None
+
+
 def _decode(body: bytes, header_charset: str | None) -> str:
     """The text of a page: the charset of its header, else of its own ``<meta>``, else UTF-8;
-    a byte that does not decode is replaced. A name that is not a text encoding, or a codec
-    that cannot replace a byte (``idna``, ``undefined``), is skipped."""
+    a byte that does not decode is replaced. A charset no page is written in is skipped."""
     meta = _META_CHARSET.search(body[:_SNIFFED_BYTES])
-    for charset in (header_charset, meta.group(1).decode("ascii") if meta else None):
-        if charset:
-            try:
-                return body.decode(charset, errors="replace")
-            except (LookupError, UnicodeError):
-                continue
-    return body.decode("utf-8", errors="replace")
+    encoding = _web_encoding(header_charset) or (
+        _web_encoding(meta.group(1).decode("ascii")) if meta else None
+    )
+    return body.decode(encoding or "utf-8", errors="replace")
 
 
 def _failure_of_status(status: int) -> _StopFetchError:
