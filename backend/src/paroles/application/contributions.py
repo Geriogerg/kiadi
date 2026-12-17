@@ -40,20 +40,40 @@ WITHDRAWN = "withdrawn by its contributor"  # the decision of a withdrawal
 WITHDRAWN_BY_DELETION = "withdrawn: its account was deleted"
 
 
-async def withdraw_waiting(uow: UnitOfWork, contributor_id: UserId, *, now: datetime) -> None:
+AUDIT_TARGET = "contribution"
+
+
+async def audit_transition(
+    uow: UnitOfWork, before: Contribution, after: Contribution, *, by: UserId | None
+) -> None:
+    """Record a change of status of a contribution (ADR-0034, 11): who, which one, from what to
+    what; never what it proposes."""
+    await uow.audit.record(
+        f"contribution.{after.status.value}",
+        actor_id=by,
+        target_type=AUDIT_TARGET,
+        target_id=after.id,
+        details={"from": before.status.value, "to": after.status.value},
+    )
+
+
+async def withdraw_waiting(
+    uow: UnitOfWork, contributor_id: UserId, *, now: datetime, by: UserId
+) -> None:
     """Withdraw the contributions of a deleted account that wait for their checks: it sends
     nothing more to be checked. Those the checks took stay as they are (ADR-0032, 12).
 
-    Called by the deletion, which holds the account first (the lock rule, ADR-0033).
+    Called by the deletion (``by``: who asked for it), which holds the account first (the lock
+    rule, ADR-0033).
     """
     for waiting in await uow.contributions.lock_submitted(contributor_id):
-        await uow.contributions.set_status(
-            replace(
-                waiting.apply(ContributionEvent.WITHDRAW),
-                decided_at=now,
-                decision_reason=WITHDRAWN_BY_DELETION,
-            )
+        withdrawn = replace(
+            waiting.apply(ContributionEvent.WITHDRAW),
+            decided_at=now,
+            decision_reason=WITHDRAWN_BY_DELETION,
         )
+        await uow.contributions.set_status(withdrawn)
+        await audit_transition(uow, waiting, withdrawn, by=by)
 
 
 @dataclass(frozen=True, slots=True)
@@ -194,6 +214,7 @@ class Contributions:
                 decision_reason=WITHDRAWN,
             )
             await uow.contributions.set_status(withdrawn)
+            await audit_transition(uow, found, withdrawn, by=contributor.id)
             entry = EntryV1.model_validate(withdrawn.payload)
             person = await uow.persons.get_by_wikidata_qid(entry.person.wikidata_qid)
             await uow.commit()

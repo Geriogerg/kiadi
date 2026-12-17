@@ -35,6 +35,7 @@ from paroles.domain.ids import PersonId, SessionId, UserId, uuid7
 from paroles.ports.repositories import ChangeContext
 
 from .conftest import (
+    AUTH_SECRET,
     HANDLE,
     Api,
     account_api,
@@ -666,6 +667,37 @@ async def test_deleting_an_account_withdraws_its_submitted_contributions(
         )
 
 
+# S21 (ADR-0034, point 11): every transition of a contribution is in the audit, the two
+# withdrawals of S20 included: who, which contribution, from what to what; nothing it says.
+async def test_every_withdrawal_is_in_the_audit_without_personal_data(
+    api: Api,
+    mailer: RecordingMailer,
+    persons: Persons,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    async with api() as client:
+        await signed_up(client, mailer)
+        mine = await submitted(client, persons, "Mots que leur auteur retire lui-même.")
+        withdrawn = await client.post(f"{PATH}/{mine['id']}/withdrawal")
+        waiting = await submitted(client, persons, "Mots retirés avec le compte supprimé.")
+        [account] = await rows(session_factory, "SELECT id FROM app_user WHERE kind = 'human'")
+        await client.post("/v1/account/deletion", json={"handle": HANDLE})
+
+    assert withdrawn.status_code == 200, withdrawn.text
+    events = await rows(
+        session_factory,
+        "SELECT actor_id, target_type, target_id, details FROM audit_event"
+        " WHERE action = 'contribution.withdrawn' ORDER BY created_at, id",
+    )
+    change = {"from": "submitted", "to": "withdrawn"}
+    assert [(e.actor_id, e.target_type, str(e.target_id), e.details) for e in events] == [
+        (account.id, "contribution", mine["id"], change),
+        (account.id, "contribution", waiting["id"], change),
+    ]
+    said = " ".join(str(event.details) for event in events).lower()
+    assert not any(word in said for word in (HANDLE, "mots", "example"))
+
+
 # S20-T19 (the lock rule, ADR-0033): a change that passed its session check, then waited behind
 # the deletion of its account, finds the account deleted: refused as signed out, nothing written.
 async def test_a_change_waiting_behind_the_deletion_of_its_account_is_refused(
@@ -679,7 +711,9 @@ async def test_a_change_waiting_behind_the_deletion_of_its_account_is_refused(
         waiting = await submitted(client, persons, "Mots qui attendent.")
         [account] = await rows(session_factory, "SELECT id FROM app_user WHERE kind = 'human'")
         deleting_uow, reached, go = paused(session_factory)
-        deleting = asyncio.create_task(DeleteAccount(deleting_uow).run(account.id, by=account.id))
+        deleting = asyncio.create_task(
+            DeleteAccount(deleting_uow, secret=AUTH_SECRET).run(account.id, by=account.id)
+        )
         await reached.wait()  # the deletion is written, not committed
 
         changes = [

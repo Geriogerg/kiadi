@@ -51,7 +51,8 @@ compte, notées dans le journal (sans les empreintes, calculées avec une clé s
 votre compte. La suppression efface votre adresse, ferme vos sessions et supprime vos liens de
 connexion. Ce que vous avez contribué reste publié, sous un pseudonyme anonyme ; une contribution qui attendait
 encore ses vérifications est retirée. L’acceptation des conditions d’utilisation est gardée avec ce pseudonyme
-anonyme.
+anonyme. Votre ancien pseudonyme ne sera jamais donné à quelqu’un d’autre : pour cela, le site en garde une empreinte,
+calculée avec une clé secrète, qui ne permet pas de le retrouver.
 
 ## Quand vous faites une recherche {#recherche}
 
@@ -125,7 +126,8 @@ site au public. Cette page est la seule à les indiquer.
 - **Contribution** (les mots proposés, l’adresse de leur source, la date de l’envoi) : gardée avec les propos
   une fois publiés. Pour une contribution retirée ou refusée, la durée reste à fixer.
 - **Compte** (adresse, pseudonyme, conditions acceptées) : gardé tant que vous ne le supprimez pas. À la
-  suppression, l’adresse est effacée aussitôt et le pseudonyme remplacé par un pseudonyme anonyme. Aucune durée
+  suppression, l’adresse est effacée aussitôt et le pseudonyme remplacé par un pseudonyme anonyme ; seule une
+  empreinte de l’ancien pseudonyme reste, sans limite de durée, pour qu’il ne soit jamais redonné. Aucune durée
   n’est fixée pour l’instant pour un compte inactif : elle le sera après relecture par un juriste.
 
 Une purge efface ou supprime chaque jour les données qui ont atteint l’âge prévu. La base est sauvegardée chaque

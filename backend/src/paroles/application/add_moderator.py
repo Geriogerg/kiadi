@@ -9,6 +9,7 @@ from collections.abc import Callable
 from datetime import datetime
 
 from paroles.application.moderate_statement import MODERATOR_ROLE, is_moderator
+from paroles.domain.accounts import retired_handle_fingerprint
 from paroles.domain.entities import AppUser
 from paroles.domain.enums import UserKind
 from paroles.domain.errors import ConflictError
@@ -16,12 +17,16 @@ from paroles.domain.ids import UserId, uuid7
 from paroles.ports.repositories import UnitOfWork
 
 
-async def add_moderator(uow: UnitOfWork, handle: str, now: Callable[[], datetime]) -> bool:
-    """Create the moderator account ``handle``; False if it already exists as one.
+async def add_moderator(
+    uow: UnitOfWork, handle: str, now: Callable[[], datetime], *, secret: str
+) -> bool:
+    """Create the moderator account ``handle``; False if it already exists as one. ``secret``
+    is the accounts' secret, the key of retired handles is drawn from (ADR-0034, 10).
 
     Raises:
         InvariantViolationError: If ``handle`` is not a handle an administrator may have.
-        ConflictError: If the handle is taken by an account that is not a moderator.
+        ConflictError: If the handle is taken by an account that is not a moderator, or was
+            a deleted account's.
     """
     wanted = AppUser(
         id=UserId(uuid7()),
@@ -36,6 +41,8 @@ async def add_moderator(uow: UnitOfWork, handle: str, now: Callable[[], datetime
             if not is_moderator(existing):
                 raise ConflictError(f"{handle} already exists and is not a moderator account")
             return False
+        if await uow.retired_handles.is_retired(retired_handle_fingerprint(handle, secret=secret)):
+            raise ConflictError(f"{handle} was the handle of a deleted account")
         await uow.users.add(wanted)
         await uow.audit.record(
             "app_user.created",

@@ -169,9 +169,15 @@ async def publish_reply(
         return SqlUnitOfWork(session_factory)
 
     assert settings.pii_key is not None
+    assert settings.auth_secret is not None
     async with session_factory() as session:
         first = await session.scalar(text("SELECT id FROM statement ORDER BY start_ms LIMIT 1"))
-    await add_moderator(uow_factory(), MODERATOR, now=lambda: datetime.now(UTC))
+    await add_moderator(
+        uow_factory(),
+        MODERATOR,
+        now=lambda: datetime.now(UTC),
+        secret=settings.auth_secret.get_secret_value(),
+    )
     request = RequestReply(
         uow_factory,
         FernetCipher(settings.pii_key.get_secret_value()),

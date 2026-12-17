@@ -139,8 +139,12 @@ le 2026-12-17), la confirmation par compte (option 2, même date).
 10. **Les pseudonymes retirés** (ADR-0033, point 11) : `retired_handle(fingerprint)`, une empreinte
     HMAC(sous-clé, pseudonyme) avec sous-clé = HMAC(`PAROLES_AUTH_SECRET`, « paroles/retired-handle/v1 »), écrite
     dans la transaction de suppression ; l'inscription, l'ouverture du lien et `add-moderator` refusent un pseudonyme
-    retiré comme un pseudonyme pris ; `delete-account` et `add-moderator` refusent de tourner sans le secret. Une
-    rotation du secret devra garder les anciens pour ce contrôle.
+    retiré comme un pseudonyme pris ; `delete-account` et `add-moderator` refusent de tourner sans le secret. Le
+    secret ne change pas (ADR-0032, point 9 : les comptes deviendraient introuvables par leur adresse) ; une rotation,
+    quand elle sera construite, devra garder les anciens secrets pour ce contrôle. Deux trous acceptés : une
+    suppression faite avant la migration 0034 n'a laissé aucune empreinte (son pseudonyme est déjà effacé ; il n'y a eu
+    de suppressions qu'en développement), et pendant les quelques secondes d'un déploiement, l'ancienne release peut
+    encore supprimer un compte sans écrire l'empreinte.
 11. **La trace** : chaque transition d'une contribution (y compris les deux retraits de S20) écrit
     `contribution.<événement>` dans l'audit, avec `{from, to}`.
 12. **L'API** montre au contributeur les contrôles de la dernière décision (sorte, résultat, code), l'identifiant du

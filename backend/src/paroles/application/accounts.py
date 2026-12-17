@@ -28,6 +28,7 @@ from paroles.domain.accounts import (
     email_lookup_hash,
     new_anonymous_handle,
     new_handle,
+    retired_handle_fingerprint,
 )
 from paroles.domain.entities import AppUser
 from paroles.domain.enums import LinkPurpose, UserKind
@@ -89,9 +90,11 @@ class DeleteAccount:
         self,
         uow_factory: Callable[[], UnitOfWork],
         *,
+        secret: str,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self._uow_factory = uow_factory
+        self._secret = secret  # the key of retired handles is drawn from it (ADR-0034, 10)
         self._clock = clock
 
     async def run(self, account_id: UserId, *, by: UserId) -> Deletion:
@@ -119,10 +122,14 @@ class DeleteAccount:
             if user.deleted_at is not None:
                 return Deletion(user.id, done=False)
             now = self._clock()
+            # Its handle is never given again; only its fingerprint is kept (ADR-0034, 10).
+            await uow.retired_handles.retire(
+                retired_handle_fingerprint(user.handle, secret=self._secret)
+            )
             await uow.users.anonymize(anonymized(user, handle=new_anonymous_handle(), now=now))
             # Then the contributions it changes, as every change of them: after the account
             # (ADR-0033). A change that waited for the account then finds it deleted.
-            await withdraw_waiting(uow, user.id, now=now)
+            await withdraw_waiting(uow, user.id, now=now, by=by)
             await uow.sessions.erase(user.id)
             await uow.audit.record(
                 "app_user.deleted", actor_id=by, target_type=AUDIT_TARGET, target_id=user.id
@@ -192,7 +199,7 @@ class Accounts:
             ClientLimit(address_daily_limit, _DAY_S),
         )
         self._clock = clock
-        self._deletion = DeleteAccount(uow_factory, clock=clock)
+        self._deletion = DeleteAccount(uow_factory, secret=lookup_key, clock=clock)
 
     @property
     def link_ttl_s(self) -> int:
@@ -209,7 +216,9 @@ class Accounts:
         token = secrets.token_urlsafe(_TOKEN_BYTES)
         now = self._clock()
         async with self._uow_factory() as uow:
-            if await uow.users.get_by_handle(chosen) is not None:
+            if await uow.users.get_by_handle(chosen) is not None or await self._retired(
+                uow, chosen
+            ):
                 raise HandleTakenError("This handle is taken.")
             if not await self._within_limits(uow, fingerprint, email_hash, now=now):
                 await self._keep_dropped(uow, fingerprint, now=now)
@@ -307,6 +316,10 @@ class Accounts:
                 await uow.sessions.revoke(found[0].id, at=now)
                 await uow.commit()
 
+    async def _retired(self, uow: UnitOfWork, handle: str) -> bool:
+        fingerprint = retired_handle_fingerprint(handle, secret=self._lookup_key)
+        return await uow.retired_handles.is_retired(fingerprint)
+
     async def _create_account(self, uow: UnitOfWork, link: LoginLink, *, now: datetime) -> AppUser:
         """The account a sign-up link kept, with its address and the CGU it accepted.
 
@@ -329,6 +342,10 @@ class Accounts:
             # Another link made this account, or took the handle, at the same instant: a new
             # link says which.
             raise LinkUnusableError("the account was made at the same instant") from None
+        # Checked once the account is written: a deletion of the handle's former owner that
+        # commits meanwhile is seen here, or made the insert wait for it (ADR-0034, 10).
+        if await self._retired(uow, link.handle):
+            raise HandleTakenError("This handle is taken.")
         await uow.terms.accept(user.id, link.terms_version, at=now)
         # The account only: never the handle of a person, nor anything about the address.
         await uow.audit.record(

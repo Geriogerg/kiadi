@@ -451,6 +451,16 @@ class SpeakerAttributionRow(Base):
     validated_at: Mapped[datetime | None]
 
 
+class RetiredHandleRow(Base):
+    """The handle of a deleted account, kept only as a keyed fingerprint so that no one else
+    ever takes it (S21, ADR-0034 point 10). Written once, in the deletion's transaction."""
+
+    __tablename__ = "retired_handle"
+    __table_args__ = (CheckConstraint("fingerprint ~ '^[0-9a-f]{64}$'", name="fingerprint_hex"),)
+
+    fingerprint: Mapped[str] = mapped_column(primary_key=True)
+
+
 # --- Contributions and checks ------------------------------------------------------------------
 
 
@@ -490,6 +500,8 @@ class ContributionRow(Base):
 
 
 class VerificationCheckRow(Base):
+    """One check of a decision on a contribution: written once, never changed (migration 0034)."""
+
     __tablename__ = "verification_check"
     __table_args__ = (*_not_empty("engine", "engine_version"), _ratio("score"))
 

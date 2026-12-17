@@ -61,6 +61,18 @@ class SessionRepository(Protocol):
         ...
 
 
+class RetiredHandleRepository(Protocol):
+    """The handles of deleted accounts, as keyed fingerprints (S21, ADR-0034 point 10)."""
+
+    async def retire(self, fingerprint: str) -> None:
+        """Keep this fingerprint for good; once is enough."""
+        ...
+
+    async def is_retired(self, fingerprint: str) -> bool:
+        """Whether a deleted account had the handle of this fingerprint."""
+        ...
+
+
 class TermsRepository(Protocol):
     async def accept(self, user_id: UserId, version: str, *, at: datetime) -> None:
         """Record that the account accepted this version of the CGU; once per version."""

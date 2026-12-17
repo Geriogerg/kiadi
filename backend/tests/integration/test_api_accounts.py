@@ -32,8 +32,9 @@ from paroles.application.add_moderator import add_moderator
 from paroles.application.moderate_statement import ModerateStatement
 from paroles.application.rotate_pii_key import RotatePiiKey
 from paroles.cli.main import app as cli
-from paroles.domain.accounts import TERMS_VERSION, email_lookup_hash
+from paroles.domain.accounts import TERMS_VERSION, email_lookup_hash, retired_handle_fingerprint
 from paroles.domain.enums import ModerationActionKind
+from paroles.domain.errors import ConflictError, HandleTakenError
 from paroles.domain.ids import uuid7
 from paroles.logging import configure_logging
 from paroles.settings import Settings
@@ -848,7 +849,9 @@ async def test_an_operator_deletes_an_account_from_the_command_line(
     commands_use_test_database: pytest.MonkeyPatch,
 ) -> None:
     owner = await an_account(session_factory)
-    assert await add_moderator(uow_factory(), "modo-exemple", now=lambda: datetime.now(UTC))
+    assert await add_moderator(
+        uow_factory(), "modo-exemple", now=lambda: datetime.now(UTC), secret=AUTH_SECRET
+    )
 
     by_handle = await delete_account(HANDLE, "--as", "modo-exemple")
     again = await delete_account(str(owner.id), "--as", "modo-exemple")
@@ -865,6 +868,8 @@ async def test_an_operator_deletes_an_account_from_the_command_line(
         session_factory, "SELECT * FROM audit_event WHERE action = 'app_user.deleted'"
     )
     assert (event.actor_id, event.target_id) == (operator.id, owner.id)
+    [row] = await table(session_factory, "SELECT fingerprint FROM retired_handle")
+    assert row.fingerprint == retired(HANDLE)  # retired by the command too (S21)
     # Deleting a deleted account changes nothing and says so (the replay is safe to run twice).
     assert again[0] == 0, again[1]
     assert "already deleted" in again[1]
@@ -886,7 +891,9 @@ async def test_the_command_line_deletion_leaves_the_line_a_restore_replays(
     commands_use_test_database: pytest.MonkeyPatch,
 ) -> None:
     owner = await an_account(session_factory)
-    assert await add_moderator(uow_factory(), "modo-exemple", now=lambda: datetime.now(UTC))
+    assert await add_moderator(
+        uow_factory(), "modo-exemple", now=lambda: datetime.now(UTC), secret=AUTH_SECRET
+    )
     configured = structlog.get_config()
     structlog.reset_defaults()  # a fresh process: nothing has set up the logs yet
     try:
@@ -911,7 +918,9 @@ async def test_the_operator_names_an_account_as_its_owner_typed_it(
     commands_use_test_database: pytest.MonkeyPatch,
 ) -> None:
     await an_account(session_factory)
-    assert await add_moderator(uow_factory(), "modo-exemple", now=lambda: datetime.now(UTC))
+    assert await add_moderator(
+        uow_factory(), "modo-exemple", now=lambda: datetime.now(UTC), secret=AUTH_SECRET
+    )
 
     done = await delete_account(" Camille-Temoin ", "--as", " Modo-Exemple")
 
@@ -945,7 +954,7 @@ async def test_a_deleted_moderator_still_signs_as_the_moderation(
     statement_id = (await load_an_sitting(session_factory))["9000006"]
     now = lambda: datetime.now(UTC)  # noqa: E731
     for handle in ("modo-exemple", "modo-autre"):
-        assert await add_moderator(uow_factory(), handle, now=now)
+        assert await add_moderator(uow_factory(), handle, now=now, secret=AUTH_SECRET)
     moderate = ModerateStatement(uow_factory)
     for action in (ModerationActionKind.HIDE, ModerationActionKind.RESTORE):
         await moderate.run(
@@ -1300,7 +1309,9 @@ async def test_a_link_asked_for_during_a_deletion_does_not_outlive_it(
 ) -> None:
     owner = await an_account(session_factory)
     deleting_uow, reached, go = paused(session_factory)
-    deleting = asyncio.create_task(DeleteAccount(deleting_uow).run(owner.id, by=owner.id))
+    deleting = asyncio.create_task(
+        DeleteAccount(deleting_uow, secret=AUTH_SECRET).run(owner.id, by=owner.id)
+    )
     await reached.wait()  # the deletion is written, not committed
 
     asking = asyncio.create_task(
@@ -1332,7 +1343,9 @@ async def test_a_deletion_while_a_link_opens_waits_for_it_then_ends_its_session(
     await reached.wait()  # the link is locked, its session not written yet
 
     deleting = asyncio.create_task(
-        DeleteAccount(lambda: SqlUnitOfWork(session_factory)).run(owner.id, by=owner.id)
+        DeleteAccount(lambda: SqlUnitOfWork(session_factory), secret=AUTH_SECRET).run(
+            owner.id, by=owner.id
+        )
     )
     await asyncio.sleep(0.3)  # the deletion takes what it can before it waits
     go.set()
@@ -1350,11 +1363,15 @@ async def test_two_deletions_at_once_delete_the_account_once(
 ) -> None:
     owner = await an_account(session_factory)
     first_uow, reached, go = paused(session_factory)
-    first = asyncio.create_task(DeleteAccount(first_uow).run(owner.id, by=owner.id))
+    first = asyncio.create_task(
+        DeleteAccount(first_uow, secret=AUTH_SECRET).run(owner.id, by=owner.id)
+    )
     await reached.wait()
 
     second = asyncio.create_task(
-        DeleteAccount(lambda: SqlUnitOfWork(session_factory)).run(owner.id, by=owner.id)
+        DeleteAccount(lambda: SqlUnitOfWork(session_factory), secret=AUTH_SECRET).run(
+            owner.id, by=owner.id
+        )
     )
     await asyncio.sleep(0.3)
     go.set()
@@ -1375,7 +1392,9 @@ async def test_the_mail_of_a_link_erased_before_it_leaves_is_not_sent(
     accounts = accounts_on(lambda: SqlUnitOfWork(session_factory), mailer)
     pending = await accounts.request_login_link(email=EMAIL, fingerprint="client-a")
     assert pending is not None
-    await DeleteAccount(lambda: SqlUnitOfWork(session_factory)).run(owner.id, by=owner.id)
+    await DeleteAccount(lambda: SqlUnitOfWork(session_factory), secret=AUTH_SECRET).run(
+        owner.id, by=owner.id
+    )
 
     await accounts.deliver(pending)
 
@@ -1439,7 +1458,9 @@ async def test_a_deletion_during_a_key_rotation_waits_for_it(
     rotating = asyncio.create_task(rotation.run())
     await reached.wait()  # the rotation is about to lock the addresses of the store
     deleting = asyncio.create_task(
-        DeleteAccount(lambda: SqlUnitOfWork(session_factory)).run(opened.user.id, by=opened.user.id)
+        DeleteAccount(lambda: SqlUnitOfWork(session_factory), secret=AUTH_SECRET).run(
+            opened.user.id, by=opened.user.id
+        )
     )
     await asyncio.sleep(0.3)  # the deletion takes what it can before it waits
     go.set()
@@ -1500,7 +1521,9 @@ async def test_a_deletion_and_a_key_rotation_take_the_links_in_one_order(
         rotating = asyncio.create_task(rotation.run())
         await asyncio.sleep(0.3)  # the rotation waits for the first link
         deleting = asyncio.create_task(
-            DeleteAccount(lambda: SqlUnitOfWork(session_factory)).run(owner.id, by=owner.id)
+            DeleteAccount(lambda: SqlUnitOfWork(session_factory), secret=AUTH_SECRET).run(
+                owner.id, by=owner.id
+            )
         )
         await asyncio.sleep(0.3)  # the deletion takes what it can before it waits
         await holder.rollback()
@@ -1525,7 +1548,9 @@ async def test_the_purge_takes_the_links_in_the_order_of_their_ids(
             FernetCipher(Fernet.generate_key().decode(), old_keys=[PII_KEY]),
         ).run()
         if other == "rotation"
-        else DeleteAccount(lambda: SqlUnitOfWork(session_factory)).run(owner.id, by=owner.id)
+        else DeleteAccount(lambda: SqlUnitOfWork(session_factory), secret=AUTH_SECRET).run(
+            owner.id, by=owner.id
+        )
     )
 
     async def purging() -> Any:
@@ -1603,7 +1628,9 @@ async def test_the_purge_and_a_deletion_take_the_sessions_in_one_order(
         purge_task = asyncio.create_task(purging())
         await asyncio.sleep(0.3)  # the purge waits on the second session
         deleting = asyncio.create_task(
-            DeleteAccount(lambda: IndexedUnitOfWork(session_factory)).run(owner.id, by=owner.id)
+            DeleteAccount(lambda: IndexedUnitOfWork(session_factory), secret=AUTH_SECRET).run(
+                owner.id, by=owner.id
+            )
         )
         await asyncio.sleep(0.3)  # the deletion takes what it can before it waits
         await holder.rollback()
@@ -1611,3 +1638,129 @@ async def test_the_purge_and_a_deletion_take_the_sessions_in_one_order(
     _, deleted = await asyncio.wait_for(asyncio.gather(purge_task, deleting), timeout=30)
     assert deleted.done
     assert await table(session_factory, "SELECT id FROM user_session") == []
+
+
+# --- Retired handles (S21, ADR-0034 point 10): a deleted account's handle is never given again ---
+
+
+def retired(handle: str) -> str:
+    return retired_handle_fingerprint(handle, secret=AUTH_SECRET)
+
+
+async def test_a_deleted_accounts_handle_is_never_given_again(
+    api: Api,
+    mailer: Any,
+    session_factory: async_sessionmaker[AsyncSession],
+    uow_factory: Callable[[], SqlUnitOfWork],
+) -> None:
+    async with api() as client:
+        # Two sign-ups for one handle, both asked for before either link is opened.
+        first = await link_for(client, mailer, "/v1/auth/sign-up", sign_up())
+        second = await link_for(
+            client, mailer, "/v1/auth/sign-up", sign_up(email="dominique@example.org")
+        )
+        opened = await client.post("/v1/auth/session", json={"token": first})
+        deleted = await client.post("/v1/account/deletion", json={"handle": HANDLE})
+        late = await client.post("/v1/auth/session", json={"token": second})
+        asked = await client.post(
+            "/v1/auth/sign-up", json=sign_up(email="claude@example.org", handle=HANDLE.upper())
+        )
+
+    assert (opened.status_code, deleted.status_code) == (200, 204)
+    taken = [{"loc": ["body", "handle"], "msg": "taken", "type": "taken"}]
+    assert (late.status_code, late.json()["errors"]) == (409, taken)
+    assert (asked.status_code, asked.json()["errors"]) == (409, taken)
+    [user] = await humans(session_factory)  # the deleted one only
+    assert user.deleted_at is not None
+    with pytest.raises(ConflictError):
+        await add_moderator(
+            uow_factory(), HANDLE, now=lambda: datetime.now(UTC), secret=AUTH_SECRET
+        )
+    # Kept as a fingerprint only: the handle itself is nowhere.
+    [row] = await table(session_factory, "SELECT fingerprint FROM retired_handle")
+    assert row.fingerprint == retired(HANDLE)
+
+
+# A deletion that commits while a sign-up link for the same handle opens: the opening inserts the
+# account first and checks the retired handles after, so one of them always sees the other.
+async def test_the_handle_is_refused_even_if_the_deletion_commits_between_the_checks(
+    session_factory: async_sessionmaker[AsyncSession], mailer: Any
+) -> None:
+    accounts = accounts_on(lambda: SqlUnitOfWork(session_factory), mailer)
+    pending = await accounts.request_sign_up(
+        email="dominique@example.org", handle=HANDLE, terms_version=TERMS_VERSION, fingerprint="b"
+    )
+    assert pending is not None
+    owner = await an_account(session_factory)
+    opening_uow, reached, go = paused(session_factory, after_use=True)
+    opening = asyncio.create_task(accounts_on(opening_uow, mailer).open_session(pending.token))
+    await reached.wait()  # the link is taken; the account is not written yet
+
+    deleted = await DeleteAccount(lambda: SqlUnitOfWork(session_factory), secret=AUTH_SECRET).run(
+        owner.id, by=owner.id
+    )
+    go.set()
+
+    assert deleted.done
+    with pytest.raises(HandleTakenError):
+        await asyncio.wait_for(opening, timeout=30)
+    assert [user.handle for user in await humans(session_factory)] != [HANDLE]
+    assert len(await humans(session_factory)) == 1
+
+
+async def test_delete_account_refuses_to_run_without_the_auth_secret(
+    session_factory: async_sessionmaker[AsyncSession],
+    uow_factory: Callable[[], SqlUnitOfWork],
+    commands_use_test_database: pytest.MonkeyPatch,
+) -> None:
+    commands_use_test_database.delenv("PAROLES_AUTH_SECRET", raising=False)
+    await an_account(session_factory)
+    assert await add_moderator(
+        uow_factory(), "modo-exemple", now=lambda: datetime.now(UTC), secret=AUTH_SECRET
+    )
+
+    refused = await delete_account(HANDLE, "--as", "modo-exemple")
+    moderator = await asyncio.to_thread(
+        CliRunner().invoke, cli, ["admin", "add-moderator", "autre-modo"]
+    )
+
+    assert refused[0] == 1
+    assert "PAROLES_AUTH_SECRET" in refused[1]
+    assert moderator.exit_code == 1
+    assert "PAROLES_AUTH_SECRET" in moderator.output
+    [user] = await humans(session_factory)
+    assert user.deleted_at is None
+    assert await table(session_factory, "SELECT * FROM retired_handle") == []
+
+
+# S19-T47 extended: once the account is deleted, its handle is nowhere in clear.
+async def test_a_deleted_accounts_handle_is_stored_nowhere_in_clear(
+    api: Api, mailer: Any, owner_engine: Engine
+) -> None:
+    async with api() as client:
+        await signed_up(client, mailer)
+        await client.post("/v1/account/deletion", json={"handle": HANDLE})
+
+    found = []
+    with owner_engine.connect() as connection:
+        columns = connection.execute(
+            text(
+                "SELECT table_name, column_name FROM information_schema.columns"
+                " WHERE table_schema = 'public' AND data_type IN"
+                " ('text', 'character varying', 'jsonb', 'json', 'ARRAY')"
+            )
+        ).all()
+        for table_name, column in columns:
+            count = connection.execute(
+                text(
+                    f'SELECT count(*) FROM "{table_name}"'  # noqa: S608 (catalog names)
+                    f" WHERE lower(\"{column}\"::text) LIKE '%' || :witness || '%'"
+                ),
+                {"witness": HANDLE},
+            ).scalar_one()
+            if count:
+                found.append((table_name, column))
+        retired_rows = connection.execute(text("SELECT fingerprint FROM retired_handle")).all()
+
+    assert found == []
+    assert [row.fingerprint for row in retired_rows] == [retired(HANDLE)]

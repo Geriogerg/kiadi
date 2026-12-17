@@ -92,6 +92,8 @@ Sur le serveur, depuis `/opt/paroles`, sous le compte `paroles` :
   docker compose --file docker-compose.prod.yml run --rm ops paroles admin delete-account <account_id> --as MODÉRATEUR
   ```
   La ligne est la même que la suppression vienne de la page `/compte` ou de `paroles admin delete-account`.
+  Refaire la suppression retire aussi de nouveau le pseudonyme (`retired_handle`, absent de la sauvegarde) : la
+  commande demande donc `PAROLES_AUTH_SECRET`, que le service `ops` reçoit avec le reste de l'environnement.
   `Refused: no account has this handle or id` veut dire « rien à faire » (compte créé après la sauvegarde) ;
   `Refused: … is not a moderator account` veut dire que le compte de modération n'existait pas encore à l'heure de
   la sauvegarde : le recréer d'abord (`paroles admin add-moderator`).

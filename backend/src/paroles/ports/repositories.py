@@ -39,7 +39,12 @@ from paroles.domain.ids import (
     UserId,
 )
 from paroles.domain.revisions import Revision
-from paroles.ports.accounts import LoginLinkRepository, SessionRepository, TermsRepository
+from paroles.ports.accounts import (
+    LoginLinkRepository,
+    RetiredHandleRepository,
+    SessionRepository,
+    TermsRepository,
+)
 from paroles.ports.claims import ClaimQueryRepository
 from paroles.ports.moderation import (
     AddressStore,
@@ -415,6 +420,7 @@ class UnitOfWork(Protocol):
     link_addresses: ClientLog
     sessions: SessionRepository
     terms: TermsRepository
+    retired_handles: RetiredHandleRepository
 
     async def __aenter__(self) -> Self: ...
     async def __aexit__(

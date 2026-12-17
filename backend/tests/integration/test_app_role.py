@@ -86,6 +86,11 @@ def app_engine(engine: Engine) -> Engine:
         "DELETE FROM person",
         "DROP TABLE claim_query",
         "CREATE TABLE intruder (id int)",
+        # S21 (ADR-0034): a check is written once; a retired handle is never given back.
+        "UPDATE verification_check SET result = 'pass'",
+        "DELETE FROM verification_check",
+        "UPDATE retired_handle SET fingerprint = fingerprint",
+        "DELETE FROM retired_handle",
     ],
 )
 def test_app_role_cannot(app_engine: Engine, statement: str) -> None:
@@ -355,6 +360,10 @@ def test_app_role_privileges_are_exactly_the_intended_ones(engine: Engine) -> No
     expected["terms_acceptance"] = {"SELECT", "INSERT"}
     # A contribution changes only in CONTRIBUTION_UPDATES (S20, migration 0033).
     expected["contribution"] = {"SELECT", "INSERT"}
+    # S21 (migration 0034, ADR-0034): the checks of a decision are written once, never changed;
+    # the handle of a deleted account is retired for good, kept as a fingerprint.
+    expected["verification_check"] = {"SELECT", "INSERT"}
+    expected["retired_handle"] = {"SELECT", "INSERT"}
     expected["alembic_version"] = {"SELECT"}
 
     with engine.connect() as connection:

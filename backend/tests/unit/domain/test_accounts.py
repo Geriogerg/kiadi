@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """The rules of a contributor's account (roadmap S19, ADR-0032)."""
 
+import hashlib
+import re
 from datetime import UTC, datetime
 
 import pytest
@@ -18,6 +20,7 @@ from paroles.domain.accounts import (
     lookup_form,
     new_anonymous_handle,
     new_handle,
+    retired_handle_fingerprint,
 )
 from paroles.domain.entities import AppUser
 from paroles.domain.enums import UserKind
@@ -147,3 +150,17 @@ def test_an_account_is_anonymized_once() -> None:
 
     with pytest.raises(InvariantViolationError):
         anonymized(user, handle="deleted-user-0123456789ab", now=NOW)
+
+
+# S21 (ADR-0034 point 10): the handle of a deleted account is never given again, and is kept only
+# as a keyed fingerprint: the table of retired handles cannot be read back into handles.
+def test_a_retired_handle_is_a_keyed_fingerprint() -> None:
+    fingerprint = retired_handle_fingerprint("camille-temoin", secret="not-a-real-secret")
+
+    assert re.fullmatch(r"[0-9a-f]{64}", fingerprint)
+    assert fingerprint == retired_handle_fingerprint(" Camille-Temoin ", secret="not-a-real-secret")
+    assert fingerprint != retired_handle_fingerprint("camille-temoin", secret="another-secret")
+    assert fingerprint != retired_handle_fingerprint("camille-temoins", secret="not-a-real-secret")
+    assert fingerprint != hashlib.sha256(b"camille-temoin").hexdigest()
+    # Its own key, drawn from the secret: never the hash an address is found by.
+    assert fingerprint != email_lookup_hash("camille-temoin@example.org", key="not-a-real-secret")

@@ -412,6 +412,8 @@ def commands_use_test_database(
     """Commands run by CliRunner connect to the test database."""
     monkeypatch.setenv("PAROLES_DATABASE_URL", migrated_url)
     monkeypatch.setenv("PAROLES_APP_DATABASE_URL", app_url)
+    # A deletion and a new moderator need the accounts' secret: retired handles (S21).
+    monkeypatch.setenv("PAROLES_AUTH_SECRET", AUTH_SECRET)
     return monkeypatch
 
 

@@ -64,6 +64,19 @@ def email_lookup_hash(email: str, *, key: str) -> str:
     ).hexdigest()
 
 
+# The context of the key retired handles are kept under (ADR-0034, point 10): derived from the
+# accounts' secret, never the key addresses are found by. A new secret must keep the former
+# ones for this check, or a retired handle could be taken again.
+_RETIRED_HANDLE_CONTEXT = b"paroles/retired-handle/v1"
+
+
+def retired_handle_fingerprint(handle: str, *, secret: str) -> str:
+    """What is kept of a deleted account's handle (HMAC-SHA256, hexadecimal): enough to refuse
+    it to anyone else, never enough to read it back."""
+    key = hmac.new(secret.encode("utf-8"), _RETIRED_HANDLE_CONTEXT, hashlib.sha256).digest()
+    return hmac.new(key, handle.strip().lower().encode("utf-8"), hashlib.sha256).hexdigest()
+
+
 def new_handle(handle: str) -> str:
     """The handle a person chooses at sign-up, trimmed and lowered.
 

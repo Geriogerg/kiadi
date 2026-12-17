@@ -43,6 +43,7 @@ DOCUMENTED_TABLES = {
     "login_link",
     "user_session",
     "terms_acceptance",
+    "retired_handle",
     "review_vote",
     "rater_factor",
     "contribution_score",

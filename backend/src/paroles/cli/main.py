@@ -106,12 +106,26 @@ def seed() -> None:
         typer.echo("Nothing to do: all bot accounts already exist.")
 
 
-async def _add_moderator(handle: str) -> bool:
+_REFUSED_WITHOUT_THE_SETTING = (
+    "PAROLES_AUTH_SECRET is not set: the handles of deleted accounts are kept under a key drawn "
+    "from it (ADR-0034)"
+)
+
+
+def _auth_secret() -> str:
+    secret = get_settings().auth_secret
+    if secret is None:
+        typer.echo(f"Refused: {_REFUSED_WITHOUT_THE_SETTING}", err=True)
+        raise typer.Exit(code=1)
+    return secret.get_secret_value()
+
+
+async def _add_moderator(handle: str, secret: str) -> bool:
     # As the application role: creating an account is ordinary work, not the owner's.
     engine = create_engine(get_settings())
     try:
         uow = SqlUnitOfWork(create_session_factory(engine))
-        return await add_moderator(uow, handle, now=lambda: datetime.now(UTC))
+        return await add_moderator(uow, handle, now=lambda: datetime.now(UTC), secret=secret)
     finally:
         await engine.dispose()
 
@@ -124,8 +138,9 @@ def add_moderator_command(
 
     Safe to run again. A handle taken by another kind of account is refused.
     """
+    secret = _auth_secret()
     try:
-        created = asyncio.run(_add_moderator(handle))
+        created = asyncio.run(_add_moderator(handle, secret))
     except DomainError as exc:
         typer.echo(f"Refused: {exc}", err=True)
         raise typer.Exit(code=1) from None
@@ -135,11 +150,13 @@ def add_moderator_command(
         typer.echo(f"Nothing to do: {handle} is already a moderator account.")
 
 
-async def _delete_account(account: str, operator: str) -> Deletion:
+async def _delete_account(account: str, operator: str, secret: str) -> Deletion:
     # As the application role, as the deletion an account asks for itself.
     engine = create_engine(get_settings())
     try:
-        deletion = DeleteAccount(lambda: SqlUnitOfWork(create_session_factory(engine)))
+        deletion = DeleteAccount(
+            lambda: SqlUnitOfWork(create_session_factory(engine)), secret=secret
+        )
         return await deletion.by_operator(account, operator=operator)
     finally:
         await engine.dispose()
@@ -157,8 +174,9 @@ def delete_account_command(
     """
     # Its line `account_deleted` is what a restore replays: JSON, as the API writes it.
     configure_logging(get_settings().log_level)
+    secret = _auth_secret()
     try:
-        deletion = asyncio.run(_delete_account(account, operator))
+        deletion = asyncio.run(_delete_account(account, operator, secret))
     except DomainError as exc:
         typer.echo(f"Refused: {exc}", err=True)
         raise typer.Exit(code=1) from None

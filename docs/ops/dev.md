@@ -174,7 +174,7 @@ Toutes les commandes tournent avec `paroles_app` et nomment le modérateur par `
 
 ```bash
 cd backend
-uv run paroles admin add-moderator <pseudonyme>             # une fois : crée le compte de modération
+uv run paroles admin add-moderator <pseudonyme>             # une fois : crée le compte de modération (demande PAROLES_AUTH_SECRET)
 uv run paroles moderation queue                             # signalements ouverts (prioritaires d'abord), puis demandes de réponse
 uv run paroles moderation queue --status rejected --category defamation   # filtres ; alors sans les demandes de réponse
 uv run paroles moderation show <id du signalement> --as <pseudonyme>      # explication, nom, adresse ; lecture notée dans l'audit
@@ -259,7 +259,8 @@ cd backend && uv run paroles admin delete-account HANDLE_OU_ID --as MODÉRATEUR
 Même effet que la suppression depuis `/compte` : pseudonyme remplacé par `deleted-user-…`, adresse effacée, liens
 et sessions supprimés, audit `app_user.deleted` au nom du modérateur, et une ligne `account_deleted` (identifiant du
 compte seulement) dans le journal. Un compte robot est refusé ; un compte déjà supprimé ne change pas
-(« Nothing to do »).
+(« Nothing to do »). Depuis S21, l'ancien pseudonyme n'est jamais redonné (son empreinte reste dans
+`retired_handle`) : la commande, comme `admin add-moderator`, refuse de tourner sans `PAROLES_AUTH_SECRET`.
 
 ## Contributions (S20, ADR-0033)
 

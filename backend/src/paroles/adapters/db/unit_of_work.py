@@ -10,6 +10,7 @@ from paroles.adapters.db.accounts import (
     SqlLinkAddressLog,
     SqlLinkClientLog,
     SqlLoginLinkRepository,
+    SqlRetiredHandleRepository,
     SqlSessionRepository,
     SqlTermsRepository,
 )
@@ -39,7 +40,12 @@ from paroles.adapters.db.stance import (
     SqlStanceJudgmentRepository,
 )
 from paroles.adapters.db.topics import SqlTopicRepository
-from paroles.ports.accounts import LoginLinkRepository, SessionRepository, TermsRepository
+from paroles.ports.accounts import (
+    LoginLinkRepository,
+    RetiredHandleRepository,
+    SessionRepository,
+    TermsRepository,
+)
 from paroles.ports.claims import ClaimQueryRepository
 from paroles.ports.moderation import (
     ClientLog,
@@ -100,6 +106,7 @@ class SqlUnitOfWork:
     link_addresses: ClientLog
     sessions: SessionRepository
     terms: TermsRepository
+    retired_handles: RetiredHandleRepository
 
     def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
         self._session_factory = session_factory
@@ -137,6 +144,7 @@ class SqlUnitOfWork:
         self.link_addresses = SqlLinkAddressLog(session)
         self.sessions = SqlSessionRepository(session)
         self.terms = SqlTermsRepository(session)
+        self.retired_handles = SqlRetiredHandleRepository(session)
         return self
 
     async def __aexit__(

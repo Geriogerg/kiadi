@@ -176,7 +176,9 @@ async def test_a_moderation_decision_is_signed_by_the_moderation_not_by_its_mode
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     statement_id = sitting["9000006"]
-    assert await add_moderator(uow, "modo-exemple", now=lambda: datetime.now(UTC))
+    assert await add_moderator(
+        uow, "modo-exemple", now=lambda: datetime.now(UTC), secret="not-a-real-secret"
+    )
     moderate = ModerateStatement(lambda: SqlUnitOfWork(session_factory))
     for action in (ModerationActionKind.HIDE, ModerationActionKind.RESTORE):
         await moderate.run(

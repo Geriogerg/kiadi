@@ -14,6 +14,7 @@ from paroles.adapters.db import mappers
 from paroles.adapters.db.models import (
     AppUserRow,
     LoginLinkRow,
+    RetiredHandleRow,
     TermsAcceptanceRow,
     UserSessionRow,
 )
@@ -220,6 +221,22 @@ class SqlSessionRepository:
         ids = list(found.scalars())
         if ids:
             await self._session.execute(delete(UserSessionRow).where(UserSessionRow.id.in_(ids)))
+
+
+class SqlRetiredHandleRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def retire(self, fingerprint: str) -> None:
+        await self._session.execute(
+            insert(RetiredHandleRow).values(fingerprint=fingerprint).on_conflict_do_nothing()
+        )
+
+    async def is_retired(self, fingerprint: str) -> bool:
+        found = await self._session.scalar(
+            select(RetiredHandleRow.fingerprint).where(RetiredHandleRow.fingerprint == fingerprint)
+        )
+        return found is not None
 
 
 class SqlTermsRepository:
