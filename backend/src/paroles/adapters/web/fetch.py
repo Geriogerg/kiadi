@@ -25,6 +25,7 @@ type Resolver = Callable[[str], Awaitable[list[str]]]
 type IPAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
 
 _SCHEMES = frozenset({"http", "https"})
+_REDIRECTS = frozenset({301, 302, 303, 307, 308})
 # NAT64 (RFC 6052): the last 32 bits are the IPv4 address it reaches.
 _NAT64 = ipaddress.IPv6Network("64:ff9b::/96")
 _IPV4_BITS = 0xFFFFFFFF
@@ -195,6 +196,26 @@ def _checked_url(url: str) -> httpx.URL:
     return parsed.copy_with(fragment=None)
 
 
+def _site(host: str) -> str:
+    return host.rstrip(".").removeprefix("www.")
+
+
+def _next_hop(current: httpx.URL, location: str) -> httpx.URL:
+    """Where a redirection leads, if it stays on the site: the same host with or without
+    ``www.``, and the same scheme or http to https."""
+    try:
+        target = _checked_url(str(current.join(location)))
+    except httpx.InvalidURL:
+        raise _refused("unsupported_address") from None
+    same_scheme = target.scheme == current.scheme or (current.scheme, target.scheme) == (
+        "http",
+        "https",
+    )
+    if not same_scheme or _site(target.host) != _site(current.host):
+        raise _refused("redirected_elsewhere")
+    return target
+
+
 class GuardedFetcher:
     """Implements ``PageFetcher``: downloads a page within the checks of ADR-0034 point 16."""
 
@@ -244,16 +265,34 @@ class GuardedFetcher:
 
     async def fetch(self, url: str) -> FetchedPage | FetchFailure:
         try:
-            target = _checked_url(url)
-            async with self._client.stream("GET", target) as response:
+            return await self._fetch(_checked_url(url))
+        except _StopFetchError as stop:
+            return stop.failure
+
+    async def _fetch(self, url: httpx.URL) -> FetchedPage:
+        origins_read: set[tuple[str, str]] = set()
+        for _hop in range(self._max_redirects + 1):
+            await self._read_robots(url, origins_read)
+            async with self._client.stream("GET", url) as response:
+                location = response.headers.get("location")
+                if response.status_code in _REDIRECTS and location is not None:
+                    url = _next_hop(url, location)
+                    continue
                 body = await response.aread()
                 return FetchedPage(
-                    final_url=str(target),
+                    final_url=str(url),
                     status=response.status_code,
                     content_type=response.headers.get("content-type", ""),
                     text=body.decode("utf-8", errors="replace"),
                     body=body,
                     fetched_at=self._clock(),
                 )
-        except _StopFetchError as stop:
-            return stop.failure
+        raise _refused("too_many_redirects")
+
+    async def _read_robots(self, url: httpx.URL, origins_read: set[tuple[str, str]]) -> None:
+        origin = (url.scheme, url.host)
+        if origin in origins_read:
+            return
+        origins_read.add(origin)
+        async with self._client.stream("GET", url.copy_with(raw_path=b"/robots.txt")):
+            pass

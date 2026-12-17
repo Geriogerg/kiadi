@@ -339,3 +339,119 @@ async def test_a_public_address_that_does_not_answer_gives_way_to_the_next() -> 
     assert isinstance(result, FetchedPage)
     assert network.connections[:2] == [(PUBLIC_V4, 443), (OTHER_PUBLIC_V4, 443)]
     assert {sent.address for sent in network.sent} == {OTHER_PUBLIC_V4}
+
+
+# --- C3: redirects are followed by hand, within the site, each hop checked again ------------------
+
+WWW = f"www.{SITE}"
+
+
+def robots_of(origin: str) -> str:
+    return f"{origin}/robots.txt"
+
+
+def chain(length: int) -> dict[str, Reply]:
+    """``/r0`` redirects to ``/r1``… up to ``/r{length}``, a page; relative locations."""
+    routes = {f"https://{SITE}/r{n}": redirect(f"/r{n + 1}", 302) for n in range(length)}
+    routes[f"https://{SITE}/r{length}"] = page()
+    return routes
+
+
+@pytest.mark.parametrize(
+    ("routes", "url", "expected", "urls"),
+    [
+        pytest.param(
+            {
+                f"http://{SITE}/a": redirect(f"https://{WWW}/a"),
+                f"https://{WWW}/a": page(),
+            },
+            f"http://{SITE}/a",
+            f"https://{WWW}/a",
+            [
+                robots_of(f"http://{SITE}"),
+                f"http://{SITE}/a",
+                robots_of(f"https://{WWW}"),
+                f"https://{WWW}/a",
+            ],
+            id="to-www-and-https",
+        ),
+        pytest.param(
+            {f"https://{WWW}/a": redirect(f"https://{SITE}/a", 308), f"https://{SITE}/a": page()},
+            f"https://{WWW}/a",
+            f"https://{SITE}/a",
+            [
+                robots_of(f"https://{WWW}"),
+                f"https://{WWW}/a",
+                robots_of(f"https://{SITE}"),
+                f"https://{SITE}/a",
+            ],
+            id="from-www",
+        ),
+        pytest.param(
+            {f"https://{SITE}/a": redirect("https://autre.example.net/a", 302)},
+            f"https://{SITE}/a",
+            FetchFailure(FetchOutcome.REFUSED, "redirected_elsewhere"),
+            [robots_of(f"https://{SITE}"), f"https://{SITE}/a"],
+            id="another-site",
+        ),
+        pytest.param(
+            {f"https://{SITE}/a": redirect(f"https://edition.{SITE}/a", 302)},
+            f"https://{SITE}/a",
+            FetchFailure(FetchOutcome.REFUSED, "redirected_elsewhere"),
+            [robots_of(f"https://{SITE}"), f"https://{SITE}/a"],
+            id="another-subdomain",
+        ),
+        pytest.param(
+            {f"https://{SITE}/a": redirect(f"http://{SITE}/a", 302)},
+            f"https://{SITE}/a",
+            FetchFailure(FetchOutcome.REFUSED, "redirected_elsewhere"),
+            [robots_of(f"https://{SITE}"), f"https://{SITE}/a"],
+            id="back-to-http",
+        ),
+        pytest.param(
+            {f"https://{SITE}/a": redirect(f"https://{SITE}:8443/a", 302)},
+            f"https://{SITE}/a",
+            FetchFailure(FetchOutcome.REFUSED, "unsupported_address"),
+            [robots_of(f"https://{SITE}"), f"https://{SITE}/a"],
+            id="another-port",
+        ),
+        pytest.param(
+            {f"https://{SITE}/a": redirect(f"https://{WWW}/b", 302)},
+            f"https://{SITE}/a",
+            PRIVATE_ADDRESS,  # www resolves to a private address below
+            [robots_of(f"https://{SITE}"), f"https://{SITE}/a"],
+            id="to-a-private-address",
+        ),
+        pytest.param(
+            chain(5),
+            f"https://{SITE}/r0",
+            f"https://{SITE}/r5",
+            [robots_of(f"https://{SITE}")] + [f"https://{SITE}/r{n}" for n in range(6)],
+            id="five-redirects",
+        ),
+        pytest.param(
+            chain(6),
+            f"https://{SITE}/r0",
+            FetchFailure(FetchOutcome.REFUSED, "too_many_redirects"),
+            [robots_of(f"https://{SITE}")] + [f"https://{SITE}/r{n}" for n in range(6)],
+            id="six-redirects",
+        ),
+    ],
+)
+async def test_redirects_stay_on_the_site(
+    routes: dict[str, Reply], url: str, expected: str | FetchFailure, urls: list[str]
+) -> None:
+    network = FakeNetwork()
+    network.routes.update(routes)
+    private_www = "private" in str(expected)
+    names = {SITE: [PUBLIC_V4], WWW: ["10.0.0.7" if private_www else OTHER_PUBLIC_V4]}
+
+    result = await fetch(network, names, url)
+
+    if isinstance(expected, FetchFailure):
+        assert result == expected
+    else:
+        assert isinstance(result, FetchedPage)
+        assert result.final_url == expected
+    assert network.urls == urls
+    assert "10.0.0.7" not in {address for address, _port in network.connections}
