@@ -12,17 +12,20 @@ import asyncio
 import gzip
 import hashlib
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.adapters.snapshot_files import FileSnapshotStore
 from paroles.adapters.web.extraction import InProcessReader
+from paroles.application.accounts import DeleteAccount
 from paroles.application.contributions import Contributions
 from paroles.application.entry_writer import EntryWriter
 from paroles.application.seed import seed_bot_users
@@ -33,6 +36,7 @@ from paroles.domain.entities import AppUser, Person
 from paroles.domain.enums import (
     DataLayer,
     PersonKind,
+    PersonStatus,
     PublisherKind,
     SourceKind,
     TrustTier,
@@ -45,6 +49,8 @@ from paroles.domain.verification_queue import RetryPolicy
 from paroles.ports.fetch import FetchedPage, FetchFailure, FetchOutcome
 from paroles.ports.page_reader import PageReader
 from paroles.ports.repositories import ChangeContext
+
+from .conftest import AUTH_SECRET, LOCK_WAIT_S, waiting_for_the_account
 
 pytestmark = pytest.mark.integration
 
@@ -638,3 +644,167 @@ async def test_an_error_or_a_slow_page_is_a_failed_attempt_with_a_fixed_code(
     assert (step.status, step.last_error) == ("failed", code)
     assert site.logged
     assert all("interne" not in str(fields) for _, fields in site.logged)
+
+
+# --- Refusals ------------------------------------------------------------------------------------
+
+
+# S21-D13 (ADR-0009, ADR-0034 point 1): the person must still be one of the site's when the
+# contribution is decided: one refused meanwhile, and the contribution is refused.
+async def test_a_person_no_longer_active_is_refused(site: Site) -> None:
+    fetcher = FakeFetcher({KNOWN: received(KNOWN, article())})
+    contribution_id = await site.submit()
+    async with site.uow() as uow:
+        registry = await uow.users.get_by_handle("bot:registry")
+        assert registry is not None
+        await uow.persons.update(
+            replace(site.person, status=PersonStatus.REJECTED),
+            ChangeContext(author_id=registry.id, reason="test"),
+        )
+        await uow.commit()
+
+    done = await site.worker(fetcher).run_once()
+
+    assert done == [Checked(contribution_id, "auto_rejected")]
+    assert ("public_figure", "fail", "person_not_active") in await site.checks(contribution_id)
+    assert await site.statements() == []
+    assert site.files("kept") == site.files("staging") == []
+
+
+# S21-D13 (ADR-0030, ADR-0034 point 13): S20 took any address; an address of X that is not a
+# tweet's is refused at the decision, and X is never asked for anything.
+async def test_an_x_address_from_before_s21_is_refused_without_a_request(site: Site) -> None:
+    fetcher = FakeFetcher()
+    contribution_id = await site.submit("https://x.com/compte_fictif")
+
+    done = await site.worker(fetcher).run_once()
+
+    assert done == [Checked(contribution_id, "auto_rejected")]
+    assert fetcher.calls == []
+    assert ("schema_valid", "fail", "x_address_not_a_tweet") in await site.checks(contribution_id)
+    assert await site.statements() == []
+
+
+# --- What happens meanwhile ----------------------------------------------------------------------
+
+
+def meanwhile(change: Callable[[], Awaitable[object]], answer: FetchedPage) -> Answer:
+    """A fetch during which ``change`` is made and committed, before the page comes back."""
+
+    async def fetch() -> FetchedPage:
+        await change()
+        return answer
+
+    return fetch
+
+
+async def nothing_was_decided(site: Site, contribution_id: ContributionId) -> None:
+    assert await site.statements() == []
+    assert await site.rows("SELECT * FROM source") == []
+    assert await site.checks(contribution_id) == []
+    assert await site.rows("SELECT * FROM contribution_evidence") == []
+    assert site.files("staging") == site.files("kept") == []
+    actions = await site.rows(
+        "SELECT action FROM audit_event WHERE target_id = :id", id=contribution_id
+    )
+    assert [row.action for row in actions] == ["contribution.withdrawn"]
+
+
+# S21-D14 (ADR-0034 point 1, ADR-0032 point 12): a contribution the checks took stays submitted
+# until its decision: its contributor may still withdraw it, and the work done is thrown away,
+# the copy of the page with it.
+async def test_a_contribution_withdrawn_during_its_checks_stays_withdrawn_and_leaves_no_file(
+    site: Site,
+) -> None:
+    contribution_id = await site.submit()
+    contributions = Contributions(site.uow, max_quote_chars=3000, clock=site.clock)
+    fetcher = FakeFetcher(
+        {
+            KNOWN: meanwhile(
+                lambda: contributions.withdraw(site.account, contribution_id),
+                received(KNOWN, article()),
+            )
+        }
+    )
+
+    done = await site.worker(fetcher).run_once()
+
+    assert done == [Checked(contribution_id, "discarded")]
+    assert (await site.contribution(contribution_id)).status == "withdrawn"
+    await nothing_was_decided(site, contribution_id)
+    assert ("contribution_check_discarded", {"contribution": str(contribution_id)}) in site.logged
+
+
+# S21-D14 (ADR-0032 point 12): the deletion of the account withdraws what still waits, a
+# contribution the checks took included; nothing of it is published.
+async def test_a_contribution_whose_account_is_deleted_during_its_checks_is_not_published(
+    site: Site,
+) -> None:
+    contribution_id = await site.submit()
+    deletion = DeleteAccount(site.uow, secret=AUTH_SECRET)
+    fetcher = FakeFetcher(
+        {
+            KNOWN: meanwhile(
+                lambda: deletion.run(site.account.id, by=site.account.id),
+                received(KNOWN, article()),
+            )
+        }
+    )
+
+    done = await site.worker(fetcher).run_once()
+
+    assert done == [Checked(contribution_id, "discarded")]
+    row = await site.contribution(contribution_id)
+    assert (row.status, row.decision_reason) == ("withdrawn", "withdrawn: its account was deleted")
+    await nothing_was_decided(site, contribution_id)
+
+
+async def free_to_lock(site: Site, contribution_id: ContributionId) -> bool:
+    """Whether nobody holds the contribution: a lock taken without waiting, at once let go."""
+    async with site.session_factory() as session:
+        try:
+            await session.execute(
+                text("SELECT id FROM contribution WHERE id = :id FOR UPDATE NOWAIT"),
+                {"id": contribution_id},
+            )
+        except DBAPIError:
+            return False
+        finally:
+            await session.rollback()
+    return True
+
+
+# S21-D15 (the lock rule, ADR-0033 point 8; ADR-0034 point 1): the claim and the decision hold
+# the account first, then the contribution: while a deletion holds the account, the worker
+# waits for it and holds nothing of the contribution, so they never wait for each other.
+async def test_the_claim_and_the_decision_hold_the_account_before_the_contribution(
+    site: Site,
+) -> None:
+    reached, go = asyncio.Event(), asyncio.Event()
+
+    async def paused() -> FetchedPage:
+        reached.set()
+        await go.wait()
+        return received(KNOWN, article())
+
+    contribution_id = await site.submit()
+    worker = site.worker(FakeFetcher({KNOWN: paused}))
+    async with site.session_factory() as deleting:
+        hold = text("SELECT id FROM app_user WHERE id = :id FOR UPDATE")
+        await deleting.execute(hold, {"id": site.account.id})
+        work = asyncio.create_task(worker.run_once())
+        await waiting_for_the_account(site.session_factory, 1)  # the claim
+        claim_left_it_free = await free_to_lock(site, contribution_id)
+        await deleting.rollback()
+
+        await asyncio.wait_for(reached.wait(), timeout=LOCK_WAIT_S)  # claimed, fetching
+        await deleting.execute(hold, {"id": site.account.id})
+        go.set()
+        await waiting_for_the_account(site.session_factory, 1)  # the decision
+        decision_left_it_free = await free_to_lock(site, contribution_id)
+        await deleting.rollback()
+
+    done = await asyncio.wait_for(work, timeout=30)
+    assert claim_left_it_free
+    assert decision_left_it_free
+    assert done == [Checked(contribution_id, "published")]
