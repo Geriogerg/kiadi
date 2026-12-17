@@ -121,6 +121,28 @@ class MediaSpan:
     end_ms: int
 
 
+MEDIA_KINDS = frozenset({SourceKind.AUDIO, SourceKind.VIDEO})
+MAX_MEDIA_MS = 24 * 60 * 60 * 1_000  # the longest audio or video a moment is taken from: a day
+_TIMESTAMP = ("timestamp",)
+
+
+def _checked_span(kind: SourceKind, span: MediaSpan | None) -> MediaSpan | None:
+    """Words in an audio or a video are found by their moment in it; a text has none to give."""
+    if kind not in MEDIA_KINDS:
+        if span is not None:
+            raise ProposalRefusedError(_TIMESTAMP, "only an audio or a video has a moment")
+        return None
+    if span is None:
+        raise ProposalRefusedError(_TIMESTAMP, "words in an audio or a video need their moment")
+    if span.start_ms < 0:
+        raise ProposalRefusedError((*_TIMESTAMP, "start_ms"), "a moment starts at 0 or later")
+    if span.end_ms > MAX_MEDIA_MS:
+        raise ProposalRefusedError((*_TIMESTAMP, "end_ms"), "a moment ends within a day")
+    if span.start_ms >= span.end_ms:
+        raise ProposalRefusedError(_TIMESTAMP, "a moment ends after it starts")
+    return span
+
+
 @dataclass(frozen=True, slots=True)
 class StatementProposal:
     """The words of one person in one source, as a contributor proposes them."""
@@ -145,7 +167,7 @@ def proposal_entry(
     Raises:
         ProposalRefusedError: If the proposal breaks a rule.
     """
-    span = proposal.timestamp
+    span = _checked_span(proposal.source_kind, proposal.timestamp)
     data: dict[str, object] = {
         "format": FORMAT_V1,
         "person": {"wikidata_qid": wikidata_qid},

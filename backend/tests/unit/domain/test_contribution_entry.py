@@ -154,3 +154,49 @@ def test_a_source_that_is_not_the_page_of_a_public_site_is_refused(url: str) -> 
 )
 def test_the_source_is_kept_as_the_address_of_its_page(sent: str, kept: str) -> None:
     assert entry_of(proposal(source_url=sent)).source.url == kept
+
+
+# S20-T8: words in an audio or a video are found by their moment in it (CLAUDE.md principle 1: a
+# timestamp for audio and video), within a day; a text has no moment to give.
+DAY_MS = 24 * 60 * 60 * 1_000
+MEDIA = (SourceKind.AUDIO, SourceKind.VIDEO)
+TEXTS = tuple(kind for kind in SourceKind if kind not in MEDIA)
+MEDIA_CASES = [
+    pytest.param(kind, span, field, id=f"{kind.value}-{name}")
+    for kind in MEDIA
+    for name, span, field in (
+        ("no-moment", None, ("timestamp",)),
+        ("a-whole-day", MediaSpan(start_ms=0, end_ms=DAY_MS), None),
+        ("longer-than-a-day", MediaSpan(start_ms=0, end_ms=DAY_MS + 1), ("timestamp", "end_ms")),
+        (
+            "starts-before-the-start",
+            MediaSpan(start_ms=-1, end_ms=5_000),
+            ("timestamp", "start_ms"),
+        ),
+        ("ends-as-it-starts", MediaSpan(start_ms=5_000, end_ms=5_000), ("timestamp",)),
+        ("ends-before-it-starts", MediaSpan(start_ms=6_000, end_ms=5_000), ("timestamp",)),
+    )
+] + [
+    pytest.param(kind, span, field, id=f"{kind.value}-{name}")
+    for kind in TEXTS
+    for name, span, field in (
+        ("no-moment", None, None),
+        ("a-moment", MediaSpan(start_ms=0, end_ms=5_000), ("timestamp",)),
+    )
+]
+
+
+@pytest.mark.parametrize(("kind", "span", "field"), MEDIA_CASES)
+def test_media_needs_a_timestamp_within_a_day_and_text_takes_none(
+    kind: SourceKind, span: MediaSpan | None, field: tuple[str, ...] | None
+) -> None:
+    proposed = proposal(source_kind=kind, timestamp=span)
+
+    if field is None:
+        entry = entry_of(proposed)
+        assert entry.source.kind is kind
+        assert (entry.locator is None) == (span is None)
+        return
+    with pytest.raises(ProposalRefusedError) as refused:
+        entry_of(proposed)
+    assert refused.value.field == field
