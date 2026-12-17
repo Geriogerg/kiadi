@@ -122,7 +122,8 @@ le 2026-12-17), la confirmation par compte (option 2, même date).
    la source, un propos d'une autre personne sur la source, ou un propos masqué par la modération ou retiré pour
    motif légal de la personne sur **toute** source → relecture. Les mêmes mots venus d'une autre source sont permis
    (§11.5). « Recouvrir » : au moins 4 mots de suite en commun, ou la citation entière dans le propos ; « contenir »
-   un propos public de la personne vaut quelle que soit sa longueur. Les mots sont comparés comme pour le texte
+   un propos de la personne, public ou non (masqué, retiré, en attente), vaut quelle que soit sa longueur : des mots
+   retirés ne reviennent jamais parce qu'on les entoure d'autres mots. Les mots sont comparés comme pour le texte
    (sans typographie, casse ni accents). Les codes internes et les identifiants des propos restent dans les détails
    du contrôle ; l'API ne montre le contrôle des doublons que pour le refus `already_present`. Il reste un oracle : un contributeur voit
    qu'une proposition part en relecture, sans savoir pourquoi. S25 refusera d'approuver un recouvrement d'un propos

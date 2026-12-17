@@ -909,6 +909,25 @@ async def test_words_overlapping_a_hidden_or_removed_statement_wait_like_any_oth
     assert (await evidence(site, overlap)).final_url == KNOWN
 
 
+# S21-D11 (ADR-0034 point 7; nothing lifts a moderation decision): words of the person that
+# moderation removed or hid, fewer than four, sent again on another page with more words around
+# them, wait for a moderator: their checks never publish them again.
+@pytest.mark.parametrize("visibility", [Visibility.REMOVED_LEGAL, Visibility.HIDDEN_MODERATED])
+async def test_short_words_moderation_took_away_wait_for_review_inside_a_longer_quote(
+    site: Site, visibility: Visibility
+) -> None:
+    there = await already_there(site, "Douze classes !", url=OTHER, visibility=visibility)
+    fetcher = FakeFetcher({KNOWN: received(KNOWN, article())})
+    contribution_id = await site.submit()
+
+    done = await site.worker(fetcher).run_once()
+
+    assert done == [Checked(contribution_id, "awaiting_review")]
+    assert await site.statements() == [there]
+    check = await duplicate_check(site, contribution_id)
+    assert (check.result, check.details["statements"]) == ("needs_review", [str(there.id)])
+
+
 # S21-D12 (ADR-0034 point 7): another person's words on the same source wait for a moderator;
 # the statement already there is not touched, and nothing is written for the other person.
 async def test_two_persons_with_the_same_words_on_one_source_never_rewrite_each_other(

@@ -466,8 +466,10 @@ sequenceDiagram
   prise de parole d'une autre personne sur la source, à une prise de parole non publique de la source, à une
   prise de parole publique de la personne sur la source qu'elle prolonge (elle la contient, même courte, ou en
   partage 4 mots de suite), ou à une prise de parole de la personne masquée ou retirée par la modération sur toute
-  source → relecture (`overlap`). Les mêmes mots venus d'une autre source sont permis. Le contrôle `duplicate`
-  est toujours écrit (`no_duplicate`, `already_present` ou `overlap`) ; les raisons internes (`removed_legal_overlap`,
+  source → relecture (`overlap`). Une prise de parole de la personne, publique ou non, que la citation contient en
+  entier compte quelle que soit sa longueur : des mots retirés par la modération, même moins de 4, ne reviennent
+  jamais publics parce qu'on les entoure d'autres mots. Les mêmes mots venus d'une autre source sont permis.
+  Le contrôle `duplicate` est toujours écrit (`no_duplicate`, `already_present` ou `overlap`) ; les raisons internes (`removed_legal_overlap`,
   `moderated_overlap`, `other_person`, `extends_public`, `held_entry`) et les identifiants des prises de parole
   restent dans ses détails (`reasons`, `statements`), jamais montrés au contributeur (point 12).
 - **Les copies** (point 9) : le corps reçu, compressé (gzip), est écrit dans `staging/` puis, dans la transaction de

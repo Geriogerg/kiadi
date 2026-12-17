@@ -60,6 +60,10 @@ OTHERS_HELD = said(f"Il a dit : {QUOTE}", person=OTHER, visibility=Visibility.HI
 MODERATED = said(f"Puis : {QUOTE}", visibility=Visibility.HIDDEN_MODERATED)
 REMOVED = said("douze classes l'an prochain dans", visibility=Visibility.REMOVED_LEGAL)
 REMOVED_SHORT = said("Jamais de la vie, jamais.", visibility=Visibility.REMOVED_LEGAL)
+# Fewer than four words, each whole within QUOTE: what moderation took away, or what waits.
+REMOVED_TINY = said("Douze classes !", visibility=Visibility.REMOVED_LEGAL)
+MODERATED_TINY = said("Dans le canton.", visibility=Visibility.HIDDEN_MODERATED)
+HELD_TINY = said("Douze classes.", visibility=Visibility.HIDDEN_PENDING)
 
 
 # ADR-0034 point 7: on the same source, a quote whose words are already in a public statement
@@ -67,7 +71,9 @@ REMOVED_SHORT = said("Jamais de la vie, jamais.", visibility=Visibility.REMOVED_
 # words in a row with one, waits for a moderator; another person's words on the source, a
 # statement of the source that is not public, a statement of the person hidden or removed by
 # moderation on any source, wait too. Fewer than four words in common is no overlap, unless the
-# whole quote is in the statement. Words compared as the text check compares them.
+# whole quote is in the statement, or the whole statement of the person in the quote (a short
+# public one, or one moderation hid or removed, or one that waits: more words around words taken
+# away never publish them again). Words compared as the text check compares them.
 @pytest.mark.parametrize(
     ("case", "quote", "on_the_source", "moderated", "expected"),
     [
@@ -84,6 +90,16 @@ REMOVED_SHORT = said("Jamais de la vie, jamais.", visibility=Visibility.REMOVED_
         ("hidden by moderation, another source", QUOTE, [], [MODERATED], "moderated"),
         ("removed for a legal reason, another source", QUOTE, [], [REMOVED], "removed"),
         ("a short quote whole in a removed statement", "Jamais.", [], [REMOVED_SHORT], "short"),
+        ("a short removed statement in the quote", QUOTE, [], [REMOVED_TINY], "removed_tiny"),
+        ("a short hidden statement in the quote", QUOTE, [], [MODERATED_TINY], "moderated_tiny"),
+        (
+            "a short removed statement in the quote, on the source",
+            QUOTE,
+            [REMOVED_TINY],
+            [REMOVED_TINY],
+            "removed_tiny",
+        ),
+        ("a short held statement in the quote", QUOTE, [HELD_TINY], [], "held_tiny"),
     ],
 )
 def test_the_same_words_already_there(
@@ -102,6 +118,9 @@ def test_the_same_words_already_there(
         "moderated": review(Overlap.MODERATED_OVERLAP, MODERATED),
         "removed": review(Overlap.REMOVED_LEGAL_OVERLAP, REMOVED),
         "short": review(Overlap.REMOVED_LEGAL_OVERLAP, REMOVED_SHORT),
+        "removed_tiny": review(Overlap.REMOVED_LEGAL_OVERLAP, REMOVED_TINY),
+        "moderated_tiny": review(Overlap.MODERATED_OVERLAP, MODERATED_TINY),
+        "held_tiny": review(Overlap.HELD_ENTRY, HELD_TINY),
     }
     verdict = find_duplicates(
         quote, person_id=PERSON, on_the_source=on_the_source, moderated=moderated
