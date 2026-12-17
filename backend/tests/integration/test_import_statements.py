@@ -262,6 +262,51 @@ async def test_an_entry_from_an_unknown_publisher_is_held_for_review(
     assert statement.verification_level is VerificationLevel.PENDING
 
 
+async def _source_title(session_factory: async_sessionmaker[AsyncSession]) -> list[Any]:
+    async with session_factory() as session:
+        found = await session.execute(
+            text(
+                "SELECT s.title, count(*) FROM source s"
+                " JOIN revision r ON r.entity_type = 'source' AND r.entity_id = s.id"
+                " GROUP BY s.id, s.title"
+            )
+        )
+        return [tuple(row) for row in found]
+
+
+# S20-T3: what an entry says of its source is written only when its statement is public at the
+# end: a source shared with public statements never shows what waits for a decision.
+async def test_an_unchanged_held_statement_leaves_its_source_unchanged(
+    importer: ImportStatements, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    held = {"publisher_domain": "inconnu.example"}
+    await importer.run(numbered(entry(source=held)), contributor_handle="bot:an")
+
+    report = await importer.run(
+        numbered(entry(source=held | {"title": "Titre retenu pour relecture"})),
+        contributor_handle="bot:an",
+    )
+
+    assert report.unchanged == 1
+    assert await _source_title(session_factory) == [("Compte rendu de la séance n° 42", 1)]
+
+
+# S20-T3: a source corrected by its adapter, under a statement already public, still takes the
+# correction (the rule above must not stop it).
+async def test_a_reimport_that_changes_only_the_source_of_a_published_entry_updates_it(
+    importer: ImportStatements, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    await importer.run(numbered(entry()), contributor_handle="bot:an")
+
+    report = await importer.run(
+        numbered(entry(source={"title": "Compte rendu corrigé de la séance n° 42"})),
+        contributor_handle="bot:an",
+    )
+
+    assert report.unchanged == 1
+    assert await _source_title(session_factory) == [("Compte rendu corrigé de la séance n° 42", 2)]
+
+
 # --- Re-import --------------------------------------------------------------------------------
 
 

@@ -7,6 +7,8 @@ validated line by line (all or nothing); ``preflight`` then checks what the form
 through a bot contribution, its automatic checks and the publication decision. Re-importing the
 same entries changes nothing; a changed entry revises its statement, never duplicates it.
 A created or revised statement is cut into passages in the same transaction (S06).
+What an entry says of its source is written only when its statement is public at the end
+(S20): an entry held for review never changes a source that public statements share.
 
 An import never lifts a decision of moderation (S15): a statement hidden by a moderator takes
 the correction of its source and stays hidden; a statement removed for a legal reason is not
@@ -196,17 +198,24 @@ class ImportStatements:
             f"{entry.provenance.adapter_version})",
         )
         publisher_id, trust_tier = await self._publisher(uow, entry, context)
-        source = await self._source(uow, entry, publisher_id, context)
-        existing = await uow.statements.find_in_source(
-            source.id,
-            source_record_id=entry.provenance.source_record_id,
-            text_sha256=_sha256(entry.text),
+        found = await self._find_source(uow, entry)
+        source = self._wanted_source(entry, found, publisher_id)
+        existing = (
+            None
+            if found is None
+            else await uow.statements.find_in_source(
+                source.id,
+                source_record_id=entry.provenance.source_record_id,
+                text_sha256=_sha256(entry.text),
+            )
         )
         if existing is not None:
             settled = await self._nothing_to_write(
                 uow, existing, _described(existing, entry, person, source), entry
             )
             if settled is not None:
+                if settled is Outcome.UNCHANGED and existing.visibility is Visibility.PUBLIC:
+                    await self._write_source(uow, source, found, context)
                 return settled
         # The removal is about the words, not about one record of one file: the same words of
         # the person stay out under another record ID or from another source.
@@ -233,6 +242,12 @@ class ImportStatements:
         if decision.status is ContributionStatus.AUTO_REJECTED:
             return Outcome.REJECTED
         published = decision.status is ContributionStatus.PUBLISHED
+        # What the entry says of its source is written only when its statement is public at the
+        # end: a source shared with public statements never shows what waits for a decision. A
+        # new source is written in any case (its statement points at it), and only that hidden
+        # statement points at it.
+        if published or found is None:
+            source = await self._write_source(uow, source, found, context)
         if existing is None:
             new = Statement(
                 id=StatementId(uuid7()),
@@ -349,19 +364,20 @@ class ImportStatements:
             await uow.publishers.update(wanted, context)
         return wanted.id, registered.trust_tier
 
-    async def _source(
-        self,
-        uow: UnitOfWork,
-        entry: EntryV1,
-        publisher_id: PublisherId | None,
-        context: ChangeContext,
-    ) -> Source:
+    @staticmethod
+    async def _find_source(uow: UnitOfWork, entry: EntryV1) -> Source | None:
         ref = entry.source
         if ref.external_id is not None:
-            existing = await uow.sources.get_by_external_id(ref.kind, ref.external_id)
-        else:
-            existing = await uow.sources.get_by_url(ref.url)
-        wanted = Source(
+            return await uow.sources.get_by_external_id(ref.kind, ref.external_id)
+        return await uow.sources.get_by_url(ref.url)
+
+    @staticmethod
+    def _wanted_source(
+        entry: EntryV1, existing: Source | None, publisher_id: PublisherId | None
+    ) -> Source:
+        """The source as the entry describes it; nothing is written."""
+        ref = entry.source
+        return Source(
             id=existing.id if existing is not None else SourceId(uuid7()),
             kind=ref.kind,
             canonical_url=ref.url,
@@ -380,6 +396,11 @@ class ImportStatements:
             ),
             content_hash=None if existing is None else existing.content_hash,
         )
+
+    @staticmethod
+    async def _write_source(
+        uow: UnitOfWork, wanted: Source, existing: Source | None, context: ChangeContext
+    ) -> Source:
         if existing is None:
             return await uow.sources.add(wanted, context)
         if wanted == existing:
