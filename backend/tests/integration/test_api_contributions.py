@@ -41,7 +41,7 @@ from .conftest import (
     an_account,
     paused,
     signed_up,
-    waiting_for_a_lock,
+    waiting_for_the_account,
 )
 
 pytestmark = pytest.mark.integration
@@ -578,7 +578,7 @@ async def test_changes_to_the_contributions_of_one_account_wait_for_each_other(
     )
     # What only points at the account is written meanwhile: a sign-in on another device.
     await asyncio.wait_for(a_session(session_factory, camille), timeout=10)
-    await waiting_for_a_lock(session_factory, 2)  # each change of the same account
+    await waiting_for_the_account(session_factory, 2)  # each change of the same account
     assert [task.done() for task in waiting] == [False, False]
     go.set()
 
@@ -687,7 +687,7 @@ async def test_a_change_waiting_behind_the_deletion_of_its_account_is_refused(
             asyncio.create_task(client.post(withdrawal(waiting))),
         ]
         # Both passed their session check (it reads without waiting), and wait for the account.
-        await waiting_for_a_lock(session_factory, 2)
+        await waiting_for_the_account(session_factory, 2)
         assert [task.done() for task in changes] == [False, False]
         go.set()
         submission, withdrawn = await asyncio.wait_for(asyncio.gather(*changes), timeout=30)

@@ -566,11 +566,15 @@ def paused(
 LOCK_WAIT_S = 10  # how long a change may take to reach the lock it waits for
 
 
-async def waiting_for_a_lock(session_factory: async_sessionmaker[AsyncSession], count: int) -> None:
-    """Return once ``count`` sessions of the database wait for a lock; fail after LOCK_WAIT_S.
+async def waiting_for_the_account(
+    session_factory: async_sessionmaker[AsyncSession], count: int
+) -> None:
+    """Return once ``count`` sessions wait to hold an account (``users.hold``, the first lock of
+    a change to its contributions, ADR-0033); fail after LOCK_WAIT_S.
 
-    A test of the lock rule waits on this, not on a delay: a change that never reached the lock
-    it is meant to wait for fails here, whatever the speed of the machine.
+    A test of the lock rule waits on this, not on a delay, nor on any lock: a change that never
+    reached the account, or that waits on something it locked before it, fails here, whatever
+    the speed of the machine.
     """
     waiting = 0
     try:
@@ -582,10 +586,12 @@ async def waiting_for_a_lock(session_factory: async_sessionmaker[AsyncSession], 
                         await session.scalar(
                             text(
                                 "SELECT count(*) FROM pg_stat_activity"
-                                " WHERE datname = current_database() AND wait_event_type = 'Lock'"
+                                " WHERE datname = current_database()"
+                                " AND wait_event_type = 'Lock'"
+                                " AND query LIKE '%FROM app_user%FOR NO KEY UPDATE%'"
                             )
                         )
                         or 0
                     )
     except TimeoutError:
-        raise AssertionError(f"{waiting} of {count} sessions wait for a lock") from None
+        raise AssertionError(f"{waiting} of {count} sessions wait for the account") from None
