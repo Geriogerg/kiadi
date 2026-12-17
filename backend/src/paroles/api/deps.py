@@ -17,6 +17,7 @@ from paroles.adapters.db.session import create_session_factory
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.application.accounts import Accounts
 from paroles.application.classify_stance import ClassifyStance
+from paroles.application.contributions import Contributions
 from paroles.application.find_persons import FindPersons
 from paroles.application.passage_context import PassageContexts
 from paroles.application.person_profile import GetPersonProfile
@@ -259,6 +260,22 @@ def get_accounts(request: Request) -> AuthService:
             HTTPStatus.SERVICE_UNAVAILABLE, detail="Accounts are not available on this server."
         )
     return accounts
+
+
+def build_contributions(engine: AsyncEngine, settings: Settings) -> Contributions:
+    """The contributions of the accounts, on the application role's engine. They need no key
+    of their own: a route of a session answers 503 without the keys of the accounts."""
+    session_factory = create_session_factory(engine)
+    return Contributions(
+        lambda: SqlUnitOfWork(session_factory),
+        max_quote_chars=settings.contribution_max_quote_chars,
+    )
+
+
+def get_contributions(request: Request) -> Contributions:
+    """The contributions of the app."""
+    contributions: Contributions = request.app.state.contributions
+    return contributions
 
 
 def get_session_token(request: Request) -> str | None:

@@ -178,6 +178,7 @@ def test_every_operation_has_a_short_id(document: dict[str, Any]) -> None:
         "get_account",
         "export_account",
         "delete_account",
+        "submit_contribution",
     }
 
 
@@ -204,6 +205,8 @@ ERRORS = {
     "get_account": {"401", "503"},
     "export_account": {"401", "403", "503"},
     "delete_account": {"401", "403", "422", "503"},
+    # S20: the contributions of the account of the session.
+    "submit_contribution": {"401", "403", "422", "429", "503"},
 }
 
 
@@ -251,6 +254,7 @@ def test_the_problem_and_the_headers_are_declared(document: dict[str, Any]) -> N
         "send_reply_request",
         "request_sign_up",
         "request_login_link",
+        "submit_contribution",
     ):
         assert set(found[operation_id]["responses"]["429"]["headers"]) == {"Retry-After"}
     assert set(search["202"]["headers"]) == {"Location", "X-Method-Version"}

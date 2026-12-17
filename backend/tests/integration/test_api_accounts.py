@@ -968,8 +968,17 @@ async def test_a_deleted_moderator_still_signs_as_the_moderation(
     assert (deleted.kind, deleted.roles) == ("admin", ["moderator"])
 
 
-# --- What holds for every account route (C10) ---
+# --- What holds for every route of a session (C10; S20: the contributions) ---
 
+# A proposed statement, valid but for its person: what is refused before it is read.
+CONTRIBUTION = {
+    "kind": "add_statement",
+    "version": 1,
+    "person_id": "00000000-0000-7000-8000-000000000000",
+    "text": "Ces mots sont inventés pour le test.",
+    "language": "fr",
+    "source": {"url": "https://www.journal-exemple.fr/article", "kind": "press_article"},
+}
 # Every route that changes something, with a valid body.
 UNSAFE = [
     ("/v1/auth/sign-up", sign_up()),
@@ -978,6 +987,7 @@ UNSAFE = [
     ("/v1/auth/logout", None),
     ("/v1/account/export", None),
     ("/v1/account/deletion", {"handle": HANDLE}),
+    ("/v1/contributions", CONTRIBUTION),
 ]
 
 
@@ -1018,6 +1028,7 @@ async def test_unsafe_account_routes_refuse_another_origin_or_none(
         ("GET", "/v1/account", None),
         ("POST", "/v1/account/export", None),
         ("POST", "/v1/account/deletion", {"handle": HANDLE}),
+        ("POST", "/v1/contributions", CONTRIBUTION),
     ],
 )
 async def test_account_routes_without_a_session_answer_401(

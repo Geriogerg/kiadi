@@ -1,0 +1,77 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""The contributions of an account (roadmap S20, ADR-0033).
+
+A signed-in account proposes the words of a person with their source. The proposal is stored
+as an entry of the format every statement enters by (``paroles.statement/1``), and waits in
+``submitted`` for the checks of S21, which write it as an import is written. Nothing is
+published here: no source, no statement, no passage.
+"""
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime
+
+from paroles.domain.contribution_entry import PAYLOAD_VERSION, StatementProposal, proposal_entry
+from paroles.domain.entities import AppUser, Contribution, Person
+from paroles.domain.entry_format import EntryV1
+from paroles.domain.enums import ContributionKind
+from paroles.domain.errors import ProposalRefusedError
+from paroles.domain.ids import ContributionId, PersonId, uuid7
+from paroles.ports.repositories import UnitOfWork
+
+# One answer for a person that does not exist and for one a reader cannot see.
+NO_SUCH_PERSON = "choose a person of the site"
+
+
+@dataclass(frozen=True, slots=True)
+class ContributionView:
+    """A contribution as its contributor sees it: what it proposes, and who it names."""
+
+    contribution: Contribution
+    entry: EntryV1
+    person: Person | None  # None if no person holds the Wikidata ID of the entry anymore
+
+
+class Contributions:
+    def __init__(
+        self,
+        uow_factory: Callable[[], UnitOfWork],
+        *,
+        max_quote_chars: int,
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+    ) -> None:
+        self._uow_factory = uow_factory
+        self._max_quote_chars = max_quote_chars
+        self._clock = clock
+
+    async def submit(
+        self, contributor: AppUser, *, person_id: PersonId, proposal: StatementProposal
+    ) -> ContributionView:
+        """Store the proposal of ``contributor``, waiting for its checks.
+
+        Raises:
+            ProposalRefusedError: If the proposal breaks a rule; its field says where. The
+                message never holds what was sent.
+        """
+        now = self._clock()
+        async with self._uow_factory() as uow:
+            person = await uow.persons.get(person_id)
+            if person is None or person.wikidata_qid is None:
+                raise ProposalRefusedError(("person_id",), NO_SUCH_PERSON)
+            entry = proposal_entry(
+                proposal,
+                wikidata_qid=person.wikidata_qid,
+                submitted_at=now,
+                max_quote_chars=self._max_quote_chars,
+            )
+            contribution = Contribution(
+                id=ContributionId(uuid7()),
+                contributor_id=contributor.id,
+                kind=ContributionKind.ADD_STATEMENT,
+                payload=entry.to_json_dict(),
+                created_at=now,
+                payload_schema_version=PAYLOAD_VERSION,
+            )
+            await uow.contributions.add(contribution)
+            await uow.commit()
+        return ContributionView(contribution, entry, person)

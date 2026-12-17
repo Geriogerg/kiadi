@@ -51,6 +51,9 @@ class Problem(BaseModel):
     retry_after_s: int | None = None  # 429: when to try again, as the Retry-After header
 
 
+_VALIDATION_FAILED = "Request validation failed."
+
+
 class RetryLaterError(StarletteHTTPException):
     """429: the client may try again in ``retry_after_s`` seconds, which the body also says
     (a browser reads it there even where it cannot read the ``Retry-After`` header)."""
@@ -71,6 +74,16 @@ class FieldConflictError(StarletteHTTPException):
     def __init__(self, detail: str, *, field: str, reason: str) -> None:
         super().__init__(HTTPStatus.CONFLICT, detail=detail)
         self.issue = ValidationIssue(loc=["body", field], msg=reason, type=reason)
+
+
+class FieldRefusedError(StarletteHTTPException):
+    """422 about one field of the request, refused by a rule of the domain: answered as a
+    refused validation, so that a form shows it where it was typed. ``rule`` names the rule,
+    never the value sent."""
+
+    def __init__(self, *, field: tuple[str, ...], rule: str) -> None:
+        super().__init__(HTTPStatus.UNPROCESSABLE_ENTITY, detail=_VALIDATION_FAILED)
+        self.issue = ValidationIssue(loc=["body", *field], msg=rule, type="value_error")
 
 
 _HEADERS: dict[int, dict[str, Any]] = {
@@ -101,8 +114,9 @@ def problem_responses(
     return declared
 
 
-# The routes about an account (S19, api/accounts.py): no cache keeps their answers.
-_ACCOUNT_PATHS = ("/v1/auth/", "/v1/account")
+# The routes of a session: an account (S19, api/accounts.py) and its contributions (S20,
+# api/contributions.py). No cache keeps their answers.
+_SESSION_PATHS = ("/v1/auth/", "/v1/account", "/v1/contributions")
 
 
 def problem_response(
@@ -127,9 +141,9 @@ def problem_response(
     )
     # An error is never worth indexing, wherever it comes from (roadmap R05). It carries the
     # security headers of every answer itself: the one of an unhandled error is built outside
-    # the middleware that adds them (roadmap S16). A refusal about an account is no more
-    # stored than its answers (S19).
-    private = request.url.path.startswith(_ACCOUNT_PATHS)
+    # the middleware that adds them (roadmap S16). A refusal on a route of a session is no
+    # more stored than its answers (S19, S20).
+    private = request.url.path.startswith(_SESSION_PATHS)
     return JSONResponse(
         problem.model_dump(mode="json", exclude_none=True),
         status_code=status,
@@ -149,7 +163,7 @@ async def _http_exception_handler(request: Request, exc: Exception) -> JSONRespo
     detail = exc.detail if isinstance(exc.detail, str) else None
     headers = dict(exc.headers) if exc.headers else None
     retry_after_s = exc.retry_after_s if isinstance(exc, RetryLaterError) else None
-    errors = [exc.issue] if isinstance(exc, FieldConflictError) else None
+    errors = [exc.issue] if isinstance(exc, FieldConflictError | FieldRefusedError) else None
     return problem_response(
         request,
         exc.status_code,
@@ -178,7 +192,7 @@ async def _validation_exception_handler(request: Request, exc: Exception) -> JSO
     return problem_response(
         request,
         HTTPStatus.UNPROCESSABLE_ENTITY,
-        detail="Request validation failed.",
+        detail=_VALIDATION_FAILED,
         errors=errors,
     )
 

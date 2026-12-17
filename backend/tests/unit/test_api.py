@@ -409,9 +409,9 @@ def _calls(dependant: Dependant) -> set[Any]:
 
 
 # S19 (ADR-0032, 8): a search, a notice, a request for a right of reply or feedback is never tied
-# to an account: no route but those of the account reads the session cookie, and only
-# get_session_token reads a cookie at all.
-def test_only_the_account_routes_read_the_session(app: FastAPI) -> None:
+# to an account: no route but those of the account and of its contributions (S20) reads the
+# session cookie, and only get_session_token reads a cookie at all.
+def test_only_the_session_routes_read_the_session(app: FastAPI) -> None:
     # FastAPI keeps an included router whole in app.routes: its routes, as the OpenAPI document
     # lists them.
     reading = {
@@ -428,6 +428,7 @@ def test_only_the_account_routes_read_the_session(app: FastAPI) -> None:
         ("GET", "/v1/account"),
         ("POST", "/v1/account/export"),
         ("POST", "/v1/account/deletion"),
+        ("POST", "/v1/contributions"),
     }
     api = Path(paroles.api.__file__).parent
     assert [path.name for path in sorted(api.glob("*.py")) if "cookies" in path.read_text()] == [

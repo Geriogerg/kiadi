@@ -1415,6 +1415,104 @@
         }
       }
     },
+    "/v1/contributions": {
+      "post": {
+        "tags": [
+          "contributions"
+        ],
+        "summary": "Submit Contribution",
+        "description": "Propose the words of a person, with the address of their source: they wait for their\nchecks, and are published only once checked.",
+        "operationId": "submit_contribution",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContributionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "headers": {
+              "Location": {
+                "description": "Where the contribution lives.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContributionOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/methodology": {
       "get": {
         "tags": [
@@ -2108,6 +2206,213 @@
         ],
         "title": "ContextPassageOut"
       },
+      "ContributionIn": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "add_statement",
+            "title": "Kind"
+          },
+          "version": {
+            "type": "integer",
+            "const": 1,
+            "title": "Version"
+          },
+          "person_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Person Id"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 100000,
+            "title": "Text"
+          },
+          "language": {
+            "type": "string",
+            "maxLength": 140,
+            "title": "Language"
+          },
+          "spoken_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^([0-9]{4})(?:-([0-9]{2})(?:-([0-9]{2}))?)?$",
+                "description": "YYYY, YYYY-MM or YYYY-MM-DD: the form gives the precision."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "$ref": "#/components/schemas/ProposedSourceIn"
+          },
+          "timestamp": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MediaSpanIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "version",
+          "person_id",
+          "text",
+          "language",
+          "source"
+        ],
+        "title": "ContributionIn",
+        "description": "A proposed statement: the words of one person, verbatim, their language and their\nsource; when they were said, if the source says so; their moment, in an audio or a video."
+      },
+      "ContributionKind": {
+        "type": "string",
+        "enum": [
+          "add_person",
+          "add_source",
+          "add_statement",
+          "correct_statement",
+          "fix_attribution",
+          "add_context"
+        ],
+        "title": "ContributionKind"
+      },
+      "ContributionOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ContributionKind"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ContributionStatus"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "person": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ContributionPersonOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "language": {
+            "type": "string",
+            "title": "Language"
+          },
+          "spoken_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spoken At"
+          },
+          "source": {
+            "$ref": "#/components/schemas/ProposedSourceOut"
+          },
+          "timestamp": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MediaSpanOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "version",
+          "status",
+          "created_at",
+          "decided_at",
+          "person",
+          "text",
+          "language",
+          "spoken_at",
+          "source",
+          "timestamp"
+        ],
+        "title": "ContributionOut",
+        "description": "A contribution, as its contributor sees it: what it proposes, and where it stands."
+      },
+      "ContributionPersonOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "ContributionPersonOut"
+      },
+      "ContributionStatus": {
+        "type": "string",
+        "enum": [
+          "submitted",
+          "auto_checking",
+          "auto_rejected",
+          "awaiting_review",
+          "published",
+          "rejected",
+          "under_dispute",
+          "hidden_moderated",
+          "withdrawn"
+        ],
+        "title": "ContributionStatus"
+      },
       "CountsOut": {
         "properties": {
           "supports": {
@@ -2623,6 +2928,44 @@
         "title": "LoginLinkIn",
         "description": "A request for a sign-in link."
       },
+      "MediaSpanIn": {
+        "properties": {
+          "start_ms": {
+            "type": "integer",
+            "title": "Start Ms"
+          },
+          "end_ms": {
+            "type": "integer",
+            "title": "End Ms"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "start_ms",
+          "end_ms"
+        ],
+        "title": "MediaSpanIn",
+        "description": "Where the words are in an audio or a video, in milliseconds from its start."
+      },
+      "MediaSpanOut": {
+        "properties": {
+          "start_ms": {
+            "type": "integer",
+            "title": "Start Ms"
+          },
+          "end_ms": {
+            "type": "integer",
+            "title": "End Ms"
+          }
+        },
+        "type": "object",
+        "required": [
+          "start_ms",
+          "end_ms"
+        ],
+        "title": "MediaSpanOut"
+      },
       "MethodOut": {
         "properties": {
           "retrieval": {
@@ -3021,6 +3364,43 @@
           "topics"
         ],
         "title": "PersonTopicsOut"
+      },
+      "ProposedSourceIn": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "maxLength": 8192,
+            "title": "Url"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/SourceKind"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "url",
+          "kind"
+        ],
+        "title": "ProposedSourceIn",
+        "description": "The source of the words: the address of its page, and what it is."
+      },
+      "ProposedSourceOut": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/SourceKind"
+          }
+        },
+        "type": "object",
+        "required": [
+          "url",
+          "kind"
+        ],
+        "title": "ProposedSourceOut"
       },
       "ReceiptOut": {
         "properties": {

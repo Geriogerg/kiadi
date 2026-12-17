@@ -1,0 +1,258 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Contributions (roadmap S20, ADR-0033): a signed-in account proposes the words of a person
+with their source; the proposal waits, stored as an entry of the format, for the checks of
+S21. Nothing is published here. Fictional persons and invented words only."""
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, date, datetime
+from typing import Any
+
+import pytest
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from tests.conftest import RecordingMailer
+
+from paroles.adapters.db.unit_of_work import SqlUnitOfWork
+from paroles.domain.contribution_entry import StatementProposal, proposal_entry
+from paroles.domain.entities import AppUser, Person
+from paroles.domain.entry_format import EntryV1, PartialDate
+from paroles.domain.enums import (
+    DataLayer,
+    DatePrecision,
+    PersonKind,
+    PersonStatus,
+    SourceKind,
+    UserKind,
+)
+from paroles.domain.ids import PersonId, UserId, uuid7
+from paroles.ports.repositories import ChangeContext
+
+from .conftest import Api, account_api, signed_up
+
+pytestmark = pytest.mark.integration
+
+PATH = "/v1/contributions"
+QUOTE = "Ces mots sont inventés pour le test : il faut rouvrir la ligne de train du village."
+URL = "https://www.journal-exemple.fr/politique/article-42"
+PROBLEM_JSON = "application/problem+json"
+
+
+@pytest.fixture
+def mailer() -> RecordingMailer:
+    return RecordingMailer()
+
+
+@pytest.fixture
+def api(migrated_url: str, app_url: str, mailer: RecordingMailer) -> Api:
+    return account_api(migrated_url, app_url, mailer)
+
+
+@dataclass(frozen=True, slots=True)
+class Persons:
+    active: Person
+    proposed: Person
+    rejected: Person
+
+
+@pytest.fixture
+async def persons(session_factory: async_sessionmaker[AsyncSession]) -> Persons:
+    """A person of the site, one proposed and never reviewed, one refused: fictional."""
+    registry = AppUser(
+        id=UserId(uuid7()),
+        kind=UserKind.BOT,
+        handle="bot:registre",
+        created_at=datetime(2026, 12, 1, tzinfo=UTC),
+    )
+    found = Persons(
+        active=Person(
+            id=PersonId(uuid7()),
+            display_name="Personne Exemple",
+            kind=PersonKind.POLITICIAN,
+            layer=DataLayer.CURATED,
+            wikidata_qid="Q987654321",
+        ),
+        proposed=Person(
+            id=PersonId(uuid7()),
+            display_name="Personne Proposée",
+            kind=PersonKind.POLITICIAN,
+            layer=DataLayer.COMMUNITY,
+            status=PersonStatus.PROPOSED,
+            created_by=registry.id,
+        ),
+        rejected=Person(
+            id=PersonId(uuid7()),
+            display_name="Personne Refusée",
+            kind=PersonKind.POLITICIAN,
+            layer=DataLayer.COMMUNITY,
+            wikidata_qid="Q987654322",
+            status=PersonStatus.REJECTED,
+            created_by=registry.id,
+        ),
+    )
+    context = ChangeContext(author_id=registry.id, reason="test")
+    async with SqlUnitOfWork(session_factory) as uow:
+        await uow.users.add(registry)
+        for person in (found.active, found.proposed, found.rejected):
+            await uow.persons.add(person, context)
+        await uow.commit()
+    return found
+
+
+def proposal(person: Person, **changes: Any) -> dict[str, Any]:
+    """The body of a proposed statement, as the site's form sends it."""
+    return {
+        "kind": "add_statement",
+        "version": 1,
+        "person_id": str(person.id),
+        "text": QUOTE,
+        "language": "fr",
+        "spoken_at": "2026-11",
+        "source": {"url": URL, "kind": "press_article"},
+    } | changes
+
+
+async def rows(session_factory: async_sessionmaker[AsyncSession], query: str) -> list[Any]:
+    async with session_factory() as session:
+        return list(await session.execute(text(query)))
+
+
+async def contributions_of_people(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> list[Any]:
+    """The contributions of persons' accounts (a bot's are an import's)."""
+    return await rows(
+        session_factory,
+        "SELECT c.* FROM contribution c JOIN app_user u ON u.id = c.contributor_id"
+        " WHERE u.kind = 'human' ORDER BY c.created_at, c.id",
+    )
+
+
+# --- Submitting ---------------------------------------------------------------------------------
+
+SECRET = "contenu-du-fichier-joint"  # what a refused request sent, never echoed
+
+Change = Callable[[dict[str, Any]], dict[str, Any]]
+
+
+def _without(key: str) -> Change:
+    return lambda body: {name: value for name, value in body.items() if name != key}
+
+
+def _source(**changes: Any) -> Change:
+    return lambda body: body | {"source": body["source"] | changes}
+
+
+REFUSED: list[tuple[str, Change, list[Any]]] = [
+    ("no-source", _without("source"), ["body", "source"]),
+    (
+        "no-url",
+        lambda body: body | {"source": {"kind": "press_article"}},
+        ["body", "source", "url"],
+    ),
+    ("empty-url", _source(url=""), ["body", "source", "url"]),
+    ("blank-url", _source(url="   "), ["body", "source", "url"]),
+    ("data-url", _source(url=f"data:text/plain;base64,{SECRET}"), ["body", "source", "url"]),
+    ("file-url", _source(url=f"file:///home/{SECRET}.mp3"), ["body", "source", "url"]),
+    ("a-file", lambda body: body | {"file": SECRET}, ["body"]),
+    ("an-attachment", lambda body: body | {"attachment": {"name": SECRET}}, ["body"]),
+    ("a-media-in-the-source", _source(media=SECRET), ["body", "source"]),
+    ("an-impossible-date", lambda body: body | {"spoken_at": "2026-02-30"}, ["body", "spoken_at"]),
+]
+
+
+# S20-T10 (criterion 1): a statement comes with the address of its source, never with a file:
+# without a usable address, or with a file, nothing is stored and nothing sent is echoed.
+async def test_a_submission_without_a_url_or_with_a_file_is_refused(
+    api: Api,
+    mailer: RecordingMailer,
+    persons: Persons,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    async with api() as client:
+        await signed_up(client, mailer)
+        answers = {
+            name: await client.post(PATH, json=change(proposal(persons.active)))
+            for name, change, _ in REFUSED
+        }
+        # A form that uploads: a file in place of a body of JSON.
+        uploaded = await client.post(
+            PATH,
+            data={"text": QUOTE},
+            files={"media": ("discours.mp3", SECRET.encode(), "audio/mpeg")},
+        )
+        # A body over the limit is refused before it is read.
+        too_large = await client.post(PATH, json=proposal(persons.active, text="a" * 200_000))
+
+    for name, _, location in REFUSED:
+        answer = answers[name]
+        assert answer.status_code == 422, (name, answer.text)
+        assert answer.headers["content-type"] == PROBLEM_JSON
+        assert answer.headers["cache-control"] == "no-store", name
+        assert answer.headers["x-robots-tag"] == "noindex", name
+        assert [issue["loc"] for issue in answer.json()["errors"]] == [location], name
+        assert SECRET not in answer.text, name
+        assert "2026-02-30" not in answer.text, name
+    assert uploaded.status_code == 422, uploaded.text
+    assert SECRET not in uploaded.text
+    assert too_large.status_code == 413, too_large.text
+    assert await contributions_of_people(session_factory) == []
+
+
+# S20-T11 (criterion 2): a signed-in account proposes a statement; it waits, as an entry of the
+# format, for the checks of S21. No source and no statement are written before them.
+async def test_a_signed_in_account_submits_a_statement(
+    api: Api,
+    mailer: RecordingMailer,
+    persons: Persons,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    sent = proposal(
+        persons.active,
+        source={
+            "url": "https://WWW.Journal-Exemple.fr/politique/article-42?utm_source=x#haut",
+            "kind": "press_article",
+        },
+    )
+    async with api() as client:
+        await signed_up(client, mailer)
+        answer = await client.post(PATH, json=sent)
+
+    assert answer.status_code == 201, answer.text
+    assert answer.headers["cache-control"] == "no-store"
+    assert answer.headers["x-robots-tag"] == "noindex"
+    created = answer.json()
+    assert answer.headers["location"] == f"{PATH}/{created['id']}"
+    [row] = await contributions_of_people(session_factory)
+    assert datetime.fromisoformat(created.pop("created_at")) == row.created_at
+    assert created == {
+        "id": str(row.id),
+        "kind": "add_statement",
+        "version": 1,
+        "status": "submitted",
+        "decided_at": None,
+        "person": {"id": str(persons.active.id), "name": "Personne Exemple"},
+        "text": QUOTE,
+        "language": "fr",
+        "spoken_at": "2026-11",
+        "source": {"url": URL, "kind": "press_article"},
+        "timestamp": None,
+    }
+    [account] = await rows(session_factory, "SELECT id FROM app_user WHERE kind = 'human'")
+    assert (row.contributor_id, row.kind, row.status) == (account.id, "add_statement", "submitted")
+    assert (row.payload_schema_version, row.target_type, row.decided_at) == (1, None, None)
+    # What waits is the entry the pipeline will write, as an import's.
+    assert EntryV1.model_validate(row.payload) == proposal_entry(
+        StatementProposal(
+            text=QUOTE,
+            language="fr",
+            source_url=URL,
+            source_kind=SourceKind.PRESS_ARTICLE,
+            spoken_at=PartialDate(date(2026, 11, 1), DatePrecision.MONTH),
+        ),
+        wikidata_qid="Q987654321",
+        submitted_at=row.created_at,
+        max_quote_chars=3000,
+    )
+    assert await rows(session_factory, "SELECT id FROM source") == []
+    assert await rows(session_factory, "SELECT id FROM statement") == []

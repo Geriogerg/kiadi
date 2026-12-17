@@ -26,7 +26,14 @@ from paroles.api import (
 )
 from paroles.api.accounts import account_router, auth_router
 from paroles.api.claims import router as claims_router
-from paroles.api.deps import ClaimModels, build_accounts, build_intake, build_search_claim
+from paroles.api.contributions import router as contributions_router
+from paroles.api.deps import (
+    ClaimModels,
+    build_accounts,
+    build_contributions,
+    build_intake,
+    build_search_claim,
+)
 from paroles.api.errors import register_error_handlers
 from paroles.api.middleware import REQUEST_ID_HEADER, log_requests
 from paroles.api.openapi import ContractApp
@@ -95,6 +102,7 @@ def create_app(
     mailer = build_mailer(settings) if mailer is None else mailer
     app.state.intake = build_intake(app.state.engine, settings, mailer)
     app.state.accounts = build_accounts(app.state.engine, settings, mailer)
+    app.state.contributions = build_contributions(app.state.engine, settings)
     salt = settings.fingerprint_salt
     app.state.fingerprint_salt = secrets.token_hex(32) if salt is None else salt.get_secret_value()
     app.state.stream_slots = ClientSlots(settings.claim_concurrent_streams)
@@ -127,6 +135,7 @@ def create_app(
     app.include_router(replies.router)
     app.include_router(auth_router)
     app.include_router(account_router)
+    app.include_router(contributions_router)
     app.include_router(methodology.router)
     app.include_router(metrics.router)
     return app

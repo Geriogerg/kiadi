@@ -221,7 +221,8 @@ PUBLIC_READS: dict[tuple[str, str], View] = {
 TARGETED_WRITES = frozenset(
     {("POST", "/v1/reports"), ("POST", "/v1/replies"), ("POST", "/v1/stance-feedback")}
 )
-# The routes of a signed-in account: they show only the account's own content.
+# The routes of a signed-in account: they show only the account's own content (its
+# contributions: S20, test_api_contributions.py).
 SESSION_ROUTES = frozenset(
     {
         ("POST", "/v1/auth/sign-up"),
@@ -232,6 +233,7 @@ SESSION_ROUTES = frozenset(
         ("GET", "/v1/account"),
         ("POST", "/v1/account/export"),
         ("POST", "/v1/account/deletion"),
+        ("POST", "/v1/contributions"),
     }
 )
 # No content: the API's own documentation, and the metrics (refused without their token).

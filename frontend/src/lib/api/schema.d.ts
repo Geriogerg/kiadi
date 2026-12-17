@@ -420,6 +420,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/contributions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Submit Contribution
+         * @description Propose the words of a person, with the address of their source: they wait for their
+         *     checks, and are published only once checked.
+         */
+        post: operations["submit_contribution"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/methodology": {
         parameters: {
             query?: never;
@@ -676,6 +697,86 @@ export interface components {
             /** Start Ms */
             start_ms: number | null;
         };
+        /**
+         * ContributionIn
+         * @description A proposed statement: the words of one person, verbatim, their language and their
+         *     source; when they were said, if the source says so; their moment, in an audio or a video.
+         */
+        ContributionIn: {
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "add_statement";
+            /**
+             * Version
+             * @constant
+             */
+            version: 1;
+            /**
+             * Person Id
+             * Format: uuid
+             */
+            person_id: string;
+            /** Text */
+            text: string;
+            /** Language */
+            language: string;
+            spoken_at?: string | null;
+            source: components["schemas"]["ProposedSourceIn"];
+            timestamp?: components["schemas"]["MediaSpanIn"] | null;
+        };
+        /**
+         * ContributionKind
+         * @enum {string}
+         */
+        ContributionKind: "add_person" | "add_source" | "add_statement" | "correct_statement" | "fix_attribution" | "add_context";
+        /**
+         * ContributionOut
+         * @description A contribution, as its contributor sees it: what it proposes, and where it stands.
+         */
+        ContributionOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            kind: components["schemas"]["ContributionKind"];
+            /** Version */
+            version: number;
+            status: components["schemas"]["ContributionStatus"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Decided At */
+            decided_at: string | null;
+            person: components["schemas"]["ContributionPersonOut"] | null;
+            /** Text */
+            text: string;
+            /** Language */
+            language: string;
+            /** Spoken At */
+            spoken_at: string | null;
+            source: components["schemas"]["ProposedSourceOut"];
+            timestamp: components["schemas"]["MediaSpanOut"] | null;
+        };
+        /** ContributionPersonOut */
+        ContributionPersonOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /**
+         * ContributionStatus
+         * @enum {string}
+         */
+        ContributionStatus: "submitted" | "auto_checking" | "auto_rejected" | "awaiting_review" | "published" | "rejected" | "under_dispute" | "hidden_moderated" | "withdrawn";
         /** CountsOut */
         CountsOut: {
             /** Supports */
@@ -893,6 +994,23 @@ export interface components {
             /** Email */
             email: string;
         };
+        /**
+         * MediaSpanIn
+         * @description Where the words are in an audio or a video, in milliseconds from its start.
+         */
+        MediaSpanIn: {
+            /** Start Ms */
+            start_ms: number;
+            /** End Ms */
+            end_ms: number;
+        };
+        /** MediaSpanOut */
+        MediaSpanOut: {
+            /** Start Ms */
+            start_ms: number;
+            /** End Ms */
+            end_ms: number;
+        };
         /** MethodOut */
         MethodOut: {
             /** Retrieval */
@@ -1010,6 +1128,21 @@ export interface components {
         PersonTopicsOut: {
             /** Topics */
             topics: components["schemas"]["PersonTopicOut"][];
+        };
+        /**
+         * ProposedSourceIn
+         * @description The source of the words: the address of its page, and what it is.
+         */
+        ProposedSourceIn: {
+            /** Url */
+            url: string;
+            kind: components["schemas"]["SourceKind"];
+        };
+        /** ProposedSourceOut */
+        ProposedSourceOut: {
+            /** Url */
+            url: string;
+            kind: components["schemas"]["SourceKind"];
         };
         /** ReceiptOut */
         ReceiptOut: {
@@ -2504,6 +2637,79 @@ export interface operations {
             /** @description Unprocessable Content */
             422: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    submit_contribution: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContributionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    /** @description Where the contribution lives. */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContributionOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before trying again. */
+                    "Retry-After"?: number;
                     [name: string]: unknown;
                 };
                 content: {

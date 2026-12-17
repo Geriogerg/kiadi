@@ -1,0 +1,186 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Contributions (roadmap S20, ADR-0033): the account of the session proposes the words of a
+person with their source, and follows what becomes of them.
+
+A proposal is stored as an entry of the format (``paroles.statement/1``) and waits for the
+checks of S21: nothing is published here. A statement comes with the address of its source,
+never with a file. The routes read the session; those that change something accept only a
+request from the site's origin. No answer is stored by a cache nor indexed, nor is a refusal,
+and no refusal repeats what was sent.
+"""
+
+from datetime import datetime
+from http import HTTPStatus
+from typing import Annotated, Literal
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Response
+from pydantic import BaseModel, ConfigDict, Field
+
+from paroles.api.accounts import signed_in
+from paroles.api.deps import get_contributions, no_index, no_store
+from paroles.api.errors import FieldRefusedError, problem_responses
+from paroles.api.intake import RAW
+from paroles.api.security import require_trusted_origin
+from paroles.application.contributions import Contributions, ContributionView
+from paroles.domain.contribution_entry import MediaSpan, StatementProposal
+from paroles.domain.entry_format import DEFAULT_MAX_TEXT_CHARS, PartialDateText
+from paroles.domain.enums import ContributionKind, ContributionStatus, SourceKind
+from paroles.domain.errors import ProposalRefusedError
+from paroles.domain.ids import PersonId
+from paroles.ports.auth import SignedIn
+
+# The longest values read before the domain checks them: the format bounds a URL at 2,048
+# characters and a language tag at 35 (BCP 47); a quote is bounded by its setting, at most the
+# format's own limit, and every body by the request limit.
+_RAW_URL_CHARS = RAW * 2_048
+_RAW_LANGUAGE_CHARS = RAW * 35
+
+_LOCATION = {
+    "Location": {
+        "description": "Where the contribution lives.",
+        "schema": {"type": "string"},
+    }
+}
+
+router = APIRouter(
+    prefix="/v1/contributions",
+    tags=["contributions"],
+    dependencies=[Depends(no_index), Depends(no_store)],
+)
+
+
+class ProposedSourceIn(BaseModel):
+    """The source of the words: the address of its page, and what it is."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    url: str = Field(max_length=_RAW_URL_CHARS)
+    kind: SourceKind
+
+
+class MediaSpanIn(BaseModel):
+    """Where the words are in an audio or a video, in milliseconds from its start."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    start_ms: int
+    end_ms: int
+
+
+class ContributionIn(BaseModel):
+    """A proposed statement: the words of one person, verbatim, their language and their
+    source; when they were said, if the source says so; their moment, in an audio or a video.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["add_statement"]
+    version: Literal[1]
+    person_id: UUID
+    text: str = Field(max_length=DEFAULT_MAX_TEXT_CHARS)
+    language: str = Field(max_length=_RAW_LANGUAGE_CHARS)
+    spoken_at: PartialDateText | None = None
+    source: ProposedSourceIn
+    timestamp: MediaSpanIn | None = None
+
+
+class ContributionPersonOut(BaseModel):
+    id: UUID
+    name: str
+
+
+class ProposedSourceOut(BaseModel):
+    url: str  # as it is kept: the address of the page, without what says who shared it
+    kind: SourceKind
+
+
+class MediaSpanOut(BaseModel):
+    start_ms: int
+    end_ms: int
+
+
+class ContributionOut(BaseModel):
+    """A contribution, as its contributor sees it: what it proposes, and where it stands."""
+
+    id: UUID
+    kind: ContributionKind
+    version: int
+    status: ContributionStatus
+    created_at: datetime
+    decided_at: datetime | None
+    person: ContributionPersonOut | None  # null if the person is no longer known
+    text: str
+    language: str
+    spoken_at: str | None  # YYYY, YYYY-MM or YYYY-MM-DD: as much as the source says
+    source: ProposedSourceOut
+    timestamp: MediaSpanOut | None
+
+
+def _out(view: ContributionView) -> ContributionOut:
+    contribution, entry, person = view.contribution, view.entry, view.person
+    locator = entry.locator
+    moment = (
+        None
+        if locator is None or locator.start_ms is None or locator.end_ms is None
+        else MediaSpanOut(start_ms=locator.start_ms, end_ms=locator.end_ms)
+    )
+    return ContributionOut(
+        id=contribution.id,
+        kind=contribution.kind,
+        version=contribution.payload_schema_version,
+        status=contribution.status,
+        created_at=contribution.created_at,
+        decided_at=contribution.decided_at,
+        person=None
+        if person is None
+        else ContributionPersonOut(id=person.id, name=person.display_name),
+        text=entry.text,
+        language=entry.language,
+        spoken_at=None if entry.spoken_at is None else entry.spoken_at.written(),
+        source=ProposedSourceOut(url=entry.source.url, kind=entry.source.kind),
+        timestamp=moment,
+    )
+
+
+@router.post(
+    "",
+    status_code=HTTPStatus.CREATED,
+    dependencies=[Depends(require_trusted_origin)],
+    responses={
+        HTTPStatus.CREATED: {"headers": _LOCATION},
+        **problem_responses(
+            HTTPStatus.UNAUTHORIZED,
+            HTTPStatus.FORBIDDEN,
+            HTTPStatus.UNPROCESSABLE_ENTITY,
+            HTTPStatus.TOO_MANY_REQUESTS,
+            HTTPStatus.SERVICE_UNAVAILABLE,
+        ),
+    },
+)
+async def submit_contribution(
+    body: ContributionIn,
+    session: Annotated[SignedIn, Depends(signed_in)],
+    contributions: Annotated[Contributions, Depends(get_contributions)],
+    response: Response,
+) -> ContributionOut:
+    """Propose the words of a person, with the address of their source: they wait for their
+    checks, and are published only once checked."""
+    span = body.timestamp
+    proposal = StatementProposal(
+        text=body.text,
+        language=body.language,
+        source_url=body.source.url,
+        source_kind=body.source.kind,
+        spoken_at=body.spoken_at,
+        timestamp=None if span is None else MediaSpan(start_ms=span.start_ms, end_ms=span.end_ms),
+    )
+    try:
+        view = await contributions.submit(
+            session.user, person_id=PersonId(body.person_id), proposal=proposal
+        )
+    except ProposalRefusedError as refused:
+        # The domain's message names the rule, never what was sent.
+        raise FieldRefusedError(field=refused.field, rule=str(refused)) from None
+    response.headers["Location"] = f"{router.prefix}/{view.contribution.id}"
+    return _out(view)
