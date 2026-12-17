@@ -13,8 +13,16 @@
 # topics: the bound of the roadmap (S14) on the themes of a passage, micro-F1 at least 0.75 on
 # evals/datasets/topics_v1. Not checked in CI (it needs the real model and the annotated set,
 # S08b): `paroles eval topics` says whether it holds (docs/ops/eval-topics.md).
+#
+# verification: the quote checks of S21 on evals/datasets/verification_text_v1 (ADR-0034 point
+# 20), bounds set before any run: at most 1 % of the cases that are not the person's words as
+# they are pass (false_positive_rate), at least 90 % of the genuine cases in scope pass
+# (in_scope_recall). Checked in CI on the dev half (a slow test); the test half is read once.
 stance:
   macro_f1: {min: 0.70}
   critical_flip_rate: {max: 0.03}
 topics:
   micro_f1: {min: 0.75}
+verification:
+  false_positive_rate: {max: 0.01}
+  in_scope_recall: {min: 0.90}

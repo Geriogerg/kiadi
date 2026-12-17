@@ -14,6 +14,7 @@ from paroles.adapters.eval_results import (
     read_stance_config,
     read_thresholds,
     read_topics_config,
+    read_verification_config,
     result_file_name,
     write_leaderboard,
     write_result,
@@ -323,3 +324,18 @@ def test_the_committed_topics_configs_and_their_bound() -> None:
     assert configs["centroid"].threshold == defaults["topic_threshold"].default == 0.55
     assert configs["centroid-arbiter"].margin == defaults["topic_margin"].default == 0.05
     assert read_thresholds(THRESHOLDS)["topics"] == {"micro_f1": Bound(min=0.75)}
+
+
+# S21 (the verification system and its gate, ADR-0034 point 20, written before any run)
+def test_the_committed_verification_config_and_its_gate() -> None:
+    configs = {
+        p.stem: read_verification_config(p)
+        for p in sorted((CONFIGS / "verification").glob("*.yaml"))
+    }
+
+    assert sorted(configs) == ["verbatim"]
+    assert configs["verbatim"].method == "verbatim"
+    assert read_thresholds(THRESHOLDS)["verification"] == {
+        "false_positive_rate": Bound(max=0.01),
+        "in_scope_recall": Bound(min=0.90),
+    }

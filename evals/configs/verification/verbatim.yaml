@@ -1,0 +1,4 @@
+# The quote checks of S21 (ADR-0034 point 2, backend/src/paroles/domain/quote_match.py): a quote
+# passes only when its words are on its page as they are. No threshold to tune: the method has
+# none (a score is never enough). `paroles eval verification --config` this file.
+method: verbatim

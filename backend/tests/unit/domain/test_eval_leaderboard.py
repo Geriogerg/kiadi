@@ -3,7 +3,7 @@
 
 from datetime import UTC, datetime
 
-from paroles.domain.eval_leaderboard import render_leaderboard
+from paroles.domain.eval_leaderboard import Result, render_leaderboard
 from paroles.domain.eval_retrieval import (
     Interval,
     RetrievalConfig,
@@ -12,6 +12,11 @@ from paroles.domain.eval_retrieval import (
 )
 from paroles.domain.eval_stance import Measure, StanceConfig, StanceEvalResult, StanceMetrics
 from paroles.domain.eval_topics import TopicsConfig, TopicsEvalResult, TopicsMetrics
+from paroles.domain.eval_verification import (
+    VerificationConfig,
+    VerificationEvalResult,
+    VerificationMetrics,
+)
 
 DAY = datetime(2027, 1, 10, tzinfo=UTC)
 
@@ -163,3 +168,51 @@ def test_the_leaderboard_has_a_topics_table() -> None:
     assert "**0.0000**" in rows["| centroid"]  # cheapest
     assert "0.0120" in rows["| centroid-arbiter"]
     assert "[JSON](arbiter.json)" in rows["| centroid-arbiter"]
+
+
+def verification(name: str, rate: float, recall: float) -> VerificationEvalResult:
+    def figure(value: float) -> Measure:
+        return Measure(value=value, low=max(0.0, value - 0.05), high=value + 0.05)
+
+    return VerificationEvalResult(
+        config=VerificationConfig(name=name),
+        dataset="verification_text_v1",
+        split="dev",
+        split_sha256="0" * 64,
+        git_revision="abc1234",
+        run_at=DAY,
+        systems={"method_version": "verbatim/1"},
+        report=VerificationMetrics(
+            cases=300,
+            metrics={
+                "false_positive_rate": figure(rate),
+                "in_scope_recall": figure(recall),
+                "recall": figure(recall / 2),
+                "review_share": figure(0.4),
+                "agreement": figure(0.8),
+            },
+            per_category=(),
+            safety_count=7,
+            false_positives=(),
+            known_limit_passes=(),
+        ),
+        misses=(),
+    )
+
+
+def test_the_leaderboard_has_a_verification_table() -> None:
+    results: dict[str, Result] = {
+        "strict.json": verification("strict", rate=0.0, recall=0.85),
+        "loose.json": verification("loose", rate=0.02, recall=0.95),
+    }
+
+    page = render_leaderboard(results)
+
+    section = page.split("## verification_text_v1 · dev")[1]
+    assert "### Vérification" in section
+    rows = {line.split(" | ")[0]: line for line in section.splitlines() if line.startswith("| ")}
+    assert "Faux positifs" in rows["| Configuration"]
+    assert "**0.000** [0.000–0.050]" in rows["| strict"]  # the lowest false positive rate
+    assert "**0.950** [0.900–1.000]" in rows["| loose"]  # the highest in-scope recall
+    assert "| 7 |" in rows["| strict"]  # what a reader could be shown wrongly
+    assert "[JSON](loose.json)" in rows["| loose"]

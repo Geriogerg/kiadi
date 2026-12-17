@@ -15,6 +15,7 @@ network), and a page built to stall the parser only costs its time limit.
 """
 
 import contextlib
+import importlib.metadata
 import json
 import logging
 import multiprocessing
@@ -192,6 +193,21 @@ def read_tweet(html: str) -> PageText:
         return PageText(paragraphs=())
     text = _tweet_text(paragraph).strip()
     return PageText(paragraphs=(Paragraph(text=text),) if text else ())
+
+
+class InProcessReader:
+    """The page reader, in this process: for pages that are not a stranger's, such as those of
+    the evaluation set (written for it). Production reads a fetched page with ``extract_page``."""
+
+    @property
+    def version(self) -> str:
+        return f"trafilatura/{importlib.metadata.version('trafilatura')}"
+
+    def read_page(self, html: str) -> PageText | None:
+        return read_page(html)
+
+    def read_tweet(self, html: str) -> PageText:
+        return read_tweet(html)
 
 
 class NoNetworkError(OSError):

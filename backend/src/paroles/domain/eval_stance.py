@@ -425,6 +425,22 @@ def check_thresholds(report: StanceMetrics, bounds: Mapping[str, Bound]) -> list
     return check_bounds(report.metrics, bounds)
 
 
+def describe_bounds(bounds: Mapping[str, Bound]) -> str:
+    """The bounds in words: ``micro_f1 at least 0.75, ece at most 0.1``."""
+    return ", ".join(
+        f"{name} "
+        + " and ".join(
+            part
+            for part in (
+                None if bound.min is None else f"at least {bound.min}",
+                None if bound.max is None else f"at most {bound.max}",
+            )
+            if part
+        )
+        for name, bound in bounds.items()
+    )
+
+
 def check_bounds(metrics: Mapping[str, Measure], bounds: Mapping[str, Bound]) -> list[str]:
     """As :func:`check_thresholds`, for the figures of any task."""
     failures: list[str] = []

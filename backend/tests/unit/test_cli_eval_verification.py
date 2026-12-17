@@ -99,3 +99,66 @@ def test_the_split_names_what_only_one_half_would_hold_and_writes_nothing(tmp_pa
     assert "typo" in result.output
     assert not (folder / "dev.jsonl").exists()
     assert not (folder / "test.jsonl").exists()
+
+
+def measure(tmp_path: Path, folder: Path, *extra: str, bounds: str | None = None) -> Any:
+    config = tmp_path / "verbatim.yaml"
+    config.write_text("method: verbatim\n", encoding="utf-8")
+    thresholds = tmp_path / "thresholds.yaml"
+    thresholds.write_text(
+        bounds
+        or "verification:\n  false_positive_rate: {max: 0.01}\n  in_scope_recall: {min: 0.9}\n",
+        encoding="utf-8",
+    )
+    args = ["eval", "verification", "--config", str(config), "--dataset", str(folder)]
+    args += ["--results", str(tmp_path / "results"), "--thresholds", str(thresholds), *extra]
+    return CliRunner().invoke(app, args)
+
+
+def test_eval_verification_writes_a_result_and_the_leaderboard(tmp_path: Path) -> None:
+    folder = dataset(tmp_path)
+    assert split(folder).exit_code == 0
+
+    result = measure(tmp_path, folder)
+
+    assert result.exit_code == 0, result.output
+    assert "false positive rate 0.000" in result.output
+    assert "in-scope recall 1.000" in result.output
+    assert "bound met: false_positive_rate at most 0.01, in_scope_recall at least 0.9" in (
+        result.output
+    )
+    (written,) = (tmp_path / "results").glob("*_verification_text_v1-dev_verbatim.json")
+    stored = json.loads(written.read_text("utf-8"))
+    assert stored["task"] == "verification"
+    assert stored["report"]["metrics"]["false_positive_rate"]["value"] == 0.0
+    assert stored["systems"]["method_version"] == "verbatim/1"
+    assert stored["systems"]["extractor"].startswith("trafilatura/")
+    # The short pages cannot contradict an absent sentence: the misses say so, with their code.
+    assert {miss["code"] for miss in stored["misses"]} == {"not_found_partial_page"}
+    leaderboard = (tmp_path / "results" / "LEADERBOARD.md").read_text("utf-8")
+    assert "## verification_text_v1 · dev" in leaderboard
+    assert "### Vérification" in leaderboard
+
+
+def test_eval_verification_reports_a_bound_not_met_without_failing(tmp_path: Path) -> None:
+    folder = dataset(tmp_path)
+    split(folder)
+
+    result = measure(tmp_path, folder, bounds="verification:\n  agreement: {min: 0.99}\n")
+
+    assert result.exit_code == 0  # a measure, not a gate
+    assert "bound NOT met: agreement" in result.output
+
+
+def test_eval_verification_measures_the_test_half_only_while_it_is_locked(
+    tmp_path: Path,
+) -> None:
+    folder = dataset(tmp_path)
+    split(folder)
+    (folder / "LOCK.json").unlink()
+
+    result = measure(tmp_path, folder, "--split", "test")
+
+    assert result.exit_code == 1
+    assert "LOCK.json" in result.output
+    assert not (tmp_path / "results").exists()

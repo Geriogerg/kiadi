@@ -25,11 +25,12 @@ import re
 import unicodedata
 from collections.abc import Callable, Sequence
 from enum import StrEnum
-from typing import Annotated, NamedTuple, Self
+from typing import Annotated, Literal, NamedTuple, Self
 
-from pydantic import Field, StringConstraints, model_validator
+from pydantic import AwareDatetime, Field, StringConstraints, model_validator
 
 from paroles.domain.enums import PublisherKind
+from paroles.domain.eval_retrieval import ConfigName
 from paroles.domain.eval_set import EvalSetError, Text, _Record
 from paroles.domain.eval_stance import Measure
 
@@ -768,3 +769,39 @@ def measure_verification(
         false_positives=false_positives,
         known_limit_passes=limits,
     )
+
+
+class VerificationConfig(_Record):
+    """One system to evaluate, read from ``evals/configs/verification/<name>.yaml``."""
+
+    name: ConfigName
+    method: Literal["verbatim"] = "verbatim"
+
+
+class VerificationMiss(_Record):
+    """A case whose outcome is not the one its category asks for, with the code that says why:
+    what the error analysis of a run reads."""
+
+    case_id: CaseId
+    category: Category
+    expected: Outcome
+    outcome: Outcome
+    code: str
+
+
+class VerificationEvalResult(_Record):
+    """One run, as written to ``evals/results/<date>_<revision>_<dataset>-<split>_<config>.json``.
+
+    ``systems`` holds the method version and the version of the page reader.
+    """
+
+    task: Literal["verification"] = "verification"
+    config: VerificationConfig
+    dataset: str
+    split: Literal["dev", "test"]
+    split_sha256: str
+    git_revision: str
+    run_at: AwareDatetime
+    systems: dict[str, str]
+    report: VerificationMetrics
+    misses: tuple[VerificationMiss, ...]

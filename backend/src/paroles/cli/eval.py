@@ -49,7 +49,7 @@ from paroles.application.build_pool import BuildPool, Pool
 from paroles.application.evaluate_retrieval import EvaluateRetrieval, RetrievalRun
 from paroles.application.evaluate_stance import EvaluateStance, StanceRun
 from paroles.cli.eval_topics import topics, topics_import, topics_sample
-from paroles.cli.eval_verification import verification_split
+from paroles.cli.eval_verification import verification, verification_split
 from paroles.domain.errors import DomainError
 from paroles.domain.eval_agreement import (
     ALPHA_THRESHOLD,
@@ -628,6 +628,7 @@ eval_app.command("topics-sample")(topics_sample)
 eval_app.command("topics-import")(topics_import)
 eval_app.command("topics")(topics)
 eval_app.command("verification-split")(verification_split)
+eval_app.command("verification")(verification)
 
 
 @eval_app.command("leaderboard")

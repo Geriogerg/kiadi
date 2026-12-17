@@ -39,6 +39,8 @@ TYPO_EDITS = 2  # letters changed in a word for it to be a typing mistake
 TYPO_WORDS = 2  # words with a typing mistake in one quote
 
 VERBATIM = "verbatim"
+# The version of the checks: stored with every outcome, raised whenever an outcome can change.
+METHOD_VERSION = "verbatim/1"
 
 
 class Context(StrEnum):

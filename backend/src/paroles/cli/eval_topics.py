@@ -48,7 +48,7 @@ from paroles.application.evaluate_topics import EvaluateTopics, TopicsRun
 from paroles.application.label_topics import LabelTopics
 from paroles.domain.errors import DomainError
 from paroles.domain.eval_set import EvalSetError
-from paroles.domain.eval_stance import check_bounds
+from paroles.domain.eval_stance import check_bounds, describe_bounds
 from paroles.domain.eval_topics import (
     PoolPassage,
     SampledPassage,
@@ -320,19 +320,7 @@ def topics(
     failures = check_bounds(report.metrics, bounds)
     _print(config.name, split.value, report, failures)
     if bounds and not failures:
-        held = ", ".join(
-            f"{name} "
-            + " and ".join(
-                part
-                for part in (
-                    None if bound.min is None else f"at least {bound.min}",
-                    None if bound.max is None else f"at most {bound.max}",
-                )
-                if part
-            )
-            for name, bound in bounds.items()
-        )
-        typer.echo(f"bound met: {held}")
+        typer.echo(f"bound met: {describe_bounds(bounds)}")
     method = labelling.method
     systems = {
         "method_version": method.version,
