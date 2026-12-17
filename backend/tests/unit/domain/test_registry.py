@@ -202,6 +202,34 @@ def test_publisher_refuses_an_unknown_field() -> None:
     assert _field(caught.value) == "trust"
 
 
+# S21 (ADR-0034 point 6): the other hosts a publisher's pages are served from, listed one by one.
+def test_a_publisher_lists_its_other_hosts() -> None:
+    assert _publisher().hosts == ()
+    publisher = _publisher(hosts=["videos.exemple.example", "exemple-archives.example"])
+    assert publisher.hosts == ("videos.exemple.example", "exemple-archives.example")
+
+
+@pytest.mark.parametrize(
+    ("hosts", "problem"),
+    [
+        (["Videos.exemple.example"], "pattern"),
+        (["https://videos.exemple.example"], "pattern"),
+        (["videos.exemple.example/page"], "pattern"),
+        (["videos"], "pattern"),
+        (["videos.exemple.example."], "pattern"),
+        ([""], "pattern"),
+        (["www.videos.exemple.example"], "without www"),
+        (["exemple.example"], "the publisher's domain"),
+        (["videos.exemple.example", "videos.exemple.example"], "listed twice"),
+    ],
+)
+def test_a_publishers_hosts_are_plain_distinct_names(hosts: list[str], problem: str) -> None:
+    with pytest.raises(ValidationError, match=problem) as caught:
+        _publisher(hosts=hosts)
+
+    assert _field(caught.value).split(".")[0] in {"hosts", ""}
+
+
 def _topic(**overrides: object) -> RegistryTopic:
     data: dict[str, object] = {
         "slug": "sante",

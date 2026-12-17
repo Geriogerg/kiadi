@@ -5,6 +5,7 @@ Every problem is reported with its file, its entry and its field, and all proble
 are reported together, so a contributor fixes the file in one pass.
 """
 
+from collections.abc import Callable, Iterable
 from pathlib import Path
 
 import yaml
@@ -24,8 +25,20 @@ def load_persons(path: Path) -> tuple[RegistryPerson, ...]:
 
 
 def load_publishers(path: Path) -> tuple[RegistryPublisher, ...]:
-    """Return the publishers of ``publishers.yaml``; raise ``RegistryError`` on any problem."""
-    return _load(path, key="publishers", model=RegistryPublisher, identity="domain")
+    """Return the publishers of ``publishers.yaml``; raise ``RegistryError`` on any problem.
+
+    A host belongs to one publisher only: no publisher lists another's domain or host.
+    """
+    return _load(
+        path,
+        key="publishers",
+        model=RegistryPublisher,
+        identity="domain",
+        claims=lambda publisher: [
+            ("domain", publisher.domain),
+            *(("hosts", host) for host in publisher.hosts),
+        ],
+    )
 
 
 def load_topics(path: Path) -> tuple[RegistryTopic, ...]:
@@ -66,15 +79,23 @@ def _label(index: int, raw: object, identity: str) -> str:
 
 
 def _load[M: BaseModel](
-    path: Path, *, key: str, model: type[M], identity: str, unique: str | None = None
+    path: Path,
+    *,
+    key: str,
+    model: type[M],
+    identity: str,
+    unique: str | None = None,
+    claims: Callable[[M], Iterable[tuple[str, str]]] | None = None,
 ) -> tuple[M, ...]:
     """The entries of a file. ``identity`` names an entry and is never repeated; neither is
-    ``unique``, a text field compared without case."""
+    ``unique``, a text field compared without case. ``claims`` gives the (field, name) pairs of
+    an entry: two entries never claim one name."""
     file = path.as_posix()
     items: list[M] = []
     issues: list[RegistryIssue] = []
     first_seen: dict[object, int] = {}
     first_named: dict[str, int] = {}
+    claimed_by: dict[str, int] = {}
     for index, raw in enumerate(_entries(path, key), start=1):
         label = _label(index, raw, identity)
         if not isinstance(raw, dict):
@@ -109,9 +130,24 @@ def _load[M: BaseModel](
                 )
             )
             continue
+        names = [] if claims is None else list(claims(item))
+        taken = [
+            RegistryIssue(
+                file,
+                f"{claimed} is already a host of entry {claimed_by[claimed]}",
+                entry=label,
+                field=field,
+            )
+            for field, claimed in names
+            if claimed in claimed_by
+        ]
+        if taken:
+            issues.extend(taken)
+            continue
         first_seen[value] = index
         if name is not None:
             first_named[name] = index
+        claimed_by.update((claimed, index) for _, claimed in names)
         items.append(item)
     if issues:
         raise RegistryError(issues)

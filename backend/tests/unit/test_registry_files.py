@@ -120,6 +120,47 @@ def test_a_duplicate_domain_is_refused(tmp_path: Path) -> None:
     assert (issue.entry, issue.field) == ("entry 2 (exemple.example)", "domain")
 
 
+@pytest.mark.parametrize(
+    "claimed",
+    ["exemple.example", "videos.exemple.example"],
+)
+def test_a_host_is_never_another_publishers(tmp_path: Path, claimed: str) -> None:
+    text = (
+        PUBLISHERS.replace(
+            "trust_tier: identified_media",
+            "trust_tier: identified_media\n    hosts: [videos.exemple.example]",
+        )
+        + "  - domain: autre.example\n"
+        "    name: Autre Exemple\n"
+        "    kind: media\n"
+        "    trust_tier: unverified\n"
+        f"    hosts: [{claimed}]\n"
+    )
+
+    (issue,) = _issues(_write(tmp_path, "publishers.yaml", text), publishers=True)
+
+    assert (issue.entry, issue.field) == ("entry 2 (autre.example)", "hosts")
+    assert issue.message == f"{claimed} is already a host of entry 1"
+
+
+def test_a_publishers_domain_is_never_another_publishers_host(tmp_path: Path) -> None:
+    text = (
+        PUBLISHERS.replace(
+            "trust_tier: identified_media",
+            "trust_tier: identified_media\n    hosts: [autre.example]",
+        )
+        + "  - domain: autre.example\n"
+        "    name: Autre Exemple\n"
+        "    kind: media\n"
+        "    trust_tier: unverified\n"
+    )
+
+    (issue,) = _issues(_write(tmp_path, "publishers.yaml", text), publishers=True)
+
+    assert (issue.entry, issue.field) == ("entry 2 (autre.example)", "domain")
+    assert issue.message == "autre.example is already a host of entry 1"
+
+
 def test_an_entry_without_identifier_is_named_by_its_position(tmp_path: Path) -> None:
     text = "persons:\n  - display_name: Personne Exemple\n    in_mvp_scope: true\n"
 

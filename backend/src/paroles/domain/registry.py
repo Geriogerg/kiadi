@@ -16,6 +16,7 @@ Text = Annotated[str, StringConstraints(min_length=1)]
 Qid = Annotated[str, StringConstraints(pattern=r"^Q[1-9]\d*$")]
 CountryCode = Annotated[str, StringConstraints(pattern=r"^[A-Z]{2}$")]
 _LABEL = r"[a-z0-9]([a-z0-9-]*[a-z0-9])?"
+WWW = "www."
 DomainName = Annotated[str, StringConstraints(pattern=rf"^{_LABEL}(\.{_LABEL})+$")]
 # The name of a topic in addresses and files: lower-case ASCII words joined by single hyphens.
 TOPIC_SLUG_PATTERN = r"^[a-z0-9]+(-[a-z0-9]+)*$"
@@ -74,12 +75,33 @@ class RegistryPerson(_Entry):
 
 
 class RegistryPublisher(_Entry):
+    """A publisher. Its pages are those of its domain (``www.`` aside) and of the other hosts it
+    lists one by one (ADR-0034 point 6): a subdomain it does not list is another site, which
+    may be its readers' (blogs, forums)."""
+
     domain: DomainName
     name: Text
     kind: PublisherKind
     trust_tier: TrustTier
     allowlisted_for_av: StrictBool = False
     license: Text | None = None
+    hosts: tuple[DomainName, ...] = ()
+
+    @model_validator(mode="after")
+    def _hosts_are_plain_and_distinct(self) -> Self:
+        for host in self.hosts:
+            if host.startswith(WWW):
+                raise ValueError(f"write the host {host} without www. (it is matched without)")
+            if host == self.domain:
+                raise ValueError(f"{host} is the publisher's domain, matched already")
+        if len(set(self.hosts)) != len(self.hosts):
+            raise ValueError("a host is listed twice")
+        return self
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        """Every host its pages are served from, ``www.`` aside: its domain, then its hosts."""
+        return (self.domain, *self.hosts)
 
 
 class RegistryTopic(_Entry):

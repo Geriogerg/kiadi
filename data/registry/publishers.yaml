@@ -1,4 +1,7 @@
 # Publishers / broadcasters. trust_tier: official | identified_media | unverified
+# A page belongs to a publisher by the exact host of its final address, without "www." (ADR-0034, point 6): its
+# domain, or one of the other hosts it lists under `hosts:` (lower case, without "www.", one by one; never another
+# publisher's domain or host). A subdomain that is not listed is another site: it may be the readers' (blogs, forums).
 publishers:
   - domain: vie-publique.fr
     name: vie-publique.fr (DILA)
