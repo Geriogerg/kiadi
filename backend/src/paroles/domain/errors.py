@@ -14,6 +14,15 @@ class InvariantViolationError(DomainError):
     """An entity was built with data that breaks one of its invariants."""
 
 
+class ProposalRefusedError(InvariantViolationError):
+    """A contribution breaks a rule (roadmap S20). ``field`` is where, in what the contributor
+    sent; the message names the rule, never what was sent."""
+
+    def __init__(self, field: tuple[str, ...], message: str) -> None:
+        super().__init__(message)
+        self.field = field
+
+
 class InvalidTransition(DomainError):  # noqa: N818 (name used throughout the docs)
     """An event was applied to a status that does not accept it."""
 

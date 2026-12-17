@@ -5,6 +5,8 @@ ADR-0033). Fictional persons and invented words only."""
 from datetime import UTC, date, datetime
 from typing import Any
 
+import pytest
+
 from paroles.domain.contribution_entry import (
     CONTRIBUTION_ADAPTER,
     MediaSpan,
@@ -13,6 +15,7 @@ from paroles.domain.contribution_entry import (
 )
 from paroles.domain.entry_format import FORMAT_V1, EntryV1, Licence, PartialDate
 from paroles.domain.enums import AttributionMethod, DatePrecision, SourceKind
+from paroles.domain.errors import ProposalRefusedError
 
 QID = "Q123456789"
 SUBMITTED = datetime(2026, 12, 17, 10, 30, tzinfo=UTC)
@@ -80,3 +83,74 @@ def test_a_moment_of_a_video_becomes_the_locator_of_its_entry() -> None:
 
 def test_the_date_of_the_words_is_optional() -> None:
     assert entry_of(proposal(spoken_at=None)).spoken_at is None
+
+
+# S20-T7: the source is the page of a public site, which S21 will read and every reader may open:
+# no address of a machine, no reserved or local name, no port, no user name or password in it.
+# (ftp, data, javascript, no host and spaces were already refused by the entry format.)
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://127.0.0.1/compte-rendu",
+        "http://127.1/",
+        "http://0x7f.0.0.1/",
+        "http://2130706433/",
+        "http://[::1]/",
+        "http://[2001:db8::1]/page",
+        "http://[::1/",
+        "http://localhost/",
+        "http://intranet/",
+        "https://imprimante.local/",
+        "https://box.home.arpa/",
+        "https://service.localhost/",
+        "https://serveur.internal/",
+        "https://site.test/",
+        "https://site.example/",
+        "https://site.invalid/",
+        "https://site.onion/",
+        "https://journal-exemple.fr./article",
+        "https://bücher.de/livre",
+        "https://camille:secret@journal-exemple.fr/article",
+        "https://camille@journal-exemple.fr/article",
+        "https://journal-exemple.fr:8443/article",
+        "https://journal-exemple.fr:443/article",
+        "https://journal_exemple.fr/article",
+        "ftp://journal-exemple.fr/article",
+        "data:text/plain,des-mots",
+        "javascript:alert(1)",
+        "https:///article",
+        "https://journal-exemple.fr/un article",
+    ],
+)
+def test_a_source_that_is_not_the_page_of_a_public_site_is_refused(url: str) -> None:
+    with pytest.raises(ProposalRefusedError) as refused:
+        entry_of(proposal(source_url=url))
+
+    assert refused.value.field == ("source", "url")
+    assert url not in str(refused.value)
+
+
+# S20-T7: the address is kept as a reader would type it, without what follows the page (a
+# fragment) nor what tracks who shared it (utm_*, fbclid, gclid, si...).
+@pytest.mark.parametrize(
+    ("sent", "kept"),
+    [
+        (
+            "HTTPS://WWW.Journal-Exemple.FR/Politique/Article?id=3#commentaires",
+            "https://www.journal-exemple.fr/Politique/Article?id=3",
+        ),
+        (
+            "https://journal-exemple.fr/a?utm_source=x&id=3&fbclid=abc&UTM_Medium=y",
+            "https://journal-exemple.fr/a?id=3",
+        ),
+        (
+            "https://www.youtube.com/watch?v=abc123&si=partage",
+            "https://www.youtube.com/watch?v=abc123",
+        ),
+        ("https://journal-exemple.fr/a?gclid=1&msclkid=2", "https://journal-exemple.fr/a"),
+        ("https://journal-exemple.fr", "https://journal-exemple.fr/"),
+        ("https://xn--bcher-kva.de/livre?q=a%20b&r=", "https://xn--bcher-kva.de/livre?q=a%20b&r="),
+    ],
+)
+def test_the_source_is_kept_as_the_address_of_its_page(sent: str, kept: str) -> None:
+    assert entry_of(proposal(source_url=sent)).source.url == kept
