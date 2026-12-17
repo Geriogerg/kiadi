@@ -296,7 +296,8 @@ async def test_a_name_that_resolves_to_a_private_address_is_never_reached(
     url: str, answer: list[str], route: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     if route == "proxy-in-environment":
-        # httpx builds proxy routes from these variables, which would go around the checks.
+        # A proxy taken from these would go around the checks. httpx 0.29 takes none once it
+        # is given a transport, so these cases guard a later httpx (with the test below).
         for name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
             monkeypatch.setenv(name, "http://127.0.0.1:9")
     network = FakeNetwork()
@@ -305,6 +306,13 @@ async def test_a_name_that_resolves_to_a_private_address_is_never_reached(
 
     assert result == PRIVATE_ADDRESS
     assert network.connections == []
+
+
+async def test_the_client_takes_nothing_from_the_environment() -> None:
+    # The proxy cases above cannot fail with httpx 0.29, which ignores the environment's proxies
+    # when it is given a transport: trust_env=False keeps it so if httpx changes.
+    async with make_fetcher(FakeNetwork(), {}) as fetcher:
+        assert fetcher._client.trust_env is False
 
 
 async def test_the_backend_never_opens_a_unix_socket() -> None:

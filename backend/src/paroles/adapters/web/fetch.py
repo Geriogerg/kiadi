@@ -5,8 +5,9 @@ ADR-0034 points 3, 13, 16 and 17).
 The checks live in the transport itself: httpx sends through an httpcore pool whose network
 backend resolves each name once, refuses unless every address it resolves to is public, and
 connects to a checked address. TLS is then started for the site's name, never for the address.
-The client ignores the environment (an ``HTTPS_PROXY`` would route around the backend), and
-nothing here logs: a failure is a fixed code.
+The client takes nothing from the environment (``trust_env=False``): a proxy from it would route
+around the backend. httpx 0.29 already ignores such proxies when it is given a transport; this
+keeps it so if httpx changes. Nothing here logs: a failure is a fixed code.
 """
 
 import codecs
