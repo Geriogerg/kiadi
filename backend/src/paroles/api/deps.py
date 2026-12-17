@@ -270,7 +270,9 @@ def build_contributions(engine: AsyncEngine, settings: Settings) -> Contribution
         lambda: SqlUnitOfWork(session_factory),
         max_quote_chars=settings.contribution_max_quote_chars,
         limit=settings.contribution_limit,
+        limit_regular=settings.contribution_limit_regular,
         window_s=settings.contribution_window_s,
+        tier_rule=settings.tier_rule,
     )
 
 

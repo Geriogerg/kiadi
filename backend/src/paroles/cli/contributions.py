@@ -24,7 +24,6 @@ from paroles.adapters.web.extraction import page_reader
 from paroles.adapters.web.fetch import guarded_fetcher
 from paroles.application.entry_writer import EntryWriter
 from paroles.application.verify_contributions import Checked, VerifyContributions
-from paroles.domain.contributor_tier import TierRule
 from paroles.domain.errors import ConfigurationError, RegistryError
 from paroles.domain.publishers import RegisteredPublishers
 from paroles.domain.verification_queue import RetryPolicy
@@ -56,11 +55,7 @@ def _worker(settings: Settings, uow_factory: Any, fetcher: Any) -> VerifyContrib
         policy=RetryPolicy(
             lease_s=settings.worker_lease_s, max_attempts=settings.worker_max_attempts
         ),
-        tier_rule=TierRule(
-            min_age_days=settings.contributor_regular_min_age_days,
-            min_published=settings.contributor_regular_min_published,
-            clean_days=settings.contributor_regular_clean_days,
-        ),
+        tier_rule=settings.tier_rule,
         # The reading of a page has its own limit, in its child process.
         work_timeout_s=settings.worker_work_timeout_s + settings.extraction_timeout_s,
         engine_version=package_version("paroles"),

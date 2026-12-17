@@ -14,6 +14,7 @@ from datetime import UTC, datetime
 from paroles.application.intake import ClientLimit
 from paroles.domain.contribution import ContributionCursor, ContributionEvent
 from paroles.domain.contribution_entry import PAYLOAD_VERSION, StatementProposal, proposal_entry
+from paroles.domain.contributor_tier import ContributorTier, TierRule, contributor_tier
 from paroles.domain.entities import AppUser, Contribution, Person, VerificationCheck
 from paroles.domain.entry_format import EntryV1
 from paroles.domain.enums import ContributionKind, ContributionStatus, PersonStatus
@@ -24,9 +25,9 @@ from paroles.domain.verification_queue import CONTRIBUTION_ENTITY, VERIFY_STEP
 from paroles.ports.repositories import UnitOfWork
 
 
-async def _held(uow: UnitOfWork, contributor: AppUser) -> None:
+async def _held(uow: UnitOfWork, contributor: AppUser) -> AppUser:
     """Hold the account before a change of its contributions (the lock rule, ADR-0033): such
-    changes are made one after the other, and after a deletion of it.
+    changes are made one after the other, and after a deletion of it. The account as held.
 
     Raises:
         AccountGoneError: If it was deleted meanwhile, while the change waited for it.
@@ -34,6 +35,7 @@ async def _held(uow: UnitOfWork, contributor: AppUser) -> None:
     account = await uow.users.hold(contributor.id)
     if account is None or account.deleted_at is not None:
         raise AccountGoneError("the account was deleted")
+    return account
 
 
 # One answer for a person that does not exist and for one a reader cannot see.
@@ -135,13 +137,20 @@ class Contributions:
         *,
         max_quote_chars: int,
         limit: int = 20,
+        limit_regular: int = 100,
         window_s: int = 24 * 3600,
+        tier_rule: TierRule | None = None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self._uow_factory = uow_factory
         self._max_quote_chars = max_quote_chars
-        # Per account, whatever became of them: withdrawing one frees no room.
-        self._limit = ClientLimit(limit, window_s)
+        # Per account, whatever became of them: withdrawing one frees no room. A regular account
+        # may send more than a new one (ADR-0034 point 5).
+        self._limits = {
+            ContributorTier.NEW: ClientLimit(limit, window_s),
+            ContributorTier.REGULAR: ClientLimit(limit_regular, window_s),
+        }
+        self._tier_rule = tier_rule or TierRule()
         self._clock = clock
 
     async def submit(
@@ -152,18 +161,20 @@ class Contributions:
         Raises:
             ProposalRefusedError: If the proposal breaks a rule; its field says where. The
                 message never holds what was sent.
-            RateLimitedError: If the account already sent ``limit`` in the window.
+            RateLimitedError: If the account already sent the limit of its tier in the window.
             AccountGoneError: If the account was deleted while the submission waited for it.
         """
         now = self._clock()
         async with self._uow_factory() as uow:
             # The account first, then what is changed. Held, the account's contributions are
             # counted right: two at once cannot both pass.
-            await _held(uow, contributor)
-            count, oldest = await uow.contributions.recent(
-                contributor.id, since=self._limit.since(now)
+            account = await _held(uow, contributor)
+            tier = contributor_tier(
+                await uow.contributions.record_of(account), now=now, rule=self._tier_rule
             )
-            self._limit.check(count, oldest, now=now)
+            limit = self._limits[tier]
+            count, oldest = await uow.contributions.recent(contributor.id, since=limit.since(now))
+            limit.check(count, oldest, now=now)
             person = await uow.persons.get(person_id)
             # A person a reader can see: one proposed or refused is answered as unknown.
             if (

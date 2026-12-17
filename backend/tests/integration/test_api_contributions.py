@@ -646,6 +646,50 @@ async def test_a_contributor_over_the_quota_waits(
     assert len(await contributions_of_people(session_factory)) == 2
 
 
+# S21-D23 (ADR-0009, ADR-0034 point 5): a regular account may send more in its window than a new
+# one (PAROLES_CONTRIBUTION_LIMIT_REGULAR, 100, against PAROLES_CONTRIBUTION_LIMIT, 20). Its tier
+# is the worker's, read from its record when it submits: a refusal makes it new again.
+async def test_a_regular_account_has_a_higher_quota(
+    api: Api,
+    mailer: RecordingMailer,
+    persons: Persons,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    limits = {"contribution_limit": 1, "contribution_limit_regular": 2}
+    # Without an age nor a count to reach, an account without a setback is regular.
+    lenient = limits | {
+        "contributor_regular_min_age_days": 0,
+        "contributor_regular_min_published": 0,
+    }
+    sent: dict[str, list[int]] = {"new": [], "regular": [], "refused": []}
+
+    async def send(client: Any, who: str) -> None:
+        text_ = f"Mots inventés, envoi {len(sent[who]) + 1}."
+        answer = await client.post(PATH, json=proposal(persons.active, text=text_))
+        sent[who].append(answer.status_code)
+
+    async with api(**limits) as camille, api(**lenient) as dominique, api(**lenient) as eden:
+        await signed_up(camille, mailer)
+        await signed_up(dominique, mailer, email="dominique@example.org", handle="dominique")
+        await signed_up(eden, mailer, email="eden@example.org", handle="eden")
+        for _ in range(2):
+            await send(camille, "new")
+        for _ in range(3):
+            await send(dominique, "regular")
+        await send(eden, "refused")
+        async with session_factory() as session:
+            await session.execute(
+                text(
+                    "UPDATE contribution c SET status = 'auto_rejected', decided_at = now()"
+                    " FROM app_user u WHERE u.id = c.contributor_id AND u.handle = 'eden'"
+                )
+            )
+            await session.commit()
+        await send(eden, "refused")
+
+    assert sent == {"new": [201, 429], "regular": [201, 201, 429], "refused": [201, 429]}
+
+
 # --- The deletion of an account ----------------------------------------------------------------
 
 

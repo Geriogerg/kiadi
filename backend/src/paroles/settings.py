@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 from pydantic import AfterValidator, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from paroles.domain.contributor_tier import TierRule
 from paroles.domain.entry_format import DEFAULT_MAX_TEXT_CHARS
 from paroles.domain.moderation import REPLY_MAX_CHARS_LIMIT
 from paroles.domain.segmentation import MIN_WORDS
@@ -324,9 +325,11 @@ class Settings(BaseSettings):
 
     # Contributions (S20, ADR-0033). The longest quote a contributor may send, in characters once
     # trimmed: a short quotation, which keeps the rights of its source. Contributions an account
-    # may send in its window (withdrawn ones count); over it, 429.
+    # may send in its window (withdrawn ones count), a new account and a regular one (S21,
+    # ADR-0034 point 5); over it, 429.
     contribution_max_quote_chars: int = Field(default=3000, ge=1, le=DEFAULT_MAX_TEXT_CHARS)
     contribution_limit: int = Field(default=20, ge=1)
+    contribution_limit_regular: int = Field(default=100, ge=1)
     contribution_window_s: int = Field(default=24 * 3600, ge=1)
     # When an account is regular (ADR-0034 point 5): at least this many days old, this many
     # contributions that published a new statement, nothing hidden or removed by moderation, and
@@ -467,6 +470,15 @@ class Settings(BaseSettings):
         origins, and the site the mailed links open (the origin of ``public_site_url``, spelled
         as a browser sends it)."""
         return frozenset(self.api_cors_origins) | {browser_origin(self.public_site_url)}
+
+    @property
+    def tier_rule(self) -> TierRule:
+        """When an account is regular (ADR-0034 point 5): for its quota and for the worker."""
+        return TierRule(
+            min_age_days=self.contributor_regular_min_age_days,
+            min_published=self.contributor_regular_min_published,
+            clean_days=self.contributor_regular_clean_days,
+        )
 
 
 @lru_cache(maxsize=1)

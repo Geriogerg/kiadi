@@ -587,17 +587,20 @@ def test_the_public_site_url_names_an_origin(site: str) -> None:
         Settings(_env_file=None, database_url=DB_URL, public_site_url=site)  # type: ignore[arg-type]  # parsed
 
 
-# S20-T9: what a contributor may send, and how often: a short quotation, 20 a day by default.
+# S20-T9: what a contributor may send, and how often: a short quotation, 20 a day by default;
+# S21-D23 (ADR-0034 point 5): 100 a day for a regular account.
 def test_contribution_settings_have_safe_defaults_and_bounds() -> None:
     settings = Settings(_env_file=None, database_url=DB_URL)  # type: ignore[arg-type]  # parsed
     assert settings.contribution_max_quote_chars == 3000
     assert settings.contribution_limit == 20
+    assert settings.contribution_limit_regular == 100
     assert settings.contribution_window_s == 24 * 3600
 
     for name, refused in (
         ("contribution_max_quote_chars", 0),
         ("contribution_max_quote_chars", DEFAULT_MAX_TEXT_CHARS + 1),
         ("contribution_limit", 0),
+        ("contribution_limit_regular", 0),
         ("contribution_window_s", 0),
     ):
         with pytest.raises(ValidationError, match=name):
