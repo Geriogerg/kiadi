@@ -14,9 +14,10 @@ from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 from types import MappingProxyType
-from typing import Self
+from typing import Literal, Self, overload
 from uuid import UUID
 
+from paroles.domain.contributor_tier import ContributorTier
 from paroles.domain.enums import (
     CheckKind,
     CheckResult,
@@ -143,8 +144,28 @@ _CONTRADICTION_CHECKS = frozenset(
 _QUOTE_MATCH_CHECKS = frozenset({CheckKind.TEXT_MATCH, CheckKind.ASR_MATCH})
 
 
+@overload
 def decide_publication(
-    layer: DataLayer, trust_tier: TrustTier, checks: Iterable[CheckOutcome]
+    layer: Literal[DataLayer.CURATED], trust_tier: TrustTier, checks: Iterable[CheckOutcome]
+) -> PublicationDecision: ...
+
+
+@overload
+def decide_publication(
+    layer: DataLayer,
+    trust_tier: TrustTier,
+    checks: Iterable[CheckOutcome],
+    *,
+    contributor_tier: ContributorTier,
+) -> PublicationDecision: ...
+
+
+def decide_publication(
+    layer: DataLayer,
+    trust_tier: TrustTier,
+    checks: Iterable[CheckOutcome],
+    *,
+    contributor_tier: ContributorTier | None = None,
 ) -> PublicationDecision:
     """Apply the ADR-0009 publication matrix to the results of the automatic checks.
 
@@ -158,11 +179,16 @@ def decide_publication(
     5. Community layer:
        - quote found, archive created, known publisher -> published as ``auto_verified``;
        - quote found otherwise -> published as ``quote_found_unrated_source``;
-       - quote could not be checked -> published as ``unverifiable``. Such content keeps
+       - quote could not be checked -> published as ``unverifiable`` for a regular account,
+         review queue for a new one (ADR-0034 point 5). Such content keeps
          ``visibility=public`` and is excluded from default search by its verification level.
 
-    A contradicted contribution is never published, whatever the layer or the publisher.
+    A contradicted contribution is never published, whatever the layer, the publisher or the
+    contributor's tier. A community decision needs the contributor's tier (the type says so, and
+    a call without it raises ``TypeError``); the curated layer (bot imports) has none.
     """
+    if layer is DataLayer.COMMUNITY and contributor_tier is None:
+        raise TypeError("a community decision needs the contributor's tier")
     outcomes = tuple(checks)
     failed = {outcome.kind for outcome in outcomes if outcome.result is CheckResult.FAIL}
     passed = {outcome.kind for outcome in outcomes if outcome.result is CheckResult.PASS} - failed
@@ -175,7 +201,7 @@ def decide_publication(
     if layer is DataLayer.CURATED:
         all_passed = all(outcome.result is CheckResult.PASS for outcome in outcomes)
         return _decide_curated(trust_tier, all_passed=all_passed)
-    return _decide_community(trust_tier, passed)
+    return _decide_community(trust_tier, passed, contributor_tier or ContributorTier.NEW)
 
 
 def _decide_curated(trust_tier: TrustTier, *, all_passed: bool) -> PublicationDecision:
@@ -184,8 +210,12 @@ def _decide_curated(trust_tier: TrustTier, *, all_passed: bool) -> PublicationDe
     return _HELD_FOR_REVIEW
 
 
-def _decide_community(trust_tier: TrustTier, passed: set[CheckKind]) -> PublicationDecision:
+def _decide_community(
+    trust_tier: TrustTier, passed: set[CheckKind], contributor_tier: ContributorTier
+) -> PublicationDecision:
     if not passed & _QUOTE_MATCH_CHECKS:
+        if contributor_tier is ContributorTier.NEW:
+            return _HELD_FOR_REVIEW  # no reliable history yet (ADR-0009)
         return _published(VerificationLevel.UNVERIFIABLE)
     known_publisher = trust_tier is not TrustTier.UNVERIFIED
     if known_publisher and CheckKind.ARCHIVE_CREATED in passed:
