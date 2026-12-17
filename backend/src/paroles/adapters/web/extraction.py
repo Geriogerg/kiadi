@@ -56,10 +56,14 @@ _PAYWALL_NOTICE = re.compile(
     re.IGNORECASE,
 )
 _UNREADABLE = re.compile(
+    # An anti-robot page.
     r"vérification que votre connexion|checking your browser|checking if the site connection"
-    r"|just a moment|un instant…|activez javascript|enable javascript|javascript est désactivé"
-    r"|javascript is disabled|javascript est requis|javascript is required"
-    r"|veuillez activer javascript|please turn javascript on",
+    r"|just a moment|un instant…"
+    # An application that shows nothing without JavaScript, in any wording of the request.
+    r"|\b(?:activ\w*|enable|turn\s+on|switch\s+on)\s+(?:le\s+)?javascript\b"
+    r"|\bjavascript\s+(?:doit\s+être\s+activé|est\s+(?:désactivé|requis|nécessaire|obligatoire)"
+    r"|is\s+(?:disabled|required|needed|off))"
+    r"|\b(?:requires?|needs?|nécessite)\s+(?:le\s+)?javascript\b",
     re.IGNORECASE,
 )
 _LINK_TEXT = re.compile(r"^(?:https?://|www\.|pic\.twitter\.com/)", re.IGNORECASE)

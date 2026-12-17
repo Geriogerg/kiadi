@@ -112,6 +112,27 @@ def test_an_anti_robot_page_or_an_application_shell_is_unreadable(body: str) -> 
     assert page.unreadable
 
 
+@pytest.mark.parametrize(
+    "notice",
+    [
+        "Il faut activer JavaScript dans votre navigateur.",
+        "JavaScript doit être activé pour lire cette page.",
+        "Le JavaScript est désactivé : ce site ne peut pas s'afficher.",
+        "This site requires JavaScript.",
+        "Please enable JavaScript to continue.",
+        "Ce service nécessite JavaScript.",
+    ],
+)
+def test_an_application_shell_is_unreadable_whatever_its_title(notice: str) -> None:
+    html = (
+        "<html><head><title>Le Courrier du Val</title></head><body>"
+        f'<div id="app"></div><noscript>{notice}</noscript>'
+        '<script type="module" src="/assets/main.js"></script></body></html>'
+    )
+
+    assert read_page(html).unreadable
+
+
 def test_a_short_article_that_mentions_javascript_is_still_read() -> None:
     html = ARTICLE.replace("</article>", "<p>Activez JavaScript pour voir la vidéo.</p></article>")
 
