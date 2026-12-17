@@ -266,8 +266,9 @@ compte seulement) dans le journal. Un compte robot est refusé ; un compte déj�
 ## Contributions (S20, ADR-0033)
 
 Un compte propose les paroles d'une personne avec l'adresse de leur source ; la proposition est gardée comme une
-entrée `paroles.statement/1` et **attend** en `submitted` les vérifications de S21 : rien n'est publié, aucune
-source ni prise de parole n'est écrite. Pas encore de page (S24) : en local, on passe par l'API. Prérequis : les
+entrée `paroles.statement/1` et **attend** en `submitted` que le worker la vérifie (section suivante) : jusque-là,
+rien n'est publié, aucune source ni prise de parole n'est écrite. Pas encore de page (S24) : en local, on passe par
+l'API. Prérequis : les
 comptes marchent (section précédente) et `make migrate` a appliqué la migration 0033.
 
 ### Essayer avec curl
@@ -333,6 +334,74 @@ qui attendaient encore (« withdrawn: its account was deleted »).
 |---|---|---|
 | `PAROLES_CONTRIBUTION_MAX_QUOTE_CHARS` | Longueur maximale d'une citation proposée (caractères, espaces du bord retirés) ; au plus la limite du format, et 4 octets par caractère doivent tenir dans `PAROLES_MAX_BODY_BYTES` | 3 000 |
 | `PAROLES_CONTRIBUTION_LIMIT`, `PAROLES_CONTRIBUTION_WINDOW_S` | Contributions d'un même compte dans la fenêtre ; au-delà, 429 | 20 par 24 heures |
+
+## Vérification des contributions (S21, ADR-0034)
+
+Le **worker** prend les contributions qui attendent (`submitted`), dans l'ordre où leur tour vient, lit la page de
+leur source, puis publie, refuse ou met en relecture chacune. Il tourne à côté de l'API, sur la même base, avec le
+rôle `paroles_app`. Prérequis : `make migrate` (migration 0035) et `make seed` (le compte `bot:registry` crée les
+éditeurs que le worker rencontre).
+
+```bash
+make worker                                               # tourne jusqu'à Ctrl+C ; attend 30 s quand rien n'attend
+cd backend && uv run paroles contributions work --once    # vérifie ce qui attend maintenant, puis s'arrête
+uv run paroles contributions work --interval 5            # attend 5 s, et non 30, entre deux tours à vide
+```
+
+`--once` imprime un compte (« 2 contributions checked: 1 awaiting_review, 1 published. » ou « No contribution to
+check. »). Sans `--once`, Ctrl+C ou `SIGTERM` (`docker compose stop worker`) arrête le worker une fois décidée la
+contribution en cours. `make up-full` lance aussi le service `worker` de Compose (registre monté en lecture seule,
+copies dans le volume `snapshots`). Le serveur (`docker-compose.prod.yml`) n'a pas encore de worker : il viendra
+avec S17b.
+
+Ce que fait une tentative :
+
+1. **La prendre**, dans une transaction courte : le compte d'abord (`users.hold`, compte supprimé ?), puis la
+   contribution (toujours `submitted` ?), puis l'étape `pipeline_step(contribution, verify)` : une tentative de plus,
+   `running`. Rien d'autre n'est écrit : la contribution reste `submitted` jusqu'à sa décision, et son auteur peut
+   encore la retirer.
+2. **Lire la page, hors de toute transaction** (20 s, plus 10 s pour en extraire le texte) : par le même lecteur que
+   les vérifications de S21 (adresses publiques seulement, robots.txt respecté, jamais une adresse X), puis une
+   copie compressée du corps reçu dans `data/snapshots/staging/`. Une source audio ou vidéo n'est jamais
+   téléchargée : elle part en relecture.
+3. **Décider**, dans une seconde transaction, dans le même ordre (compte, contribution, tentative encore la
+   nôtre ?), puis des verrous consultatifs sur l'adresse de la source et sur les mots de la personne. Si la
+   contribution a été retirée ou son compte supprimé pendant la lecture, rien n'est écrit et la copie est jetée.
+   Sinon : les contrôles, le statut final, la prise de parole et ses passages si elle est publiée. La copie est
+   gardée (`data/snapshots/kept/<sha256>.gz`) si la contribution est publiée (une ligne `source_archive`,
+   `internal_snapshot`) ou mise en relecture (`contribution_evidence`) ; elle est effacée sinon.
+
+Une erreur passagère (site injoignable, 408, 429, 5xx, délai dépassé, exception) compte comme une tentative :
+l'étape passe à `failed` avec un **code fixe** dans `last_error` (celui de la lecture, comme `timeout`,
+`dns_failure` ou `http_status`, ou celui du worker : `work_timeout`, `storage_error`, `unexpected_error`… ; jamais
+le texte de l'erreur), puis la contribution est reprise après 1 min, 10 min, 1 h et 6 h. À la cinquième
+tentative, elle part en relecture sans nouvelle lecture (`could_not_be_checked`). Un worker tué laisse son étape en
+`running` : un autre la reprend après 15 minutes.
+
+Les journaux du worker (`paroles.worker`) ne portent que des identifiants et des codes : `contribution_checked`
+(contribution, tentative, issue), `contribution_check_failed` (contribution, tentative, code, type de l'erreur),
+`contribution_check_discarded`. Jamais une adresse, le texte d'une page ni un pseudonyme. Pour suivre la file :
+
+```sql
+SELECT entity_id, status, attempts, last_error, updated_at FROM pipeline_step
+WHERE entity_type = 'contribution' AND step = 'verify' ORDER BY updated_at DESC LIMIT 20;
+```
+
+### Réglages
+
+| Variable | Effet | Défaut |
+|---|---|---|
+| `PAROLES_WORKER_LEASE_S` | Après ce délai (secondes), une tentative restée `running` est reprise par un autre worker ; plus long que le travail qu'il couvre | 900 (15 min) |
+| `PAROLES_WORKER_MAX_ATTEMPTS` | À cette tentative, la contribution part en relecture sans que sa page soit relue | 5 |
+| `PAROLES_WORKER_WORK_TIMEOUT_S` | Durée du travail hors de la base (lire la page, la mettre de côté), à quoi s'ajoute `PAROLES_EXTRACTION_TIMEOUT_S` | 20 s |
+| `PAROLES_WORKER_IDLE_INTERVAL_S` | Attente d'un worker qui n'a rien à faire (`--interval` la remplace) | 30 s |
+| `PAROLES_SNAPSHOT_DIR` | Dossier des copies privées des pages lues (relatif à `backend/`) ; jamais servi, ignoré par git (`**/data/snapshots/`) | `../data/snapshots` |
+| `PAROLES_SNAPSHOT_RETENTION_DAYS` | Durée de conservation d'une copie (⚠️ à confirmer avec le juriste) ; la purge qui l'appliquera n'est pas encore construite | 365 jours |
+
+Les réglages de la lecture d'une page (`PAROLES_FETCH_*`, `PAROLES_ROBOTS_CACHE_S`, `PAROLES_EXTRACTION_TIMEOUT_S`)
+et du niveau des comptes (`PAROLES_CONTRIBUTOR_REGULAR_*`) sont décrits dans `.env.example`. Les éditeurs reconnus
+sont ceux de `data/registry/publishers.yaml` : le worker les lit au démarrage, et refuse de démarrer si le fichier
+est invalide.
 
 ## Observabilité, coûts et sécurité (S16, ADR-0028)
 

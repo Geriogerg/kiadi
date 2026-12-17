@@ -10,6 +10,7 @@ flowchart LR
         POD["Podcasts RSS / YouTube<br/>(après le MVP)"]
         WD["Wikidata"]
         CONTRIB["Contributeurs (V2)"]
+        PAGES["Pages des sources proposées<br/>(lues par le worker, S21)"]
     end
 
     subgraph Local["Poste du mainteneur"]
@@ -22,14 +23,15 @@ flowchart LR
         CADDY["Caddy<br/>TLS + reverse proxy"]
         WEB["web<br/>Next.js 16 SSR"]
         API["api<br/>FastAPI"]
-        WORKER["worker<br/>Procrastinate"]
-        PG[("PostgreSQL 18<br/>pgvector + FTS<br/>+ file de tâches")]
+        WORKER["worker<br/>paroles contributions work"]
+        PG[("PostgreSQL 18<br/>pgvector + FTS<br/>+ file (pipeline_step)")]
+        SNAP[("data/snapshots<br/>copies privées des pages lues")]
     end
 
     subgraph External["Services externes (UE)"]
         MISTRAL["Mistral API<br/>Voxtral ASR + LLM"]
         WAYBACK["Wayback Machine<br/>SPN2"]
-        S3[("Stockage objet<br/>sauvegardes + instantanés privés")]
+        S3[("Stockage objet<br/>sauvegardes chiffrées")]
         LANGFUSE["Langfuse Cloud UE"]
     end
 
@@ -51,13 +53,14 @@ flowchart LR
     API -->|enfile| PG
     WORKER -->|ASR, position| MISTRAL
     API -->|position à la volée| MISTRAL
-    WORKER --> WAYBACK
-    WORKER --> S3
+    WORKER -->|lit| PAGES
+    WORKER -.-> WAYBACK
+    WORKER --> SNAP
     API -. traces .-> LANGFUSE
     WORKER -. traces .-> LANGFUSE
 ```
 
-Trois processus applicatifs (`web`, `api`, `worker`) et une seule base. Au MVP, le worker n'existe pas encore : les tâches du jour (purge, accusés de réception, sauvegarde chiffrée vers le stockage objet, alerte de budget) sont lancées par un minuteur systemd du serveur (`deploy/daily.sh`, ADR-0029 ; déploiement : `docs/ops/deploy.md`). `api` et `worker` partagent **le même paquet Python** (`paroles`) : seul le point d'entrée change. Au MVP, la seule source de prises de parole est l'Assemblée nationale (ADR-0011) : le mainteneur convertit l'archive en entrées au format `paroles.statement/1` puis les importe, en ligne de commande. Les liens en pointillés sont les sources reportées après le MVP.
+Trois processus applicatifs (`web`, `api`, `worker`) et une seule base. Depuis S21, le worker vérifie les contributions qui attendent (`paroles contributions work`, §3.3.10, ADR-0034) : sa file est la table `pipeline_step`, sans autre outil (Procrastinate, ADR-0006, n'est pas installé) ; il garde une copie privée des pages qu'il lit dans un dossier jamais servi (`data/snapshots`). Il tourne en local (`make worker`, ou le service `worker` de `make up-full`) ; le serveur n'en a pas encore (`docker-compose.prod.yml`, S17b). Les tâches du jour (purge, accusés de réception, sauvegarde chiffrée vers le stockage objet, alerte de budget) sont lancées par un minuteur systemd du serveur (`deploy/daily.sh`, ADR-0029 ; déploiement : `docs/ops/deploy.md`). `api` et `worker` partagent **le même paquet Python** (`paroles`) : seul le point d'entrée change. Au MVP, la seule source de prises de parole est l'Assemblée nationale (ADR-0011) : le mainteneur convertit l'archive en entrées au format `paroles.statement/1` puis les importe, en ligne de commande. Les liens en pointillés sont les sources reportées après le MVP.
 
 ## 3.2 Composants et responsabilités (architecture hexagonale)
 
@@ -65,9 +68,10 @@ Trois processus applicatifs (`web`, `api`, `worker`) et une seule base. Au MVP, 
 paroles/
 ├── domain/        # Entités, objets valeur, règles métier pures, énumérations. AUCUN import d'infra.
 ├── ports/         # Protocoles (typing.Protocol) : Transcriber, Embedder, Reranker, StanceClassifier,
-│                  # TopicAssigner, LexicalIndex, VectorIndex, Archiver, PageFetcher (S21), TaskQueue, Clock, Repositories,
-│                  # Mailer, PiiCipher (S15), LlmTracer (S16)…
-├── application/   # Cas d'usage (services) : SearchClaim, IngestSource, SubmitContribution, VerifyContribution,
+│                  # TopicAssigner, LexicalIndex, VectorIndex, Archiver, PageFetcher et SnapshotStore (S21), TaskQueue,
+│                  # Clock, Repositories (dont la file des contrôles et les verrous consultatifs, S21), Mailer,
+│                  # PiiCipher (S15), LlmTracer (S16)…
+├── application/   # Cas d'usage (services) : SearchClaim, IngestSource, SubmitContribution, VerifyContributions (S21),
 │                  # SendReport, RequestReply, ModerateStatement, RejectReport, HandleReply, AcknowledgePending (S15),
 │                  # AlertOnBudget, RotatePiiKey (S16)…
 │                  # Orchestration du domaine via les ports. Pas de SQL, pas de HTTP.
@@ -84,18 +88,22 @@ paroles/
 │   ├── crypto.py  #   FernetCipher : adresses e-mail chiffrées au repos, clé PAROLES_PII_KEY (S15) ; anciennes clés encore lues (S16)
 │   ├── observability/ # errors.py (erreurs vers GlitchTip, sans rien de la requête), langfuse.py (traces des appels au
 │   │              #   modèle par OTLP, sans texte), metrics.py (compteurs Prometheus) (S16, ADR-0028)
-│   ├── archive/   #   wayback.py, internal_snapshot.py (après le MVP, S21 ; pas encore créé)
-│   └── queue/     #   procrastinate_queue.py (à venir : Procrastinate n'est pas encore installé ; pas encore créé)
+│   ├── snapshot_files.py # FileSnapshotStore : copies privées des pages lues, dans un dossier (S21, ADR-0034 point 9)
+│   ├── archive/   #   wayback.py (S21, partie f ; pas encore créé)
+│   └── queue/     #   procrastinate_queue.py (pas prévu : depuis S21, la file des contrôles est `pipeline_step`, ADR-0034 ;
+│                  #   Procrastinate reste possible plus tard, ADR-0006 ; pas encore créé)
 ├── pipelines/     # Étapes idempotentes : fetch → parse → segment → attribute → embed → index → classify_topics (pas encore créé)
 ├── api/           # FastAPI : routeurs, schémas Pydantic (DTO), dépendances (`deps.py`, et `app.py` qui crée le
 │                  # moteur de base : seuls endroits où l'API branche des adaptateurs), erreurs
 │                  # `application/problem+json` (RFC 9457, modèle `Problem`), journal des requêtes,
 │                  # contrat OpenAPI (`openapi.py`, export par `contract.py`, `make gen-api`), en-têtes de sécurité,
 │                  # limite du corps et places des flux ouverts (`security.py`), `GET /metrics` (`metrics.py`) (S16)
-├── worker/        # Point d'entrée Procrastinate, déclaration des tâches (fines enveloppes autour d'application/) (pas encore créé)
+├── worker/        # Point d'entrée d'une file de tâches générale (pas encore créé) ; depuis S21, le worker des
+│                  # contributions est la commande `paroles contributions work` (`cli/contributions.py`)
 ├── community/     # (V3) bridging.py, reputation.py (pas encore créé)
 ├── cli/           # Typer : `paroles registry …`, `paroles adapt …`, `paroles import` / `export`, `paroles data schema`,
-│                  # `paroles admin …`, `paroles moderation …` (S15), `paroles ops …` (purge, coûts, alerte de budget, clé des adresses), `paroles eval …`, `paroles index …` ; plus tard `paroles media fetch …` (après le MVP)
+│                  # `paroles admin …`, `paroles moderation …` (S15), `paroles ops …` (purge, coûts, alerte de budget, clé des adresses), `paroles eval …`, `paroles index …`,
+│                  # `paroles contributions work` (le worker, S21) ; plus tard `paroles media fetch …` (après le MVP)
 ├── settings.py    # pydantic-settings : toute la configuration, variables préfixées `PAROLES_` (+ fichier `.env`)
 └── logging.py     # structlog en JSON, masquage des champs contenant key/token/password/secret
 ```
@@ -116,7 +124,7 @@ Conséquence : changer de transcripteur, d'embedder ou de LLM se fait par un ada
 |---|---|---|
 | `web` (Next.js) | Rendu, accessibilité, SEO des profils, interface de recherche et de contribution | Aucun accès à la base, aucune logique métier |
 | `api` (FastAPI) | Lecture, recherche hybride, orchestration de la classification de position à la volée (avec cache), réception des signalements, contributions et droits de réponse | Pas d'ingestion lourde ni d'ASR |
-| `worker` | Ingestion, segmentation, embeddings, thèmes, archivage, vérifications automatiques, scoring communautaire (nocturne) | Pas de rendu |
+| `worker` | Depuis S21 : vérifications automatiques des contributions (lecture de la source, décision, copie privée de la page). Plus tard : ingestion, segmentation, embeddings, thèmes, archivage Wayback, scoring communautaire (nocturne) | Pas de rendu, aucune route HTTP |
 | PostgreSQL | Source de vérité unique : données, versions, index plein texte et vectoriel, file de tâches | — |
 | CLI | Opérations du mainteneur : imports, récupération locale des médias, évaluation, administration, modération (file des signalements et des droits de réponse, décisions motivées ; S15) | — |
 
@@ -395,6 +403,64 @@ publié en S20** : aucune source, aucune prise de parole, aucun passage n'est é
   publique la montre, elle ne change jamais ; sinon elle reçoit ce qui a été lu sur la page (titre, éditeur de
   l'adresse), et garde le reste. Une nouvelle source est de la couche `community`. Seule une contribution publiée
   écrit, et une seule fois.
+
+### 3.3.10 Vérification des contributions : le worker (S21, ADR-0034 points 1 et 9)
+
+`paroles contributions work [--once] [--interval S]` (`make worker`, service `worker` de Compose) vérifie les
+contributions qui attendent. Le code : `domain/verification_queue.py` (la file : délais, tentatives, verrous),
+`application/verify_contributions.py` (`VerifyContributions`), `adapters/snapshot_files.py` (les copies),
+`cli/contributions.py` (la commande, qui assemble le tout avec les réglages). Une tentative :
+
+```mermaid
+sequenceDiagram
+    participant W as Worker
+    participant DB as PostgreSQL
+    participant S as Site de la source
+    participant F as data/snapshots
+    W->>DB: T1 : compte (users.hold), contribution (encore submitted ?), pipeline_step +1, running
+    W->>S: lire la page (robots.txt, adresses publiques, 20 s)
+    W->>F: staging/<id>-<tentative>.gz
+    W->>W: verify_entry (lecteur dans un processus enfant, 10 s)
+    W->>DB: T2 : compte, contribution, tentative encore la nôtre ? verrous consultatifs, contrôles, décision
+    W->>F: kept/<sha256>.gz (publiée ou en relecture) ; staging effacé dans tous les cas
+    W->>DB: T2 : prise de parole + passages, ou preuve ; étape done ; COMMIT
+```
+
+- **La file** est `pipeline_step(entity_type = 'contribution', step = 'verify')` (migration 0035), une ligne par
+  contribution. Une contribution `submitted` d'`add_statement`, dont le compte n'est pas supprimé, est **due** :
+  sans étape, dès son envoi ; `running`, quand son bail de 15 minutes est passé (son worker a été tué) ; `failed`,
+  après une pause de 1 min, 10 min, 1 h, puis 6 h après la mise à jour de l'étape. La plus tôt due passe d'abord
+  (puis la plus ancienne). Plusieurs workers peuvent tourner : la prise relit tout sous verrou, et une seule gagne.
+- **La prise** (T1) suit l'ordre d'ADR-0033 : `users.hold` (`FOR NO KEY UPDATE`), relire `deleted_at`, verrouiller
+  la contribution, encore `submitted` ? Elle écrit seulement l'étape : une tentative de plus, `running`, l'heure. La
+  contribution reste `submitted` : son auteur peut la retirer pendant la lecture. À la tentative
+  `PAROLES_WORKER_MAX_ATTEMPTS` (5), la prise l'envoie en relecture sans lire la page (contrôle `text_match`
+  `needs_review`, code `could_not_be_checked`).
+- **Le travail au dehors**, hors transaction, tient en `PAROLES_WORKER_WORK_TIMEOUT_S` plus
+  `PAROLES_EXTRACTION_TIMEOUT_S` (30 s), bien moins que le bail : lire la page (`GuardedFetcher`), en mettre une
+  copie de côté (`staging/`), puis `verify_entry`. L'audio et la vidéo ne sont jamais téléchargés.
+- **La décision** (T2) reprend le même ordre et vérifie que l'étape porte encore le numéro de la tentative ; sinon
+  (retrait, compte supprimé, tentative reprise par un autre), rien n'est écrit et le travail est jeté. Puis des
+  **verrous consultatifs** de transaction (`pg_advisory_xact_lock`), triés : les adresses de la source (soumise et
+  finale) ou son identifiant externe, puis `quote:<QID>:<empreinte des mots>` ; deux contributions sur la même
+  source ou des mêmes mots se décident l'une après l'autre. Puis les contrôles qui lisent la base (la personne est
+  encore active ; les doublons, point 7, sont une étape à venir), le niveau du compte (`record_of`, point 5), la
+  matrice (`decide_publication`), les contrôles (`verification_check`, moteur `paroles-verifier` et sa version),
+  `submitted` → `auto_checking` → statut final dans l'audit, et l'écriture (`EntryWriter`, §3.3.9).
+- **Les copies** (point 9) : le corps reçu, compressé (gzip), est écrit dans `staging/` puis, dans la transaction de
+  décision, lié dans `kept/<sha256>.gz` (un même contenu n'est gardé qu'une fois) si la contribution est publiée
+  (ligne `source_archive`, fournisseur `internal_snapshot`, statut `ok`, une par contenu) ou mise en relecture
+  (`contribution_evidence`, que S25 relira). La copie de `staging/` est effacée à la fin de chaque tentative. Le
+  dossier (`PAROLES_SNAPSHOT_DIR`) n'est jamais servi et est ignoré par git. La purge (copies non référencées,
+  preuves des contributions finies sans publication, copies de plus de `PAROLES_SNAPSHOT_RETENTION_DAYS`) est à
+  construire.
+- **Les échecs** : une erreur passagère de la lecture (`TryLater`) ou toute exception compte comme une tentative,
+  dans une transaction qui reprend le même ordre : l'étape passe à `failed` avec un code fixe (celui de la lecture,
+  ou `work_timeout`, `invalid_entry`, `conflict`, `storage_error`, `unexpected_error`), jamais le texte d'une
+  exception ni une adresse. Les journaux (`paroles.worker`) ne portent que des identifiants, des numéros de
+  tentative, des issues et des codes.
+- **L'arrêt** : `SIGTERM` ou Ctrl+C arrêtent le worker une fois décidée la contribution en cours ; un worker tué
+  laisse son étape `running`, reprise après le bail.
 
 ## 3.4 Modèle de données
 
@@ -764,7 +830,8 @@ raw_document (id uuid PK, ingestion_run_id FK, url text, external_id text, conte
 pipeline_step (id uuid PK, entity_type text, entity_id uuid, step text, status text, attempts int, last_error text, updated_at)
 -- UNIQUE (entity_type, entity_id, step). S21 (migration 0035) : status running | failed | done ; attempts >= 0 ;
 -- last_error ne garde qu'un code fixe (minuscules, chiffres et _), jamais le texte d'une exception (ADR-0034, 17).
--- Première étape : les contrôles d'une contribution (entity_type contribution, step verify).
+-- Première étape : les contrôles d'une contribution (entity_type contribution, step verify), la file du
+-- worker (§3.3.10) ; une contribution prise reste submitted, l'étape dit où en est sa vérification.
 ```
 
 ### 3.4.9 Historique des versions et audit
@@ -844,7 +911,7 @@ stateDiagram-v2
     rejected --> [*]
 ```
 
-Depuis S20, la contribution d'un compte naît en `submitted` et y attend les vérifications de S21 (§3.3.9) : rien n'est écrit d'autre. Elle n'en sort que par S21, ou par un retrait (`withdraw`), de son auteur ou de la suppression de son compte. L'import, lui, écrit chaque contribution directement dans son état final.
+Depuis S20, la contribution d'un compte naît en `submitted` et y attend ses vérifications (§3.3.9) : rien n'est écrit d'autre. Depuis S21, le worker (§3.3.10) la fait passer, dans la transaction de sa décision, par `auto_checking` jusqu'à `published`, `awaiting_review` ou `auto_rejected` ; elle reste `submitted` pendant la lecture de sa source. Elle n'en sort sinon que par un retrait (`withdraw`), de son auteur ou de la suppression de son compte, qui l'emporte sur une lecture en cours. L'import, lui, écrit chaque contribution directement dans son état final.
 
 Depuis S15, la modération agit sur la **visibilité de la prise de parole** (`public` → `hidden_moderated` → `public`, ou → `removed_legal`), pas sur le statut de la contribution : `under_dispute` n'est écrit par aucun code ; il reste réservé aux contributions de la V2.
 
