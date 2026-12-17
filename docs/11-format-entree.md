@@ -184,8 +184,8 @@ provenance viennent de la contribution qui a écrit l'état actuel de la prise d
 - **Import en masse** (`paroles import`) : réservé au mainteneur, en ligne de commande, jusqu'à la V2 (ADR-0011).
 - **Contribution unitaire** d'un utilisateur : V2 seulement, avec les comptes, la modération et la vérification
   automatique (S19 à S25). Depuis S20 (ADR-0033), `POST /v1/contributions` construit et valide l'entrée au moment
-  de la soumission (`domain/contribution_entry.py`) et la garde dans la contribution, en attente de S21 ; voir
-  l'adaptateur `contribution` ci-dessous.
+  de la soumission (`domain/contribution_entry.py`) et la garde dans la contribution ; depuis S21, le worker la
+  vérifie et l'écrit (ADR-0034) ; voir l'adaptateur `contribution` ci-dessous.
 
 ## 11.10 Adaptateurs
 
@@ -291,3 +291,31 @@ Plus strict que le format : l'adresse est celle d'une page d'un site public (ni 
 ni nom réservé ou local), gardée sans fragment ni paramètres de partage (`utm_*`, `fbclid`, `gclid`, `si`…) ; la
 citation fait au plus `PAROLES_CONTRIBUTION_MAX_QUOTE_CHARS` caractères (3 000). Une erreur du format ne répète jamais
 la valeur envoyée.
+
+**Ce que devient l'entrée** (S21, ADR-0034 ; `docs/03-architecture.md` §3.3.10). Elle attend en `submitted` que le
+worker (`paroles contributions work`) la prenne. Il lit la page de la source (jamais un audio, une vidéo ni une page
+de X), en garde une copie privée, et fait les contrôles :
+
+- `schema_valid` : l'entrée est valide ; `public_figure` : la personne est encore active ; sinon, refus ;
+- `url_reachable` : la page répond ; une page disparue (404, 410) envoie en relecture, un refus du site (403,
+  robots.txt, redirection vers un autre site…) rend la citation non vérifiable ; une panne passagère est retentée
+  plus tard (5 tentatives, puis relecture) ;
+- `text_match` : les mots de la citation sont sur la page, tels quels, dans un seul passage entre guillemets (ou
+  dans un texte officiel). Trouvés, ce sont **les caractères de la page** qui sont écrits, jamais ceux tapés par le
+  contributeur. Trouvés à moitié (sans guillemets, phrase coupée, incise, accents…) : relecture. Absents d'une page
+  lue en entier : la contribution est contredite, **jamais publique**. Page sans texte ou réservée aux abonnés :
+  non vérifiable ;
+- `publisher_allowlist` : l'hôte de l'adresse finale est celui d'un éditeur du registre (`publishers.yaml`, champ
+  `hosts:` compris) ; `archive_created` : la copie de la page est gardée ;
+- `duplicate` : les mêmes mots déjà publics pour la personne sur la même source → refus (`already_present`) ; une
+  citation qui prolonge ou recouvre une autre prise de parole de la source, ou une prise de parole de la personne
+  masquée ou retirée par la modération sur toute source → relecture. Les mêmes mots venus d'une autre source sont
+  permis (11.5).
+
+La décision suit l'ADR-0009 (`decide_publication`) : refus, relecture (contredite, ou un contrôle demande un
+regard), ou publication avec son niveau : `auto_verified` (mots trouvés, éditeur du registre, copie gardée),
+`quote_found_unrated_source` (mots trouvés ailleurs), `unverifiable` (mots non cherchables, pour un compte
+régulier ; un nouveau compte attend une relecture). Publiée, l'entrée est écrite comme un import, en création
+seulement (couche `community`, contributeur = le compte, `source_record_id` = l'identifiant de la contribution) :
+l'entrée ne fixe jamais elle-même son niveau, sa couche ni sa visibilité. Les vecteurs et les thèmes se calculent
+ensuite à la main, comme après un import (`paroles index embed`, `paroles topics assign`).

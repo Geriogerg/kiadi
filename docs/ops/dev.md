@@ -127,7 +127,8 @@ cd backend && uv run paroles ops purge             # empreintes > 30 jours effac
                                                    # signalements clos depuis plus de 3 ans supprimés (leurs décisions restent),
                                                    # demandes de droit de réponse refusées depuis plus de 3 ans supprimées,
                                                    # auteur des réponses publiées depuis plus de 3 ans effacé (la réponse reste),
-                                                   # liens de connexion et sessions supprimés le lendemain de leur fin (S19)
+                                                   # liens de connexion et sessions supprimés le lendemain de leur fin (S19),
+                                                   # copies des pages lues par le worker (S21, ci-dessous)
 ```
 
 La commande tourne avec `paroles_app` et appelle la fonction `purge_expired_client_data()` du propriétaire
@@ -135,6 +136,13 @@ La commande tourne avec `paroles_app` et appelle la fonction `purge_expired_clie
 rien. En production, la tâche du jour la lance (`docs/ops/deploy.md`). Tout se fait dans une transaction : une première purge sur une base
 qui a déjà des mois de recherches en supprime beaucoup d'un coup et verrouille ces lignes jusqu'à la fin ; la lancer
 en heure creuse, puis `VACUUM ANALYZE claim_query`.
+
+Depuis S21, la même commande purge aussi les **copies des pages** lues par le worker (`PAROLES_SNAPSHOT_DIR`,
+section « Vérification des contributions ») : la preuve d'une contribution refusée ou retirée, toute copie de plus
+de `PAROLES_SNAPSHOT_RETENTION_DAYS` jours (son archive passe à `expired`), puis les fichiers qu'aucune ligne ne
+désigne plus, un jour après leur écriture. Cette partie tourne avec `paroles_app` lui-même (la durée est un
+réglage), et touche aux fichiers seulement après la validation de la transaction ; `--dry-run` les compte sans rien
+effacer.
 
 `make help` liste toutes les cibles.
 
@@ -303,7 +311,8 @@ curl -s -X POST "$API/v1/contributions" -H "$ORIGIN" -H 'Content-Type: applicati
 }'
 
 # 4. Ses contributions, les plus récentes d'abord (`?limit=` jusqu'à 50, `?cursor=` pour la page suivante),
-#    puis une seule.
+#    puis une seule. Après le worker (S21) : `checks` (les contrôles de la décision : sorte, résultat, code),
+#    `statement_id` (la prise de parole publiée), et `attempts` tant qu'elle attend.
 curl -s "$API/v1/contributions" -b "$JAR" | python3 -m json.tool
 curl -s "$API/v1/contributions/ID" -b "$JAR" | python3 -m json.tool
 
@@ -325,15 +334,17 @@ Ce que l'API refuse (422, sur le champ en cause, sans répéter ce qui a été e
 - une personne qui n'est pas active sur le site (même réponse qu'une personne inconnue).
 
 Une contribution d'un autre compte répond 404, comme une contribution qui n'existe pas. Au-delà de la limite,
-429 avec `Retry-After` (les contributions retirées comptent). La suppression d'un compte retire ses contributions
-qui attendaient encore (« withdrawn: its account was deleted »).
+429 avec `Retry-After` (les contributions retirées comptent) ; un compte régulier (30 jours, 10 contributions
+publiées, rien de masqué, ni contradiction ni refus depuis 90 jours) en a 100 au lieu de 20. La suppression d'un
+compte retire ses contributions qui attendaient encore (« withdrawn: its account was deleted »).
 
 ### Réglages
 
 | Variable | Effet | Défaut |
 |---|---|---|
 | `PAROLES_CONTRIBUTION_MAX_QUOTE_CHARS` | Longueur maximale d'une citation proposée (caractères, espaces du bord retirés) ; au plus la limite du format, et 4 octets par caractère doivent tenir dans `PAROLES_MAX_BODY_BYTES` | 3 000 |
-| `PAROLES_CONTRIBUTION_LIMIT`, `PAROLES_CONTRIBUTION_WINDOW_S` | Contributions d'un même compte dans la fenêtre ; au-delà, 429 | 20 par 24 heures |
+| `PAROLES_CONTRIBUTION_LIMIT`, `PAROLES_CONTRIBUTION_WINDOW_S` | Contributions d'un nouveau compte dans la fenêtre ; au-delà, 429 | 20 par 24 heures |
+| `PAROLES_CONTRIBUTION_LIMIT_REGULAR` | Contributions d'un compte régulier dans la même fenêtre (S21) | 100 |
 
 ## Vérification des contributions (S21, ADR-0034)
 
@@ -381,6 +392,19 @@ le texte de l'erreur), puis la contribution est reprise après 1 min, 10 min, 1 
 tentative, elle part en relecture sans nouvelle lecture (`could_not_be_checked`). Un worker tué laisse son étape en
 `running` : un autre la reprend après 15 minutes.
 
+**Après le worker**, comme après un import, une prise de parole publiée n'a pas encore de vecteur ni de thème :
+elle est trouvée par la recherche plein texte, pas encore par la recherche sémantique. Les calculer à la main :
+
+```bash
+cd backend && uv run paroles index embed     # les vecteurs des passages qui n'en ont pas
+uv run paroles topics assign                 # leurs thèmes, à partir des vecteurs
+```
+
+La copie d'une page (`data/snapshots/kept/`) n'est jamais montrée : ni l'API ni le site ne la servent. Le
+contributeur suit ses contributions par `GET /v1/contributions/{id}` : les contrôles de la décision (sorte,
+résultat, code), la prise de parole publiée, le nombre de tentatives tant qu'elle attend. Le contrôle des doublons
+n'y paraît que pour le refus `already_present` ; jamais le texte de la page, un score ni les détails d'un contrôle.
+
 Les journaux du worker (`paroles.worker`) ne portent que des identifiants et des codes : `contribution_checked`
 (contribution, tentative, issue), `contribution_check_failed` (contribution, tentative, code, type de l'erreur),
 `contribution_check_discarded`. Jamais une adresse, le texte d'une page ni un pseudonyme. Pour suivre la file :
@@ -399,7 +423,7 @@ WHERE entity_type = 'contribution' AND step = 'verify' ORDER BY updated_at DESC 
 | `PAROLES_WORKER_WORK_TIMEOUT_S` | Durée du travail hors de la base (lire la page, la mettre de côté), à quoi s'ajoute `PAROLES_EXTRACTION_TIMEOUT_S` | 20 s |
 | `PAROLES_WORKER_IDLE_INTERVAL_S` | Attente d'un worker qui n'a rien à faire (`--interval` la remplace) | 30 s |
 | `PAROLES_SNAPSHOT_DIR` | Dossier des copies privées des pages lues (relatif à `backend/`) ; jamais servi, ignoré par git (`**/data/snapshots/`) | `../data/snapshots` |
-| `PAROLES_SNAPSHOT_RETENTION_DAYS` | Durée de conservation d'une copie (⚠️ à confirmer avec le juriste) ; la purge qui l'appliquera n'est pas encore construite | 365 jours |
+| `PAROLES_SNAPSHOT_RETENTION_DAYS` | Durée de conservation d'une copie (⚠️ à confirmer avec le juriste) ; `paroles ops purge` efface les plus vieilles | 365 jours |
 
 Les réglages de la lecture d'une page (`PAROLES_FETCH_*`, `PAROLES_ROBOTS_CACHE_S`, `PAROLES_EXTRACTION_TIMEOUT_S`)
 et du niveau des comptes (`PAROLES_CONTRIBUTOR_REGULAR_*`) sont décrits dans `.env.example`. Les éditeurs reconnus

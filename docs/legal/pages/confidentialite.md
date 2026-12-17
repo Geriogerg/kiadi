@@ -94,6 +94,15 @@ Votre adresse électronique est enregistrée chiffrée. Elle sert à vous répon
 Si la réponse est publiée, la page de la prise de parole montre son texte, votre qualité et la date de
 publication. Votre nom et votre adresse ne sont pas affichés.
 
+## Quand vous proposez un propos {#contribution}
+
+Une proposition enregistre les mots proposés, la personne qu’ils citent, l’adresse de leur source, la date de
+l’envoi et votre compte. Pour la vérifier, le site lit la page de la source et en garde une copie privée, telle
+qu’elle a été reçue : elle sert seulement à vérifier la citation, ou à la faire relire par une personne. Cette
+copie n’est jamais montrée, ni à vous ni à personne d’autre sur le site. Elle peut contenir des informations sur
+d’autres personnes que celle citée (l’auteur d’un article, par exemple), mais rien sur vous. Vous voyez, pour
+chaque proposition, les vérifications faites et leur résultat, jamais le contenu de la page.
+
 ## Les personnalités dont le site montre les propos {#personnalites}
 
 Le site enregistre des propos tenus en public par des personnalités publiques, avec leur source, et des
@@ -125,6 +134,8 @@ site au public. Cette page est la seule à les indiquer.
   déconnecté.
 - **Contribution** (les mots proposés, l’adresse de leur source, la date de l’envoi) : gardée avec les propos
   une fois publiés. Pour une contribution retirée ou refusée, la durée reste à fixer.
+- **Copie privée d’une page lue pour vérifier une contribution** : gardée 365 jours au plus. Celle d’une
+  contribution retirée ou refusée est supprimée à la purge suivante.
 - **Compte** (adresse, pseudonyme, conditions acceptées) : gardé tant que vous ne le supprimez pas. À la
   suppression, l’adresse est effacée aussitôt et le pseudonyme remplacé par un pseudonyme anonyme ; seule une
   empreinte de l’ancien pseudonyme reste, sans limite de durée, pour qu’il ne soit jamais redonné. Aucune durée

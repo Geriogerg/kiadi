@@ -383,11 +383,20 @@ publié en S20** : aucune source, aucune prise de parole, aucun passage n'est é
   envoi multipart : 422 ; corps trop gros : 413).
 - **Suivre** : `GET /v1/contributions` (les siennes, les plus récentes d'abord, curseur sur `(created_at, id)`, 20
   par page, 50 au plus) et `GET /v1/contributions/{id}` (celle d'un autre compte : le même 404 qu'un identifiant
-  inconnu). Chaque contribution est rendue comme elle a été proposée, avec la personne nommée et son statut.
+  inconnu). Chaque contribution est rendue comme elle a été proposée, avec la personne nommée et son statut. Depuis
+  S21 (ADR-0034 point 12, `domain/public_checks.py`) : `attempts`, le nombre de tentatives tant qu'elle attend (0
+  avant la première, `null` ensuite) ; `checks`, les contrôles de sa dernière décision (`kind`, `result`, `code`,
+  dans l'ordre des sortes), avec un code d'une liste fixe (`PUBLIC_CODES`), sinon `null` ; `statement_id`, la prise
+  de parole qu'elle a publiée. Jamais un score, les détails d'un contrôle, un code interne ni le texte de la page ;
+  le contrôle des doublons n'est montré que pour le refus `already_present` (ses autres issues reposent sur des
+  prises de parole que le contributeur ne voit pas).
 - **Retirer** (`POST /v1/contributions/{id}/withdrawal`) : seulement depuis `submitted`, par la machine à états
   (§3.6) ; sinon 409.
 - **Quota** : 20 contributions par compte sur 24 heures (`PAROLES_CONTRIBUTION_LIMIT`,
-  `PAROLES_CONTRIBUTION_WINDOW_S`), retirées comprises ; au-delà, 429 et `Retry-After`.
+  `PAROLES_CONTRIBUTION_WINDOW_S`), retirées comprises ; au-delà, 429 et `Retry-After`. Depuis S21 (ADR-0034
+  point 5), 100 pour un compte **régulier** (`PAROLES_CONTRIBUTION_LIMIT_REGULAR`) : son niveau est celui du worker
+  (`domain/contributor_tier.py`), lu sous le verrou du compte à chaque envoi. La limite par client (adresse IP)
+  attend l'ouverture publique, avec la preuve de travail et OAuth.
 - **Verrous** : tout changement des contributions d'un compte tient d'abord la ligne du compte (`users.hold`,
   `FOR NO KEY UPDATE`), relit `deleted_at`, puis verrouille ce qu'il change. Deux changements d'un même compte se font
   l'un après l'autre ; un changement qui attendait derrière la suppression de son compte répond 401 et n'écrit rien.
@@ -465,9 +474,14 @@ sequenceDiagram
   décision, lié dans `kept/<sha256>.gz` (un même contenu n'est gardé qu'une fois) si la contribution est publiée
   (ligne `source_archive`, fournisseur `internal_snapshot`, statut `ok`, une par contenu) ou mise en relecture
   (`contribution_evidence`, que S25 relira). La copie de `staging/` est effacée à la fin de chaque tentative. Le
-  dossier (`PAROLES_SNAPSHOT_DIR`) n'est jamais servi et est ignoré par git. La purge (copies non référencées,
-  preuves des contributions finies sans publication, copies de plus de `PAROLES_SNAPSHOT_RETENTION_DAYS`) est à
-  construire.
+  dossier (`PAROLES_SNAPSHOT_DIR`) n'est jamais servi et est ignoré par git.
+- **La purge** (`paroles ops purge`, chaque jour ; `adapters/db/retention.py`, `FileSnapshotStore.purge`) : dans une
+  transaction, elle supprime la preuve des contributions closes sans publication (`rejected`, `auto_rejected`,
+  `withdrawn`) et toute preuve lue il y a plus de `PAROLES_SNAPSHOT_RETENTION_DAYS` (365 jours), et marque
+  `expired` les archives `internal_snapshot` aussi vieilles (la ligne reste) ; puis, une fois validée, elle efface
+  les fichiers de `staging/` laissés par une tentative interrompue et les copies de `kept/` qu'aucune ligne ne
+  désigne, chacun après un jour. Garder de nouveau un contenu déjà gardé rajeunit son fichier : une décision pas
+  encore validée ne perd jamais sa copie. Un contenu gardé récemment pour une autre source reste.
 - **Les échecs** : une erreur passagère de la lecture (`TryLater`) ou toute exception compte comme une tentative,
   dans une transaction qui reprend le même ordre : l'étape passe à `failed` avec un code fixe (celui de la lecture,
   ou `work_timeout`, `invalid_entry`, `conflict`, `storage_error`, `unexpected_error`), jamais le texte d'une
@@ -558,7 +572,7 @@ source_archive (
   id uuid PK, source_id FK,
   provider archive_provider,              -- wayback | internal_snapshot
   archive_url text,                       -- public pour wayback, NULL pour l'interne
-  storage_key text,                       -- clé du stockage objet privé (interne)
+  storage_key text,                       -- clé de la copie privée (interne : kept/<sha256>.gz, S21)
   sha256 text, captured_at timestamptz, status archive_status   -- pending | ok | failed | expired
 )                                         -- expired : copie privée effacée après sa durée de conservation,
                                           -- la ligne reste (S21, migration 0035, ADR-0034 point 9)
@@ -888,8 +902,8 @@ pipeline_step (id uuid PK, entity_type text, entity_id uuid, step text, status t
 | `POST /v1/account/export` | Fichier `compte-paroles.json` (`Content-Disposition: attachment`), format `paroles.account-export/1` ; 401, 403 | V2 (fait, S19) |
 | `POST /v1/account/deletion` | `{handle}` (le pseudonyme tapé de nouveau) → 204 et le cookie effacé ; 422 si ce n'est pas le pseudonyme du compte ; 401, 403 | V2 (fait, S19) |
 | `POST /v1/contributions` | Proposer une prise de parole (§3.3.9) : `{kind: "add_statement", version: 1, person_id, text, language, spoken_at?, source{url, kind}, timestamp?{start_ms, end_ms}}` → `201` (la contribution) et `Location` ; 422 (sur le champ, jamais la valeur), 413, 429 + `Retry-After` (quota du compte), 401, 403, 503 | V2 (fait, S20) |
-| `GET /v1/contributions?cursor=&limit=` | Les contributions du compte, les plus récentes d'abord : `{items: [{id, kind, version, status, created_at, decided_at, person{id, name}, text, language, spoken_at, source{url, kind}, timestamp}], next_cursor}` ; `limit` de 1 à 50 (20) ; 422 (curseur illisible), 401, 503 | V2 (fait, S20) |
-| `GET /v1/contributions/{id}` | Une contribution du compte ; celle d'un autre : le même 404 qu'un identifiant inconnu ; 401, 503. Résultats des vérifications : S21 | V2 (fait, S20) |
+| `GET /v1/contributions?cursor=&limit=` | Les contributions du compte, les plus récentes d'abord : `{items: [{id, kind, version, status, created_at, decided_at, person{id, name}, text, language, spoken_at, source{url, kind}, timestamp, attempts, checks[{kind, result, code}], statement_id}], next_cursor}` ; `limit` de 1 à 50 (20) ; 422 (curseur illisible), 401, 503 | V2 (fait, S20 ; contrôles S21) |
+| `GET /v1/contributions/{id}` | Une contribution du compte ; celle d'un autre : le même 404 qu'un identifiant inconnu ; 401, 503. Contrôles de la dernière décision, tentatives, prise de parole publiée (§3.3.9) | V2 (fait, S20 ; contrôles S21) |
 | `POST /v1/contributions/{id}/withdrawal` | Retirer une contribution qui attend ses vérifications → `200` (la contribution, `withdrawn`) ; 409 si elle n'attend plus ; 404, 401, 403, 503 | V2 (fait, S20) |
 | `GET /v1/review/queue` | File de relecture (filtrée par privilèges) | V3 |
 | `POST /v1/contributions/{id}/votes` | Vote utile / pas utile, avec motifs | V3 |
@@ -1012,7 +1026,9 @@ Chaque nouveau pays = un adaptateur, des fixtures et un test de parseur, plus un
 - `GET /v1/users/{handle}` : pseudonyme, date d'inscription, statistiques (publiées, contestées, retirées), liste paginée de toutes les contributions avec leur statut.
 - Chaque carte de prise de parole communautaire affiche « Ajoutée par @pseudo », le niveau de vérification et la date.
 - **Limites assumées** : un profil public responsabilise un contributeur de bonne foi, pas un compte jetable. D'où les garde-fous suivants :
-  - quotas croissants avec l'ancienneté et le taux de contributions non contestées ;
-  - les contributions non vérifiables d'un compte de moins de N jours ou sans historique restent en `pending` ;
+  - quotas croissants avec l'ancienneté et le taux de contributions non contestées (S21 : 20 par jour pour un
+    nouveau compte, 100 pour un compte régulier, ADR-0034 point 5) ;
+  - les contributions non vérifiables d'un compte de moins de 30 jours ou sans historique restent en relecture
+    (S21) ;
   - retrait en masse possible de toutes les contributions d'un compte identifié comme malveillant (journalisé, motivé).
 - Le profil public ne montre jamais l'e-mail ni l'adresse IP. Le pseudonymat est permis, mais l'identité reste connue de l'éditeur pour répondre à une réquisition (⚠️ à valider : obligations de conservation des données d'identification des hébergeurs en France).

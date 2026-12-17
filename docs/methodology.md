@@ -32,6 +32,9 @@ Une personne qui ne siège pas à l’Assemblée, ou qui s’exprime surtout ail
 aura donc peu de passages, ou aucun. « Aucun passage trouvé » veut dire « rien dans les sources couvertes », pas
 « elle n’a rien dit ».
 
+Des contributeurs inscrits peuvent aussi proposer un propos tiré d’une autre page publique. Il n’est publié
+qu’après les vérifications décrites plus bas ([Les propos proposés par les contributeurs](#contributions)).
+
 ## Comment les passages sont trouvés {#recherche}
 
 Chaque prise de parole est découpée en passages de quelques phrases. Pour une hypothèse, la recherche combine deux
@@ -118,8 +121,52 @@ sur le propos.
 - **Non vérifiable** : la source n’a pas pu être lue automatiquement. Ces propos sont écartés de la recherche, sauf
   demande explicite.
 
-Un propos que le contrôle automatique contredit (citation absente de sa source) n’est jamais publié. Aujourd’hui,
-tous les propos viennent de comptes rendus officiels.
+Un propos que le contrôle automatique contredit (citation absente de sa source) n’est jamais publié. Les propos
+des comptes rendus officiels ont le niveau « Source officielle » ; ceux que proposent des contributeurs suivent les
+règles de la section suivante.
+
+## Les propos proposés par les contributeurs {#contributions}
+
+Une personne inscrite peut proposer les mots d’une personnalité suivie, avec leur langue, leur date si elle la
+connaît, et l’adresse de la page où ils se trouvent. Aucun fichier n’est accepté. Avant toute publication, un
+programme vérifie la proposition :
+
+- il lit la page de la source, en respectant les règles d’accès du site (robots.txt). Une vidéo ou un
+  enregistrement sonore n’est jamais téléchargé : une personne l’écoutera ;
+- il cherche les mots proposés dans l’article : les mêmes mots, dans le même ordre, dans un seul passage entre
+  guillemets (dans un texte officiel, où tout est de la personne, les guillemets ne sont pas demandés). Une
+  négation, un nombre ou un signe changé suffit : les mots ne sont pas retrouvés. Aucun score de ressemblance ne
+  suffit à publier ;
+- quand les mots sont retrouvés, c’est **le texte de la page** qui est publié, pas celui tapé par le
+  contributeur ;
+- il garde une copie privée de la page, pour qu’une personne puisse la relire. Cette copie n’est jamais montrée ;
+  la page [Confidentialité](/confidentialite#durees) dit combien de temps elle est gardée ;
+- il vérifie que les mêmes mots ne sont pas déjà publiés pour la même personne et la même source.
+
+Ce qu’il en résulte :
+
+- **Publié** : les mots sont retrouvés. Le propos porte le niveau « Citation vérifiée automatiquement » si son
+  éditeur est connu et sa page archivée, sinon « Citation retrouvée, source non évaluée », et le pseudonyme du
+  contributeur.
+- **En attente de relecture** : les mots ne sont retrouvés qu’en partie (hors des guillemets, phrase coupée,
+  accents différents, mots du journaliste au milieu), la page a disparu, ou la proposition recouvre un propos déjà
+  là. Une personne décidera ; d’ici là, rien n’est public. Un propos dont les mots sont **absents** d’une page lue
+  en entier n’est jamais publié.
+- **Non vérifiable** : la page n’a pas pu être lue (réservée aux abonnés, vide sans JavaScript, refus du site). Le
+  propos d’un contributeur régulier (assez ancien, avec des propositions déjà publiées et sans incident récent) est
+  publié avec ce niveau, hors de la recherche par défaut ; celui d’un nouveau contributeur attend une relecture.
+- **Refusé** : la personnalité n’est plus suivie, ou les mêmes mots sont déjà publiés pour cette source.
+
+Le contributeur voit, pour chaque proposition, les contrôles faits et leur résultat. Il ne voit pas pourquoi une
+proposition ressemble à un propos déjà là : ce propos peut ne pas être public.
+
+Limites connues, mesurées mais pas filtrées :
+
+- des mots entre guillemets peuvent être ceux d’une autre personne citée dans le même article ;
+- un compte rendu où parlent plusieurs personnes peut prêter à la même confusion ;
+- une traduction entre guillemets peut passer pour les mots de la personne.
+
+Un propos publié à tort peut être signalé (voir plus bas).
 
 ## L’historique d’une prise de parole {#historique}
 
