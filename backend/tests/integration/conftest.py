@@ -561,3 +561,31 @@ def paused(
         reached,
         go,
     )
+
+
+LOCK_WAIT_S = 10  # how long a change may take to reach the lock it waits for
+
+
+async def waiting_for_a_lock(session_factory: async_sessionmaker[AsyncSession], count: int) -> None:
+    """Return once ``count`` sessions of the database wait for a lock; fail after LOCK_WAIT_S.
+
+    A test of the lock rule waits on this, not on a delay: a change that never reached the lock
+    it is meant to wait for fails here, whatever the speed of the machine.
+    """
+    waiting = 0
+    try:
+        async with asyncio.timeout(LOCK_WAIT_S):
+            while waiting < count:
+                await asyncio.sleep(0.02)
+                async with session_factory() as session:
+                    waiting = (
+                        await session.scalar(
+                            text(
+                                "SELECT count(*) FROM pg_stat_activity"
+                                " WHERE datname = current_database() AND wait_event_type = 'Lock'"
+                            )
+                        )
+                        or 0
+                    )
+    except TimeoutError:
+        raise AssertionError(f"{waiting} of {count} sessions wait for a lock") from None

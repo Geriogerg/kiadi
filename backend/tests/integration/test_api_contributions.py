@@ -17,7 +17,7 @@ from tests.conftest import RecordingMailer
 
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.application.accounts import DeleteAccount
-from paroles.application.contributions import Contributions
+from paroles.application.contributions import Contributions, ContributionView
 from paroles.domain.accounts import UserSession
 from paroles.domain.contribution_entry import MediaSpan, StatementProposal, proposal_entry
 from paroles.domain.entities import AppUser, Person
@@ -30,10 +30,19 @@ from paroles.domain.enums import (
     SourceKind,
     UserKind,
 )
+from paroles.domain.errors import RateLimitedError
 from paroles.domain.ids import PersonId, SessionId, UserId, uuid7
 from paroles.ports.repositories import ChangeContext
 
-from .conftest import HANDLE, Api, account_api, an_account, paused, signed_up
+from .conftest import (
+    HANDLE,
+    Api,
+    account_api,
+    an_account,
+    paused,
+    signed_up,
+    waiting_for_a_lock,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -536,8 +545,9 @@ async def a_session(session_factory: async_sessionmaker[AsyncSession], user: App
 
 
 # S20-T16 (the lock rule, ADR-0033): every change to the contributions of an account first holds
-# the account. Two changes of one account are made one after the other (its quota counts right;
-# a deletion never passes between); two accounts never wait for each other.
+# the account. Two changes of one account are made one after the other (its quota counts right:
+# what waited counts what it waited for; a deletion never passes between); two accounts never
+# wait for each other.
 async def test_changes_to_the_contributions_of_one_account_wait_for_each_other(
     session_factory: async_sessionmaker[AsyncSession], persons: Persons
 ) -> None:
@@ -554,9 +564,11 @@ async def test_changes_to_the_contributions_of_one_account_wait_for_each_other(
     )
     await reached.wait()  # written, not committed
 
+    # Allowed two in its window: the one held is its second.
+    two = Contributions(lambda: SqlUnitOfWork(session_factory), max_quote_chars=3000, limit=2)
     waiting = [
         asyncio.create_task(
-            direct.submit(camille, person_id=person, proposal=words("Mots qui attendent."))
+            two.submit(camille, person_id=person, proposal=words("Mots qui attendent."))
         ),
         asyncio.create_task(direct.withdraw(camille, earlier.contribution.id)),
     ]
@@ -566,12 +578,17 @@ async def test_changes_to_the_contributions_of_one_account_wait_for_each_other(
     )
     # What only points at the account is written meanwhile: a sign-in on another device.
     await asyncio.wait_for(a_session(session_factory, camille), timeout=10)
-    await asyncio.sleep(0.3)  # each change of the same account reaches what is held
+    await waiting_for_a_lock(session_factory, 2)  # each change of the same account
     assert [task.done() for task in waiting] == [False, False]
     go.set()
 
-    held, after, withdrawn = await asyncio.wait_for(asyncio.gather(holding, *waiting), timeout=30)
-    assert held.contribution.created_at < after.contribution.created_at
+    held, after, withdrawn = await asyncio.wait_for(
+        asyncio.gather(holding, *waiting, return_exceptions=True), timeout=30
+    )
+    assert isinstance(held, ContributionView), held
+    # Counted once the second was written: a third is one too many.
+    assert isinstance(after, RateLimitedError), after
+    assert isinstance(withdrawn, ContributionView), withdrawn
     assert withdrawn.contribution.status.value == "withdrawn"
     assert elsewhere.contribution.contributor_id == dominique.id
 
@@ -669,7 +686,9 @@ async def test_a_change_waiting_behind_the_deletion_of_its_account_is_refused(
             asyncio.create_task(client.post(PATH, json=proposal(persons.active, text="Mots."))),
             asyncio.create_task(client.post(withdrawal(waiting))),
         ]
-        await asyncio.sleep(0.3)  # both passed their session check, and wait for the account
+        # Both passed their session check (it reads without waiting), and wait for the account.
+        await waiting_for_a_lock(session_factory, 2)
+        assert [task.done() for task in changes] == [False, False]
         go.set()
         submission, withdrawn = await asyncio.wait_for(asyncio.gather(*changes), timeout=30)
 
