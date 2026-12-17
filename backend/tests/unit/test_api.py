@@ -429,6 +429,7 @@ def test_only_the_session_routes_read_the_session(app: FastAPI) -> None:
         ("POST", "/v1/account/export"),
         ("POST", "/v1/account/deletion"),
         ("POST", "/v1/contributions"),
+        ("GET", "/v1/contributions"),
     }
     api = Path(paroles.api.__file__).parent
     assert [path.name for path in sorted(api.glob("*.py")) if "cookies" in path.read_text()] == [

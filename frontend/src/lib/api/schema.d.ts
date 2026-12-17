@@ -427,7 +427,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * List Contributions
+         * @description The contributions of the account, newest first; ``cursor`` is the ``next_cursor`` of the
+         *     page before.
+         */
+        get: operations["list_contributions"];
         put?: never;
         /**
          * Submit Contribution
@@ -777,6 +782,16 @@ export interface components {
          * @enum {string}
          */
         ContributionStatus: "submitted" | "auto_checking" | "auto_rejected" | "awaiting_review" | "published" | "rejected" | "under_dispute" | "hidden_moderated" | "withdrawn";
+        /**
+         * ContributionsOut
+         * @description A page of the account's contributions, newest first.
+         */
+        ContributionsOut: {
+            /** Items */
+            items: components["schemas"]["ContributionOut"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
         /** CountsOut */
         CountsOut: {
             /** Supports */
@@ -2627,6 +2642,56 @@ export interface operations {
             };
             /** @description Forbidden */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    list_contributions: {
+        parameters: {
+            query?: {
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContributionsOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

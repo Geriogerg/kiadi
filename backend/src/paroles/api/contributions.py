@@ -14,7 +14,7 @@ from http import HTTPStatus
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from paroles.api.accounts import signed_in
@@ -23,10 +23,11 @@ from paroles.api.errors import FieldRefusedError, problem_responses
 from paroles.api.intake import RAW
 from paroles.api.security import require_trusted_origin
 from paroles.application.contributions import Contributions, ContributionView
+from paroles.domain.contribution import ContributionCursor
 from paroles.domain.contribution_entry import MediaSpan, StatementProposal
 from paroles.domain.entry_format import DEFAULT_MAX_TEXT_CHARS, PartialDateText
 from paroles.domain.enums import ContributionKind, ContributionStatus, SourceKind
-from paroles.domain.errors import ProposalRefusedError
+from paroles.domain.errors import InvalidCursorError, ProposalRefusedError
 from paroles.domain.ids import PersonId
 from paroles.ports.auth import SignedIn
 
@@ -35,6 +36,10 @@ from paroles.ports.auth import SignedIn
 # format's own limit, and every body by the request limit.
 _RAW_URL_CHARS = RAW * 2_048
 _RAW_LANGUAGE_CHARS = RAW * 35
+
+# A page of contributions: as many by default, at most this many.
+CONTRIBUTIONS_PAGE = 20
+CONTRIBUTIONS_PAGE_MAX = 50
 
 _LOCATION = {
     "Location": {
@@ -117,6 +122,13 @@ class ContributionOut(BaseModel):
     timestamp: MediaSpanOut | None
 
 
+class ContributionsOut(BaseModel):
+    """A page of the account's contributions, newest first."""
+
+    items: list[ContributionOut]
+    next_cursor: str | None  # the cursor of the next page; null on the last one
+
+
 def _out(view: ContributionView) -> ContributionOut:
     contribution, entry, person = view.contribution, view.entry, view.person
     locator = entry.locator
@@ -184,3 +196,30 @@ async def submit_contribution(
         raise FieldRefusedError(field=refused.field, rule=str(refused)) from None
     response.headers["Location"] = f"{router.prefix}/{view.contribution.id}"
     return _out(view)
+
+
+@router.get(
+    "",
+    responses=problem_responses(
+        HTTPStatus.UNAUTHORIZED, HTTPStatus.UNPROCESSABLE_ENTITY, HTTPStatus.SERVICE_UNAVAILABLE
+    ),
+)
+async def list_contributions(
+    session: Annotated[SignedIn, Depends(signed_in)],
+    contributions: Annotated[Contributions, Depends(get_contributions)],
+    cursor: Annotated[str | None, Query(max_length=200)] = None,
+    limit: Annotated[int, Query(ge=1, le=CONTRIBUTIONS_PAGE_MAX)] = CONTRIBUTIONS_PAGE,
+) -> ContributionsOut:
+    """The contributions of the account, newest first; ``cursor`` is the ``next_cursor`` of the
+    page before."""
+    try:
+        after = None if cursor is None else ContributionCursor.decode(cursor)
+    except InvalidCursorError:
+        raise HTTPException(
+            HTTPStatus.UNPROCESSABLE_ENTITY, detail="The cursor is not one of this server."
+        ) from None
+    page = await contributions.list(session.user, after=after, limit=limit)
+    return ContributionsOut(
+        items=[_out(view) for view in page.views],
+        next_cursor=None if page.next_cursor is None else page.next_cursor.encode(),
+    )

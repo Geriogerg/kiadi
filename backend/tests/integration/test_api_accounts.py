@@ -1029,6 +1029,7 @@ async def test_unsafe_account_routes_refuse_another_origin_or_none(
         ("POST", "/v1/account/export", None),
         ("POST", "/v1/account/deletion", {"handle": HANDLE}),
         ("POST", "/v1/contributions", CONTRIBUTION),
+        ("GET", "/v1/contributions", None),
     ],
 )
 async def test_account_routes_without_a_session_answer_401(
@@ -1161,6 +1162,7 @@ async def test_account_routes_answer_503_without_their_keys(api: Api) -> None:
             answers = [
                 await client.get("/v1/auth/session"),
                 await client.get("/v1/account"),
+                await client.get("/v1/contributions"),
                 *[await client.post(path, json=body) for path, body in UNSAFE],
             ]
 

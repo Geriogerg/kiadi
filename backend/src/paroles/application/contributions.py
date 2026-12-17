@@ -7,10 +7,11 @@ as an entry of the format every statement enters by (``paroles.statement/1``), a
 published here: no source, no statement, no passage.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
+from paroles.domain.contribution import ContributionCursor
 from paroles.domain.contribution_entry import PAYLOAD_VERSION, StatementProposal, proposal_entry
 from paroles.domain.entities import AppUser, Contribution, Person
 from paroles.domain.entry_format import EntryV1
@@ -30,6 +31,14 @@ class ContributionView:
     contribution: Contribution
     entry: EntryV1
     person: Person | None  # None if no person holds the Wikidata ID of the entry anymore
+
+
+@dataclass(frozen=True, slots=True)
+class ContributionPage:
+    """A page of an account's contributions, newest first; where the next one starts."""
+
+    views: Sequence[ContributionView]
+    next_cursor: ContributionCursor | None
 
 
 class Contributions:
@@ -80,3 +89,25 @@ class Contributions:
             await uow.contributions.add(contribution)
             await uow.commit()
         return ContributionView(contribution, entry, person)
+
+    async def list(
+        self, contributor: AppUser, *, after: ContributionCursor | None, limit: int
+    ) -> ContributionPage:
+        """The contributions of ``contributor``, newest first, from just after ``after``."""
+        async with self._uow_factory() as uow:
+            found = await uow.contributions.list_for_contributor(
+                contributor.id, after=after, limit=limit + 1
+            )
+            page = found[:limit]
+            entries = [EntryV1.model_validate(each.payload) for each in page]
+            persons = await uow.persons.by_wikidata_qids(
+                {entry.person.wikidata_qid for entry in entries}
+            )
+        views = [
+            ContributionView(each, entry, persons.get(entry.person.wikidata_qid))
+            for each, entry in zip(page, entries, strict=True)
+        ]
+        last = page[-1] if len(found) > limit else None
+        return ContributionPage(
+            views, None if last is None else ContributionCursor(last.created_at, last.id)
+        )

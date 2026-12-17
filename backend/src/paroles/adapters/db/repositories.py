@@ -5,7 +5,7 @@ Repositories never commit: the unit of work owns the transaction. For versioned 
 entity and its revision are flushed together, so they are kept or lost together.
 """
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import replace
 from typing import Any
 from uuid import UUID
@@ -52,6 +52,7 @@ from paroles.adapters.db.revisions import (
     snapshot,
 )
 from paroles.domain.claims import PassageCard
+from paroles.domain.contribution import ContributionCursor
 from paroles.domain.entities import (
     AppUser,
     Contribution,
@@ -234,6 +235,14 @@ class SqlPersonRepository(_VersionedRepository[Person, PersonRow]):
 
     async def get_by_wikidata_qid(self, qid: str) -> Person | None:
         return await self._one(PersonRow.wikidata_qid == qid)
+
+    async def by_wikidata_qids(self, qids: Collection[str]) -> Mapping[str, Person]:
+        if not qids:
+            return {}
+        rows = await self._session.scalars(
+            select(PersonRow).where(PersonRow.wikidata_qid.in_(sorted(set(qids))))
+        )
+        return {row.wikidata_qid: self._to_domain(row) for row in rows if row.wikidata_qid}
 
     async def search(self, query: str, limit: int) -> Sequence[Person]:
         needle = _folded(literal(_like_escaped(query), Text))
@@ -770,6 +779,23 @@ class SqlContributionRepository:
             .limit(1)
         )
         return None if row is None else mappers.contribution_to_domain(row)
+
+    async def list_for_contributor(
+        self, contributor_id: UserId, *, after: ContributionCursor | None, limit: int
+    ) -> Sequence[Contribution]:
+        query = select(ContributionRow).where(ContributionRow.contributor_id == contributor_id)
+        if after is not None:
+            query = query.where(
+                tuple_(ContributionRow.created_at, ContributionRow.id)
+                < tuple_(literal(after.created_at), literal(after.contribution_id))
+            )
+        # Read on ix_contribution_contributor_id_created_at (migration 0033), backwards.
+        rows = await self._session.scalars(
+            query.order_by(ContributionRow.created_at.desc(), ContributionRow.id.desc()).limit(
+                max(1, min(limit, MAX_PAGE_SIZE))
+            )
+        )
+        return [mappers.contribution_to_domain(row) for row in rows]
 
     async def add(self, contribution: Contribution) -> Contribution:
         self._session.add(mappers.contribution_to_row(contribution))

@@ -179,6 +179,7 @@ def test_every_operation_has_a_short_id(document: dict[str, Any]) -> None:
         "export_account",
         "delete_account",
         "submit_contribution",
+        "list_contributions",
     }
 
 
@@ -207,6 +208,7 @@ ERRORS = {
     "delete_account": {"401", "403", "422", "503"},
     # S20: the contributions of the account of the session.
     "submit_contribution": {"401", "403", "422", "429", "503"},
+    "list_contributions": {"401", "422", "503"},
 }
 
 

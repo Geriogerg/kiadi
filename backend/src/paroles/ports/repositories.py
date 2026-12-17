@@ -5,7 +5,7 @@ Writes to versioned entities (person, publisher, source, statement, speaker attr
 carry a ``ChangeContext``: the implementation records a revision in the same transaction.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from types import TracebackType
@@ -13,6 +13,7 @@ from typing import Protocol, Self
 from uuid import UUID
 
 from paroles.domain.claims import PassageCard
+from paroles.domain.contribution import ContributionCursor
 from paroles.domain.entities import (
     AppUser,
     Contribution,
@@ -76,6 +77,10 @@ class ChangeContext:
 class PersonRepository(Protocol):
     async def get(self, person_id: PersonId) -> Person | None: ...
     async def get_by_wikidata_qid(self, qid: str) -> Person | None: ...
+    async def by_wikidata_qids(self, qids: Collection[str]) -> Mapping[str, Person]:
+        """The persons of these Wikidata IDs, whatever their status, by ID."""
+        ...
+
     async def search(self, query: str, limit: int) -> Sequence[Person]:
         """At most ``limit`` active persons whose display name or a search alias holds ``query``,
         accents and case ignored: first those with a word of the name starting with it, then
@@ -253,6 +258,12 @@ class ContributionRepository(Protocol):
 
         Its last published correction, else the contribution that created it.
         """
+        ...
+
+    async def list_for_contributor(
+        self, contributor_id: UserId, *, after: ContributionCursor | None, limit: int
+    ) -> Sequence[Contribution]:
+        """The contributions of an account, newest first, from just after ``after``."""
         ...
 
     async def add(self, contribution: Contribution) -> Contribution: ...

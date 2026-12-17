@@ -292,3 +292,47 @@ async def test_a_person_that_cannot_be_chosen_is_refused_the_same_way(
     assert bodies[1] == bodies[0]
     assert bodies[2] == bodies[0]
     assert await contributions_of_people(session_factory) == []
+
+
+# --- Following one's contributions --------------------------------------------------------------
+
+
+async def submitted(client: Any, persons: Persons, text_: str) -> dict[str, Any]:
+    answer = await client.post(PATH, json=proposal(persons.active, text=text_))
+    assert answer.status_code == 201, answer.text
+    created: dict[str, Any] = answer.json()
+    return created
+
+
+# S20-T13: an account follows what it proposed, newest first, a page at a time; never another's.
+async def test_a_contributor_lists_only_their_own_contributions(
+    api: Api, mailer: RecordingMailer, persons: Persons
+) -> None:
+    async with api() as camille, api() as dominique:
+        await signed_up(camille, mailer)
+        await signed_up(dominique, mailer, email="dominique@example.org", handle="dominique")
+        first = await submitted(camille, persons, "Premiers mots inventés pour le test.")
+        others = await submitted(dominique, persons, "Mots inventés d'un autre compte.")
+        second = await submitted(camille, persons, "Deuxièmes mots inventés pour le test.")
+        third = await submitted(camille, persons, "Troisièmes mots inventés pour le test.")
+
+        page = await camille.get(PATH, params={"limit": 2})
+        cursor = page.json()["next_cursor"]
+        last = await camille.get(PATH, params={"limit": 2, "cursor": cursor})
+        theirs = await dominique.get(PATH)
+        everything = await camille.get(PATH)
+        refused = await camille.get(PATH, params={"cursor": "pas-un-curseur"})
+
+    for answer in (page, last, theirs, everything):
+        assert answer.status_code == 200, answer.text
+        assert answer.headers["cache-control"] == "no-store"
+        assert answer.headers["x-robots-tag"] == "noindex"
+    assert page.json()["items"] == [third, second]
+    assert isinstance(cursor, str)
+    assert last.json() == {"items": [first], "next_cursor": None}
+    assert theirs.json() == {"items": [others], "next_cursor": None}
+    assert everything.json() == {"items": [third, second, first], "next_cursor": None}
+    assert third["person"] == {"id": str(persons.active.id), "name": "Personne Exemple"}
+    assert refused.status_code == 422
+    assert refused.headers["cache-control"] == "no-store"
+    assert "pas-un-curseur" not in refused.text

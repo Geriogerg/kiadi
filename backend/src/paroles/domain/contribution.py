@@ -6,10 +6,16 @@ a user. The state machine is the diagram of docs/03-architecture.md §3.6; the p
 decision is the matrix of ADR-0009.
 """
 
+import base64
+import binascii
+import json
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from enum import StrEnum
 from types import MappingProxyType
+from typing import Self
+from uuid import UUID
 
 from paroles.domain.enums import (
     CheckKind,
@@ -20,7 +26,8 @@ from paroles.domain.enums import (
     VerificationLevel,
     Visibility,
 )
-from paroles.domain.errors import InvalidTransition
+from paroles.domain.errors import InvalidCursorError, InvalidTransition
+from paroles.domain.ids import ContributionId
 
 # --- State machine -----------------------------------------------------------------------------
 
@@ -184,3 +191,44 @@ def _decide_community(trust_tier: TrustTier, passed: set[CheckKind]) -> Publicat
     if known_publisher and CheckKind.ARCHIVE_CREATED in passed:
         return _published(VerificationLevel.AUTO_VERIFIED)
     return _published(VerificationLevel.QUOTE_FOUND_UNRATED_SOURCE)
+
+
+# --- A page of an account's contributions (S20) --------------------------------------------------
+
+_CURSOR_MAX_CHARS = 200
+_NOT_A_CURSOR = "the cursor is not one of this server"
+
+
+@dataclass(frozen=True, slots=True)
+class ContributionCursor:
+    """Where a page of contributions ended, newest first: the next one starts just after this
+    contribution."""
+
+    created_at: datetime
+    contribution_id: ContributionId
+
+    def encode(self) -> str:
+        """An opaque token, safe in a URL."""
+        payload = {"t": self.created_at.isoformat(), "i": str(self.contribution_id)}
+        raw = json.dumps(payload, separators=(",", ":")).encode()
+        return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+    @classmethod
+    def decode(cls, value: str) -> Self:
+        """The cursor that ``encode`` wrote.
+
+        Raises:
+            InvalidCursorError: For anything else. The message never holds the value.
+        """
+        if not value or len(value) > _CURSOR_MAX_CHARS:
+            raise InvalidCursorError(_NOT_A_CURSOR)
+        try:
+            raw = base64.b64decode(value + "=" * (-len(value) % 4), altchars=b"-_", validate=True)
+            payload = json.loads(raw)
+            created_at = datetime.fromisoformat(payload["t"])
+            contribution_id = ContributionId(UUID(payload["i"]))
+        except (binascii.Error, ValueError, KeyError, TypeError, AttributeError):
+            raise InvalidCursorError(_NOT_A_CURSOR) from None
+        if created_at.tzinfo is None:
+            raise InvalidCursorError(_NOT_A_CURSOR)
+        return cls(created_at, contribution_id)
