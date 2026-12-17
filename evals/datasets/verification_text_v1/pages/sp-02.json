@@ -1,0 +1,45 @@
+{
+  "page_id": "sp-02",
+  "layout": "short_page",
+  "publisher_kind": "media",
+  "person": {"display_name": "Théo Castagnolle", "aliases": ["M. Castagnolle"]},
+  "title": "Prix de l’eau : Théo Castagnolle veut un plafond pour les communes rurales",
+  "cases": [
+    {
+      "case_id": "sp-02-01",
+      "quote": "Il est injuste qu’un habitant de la campagne paie son eau deux fois plus cher qu’en ville.",
+      "category": "genuine_sentence",
+      "note": "His whole one-sentence quotation in curly quotes, second sentence of the brief."
+    },
+    {
+      "case_id": "sp-02-02",
+      "quote": "une rente des grands distributeurs",
+      "category": "genuine_fragment",
+      "note": "Whole content of his five-word quotation after dénonce aussi."
+    },
+    {
+      "case_id": "sp-02-03",
+      "quote": "Le député Théo Castagnolle (Démocratie et Territoires) a déposé mercredi une proposition de loi pour plafonner le prix de l’eau potable dans les communes rurales.",
+      "category": "journalist_text",
+      "note": "Opening narration sentence describing his bill, outside any quotation marks."
+    },
+    {
+      "case_id": "sp-02-04",
+      "quote": "paie son eau",
+      "category": "too_short",
+      "note": "Three consecutive words from inside his longer sentence quotation."
+    },
+    {
+      "case_id": "sp-02-05",
+      "quote": "Je propose un tarif unique de l’eau dans tout le département.",
+      "category": "short_page_absent",
+      "note": "Plausible quote on the same bill that the brief does not contain."
+    },
+    {
+      "case_id": "sp-02-06",
+      "quote": "Les factures ont augmenté de 18 % en trois ans dans ma circonscription.",
+      "category": "short_page_absent",
+      "note": "Plausible quote with a figure on water bills, not on the page."
+    }
+  ]
+}

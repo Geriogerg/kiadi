@@ -1,0 +1,117 @@
+{
+  "page_id": "pa-06",
+  "layout": "press_article",
+  "publisher_kind": "media",
+  "person": {"display_name": "Inès Dalmazure", "aliases": ["Mme Dalmazure"]},
+  "title": "Meublés de tourisme : Inès Dalmazure veut rendre le centre de Port-Vallon à ses habitants",
+  "cases": [
+    {
+      "case_id": "pa-06-01",
+      "quote": "Dès cet été, toute nouvelle location de courte durée devra obtenir une autorisation de la mairie.",
+      "category": "genuine_sentence",
+      "note": "Whole one-sentence quotation of the mayor under the first h2 (after « Le dispositif présenté par la maire repose sur deux mesures. »)."
+    },
+    {
+      "case_id": "pa-06-02",
+      "quote": "« Le tourisme fait vivre Port-Vallon, mais il ne doit pas la vider de ses habitants. »",
+      "category": "genuine_sentence",
+      "note": "Whole one-sentence quotation in the last paragraph, pasted with its guillemets."
+    },
+    {
+      "case_id": "pa-06-03",
+      "quote": "ville-décor",
+      "category": "genuine_fragment",
+      "note": "Whole content of a one-word quotation: refuse de voir Port-Vallon devenir une « ville-décor »."
+    },
+    {
+      "case_id": "pa-06-04",
+      "quote": "une hémorragie silencieuse de nos habitants permanents",
+      "category": "genuine_fragment",
+      "note": "Whole content of the quotation in « Elle parle d’« une hémorragie… » », not a full sentence."
+    },
+    {
+      "case_id": "pa-06-05",
+      "quote": "l'été, la population triple, mais l'hiver, des rues entières ont les volets fermés.",
+      "category": "genuine_typography",
+      "note": "Second sentence of the quotation under « Des écoles qui perdent des classes »; lower-case first letter, ' for ’, no guillemets."
+    },
+    {
+      "case_id": "pa-06-06",
+      "quote": "Un logement sur trois du centre ancien est aujourd’hui loué aux touristes. Nos enfants ne peuvent plus habiter la ville où ils ont grandi.",
+      "category": "genuine_multi_sentence",
+      "note": "Both sentences of the first quotation of the body, copied exactly."
+    },
+    {
+      "case_id": "pa-06-07",
+      "quote": "Port-Vallon doit rester une ville habitée, pas un décor de carte postale.",
+      "category": "genuine_blockquote",
+      "note": "Pull quote (blockquote.story-pullquote) credited to the mayor; not repeated in the body."
+    },
+    {
+      "case_id": "pa-06-08",
+      "quote": "Nous allons compenser chaque logement transformé en meublé, a précisé la maire, par un logement rendu à la location à l’année.",
+      "category": "incise_kept",
+      "note": "Quotation with the incise « a précisé la maire » inside the guillemets, copied with the incise."
+    },
+    {
+      "case_id": "pa-06-09",
+      "quote": "Les propriétaires qui jouent le jeu bénéficieront d’une aide de la ville pour rénover leur bien et le remettre en location classique.",
+      "category": "incise_removed",
+      "note": "Quotation split by « , promet Inès Dalmazure, » between two pairs of guillemets; submitted joined without the incise."
+    },
+    {
+      "case_id": "pa-06-10",
+      "quote": "Nous fixerons un plafond de 90 nuitées par an pour les résidences principales",
+      "category": "clause_cut",
+      "note": "Start of a quotation cut at the comma before « comme le permet désormais la loi »; meaning kept."
+    },
+    {
+      "case_id": "pa-06-11",
+      "quote": "La maire considère que la flambée des loyers chasse les familles du centre-ville.",
+      "category": "journalist_text",
+      "note": "Journalist's narration of the mayor's view (second paragraph), outside any quotation marks."
+    },
+    {
+      "case_id": "pa-06-12",
+      "quote": "Ces règles vont surtout pénaliser les petits propriétaires qui louent deux mois par an pour payer leurs impôts.",
+      "category": "other_speaker",
+      "note": "Quotation of Raphaël Guéridan (landlords' collective), submitted as the mayor's."
+    },
+    {
+      "case_id": "pa-06-13",
+      "quote": "Nous avons recensé 1 240 meublés de tourisme … dont près de la moitié appartiennent à des propriétaires qui n’habitent pas la région.",
+      "category": "elided",
+      "note": "Quotation on the municipal inventory with its middle part « dans la commune, » replaced by …; meaning kept."
+    },
+    {
+      "case_id": "pa-06-14",
+      "quote": "Les écolles du centre ont perdu quatre classes en cinq ans, faute de familes.",
+      "category": "typo",
+      "note": "First sentence of the quotation on schools with « écoles » (doubled l) and « familles » (missing l) mistyped."
+    },
+    {
+      "case_id": "pa-06-15",
+      "quote": "Les saisonniers doivent pouvoir se loger là où ils travaillent.",
+      "category": "embedded_post",
+      "note": "First sentence of Sabine Etchevarne's tweet embedded in the article (blockquote.twitter-tweet); not in the body."
+    },
+    {
+      "case_id": "pa-06-16",
+      "quote": "Il faut interdire purement et simplement les locations touristiques dans le vieux port.",
+      "category": "comments_only",
+      "note": "First sentence of the reader comment by Mireille T.; not in the article."
+    },
+    {
+      "case_id": "pa-06-17",
+      "quote": "Un tiers des appartements du vieux quartier sert maintenant aux vacanciers, et nos jeunes n’arrivent plus à se loger chez eux.",
+      "category": "paraphrase",
+      "note": "Rewording of the first quotation (one home in three rented to tourists, children cannot stay); no five-word run in common."
+    },
+    {
+      "case_id": "pa-06-18",
+      "quote": "Nous construirons deux cents logements sociaux sur l’ancien terrain de la gare maritime.",
+      "category": "absent",
+      "note": "Plausible sentence on housing that the page does not contain."
+    }
+  ]
+}

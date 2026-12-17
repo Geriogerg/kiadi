@@ -1,0 +1,21 @@
+{
+  "page_id": "ch-01",
+  "layout": "challenge_page",
+  "publisher_kind": "media",
+  "person": {"display_name": "Maëlle Lescarbat", "aliases": ["Mme Lescarbat"]},
+  "title": "Un instant…",
+  "cases": [
+    {
+      "case_id": "ch-01-01",
+      "quote": "Le festival des Vallées recevra 800 000 euros de la région cette année.",
+      "category": "challenge_any",
+      "note": "Plausible quote on regional culture funding; the page is only an anti-robot interstitial."
+    },
+    {
+      "case_id": "ch-01-02",
+      "quote": "Aucun festival de nos vallées ne perdra sa subvention régionale.",
+      "category": "challenge_any",
+      "note": "Plausible quote on festival funding; no article text behind the challenge."
+    }
+  ]
+}

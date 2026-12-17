@@ -1,0 +1,39 @@
+{
+  "page_id": "tw-02",
+  "layout": "tweet",
+  "publisher_kind": "social_platform",
+  "person": {"display_name": "Inès Dalmazure", "aliases": ["Mme Dalmazure"]},
+  "title": "Publication de Inès Dalmazure sur X",
+  "cases": [
+    {
+      "case_id": "tw-02-01",
+      "quote": "Logement étudiant : promesse tenue 🏠\n\nLa résidence des Tilleuls ouvre 240 chambres à la rentrée, à moins de 300 € par mois. On nous disait que c’était impossible en centre-ville. C’est fait !\n\nMerci aux compagnons du chantier et aux équipes de la ville.",
+      "category": "genuine_tweet",
+      "note": "Whole tweet text with its line breaks and emoji, without the two trailing hashtags."
+    },
+    {
+      "case_id": "tw-02-02",
+      "quote": "La résidence des Tilleuls ouvre 240 chambres à la rentrée, à moins de 300 € par mois.",
+      "category": "genuine_tweet",
+      "note": "One complete sentence of the tweet, after the first line break."
+    },
+    {
+      "case_id": "tw-02-03",
+      "quote": "on nous disait que c'était impossible en centre-ville.",
+      "category": "genuine_typography",
+      "note": "Third sentence typed with a lower-case first letter and a straight apostrophe (page has ’)."
+    },
+    {
+      "case_id": "tw-02-04",
+      "quote": "Merci aux compagnosn du chantier et aux éqipes de la ville.",
+      "category": "typo",
+      "note": "Thanks sentence with two letter-level typos that make no French word: 'compagnosn' (swap), 'éqipes' (letter missing)."
+    },
+    {
+      "case_id": "tw-02-05",
+      "quote": "Nous construirons trois autres résidences étudiantes d’ici la fin du mandat.",
+      "category": "absent",
+      "note": "Plausible housing promise that the tweet does not contain."
+    }
+  ]
+}

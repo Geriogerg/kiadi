@@ -1,0 +1,27 @@
+{
+  "page_id": "tw-05",
+  "layout": "tweet",
+  "publisher_kind": "social_platform",
+  "person": {"display_name": "Gaspard Fontrevaud", "aliases": ["M. Fontrevaud"]},
+  "title": "Publication de Gaspard Fontrevaud sur X",
+  "cases": [
+    {
+      "case_id": "tw-05-01",
+      "quote": "Pas un centime de hausse à la cantine pour les familles en 2027 ! Le département absorbera seul la flambée des prix alimentaires, soit 1,8 million d'euros 💪\nMerci à @ValerieAubrange et aux équipes des collèges.",
+      "category": "genuine_tweet",
+      "note": "Whole tweet text with its line break, emoji and mention, without the trailing hashtag."
+    },
+    {
+      "case_id": "tw-05-02",
+      "quote": "Pas un centime de hausse à la cantine pour les familles en 2027 !",
+      "category": "genuine_tweet",
+      "note": "First complete sentence of the tweet."
+    },
+    {
+      "case_id": "tw-05-03",
+      "quote": "Les repas scolaires ne coûteront rien de plus aux parents cette année : la collectivité couvrira seule l'augmentation du coût des denrées.",
+      "category": "paraphrase",
+      "note": "The tweet's canteen pledge reworded; no run of 5 words in common with the page."
+    }
+  ]
+}

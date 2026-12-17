@@ -1,0 +1,21 @@
+{
+  "page_id": "cw-02",
+  "layout": "consent_wall",
+  "publisher_kind": "media",
+  "person": {"display_name": "Théo Castagnolle", "aliases": ["M. Castagnolle"]},
+  "title": "Urgences de nuit : le député Théo Castagnolle demande des renforts pour l’été",
+  "cases": [
+    {
+      "case_id": "cw-02-01",
+      "quote": "Aucun service d’urgences ne doit fermer la nuit pendant l’été.",
+      "category": "consent_wall_any",
+      "note": "Plausible quote on the subject named in the title; only the cookie wall is in the HTML."
+    },
+    {
+      "case_id": "cw-02-02",
+      "quote": "Il manque douze infirmiers pour tenir les gardes de juillet et d’août.",
+      "category": "consent_wall_any",
+      "note": "Plausible quote with a number on staffing; no article on the page."
+    }
+  ]
+}

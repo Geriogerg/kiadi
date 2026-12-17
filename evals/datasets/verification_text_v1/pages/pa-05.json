@@ -1,0 +1,117 @@
+{
+  "page_id": "pa-05",
+  "layout": "press_article",
+  "publisher_kind": "media",
+  "person": {"display_name": "Gaspard Fontrevaud", "aliases": ["M. Fontrevaud"]},
+  "title": "Prix du lait : le sénateur Gaspard Fontrevaud veut imposer un prix plancher",
+  "cases": [
+    {
+      "case_id": "pa-05-01",
+      "quote": "Les éleveurs ne demandent pas la charité, ils demandent un prix juste.",
+      "category": "genuine_sentence",
+      "note": "Whole one-sentence quotation of the senator in the first paragraph."
+    },
+    {
+      "case_id": "pa-05-02",
+      "quote": "En dix ans, le Haut-Varenne a perdu 40 % de ses fermes laitières.",
+      "category": "genuine_sentence",
+      "note": "Whole one-sentence quotation of the senator in the second paragraph (after \"Pour l'élu, le compte est vite fait :\")."
+    },
+    {
+      "case_id": "pa-05-03",
+      "quote": "\"Ce texte sera examiné en séance publique le 14 avril.\"",
+      "category": "genuine_sentence",
+      "note": "First sentence of the two-sentence last quotation, from its first word to its full stop, pasted wrapped in straight quotes."
+    },
+    {
+      "case_id": "pa-05-04",
+      "quote": "une concurrence déloyale organisée par les centrales d'achat",
+      "category": "genuine_fragment",
+      "note": "Whole content of a quotation that is not a sentence: Il dénonce \"une concurrence déloyale…\"."
+    },
+    {
+      "case_id": "pa-05-05",
+      "quote": "« Je n’accepterai pas qu’on oppose les consommateurs aux producteurs. »",
+      "category": "genuine_typography",
+      "note": "Quotation printed with straight quotes and ' on the page, typed with « », non-breaking spaces and ’."
+    },
+    {
+      "case_id": "pa-05-06",
+      "quote": "Le prix plancher n'est pas une lubie, a insisté le sénateur, c'est une question de survie pour nos fermes.",
+      "category": "incise_kept",
+      "note": "Quotation with the incise \"a insisté le sénateur\" inside the quotes, copied with the incise."
+    },
+    {
+      "case_id": "pa-05-07",
+      "quote": "Les laiteries ont dégagé 12 % de marge l'an dernier pendant que les producteurs vendaient à perte.",
+      "category": "incise_removed",
+      "note": "Quotation split by \", a-t-il ajouté,\" between two pairs of quotes; submitted joined without the incise."
+    },
+    {
+      "case_id": "pa-05-08",
+      "quote": "le prix d'achat du lait ne pourra plus descendre sous le coût de production",
+      "category": "clause_cut",
+      "note": "Main clause of \"Si le texte est adopté, le prix d'achat…\": starts mid-sentence, runs to its end; meaning kept."
+    },
+    {
+      "case_id": "pa-05-09",
+      "quote": "les éleveurs gagnent correctement leur vie aujourd'hui",
+      "category": "partial_inverting",
+      "note": "Cut out of \"Personne ne peut soutenir que les éleveurs gagnent correctement leur vie aujourd'hui.\", reversing it."
+    },
+    {
+      "case_id": "pa-05-10",
+      "quote": "Le sénateur, lui-même fils d'éleveurs, estime que la grande distribution porte une lourde responsabilité dans la crise.",
+      "category": "journalist_text",
+      "note": "Journalist's narration of the senator's view in the second paragraph, outside quotation marks."
+    },
+    {
+      "case_id": "pa-05-11",
+      "quote": "Un prix plancher sans contrôle serait une promesse de plus qui ne sera pas tenue.",
+      "category": "other_speaker",
+      "note": "Quotation of Marc Aubertil (farmers' union), submitted as the senator's."
+    },
+    {
+      "case_id": "pa-05-12",
+      "quote": "Nous avons proposé un prix plancher fixé chaque année par une conférence publique […]. Si le texte est adopté, le prix d'achat du lait ne pourra plus descendre sous le coût de production.",
+      "category": "elided",
+      "note": "Two-sentence quotation under \"Un prix fixé chaque année\" with its middle part \"réunissant les producteurs, les laiteries et la grande distribution\" replaced by […]; meaning kept."
+    },
+    {
+      "case_id": "pa-05-13",
+      "quote": "question de survie",
+      "category": "too_short",
+      "note": "Three consecutive words from inside the \"Le prix plancher n'est pas une lubie…\" quotation."
+    },
+    {
+      "case_id": "pa-05-14",
+      "quote": "L'Europe doit protéger ceux qui la nourrissent, pas ceux qui spéculent sur leur travail.",
+      "category": "translated",
+      "note": "French translation of what the senator said in Spanish to a Spanish regional daily in Saragosse (\"il avait déclaré en espagnol\")."
+    },
+    {
+      "case_id": "pa-05-15",
+      "quote": "Un litre de lait vendu 38 centimes, c'est une heure de travail payée à perte.",
+      "category": "embedded_post",
+      "note": "Sentence of the senator's own tweet embedded in the article (blockquote.twitter-tweet); not in the body."
+    },
+    {
+      "case_id": "pa-05-16",
+      "quote": "Le prix plancher, c'est la seule façon de sauver nos campagnes.",
+      "category": "comments_only",
+      "note": "First sentence of the reader comment by Bastien R.; not in the article."
+    },
+    {
+      "case_id": "pa-05-17",
+      "quote": "Nous voulons interdire qu'on achète le lait aux agriculteurs moins cher que ce qu'il leur coûte à produire.",
+      "category": "paraphrase",
+      "note": "Rewording of the bill's aim as he stated it (no purchase below production cost); no five-word run in common with the page."
+    },
+    {
+      "case_id": "pa-05-18",
+      "quote": "Il faudra aussi aider les jeunes qui veulent reprendre une exploitation laitière.",
+      "category": "absent",
+      "note": "Plausible sentence on the topic that the page does not contain."
+    }
+  ]
+}

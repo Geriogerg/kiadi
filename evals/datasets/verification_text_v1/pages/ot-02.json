@@ -1,0 +1,23 @@
+{
+  "page_id": "ot-02",
+  "layout": "official_transcript",
+  "publisher_kind": "official",
+  "person": {"display_name": "Hugo Valombreuse", "aliases": ["M. Valombreuse", "M. Hugo Valombreuse"]},
+  "title": "Conférence de presse de M. Hugo Valombreuse, ministre de la terre et de l’eau, sur le plan de sobriété hydrique pour l’agriculture, à Toulouse le 2 avril 2027.",
+  "cases": [
+    {"case_id": "ot-02-01", "quote": "Le printemps commence à peine et déjà 34 départements sont placés en vigilance sécheresse.", "category": "genuine_transcript", "note": "First sentence of the opening statement after the greeting, copied exactly (holds a number)."},
+    {"case_id": "ot-02-02", "quote": "Je ne financerai pas de projet qui n’a pas été discuté localement.", "category": "genuine_transcript", "note": "First sentence of the minister's answer (R -) on water reservoirs, copied exactly."},
+    {"case_id": "ot-02-03", "quote": "Je leur réponds que ce n’est qu’une première étape. Cette somme permettra d’équiper environ 8 000 exploitations dès la saison prochaine.", "category": "genuine_transcript", "note": "Two consecutive sentences opening the answer on the 300 million euros, copied exactly (holds a number)."},
+    {"case_id": "ot-02-04", "quote": "On ne peut pas demander des efforts aux maraîchers et laisser couler l’eau ailleurs comme si de rien n’était.", "category": "genuine_transcript", "note": "Second sentence of the answer on golf courses and pools, copied exactly."},
+    {"case_id": "ot-02-05", "quote": "Je veux dire une chose clairement : l'eau n'appartient à personne, elle appartient à tous.", "category": "genuine_typography", "note": "Opening-statement sentence typed with an ordinary space instead of the narrow no-break space before the colon, and straight apostrophes."},
+    {"case_id": "ot-02-06", "quote": "Les préfets auront des consignes précises", "category": "clause_cut", "note": "Starts at a sentence start and stops at the comma before 'et les contrôles seront renforcés'; meaning kept."},
+    {"case_id": "ot-02-07", "quote": "D’abord, nous allons financer la modernisation de l’irrigation, […] pour le goutte-à-goutte et les sondes d’humidité.", "category": "elided", "note": "Sentence of the four measures with 'avec une enveloppe de 300 millions d’euros' replaced by […]."},
+    {"case_id": "ot-02-08", "quote": "priorité absolue", "category": "too_short", "note": "Two words from inside 'Mais l’eau potable restera toujours la priorité absolue.'"},
+    {"case_id": "ot-02-09", "quote": "Les premiers comités se réuniront avant la fin du mios de mai.", "category": "typo", "note": "Genuine sentence of the last answer with 'mois' typed 'mios' (two letters swapped)."},
+    {"case_id": "ot-02-10", "quote": "toutes les retenues sont mauvaises", "category": "partial_inverting", "note": "Cut from 'Il serait absurde de dire que toutes les retenues sont mauvaises.': the cut says the opposite."},
+    {"case_id": "ot-02-11", "quote": "Il serait injuste d'exiger des sacrifices des producteurs de légumes tout en laissant les terrains de golf arroser librement.", "category": "paraphrase", "note": "Rewording of his answer on market gardeners and golf courses; no run of five words shared with the page."},
+    {"case_id": "ot-02-12", "quote": "Les agriculteurs qui installeront des récupérateurs d'eau de pluie recevront une prime de 5 000 euros.", "category": "absent", "note": "Plausible on the topic, but no rainwater-tank bonus is mentioned anywhere on the page."},
+    {"case_id": "ot-02-13", "quote": "Les syndicats agricoles estiment que 300 millions d’euros ne suffiront pas.", "category": "question_turn", "note": "First sentence of a journalist's question line (Q -), not the minister's words."},
+    {"case_id": "ot-02-14", "quote": "Les restrictions d’arrosage vont-elles s’appliquer aussi aux golfs et aux piscines privées ?", "category": "question_turn", "note": "Whole question line (Q -) of a journalist, not the minister's words."}
+  ]
+}

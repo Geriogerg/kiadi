@@ -1,0 +1,21 @@
+{
+  "page_id": "ch-02",
+  "layout": "challenge_page",
+  "publisher_kind": "media",
+  "person": {"display_name": "Théo Castagnolle", "aliases": ["M. Castagnolle"]},
+  "title": "Un instant…",
+  "cases": [
+    {
+      "case_id": "ch-02-01",
+      "quote": "Les éleveurs du Haut-Vernois ne peuvent plus vendre leur lait à perte.",
+      "category": "challenge_any",
+      "note": "Plausible quote on farming; the page is only an anti-robot interstitial."
+    },
+    {
+      "case_id": "ch-02-02",
+      "quote": "Je déposerai un amendement pour exonérer les petites fermes de cette taxe dès 2028.",
+      "category": "challenge_any",
+      "note": "Plausible quote with a year; no article behind the challenge."
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "page_id": "tr-02",
+  "layout": "tribune",
+  "publisher_kind": "media",
+  "person": {"display_name": "Clémence Brévalon", "aliases": ["Mme Brévalon"]},
+  "title": "Aucun enfant ne devrait passer l’été enfermé",
+  "cases": [
+    {"case_id": "tr-02-01", "quote": "Aujourd’hui encore, près d’un enfant sur trois ne part pas en vacances.", "category": "tribune_sentence",
+     "note": "First sentence of the third paragraph of her signed op-ed, no quotation marks; holds a number word."},
+    {"case_id": "tr-02-02", "quote": "Je ne propose pas de prolonger l’école.", "category": "tribune_sentence",
+     "note": "First sentence of the fourth paragraph of the op-ed."},
+    {"case_id": "tr-02-03", "quote": "Les maires choisiront eux-mêmes les activités, parce qu’ils connaissent mieux que quiconque les besoins de leur territoire.", "category": "tribune_sentence",
+     "note": "Last sentence of the paragraph on funding."},
+    {"case_id": "tr-02-04", "quote": "Un été réussi ne devrait pas dépendre du compte en banque des parents.", "category": "genuine_blockquote",
+     "note": "The <blockquote> pull quote, repeating the first sentence of the last paragraph."},
+    {"case_id": "tr-02-05", "quote": "Mon idée n’est pas d’allonger l’année scolaire, mais de prêter les locaux scolaires aux clubs et aux animateurs du quartier.", "category": "paraphrase",
+     "note": "Rewording of her fourth paragraph (not prolonging school, opening the buildings to clubs and youth workers); no 5-word run in common."},
+    {"case_id": "tr-02-06", "quote": "Les familles pourront inscrire leurs enfants en ligne dès le 1er mai sur le site de leur mairie.", "category": "absent",
+     "note": "Plausible practical detail of the plan, not on the page."}
+  ]
+}

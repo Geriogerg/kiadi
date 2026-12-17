@@ -1,0 +1,21 @@
+{
+  "page_id": "ss-01",
+  "layout": "script_shell",
+  "publisher_kind": "media",
+  "person": {"display_name": "Maëlle Lescarbat", "aliases": ["Mme Lescarbat"]},
+  "title": "Plateaux Info",
+  "cases": [
+    {
+      "case_id": "ss-01-01",
+      "quote": "La région paiera le loyer des jeunes médecins pendant trois ans.",
+      "category": "script_shell_any",
+      "note": "Her sentence inside the invisible __NEXT_DATA__ JSON blob; the visible page is an empty app shell."
+    },
+    {
+      "case_id": "ss-01-02",
+      "quote": "Chaque canton aura sa maison de santé avant la fin du mandat.",
+      "category": "script_shell_any",
+      "note": "Plausible quote on the same subject, neither visible nor in the JSON blob."
+    }
+  ]
+}

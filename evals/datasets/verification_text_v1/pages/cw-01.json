@@ -1,0 +1,21 @@
+{
+  "page_id": "cw-01",
+  "layout": "consent_wall",
+  "publisher_kind": "media",
+  "person": {"display_name": "Maëlle Lescarbat", "aliases": ["Mme Lescarbat"]},
+  "title": "Ligne Ardanville–Bréviande : Maëlle Lescarbat veut rouvrir la voie aux voyageurs",
+  "cases": [
+    {
+      "case_id": "cw-01-01",
+      "quote": "Rouvrir la ligne aux voyageurs coûtera moins cher que d’élargir la route.",
+      "category": "consent_wall_any",
+      "note": "Plausible quote on the rail line named in the title; the page shows only the cookie wall."
+    },
+    {
+      "case_id": "cw-01-02",
+      "quote": "Les premiers trains circuleront entre Ardanville et Bréviande en septembre 2029.",
+      "category": "consent_wall_any",
+      "note": "Plausible quote with a date on the same subject; no article text in the HTML."
+    }
+  ]
+}

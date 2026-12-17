@@ -1,0 +1,21 @@
+{
+  "page_id": "tw-06",
+  "layout": "tweet",
+  "publisher_kind": "social_platform",
+  "person": {"display_name": "Clémence Brévalon", "aliases": ["Mme Brévalon"]},
+  "title": "Publication de Clémence Brévalon sur X",
+  "cases": [
+    {
+      "case_id": "tw-06-01",
+      "quote": "Bravo aux pompiers volontaires ! 🚒",
+      "category": "genuine_tweet",
+      "note": "Whole text of a very short tweet (4 words and an emoji), without the picture link."
+    },
+    {
+      "case_id": "tw-06-02",
+      "quote": "Le département financera dix nouveaux camions-citernes l’an prochain.",
+      "category": "absent",
+      "note": "Plausible statement on the fire service that the tweet does not contain."
+    }
+  ]
+}

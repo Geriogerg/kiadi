@@ -1,0 +1,45 @@
+{
+  "page_id": "sp-01",
+  "layout": "short_page",
+  "publisher_kind": "media",
+  "person": {"display_name": "Maëlle Lescarbat", "aliases": ["Mme Lescarbat"]},
+  "title": "Lycées : 25 millions d’euros pour la rénovation thermique",
+  "cases": [
+    {
+      "case_id": "sp-01-01",
+      "quote": "Aucun élève ne doit plus suivre ses cours en manteau.",
+      "category": "genuine_sentence",
+      "note": "Her whole one-sentence quotation in the middle of the brief."
+    },
+    {
+      "case_id": "sp-01-02",
+      "quote": "indigne",
+      "category": "genuine_fragment",
+      "note": "Whole content of her one-word quotation d’« indigne » about the school buildings."
+    },
+    {
+      "case_id": "sp-01-03",
+      "quote": "Elle fait de la rénovation des lycées la priorité de la fin de son mandat.",
+      "category": "journalist_text",
+      "note": "Narration sentence about her priorities, outside any quotation marks."
+    },
+    {
+      "case_id": "sp-01-04",
+      "quote": "cours en manteau",
+      "category": "too_short",
+      "note": "Three consecutive words from inside her longer sentence quotation."
+    },
+    {
+      "case_id": "sp-01-05",
+      "quote": "Nous isolerons tous les lycées de la région d’ici 2032.",
+      "category": "short_page_absent",
+      "note": "Plausible quote on the same school plan that the brief does not contain."
+    },
+    {
+      "case_id": "sp-01-06",
+      "quote": "Les familles n’ont pas à payer le prix de trente ans de négligence.",
+      "category": "short_page_absent",
+      "note": "Plausible quote on the state of the buildings, not on the page."
+    }
+  ]
+}

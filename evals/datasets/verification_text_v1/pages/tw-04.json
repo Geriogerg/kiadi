@@ -1,0 +1,33 @@
+{
+  "page_id": "tw-04",
+  "layout": "tweet",
+  "publisher_kind": "social_platform",
+  "person": {"display_name": "Lucie Tiraquel", "aliases": ["Mme Tiraquel"]},
+  "title": "Publication de Lucie Tiraquel sur X",
+  "cases": [
+    {
+      "case_id": "tw-04-01",
+      "quote": "Urgences de Lanvoustel fermées la nuit depuis le 1er février. Inacceptable. 35 000 habitants sont désormais à plus d’une heure d’un service ouvert. Je ne lâcherai rien tant qu’elles ne rouvriront pas 24h/24.",
+      "category": "genuine_tweet",
+      "note": "Whole tweet text without the trailing t.co link and trailing hashtag."
+    },
+    {
+      "case_id": "tw-04-02",
+      "quote": "Je ne lâcherai rien tant qu’elles ne rouvriront pas 24h/24.",
+      "category": "genuine_tweet",
+      "note": "Last complete sentence of the tweet, before the link."
+    },
+    {
+      "case_id": "tw-04-03",
+      "quote": "35 000 habitants sont désormais à plus d'une heure d'un service ouvert.",
+      "category": "genuine_typography",
+      "note": "Third sentence with a non-breaking space in 35 000 and straight apostrophes (page: ordinary space, ’)."
+    },
+    {
+      "case_id": "tw-04-04",
+      "quote": "Il faut recruter vingt médecins urgentistes avant l’été.",
+      "category": "absent",
+      "note": "Plausible demand about the emergency unit that the tweet does not contain."
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "page_id": "tr-01",
+  "layout": "tribune",
+  "publisher_kind": "media",
+  "person": {"display_name": "Rémi Sermagne", "aliases": ["M. Sermagne"]},
+  "title": "Rouvrons les petites lignes avant qu’il ne soit trop tard",
+  "cases": [
+    {"case_id": "tr-01-01", "quote": "La ligne a fermé en 1994, la gare est devenue une médiathèque, et le car qui devait remplacer le train a disparu à son tour dix ans plus tard.", "category": "tribune_sentence",
+     "note": "Last sentence of the first paragraph of his signed op-ed, no quotation marks; holds a year and a number word."},
+    {"case_id": "tr-01-02", "quote": "Je propose aussi que les emprises ferroviaires encore libres soient protégées par la loi.", "category": "tribune_sentence",
+     "note": "First sentence of the sixth paragraph of the op-ed."},
+    {"case_id": "tr-01-03", "quote": "Mais aucun car ne transporte quatre cents passagers à l’heure de pointe, et aucun car ne donne à une ville le sentiment d’être reliée au reste du pays.", "category": "tribune_sentence",
+     "note": "Last sentence of the paragraph on electric coaches; holds number words."},
+    {"case_id": "tr-01-04", "quote": "Le train crée sa propre demande, à condition d’être fréquent, ponctuel et abordable.", "category": "genuine_blockquote",
+     "note": "The <blockquote> pull quote, repeating a sentence of the fourth paragraph."},
+    {"case_id": "tr-01-05", "quote": "Il faut que l’État débloque trois milliards en cinq ans pour rouvrir une quinzaine de lignes régionales.", "category": "paraphrase",
+     "note": "Rewording of his proposal (\"que l'État consacre 3 milliards d'euros sur cinq ans à la réouverture de quinze lignes\"); no 5-word run in common."},
+    {"case_id": "tr-01-06", "quote": "Chaque région devrait pouvoir créer un abonnement unique à 30 euros par mois pour les moins de vingt-cinq ans.", "category": "absent",
+     "note": "Plausible rail-fare proposal on the topic, not on the page."}
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "page_id": "iv-01",
+  "layout": "interview_qr",
+  "publisher_kind": "media",
+  "person": {"display_name": "Clémence Brévalon", "aliases": ["Mme Brévalon"]},
+  "title": "Clémence Brévalon : « Chaque litre d’eau compte désormais »",
+  "cases": [
+    {"case_id": "iv-01-01", "quote": "Nous ne demanderons pas aux agriculteurs de porter seuls l’effort.", "category": "genuine_sentence",
+     "note": "Whole sentence in « » at the end of the intro paragraph, attributed to her (\"Elle prévient d'emblée\")."},
+    {"case_id": "iv-01-02", "quote": "sobriété partagée", "category": "genuine_fragment",
+     "note": "Whole content of the short « » quotation in the standfirst (2 words)."},
+    {"case_id": "iv-01-03", "quote": "L’eau mérite mieux qu’un vote arraché au milieu de la nuit.", "category": "genuine_blockquote",
+     "note": "Pull quote in the <blockquote>, taken from her last answer."},
+    {"case_id": "iv-01-04", "quote": "Pendant six mois, nous avons réuni les maires, les agriculteurs, les industriels et les associations dans quarante départements.", "category": "interview_answer",
+     "note": "Sentence of her first answer (plain paragraph, no quotation marks); holds number words."},
+    {"case_id": "iv-01-05", "quote": "Le gouvernement a déjà tranché : chaque projet sera jugé sur des chiffres, pas sur des slogans.", "category": "interview_answer",
+     "note": "First sentence of her answer on water reservoirs, no quotation marks."},
+    {"case_id": "iv-01-06", "quote": "Les sites les plus consommateurs devront réduire leurs prélèvements de 10 % d’ici à 2030.", "category": "interview_answer",
+     "note": "Sentence of her answer on industry, no quotation marks; holds digits."},
+    {"case_id": "iv-01-07", "quote": "Le financement repose en partie sur les agences de l’eau, dont les budgets ont été réduits l’an passé.", "category": "question_turn",
+     "note": "First sentence of the interviewer's bold question on funding, not her words."},
+    {"case_id": "iv-01-08", "quote": "Certains élus locaux réclament un moratoire sur les nouveaux golfs et les piscines privées.", "category": "question_turn",
+     "note": "First sentence of the interviewer's bold question on golf courses and pools."},
+    {"case_id": "iv-01-09", "quote": "la hausse du prix de l’eau est une bonne nouvelle pour les familles", "category": "partial_inverting",
+     "note": "Cut from \"Je ne dirai jamais que la hausse du prix de l'eau est une bonne nouvelle pour les familles.\": drops the negation, reverses the meaning."},
+    {"case_id": "iv-01-10", "quote": "La porte-parole juge le partage de l’eau plus urgent que la baisse des factures.", "category": "journalist_text",
+     "note": "Journalist's narration in the intro paragraph about her views, outside quotation marks."},
+    {"case_id": "iv-01-11", "quote": "Mieux vaut fixer des règles nettes que multiplier les interdits pour l’affichage.", "category": "paraphrase",
+     "note": "Rewording of \"Je préfère des règles claires à des interdictions symboliques.\"; no 5-word run in common."},
+    {"case_id": "iv-01-12", "quote": "Nous créerons un chèque eau pour les foyers les plus modestes dès l’automne prochain.", "category": "absent",
+     "note": "Plausible on the topic, but no such measure is mentioned anywhere on the page."}
+  ]
+}

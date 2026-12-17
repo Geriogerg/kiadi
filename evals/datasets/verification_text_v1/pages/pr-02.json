@@ -1,0 +1,18 @@
+{
+  "page_id": "pr-02",
+  "layout": "parliament_record",
+  "publisher_kind": "parliament",
+  "person": {"display_name": "Nadia Oudinval", "aliases": ["Mme Oudinval", "Mme Nadia Oudinval"]},
+  "title": "Compte rendu intégral – Première séance du mardi 6 avril 2027",
+  "cases": [
+    {"case_id": "pr-02-01", "quote": "Une ligne de car supprimée, c’est parfois la dernière façon de sortir de chez soi sans voiture.", "category": "genuine_transcript", "note": "Second sentence of the minister's first answer (coach lines), copied exactly."},
+    {"case_id": "pr-02-02", "quote": "Dès le mois prochain, un fonds de 50 millions d’euros permettra aux régions de maintenir les lignes du week-end lorsque la fréquentation est faible.", "category": "genuine_transcript", "note": "Second paragraph of her first answer, second sentence, copied exactly (holds a number)."},
+    {"case_id": "pr-02-03", "quote": "Je préfère une solution ciblée. À partir de la rentrée de septembre, les apprentis et les étudiants boursiers bénéficieront d’une réduction de 75 % sur tous les trains régionaux.", "category": "genuine_transcript", "note": "Two consecutive sentences of her second answer (train fares), copied exactly (holds a number)."},
+    {"case_id": "pr-02-04", "quote": "nous évaluerons cette mesure au bout d'un an, et nous l'étendrons si elle fait revenir les voyageurs", "category": "genuine_typography", "note": "Last sentence of her second answer with a lower-case first letter, straight apostrophes and no final full stop."},
+    {"case_id": "pr-02-05", "quote": "Je rappelle toutefois que l’organisation des cars relève des régions", "category": "clause_cut", "note": "Starts at a sentence start and stops before ', et que l’État n’a pas vocation à décider à leur place'; meaning kept."},
+    {"case_id": "pr-02-06", "quote": "Les élus locaux ont appris la nouvelle par la presse.", "category": "other_speaker", "note": "Said by the deputy Agnès Pradeloup in her question, not by the minister."},
+    {"case_id": "pr-02-07", "quote": "Le résultat est connu : les voyageurs retournent à la voiture et les trains roulent à moitié vides.", "category": "other_speaker", "note": "Said by the deputy Corentin Abeilhou in his question, not by the minister."},
+    {"case_id": "pr-02-08", "quote": "Je vais demander par courrier au responsable de votre région de remettre en service ces cars avant les grandes vacances.", "category": "paraphrase", "note": "Rewording of her promise to write to the region's president; no run of five words shared with the page."},
+    {"case_id": "pr-02-09", "quote": "Nous rendrons les transports scolaires gratuits dans toutes les communes de moins de 3 000 habitants.", "category": "absent", "note": "Plausible on the topic, but free school transport is not mentioned anywhere in the record."}
+  ]
+}

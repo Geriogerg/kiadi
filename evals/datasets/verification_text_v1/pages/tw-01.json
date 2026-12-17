@@ -1,0 +1,33 @@
+{
+  "page_id": "tw-01",
+  "layout": "tweet",
+  "publisher_kind": "social_platform",
+  "person": {"display_name": "Solène Vartigny", "aliases": ["Mme Vartigny"]},
+  "title": "Publication de Solène Vartigny sur X",
+  "cases": [
+    {
+      "case_id": "tw-01-01",
+      "quote": "Ce matin avec les irrigants de la vallée de l’Ondine. Le #PlanEau2027 consacrera 12 millions d’euros aux économies d’eau dans nos campagnes. Aucune exploitation ne sera laissée seule face à la sécheresse.",
+      "category": "genuine_tweet",
+      "note": "Whole tweet text with its inline hashtag, without the trailing t.co link."
+    },
+    {
+      "case_id": "tw-01-02",
+      "quote": "Le PlanEau2027 consacrera 12 millions d’euros aux économies d’eau dans nos campagnes.",
+      "category": "genuine_tweet",
+      "note": "Second sentence of the tweet, inline hashtag submitted without its #."
+    },
+    {
+      "case_id": "tw-01-03",
+      "quote": "Aucune exploitation ne sera laissée seule",
+      "category": "clause_cut",
+      "note": "Start of the last sentence, cut before 'face à la sécheresse'; meaning kept."
+    },
+    {
+      "case_id": "tw-01-04",
+      "quote": "Douze millions vont financer la sobriété hydrique des agriculteurs, et aucun paysan ne restera isolé pendant les périodes sèches.",
+      "category": "paraphrase",
+      "note": "The tweet's two claims reworded; no run of 5 words in common with the page."
+    }
+  ]
+}

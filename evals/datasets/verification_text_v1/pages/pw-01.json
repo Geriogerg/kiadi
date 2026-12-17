@@ -1,0 +1,39 @@
+{
+  "page_id": "pw-01",
+  "layout": "press_paywall",
+  "publisher_kind": "media",
+  "person": {"display_name": "Maëlle Lescarbat", "aliases": ["Mme Lescarbat"]},
+  "title": "Trains régionaux : Maëlle Lescarbat promet quarante rames neuves d’ici 2030",
+  "cases": [
+    {
+      "case_id": "pw-01-01",
+      "quote": "Nous commanderons quarante rames neuves avant la fin de l’année 2030.",
+      "category": "genuine_paywall_teaser",
+      "note": "Second sentence of her two-sentence quotation in the first teaser paragraph."
+    },
+    {
+      "case_id": "pw-01-02",
+      "quote": "Aucune gare ne fermera tant que je présiderai cette région",
+      "category": "genuine_paywall_teaser",
+      "note": "Whole sentence of her quotation in the second teaser paragraph, before the incise outside the guillemets."
+    },
+    {
+      "case_id": "pw-01-03",
+      "quote": "La présidente de région veut doubler la fréquence des trains sur les quatre lignes les plus chargées.",
+      "category": "journalist_text",
+      "note": "Narration sentence of the first teaser paragraph describing her plan, outside any quotation marks."
+    },
+    {
+      "case_id": "pw-01-04",
+      "quote": "Nous financerons ce plan sans augmenter la taxe sur les cartes grises.",
+      "category": "paywall_beyond",
+      "note": "Plausible quote on the financing the article would cover after the paywall; not in the HTML."
+    },
+    {
+      "case_id": "pw-01-05",
+      "quote": "Les contrôleurs reviendront dans chaque train du soir dès l’an prochain.",
+      "category": "paywall_beyond",
+      "note": "Plausible quote on onboard staff behind the paywall; not in the HTML."
+    }
+  ]
+}

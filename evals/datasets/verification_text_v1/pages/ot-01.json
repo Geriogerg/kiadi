@@ -1,0 +1,21 @@
+{
+  "page_id": "ot-01",
+  "layout": "official_transcript",
+  "publisher_kind": "official",
+  "person": {"display_name": "Nadia Oudinval", "aliases": ["Mme Oudinval", "Mme Nadia Oudinval"]},
+  "title": "Déclaration de Mme Nadia Oudinval, ministre des territoires et des mobilités du quotidien, sur l’avenir des petites lignes ferroviaires, à Clermont-Ferrand le 12 mars 2027.",
+  "cases": [
+    {"case_id": "ot-01-01", "quote": "C’est pourquoi le gouvernement engage aujourd’hui un plan de 1,2 milliard d’euros sur cinq ans pour les lignes de desserte fine du territoire.", "category": "genuine_transcript", "note": "Sixth paragraph, first sentence of the minister's speech, copied exactly (holds numbers)."},
+    {"case_id": "ot-01-02", "quote": "Le premier, c’est la sécurité : aucune ligne ne restera ouverte si l’état de ses rails met en danger les voyageurs.", "category": "genuine_transcript", "note": "Paragraph on the three principles, second sentence, copied exactly."},
+    {"case_id": "ot-01-03", "quote": "Je ne crois pas que la voiture individuelle soit la seule réponse pour les territoires ruraux. Je ne crois pas non plus que le train puisse tout faire seul.", "category": "genuine_transcript", "note": "Two consecutive sentences opening the paragraph on cars and coaches, copied exactly."},
+    {"case_id": "ot-01-04", "quote": "D’ici 2030, nous voulons qu’aucune ligne de ce plan ne roule plus à vitesse réduite à cause de l’état de sa voie.", "category": "genuine_transcript", "note": "Last sentence of the calendar paragraph, copied exactly (holds a year)."},
+    {"case_id": "ot-01-05", "quote": "un habitant de Thiers ou d'Ambert doit pouvoir compter sur son train comme un habitant de Lyon compte sur son métro", "category": "genuine_typography", "note": "Sentence of the principles paragraph with a lower-case first letter, a straight apostrophe and no final full stop."},
+    {"case_id": "ot-01-06", "quote": "Cet argent ira d’abord aux voies, aux ponts et aux passages à niveau", "category": "clause_cut", "note": "Starts at a sentence start and stops before the 'parce qu’...' clause; meaning kept."},
+    {"case_id": "ot-01-07", "quote": "Les premiers chantiers commenceront dès cet été, […] puis sur deux autres lignes du Massif central à l’automne.", "category": "elided", "note": "Calendar sentence with 'sur la ligne entre Clermont-Ferrand et Thiers,' replaced by […]."},
+    {"case_id": "ot-01-08", "quote": "les oubliées", "category": "too_short", "note": "Two words from inside 'les petites lignes ferroviaires sont depuis trop longtemps les oubliées de nos politiques de transport'."},
+    {"case_id": "ot-01-09", "quote": "Ces contrats seront publics, et chacun pourra vérifeir que les promesses sont tenues.", "category": "typo", "note": "Genuine sentence of the contracts paragraph with 'vérifier' typed 'vérifeir' (two letters swapped)."},
+    {"case_id": "ot-01-10", "quote": "l’État abandonne les campagnes", "category": "partial_inverting", "note": "Cut from 'Il serait faux de dire que l’État abandonne les campagnes.': the cut says the opposite of what she said."},
+    {"case_id": "ot-01-11", "quote": "Nous allons d'abord remettre en état les rails, les ouvrages d'art et les croisements avec les routes, car personne ne monte dans un train lent sur une voie abîmée.", "category": "paraphrase", "note": "Rewording of the sentence on where the money goes first (tracks, bridges, level crossings); no run of five words shared with the page."},
+    {"case_id": "ot-01-12", "quote": "Je souhaite que chaque lycéen des zones rurales puisse voyager gratuitement en train le week-end.", "category": "absent", "note": "Plausible on the topic, but nothing about free weekend travel for pupils is on the page."}
+  ]
+}

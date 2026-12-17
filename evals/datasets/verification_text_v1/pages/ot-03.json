@@ -1,0 +1,23 @@
+{
+  "page_id": "ot-03",
+  "layout": "official_transcript",
+  "publisher_kind": "official",
+  "person": {"display_name": "Nadia Oudinval", "aliases": ["Mme Oudinval", "Mme Nadia Oudinval"]},
+  "title": "Conférence de presse de Mme Nadia Oudinval, ministre des territoires et des mobilités du quotidien, sur le programme de revitalisation des centres-bourgs, à Sainte-Ondine-sur-Dronne le 21 mai 2027.",
+  "cases": [
+    {"case_id": "ot-03-01", "quote": "Il s’adressera aux communes de moins de 20 000 habitants.", "category": "genuine_transcript", "note": "Second sentence of the programme paragraph of the opening statement, copied exactly (holds a number)."},
+    {"case_id": "ot-03-02", "quote": "Nous allons donc recruter 150 chefs de projet, payés par l’État, qui travailleront directement avec les maires. Personne ne sera laissé seul devant un formulaire.", "category": "genuine_transcript", "note": "Last two sentences of her answer on the mayors' lack of staff, copied exactly (holds a number)."},
+    {"case_id": "ot-03-03", "quote": "Nous jugerons sur les chantiers ouverts, pas sur les promesses.", "category": "genuine_transcript", "note": "Last sentence of her answer on earlier programmes, copied exactly."},
+    {"case_id": "ot-03-04", "quote": "Ce que je souhaite d’abord, c’est convaincre les propriétaires que rénover est dans leur intérêt.", "category": "genuine_transcript", "note": "Second sentence of her answer on taxing owners of empty homes, copied exactly."},
+    {"case_id": "ot-03-05", "quote": "Un logement rénové, c'est une facture de chauffage divisée par deux pour ceux qui y vivent", "category": "genuine_typography", "note": "Sentence of the renovation paragraph with a straight apostrophe and no final full stop."},
+    {"case_id": "ot-03-06", "quote": "La différence, cette fois, c’est que l’argent ira aux communes qui ont déjà un projet prêt", "category": "clause_cut", "note": "Starts at a sentence start and stops before ', et non à celles qui rédigent le meilleur dossier'; meaning kept."},
+    {"case_id": "ot-03-07", "quote": "Je viens de visiter, avec la maire de Sainte-Ondine, trois immeubles … qui étaient vides depuis plus de dix ans.", "category": "elided", "note": "First sentence of the statement with 'du centre ancien' replaced by an ellipsis."},
+    {"case_id": "ot-03-08", "quote": "logements sont vacants", "category": "too_short", "note": "Three words from inside 'Aujourd’hui, près de trois millions de logements sont vacants dans notre pays.'"},
+    {"case_id": "ot-03-09", "quote": "C’est aussi du travail pour les artisans du terrritoire, qui ne demandent qu’à embaucher.", "category": "typo", "note": "Genuine sentence of the renovation paragraph with 'territoire' typed 'terrritoire' (a doubled letter)."},
+    {"case_id": "ot-03-10", "quote": "tout a échoué avant moi", "category": "partial_inverting", "note": "Cut from 'Je ne prétends pas que tout a échoué avant moi.': the cut claims what she denies."},
+    {"case_id": "ot-03-11", "quote": "J'ai vu ce matin des bâtiments abandonnés du vieux quartier qui deviendront bientôt des appartements, un cabinet médical et un commerce de pain.", "category": "paraphrase", "note": "Rewording of her opening account of the visit; no run of five words shared with the page."},
+    {"case_id": "ot-03-12", "quote": "Nous aiderons aussi les communes à racheter les anciennes gares pour y installer des espaces de travail partagés.", "category": "absent", "note": "Plausible on the topic, but nothing about former stations or shared workspaces is on the page."},
+    {"case_id": "ot-03-13", "quote": "Madame la ministre, les maires disent qu’ils n’ont pas les équipes pour monter ces dossiers.", "category": "question_turn", "note": "First sentence of a journalist's 'Question :' line, not the minister's words."},
+    {"case_id": "ot-03-14", "quote": "Qu’est-ce qui vous fait croire qu’il marchera cette fois ?", "category": "question_turn", "note": "Second sentence of a journalist's 'Question :' line, not the minister's words."}
+  ]
+}

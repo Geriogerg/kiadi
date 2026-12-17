@@ -1,0 +1,39 @@
+{
+  "page_id": "tw-03",
+  "layout": "tweet",
+  "publisher_kind": "social_platform",
+  "person": {"display_name": "Rémi Sermagne", "aliases": ["M. Sermagne"]},
+  "title": "Publication de Rémi Sermagne sur X",
+  "cases": [
+    {
+      "case_id": "tw-03-01",
+      "quote": "Après onze ans de combat, la ligne Corbelune–Saint-Ombre rouvrira aux voyageurs en septembre 2028. Merci à @RegionVerdoise et aux élus qui n’ont jamais lâché. Le train, c’est l’avenir de nos campagnes, pas un souvenir. 🚆",
+      "category": "genuine_tweet",
+      "note": "Whole tweet text with its mention and emoji, without the trailing picture link."
+    },
+    {
+      "case_id": "tw-03-02",
+      "quote": "Le train, c’est l’avenir de nos campagnes, pas un souvenir.",
+      "category": "genuine_tweet",
+      "note": "Last complete sentence of the tweet."
+    },
+    {
+      "case_id": "tw-03-03",
+      "quote": "la ligne Corbelune–Saint-Ombre rouvrira aux voyageurs en septembre 2028",
+      "category": "clause_cut",
+      "note": "First sentence started after 'Après onze ans de combat,' and run to its end; meaning kept."
+    },
+    {
+      "case_id": "tw-03-04",
+      "quote": "Le rail représente le futur du monde rural ; à la rentrée 2028, on pourra de nouveau prendre le train entre Corbelune et Saint-Ombre.",
+      "category": "paraphrase",
+      "note": "The reopening and the 'avenir' sentence reworded; no run of 5 words in common with the page."
+    },
+    {
+      "case_id": "tw-03-05",
+      "quote": "Merci à @RegionVerdoise et aux éuls qui n’ont jamais lâché.",
+      "category": "typo",
+      "note": "Thanks sentence with one letter swap in 'élus' (éuls); negation words untouched."
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "page_id": "iv-02",
+  "layout": "interview_qr",
+  "publisher_kind": "media",
+  "person": {"display_name": "Rémi Sermagne", "aliases": ["M. Sermagne"]},
+  "title": "Rémi Sermagne : « Aucune maternité ne doit fermer sans solution de remplacement »",
+  "cases": [
+    {"case_id": "iv-02-01", "quote": "Une femme ne devrait jamais accoucher à plus de quarante-cinq minutes d'une maternité.", "category": "genuine_sentence",
+     "note": "Whole sentence in « » closing the intro paragraph (\"Il le résume d'une formule\"); holds a number word."},
+    {"case_id": "iv-02-02", "quote": "un plan d'urgence pour les hôpitaux de proximité", "category": "genuine_fragment",
+     "note": "Whole content of the « » quotation in the standfirst (\"Il réclame\"), not a sentence; 8 words."},
+    {"case_id": "iv-02-03", "quote": "Quand une maternité ferme, les jeunes couples ne s'installent plus, l'école perd une classe, puis le commerce baisse le rideau.", "category": "genuine_blockquote",
+     "note": "Pull quote in the <blockquote>, taken from his answer on maternity wards."},
+    {"case_id": "iv-02-04", "quote": "Mais l'État finance leurs dix années d'études, et il est légitime de leur demander deux ans en retour.", "category": "interview_answer",
+     "note": "Sentence of his answer on compulsory settlement, no quotation marks; holds number words."},
+    {"case_id": "iv-02-05", "quote": "Nous ne ferons pas d'alliance de façade pour sauver quelques sièges.", "category": "interview_answer",
+     "note": "First sentence of his answer on alliances, no quotation marks."},
+    {"case_id": "iv-02-06", "quote": "Chaque année, des milliards d'aides sont versés sans contrepartie à des entreprises qui suppriment des emplois.", "category": "interview_answer",
+     "note": "Sentence of his answer on funding, no quotation marks."},
+    {"case_id": "iv-02-07", "quote": "L'obligation d'installation est rejetée par les syndicats de médecins.", "category": "question_turn",
+     "note": "First sentence of the interviewers' bold question, not his words."},
+    {"case_id": "iv-02-08", "quote": "Le gouvernement juge votre fonds irréaliste dans le contexte budgétaire actuel.", "category": "question_turn",
+     "note": "First sentence of the interviewers' bold question on the fund."},
+    {"case_id": "iv-02-09", "quote": "cette mesure suffira à elle seule à résorber les déserts médicaux", "category": "partial_inverting",
+     "note": "Cut from \"Je ne prétends pas que cette mesure suffira à elle seule à résorber les déserts médicaux.\": the cut drops the negation and reverses his claim."},
+    {"case_id": "iv-02-10", "quote": "Le chef de la NCC estime que la disparition des petites maternités met en danger les femmes des zones rurales.", "category": "journalist_text",
+     "note": "Journalists' narration in the intro paragraph about his views, outside quotation marks."},
+    {"case_id": "iv-02-11", "quote": "Je refuse les accords d'appareil conclus dans le seul but de garder des élus.", "category": "paraphrase",
+     "note": "Rewording of \"Nous ne ferons pas d'alliance de façade pour sauver quelques sièges.\"; no 5-word run in common."},
+    {"case_id": "iv-02-12", "quote": "Nous proposerons aussi la gratuité des transports pour les patients qui doivent consulter un spécialiste.", "category": "absent",
+     "note": "Plausible health proposal, not on the page and not a rewording of anything on it."}
+  ]
+}

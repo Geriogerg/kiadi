@@ -1,0 +1,18 @@
+{
+  "page_id": "pr-01",
+  "layout": "parliament_record",
+  "publisher_kind": "parliament",
+  "person": {"display_name": "Yannick Morvennec", "aliases": ["M. Morvennec", "M. Yannick Morvennec"]},
+  "title": "Compte rendu intégral – Deuxième séance du mardi 2 février 2027",
+  "cases": [
+    {"case_id": "pr-01-01", "quote": "Mais quand une maternité ferme, on ne règle pas le problème, on le déplace sur la route.", "category": "genuine_transcript", "note": "Last sentence of the third paragraph of his presentation as rapporteur, copied exactly."},
+    {"case_id": "pr-01-02", "quote": "Un objectif, on le rate sans que personne n’en réponde. Depuis vingt ans, les plans de recrutement se succèdent et les maternités continuent de fermer.", "category": "genuine_transcript", "note": "Two consecutive sentences of his second full turn, answering the minister (holds a number word)."},
+    {"case_id": "pr-01-03", "quote": "Cette proposition de loi pose un principe simple : aucune femme ne doit se trouver à plus de quarante-cinq minutes d’une maternité.", "category": "genuine_transcript", "note": "First sentence of the second paragraph of his presentation, copied exactly (holds a number word)."},
+    {"case_id": "pr-01-04", "quote": "ce n'est pas un caprice d'élu rural, c'est une exigence de sécurité", "category": "genuine_typography", "note": "Sentence of his presentation with a lower-case first letter, straight apostrophes and no final full stop."},
+    {"case_id": "pr-01-05", "quote": "Derrière ce chiffre, il y a des femmes qui accouchent sur le bas-côté d’une route", "category": "clause_cut", "note": "Starts at a sentence start and stops before ', dans une ambulance ou dans la voiture de leur conjoint'; meaning kept."},
+    {"case_id": "pr-01-06", "quote": "Une règle de quarante-cinq minutes inscrite dans la loi ne créera pas un seul gynécologue de plus.", "category": "other_speaker", "note": "Said by the minister Agnès Pradeloup in her turn, not by Yannick Morvennec."},
+    {"case_id": "pr-01-07", "quote": "Une maternité ouverte sans équipe complète est plus dangereuse qu’une maternité éloignée.", "category": "other_speaker", "note": "Said by the deputy Corentin Abeilhou in his second turn, not by Yannick Morvennec."},
+    {"case_id": "pr-01-08", "quote": "Je refuse qu'on se contente d'un but à atteindre, parce qu'un but manqué n'engage la responsabilité de personne.", "category": "paraphrase", "note": "Rewording of his refusal to turn the obligation into a mere target; no run of five words shared with the page."},
+    {"case_id": "pr-01-09", "quote": "Je demande que chaque département dispose d'au moins un hélicoptère sanitaire disponible la nuit.", "category": "absent", "note": "Plausible on the topic, but no medical helicopter is mentioned anywhere in the record."}
+  ]
+}

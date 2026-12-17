@@ -1,0 +1,21 @@
+{
+  "page_id": "ss-02",
+  "layout": "script_shell",
+  "publisher_kind": "media",
+  "person": {"display_name": "Théo Castagnolle", "aliases": ["M. Castagnolle"]},
+  "title": "Vernois Hebdo",
+  "cases": [
+    {
+      "case_id": "ss-02-01",
+      "quote": "La ligne de car vers Saint-Ouvrain-les-Bois doit rester gratuite pour les lycéens.",
+      "category": "script_shell_any",
+      "note": "Plausible quote; the page is an empty app shell with no article anywhere in the HTML."
+    },
+    {
+      "case_id": "ss-02-02",
+      "quote": "Je voterai contre ce budget s’il supprime encore 40 postes d’enseignants dans le département.",
+      "category": "script_shell_any",
+      "note": "Plausible quote with a number; nothing of an article in the shell."
+    }
+  ]
+}
