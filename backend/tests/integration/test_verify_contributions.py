@@ -11,6 +11,7 @@ Fictional persons, accounts, sites and pages; invented words only.
 import asyncio
 import gzip
 import hashlib
+import itertools
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -21,6 +22,7 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from typer.testing import CliRunner
 
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.adapters.snapshot_files import FileSnapshotStore
@@ -30,6 +32,7 @@ from paroles.application.contributions import Contributions
 from paroles.application.entry_writer import EntryWriter
 from paroles.application.seed import seed_bot_users
 from paroles.application.verify_contributions import Checked, VerifyContributions
+from paroles.cli.main import app as cli
 from paroles.domain.contribution_entry import MediaSpan, StatementProposal
 from paroles.domain.contributor_tier import TierRule
 from paroles.domain.entities import AppUser, Contribution, Person, Source, Statement
@@ -1172,6 +1175,167 @@ async def test_the_claim_and_the_decision_hold_the_account_before_the_contributi
     assert claim_left_it_free
     assert decision_left_it_free
     assert done == [Checked(contribution_id, "published")]
+
+
+# --- What the worker leaves in the audit and the logs (ADR-0034 points 11 and 17) ----------------
+
+# Words that would name the contributor or open something, written on the pages the worker reads
+# and in what a failing fetch says. ASCII: the JSON logs escape accented letters.
+CLUE = "cle-temoin-5f3a9c0d7e2b41a6"
+SAID_ON_THE_PAGE = f"Article relu par camille-temoin, avec la cle {CLUE}."
+
+
+def with_clues(html: str) -> str:
+    """The page, with the contributor's handle and a secret-looking string in its article."""
+    return html.replace("</article>", f"<p>{SAID_ON_THE_PAGE}</p></article>")
+
+
+async def leaked(site: Site, said: str, witnesses: Sequence[str]) -> list[tuple[str, str]]:
+    """Where a witness is found: in ``said`` (the logs), the audit, a step's last error or the
+    details of a check."""
+    audit = await site.rows("SELECT action, details::text AS details FROM audit_event")
+    steps = await site.rows("SELECT last_error FROM pipeline_step")
+    checks = await site.rows("SELECT details::text AS details FROM verification_check")
+    where = {
+        "logs": said,
+        "audit": " ".join(f"{row.action} {row.details}" for row in audit),
+        "steps": " ".join(str(row.last_error) for row in steps),
+        "checks": " ".join(row.details for row in checks),
+    }
+    return [
+        (place, witness[:12])
+        for place, text_there in where.items()
+        for witness in witnesses
+        if witness.lower() in text_there.lower()
+    ]
+
+
+# S21-D19 (ADR-0034 point 11): every change of status the worker makes is in the audit, by no
+# account, with what it went from and to, and nothing else; a withdrawal during the checks is the
+# contributor's; a failed attempt changes no status and writes nothing there.
+async def test_every_transition_is_in_the_audit_without_personal_data(site: Site) -> None:
+    contributions = Contributions(site.uow, max_quote_chars=3000, clock=site.clock)
+    gone = "https://www.journal-fictif.fr/politique/retire-pendant-la-lecture"
+    fetcher = FakeFetcher(
+        {
+            KNOWN: received(KNOWN, with_clues(article())),
+            UNKNOWN: received(UNKNOWN, with_clues(article("Nous fermerons trois classes."))),
+            OTHER: UNAVAILABLE,
+        }
+    )
+    published = await site.submit()
+    held = await site.submit(UNKNOWN)
+    refused = await site.submit("https://x.com/compte_fictif")
+    retried = await site.submit(OTHER)
+    withdrawn = await site.submit(gone)
+    fetcher.answers[gone] = meanwhile(
+        lambda: contributions.withdraw(site.account, withdrawn), received(gone, article())
+    )
+    await site.worker(fetcher).run_once()
+    unread = await site.submit(UNKNOWN, SECOND_SAID)
+    await site.worker(fetcher, policy=RetryPolicy(max_attempts=1)).run_once()
+
+    def moves(*statuses: str) -> list[tuple[str, None, dict[str, str]]]:
+        return [
+            (f"contribution.{after}", None, {"from": before, "to": after})
+            for before, after in itertools.pairwise(statuses)
+        ]
+
+    expected = {
+        published: moves("submitted", "auto_checking", "published"),
+        held: moves("submitted", "auto_checking", "awaiting_review"),
+        refused: moves("submitted", "auto_checking", "auto_rejected"),
+        unread: moves("submitted", "auto_checking", "awaiting_review"),
+        retried: [],
+        withdrawn: [
+            ("contribution.withdrawn", site.account.id, {"from": "submitted", "to": "withdrawn"})
+        ],
+    }
+    for contribution_id, wanted in expected.items():
+        found = await site.rows(
+            "SELECT action, actor_id, details FROM audit_event"
+            " WHERE target_type = 'contribution' AND target_id = :id ORDER BY created_at, id",
+            id=contribution_id,
+        )
+        assert [(row.action, row.actor_id, row.details) for row in found] == wanted
+    assert (await site.contribution(retried)).status == "submitted"
+    witnesses = ("camille-temoin", CLUE, "journal-fictif", "blog-inconnu", "douze classes")
+    assert await leaked(site, "", witnesses) == []
+
+
+class Talkative(FakeFetcher):
+    """The fetcher of a run of the command: it answers as set up, and is closed at the end."""
+
+    async def aclose(self) -> None:
+        return None
+
+
+async def says_everything(url: str) -> FetchedPage:
+    raise RuntimeError(f"{url} camille-temoin {CLUE} {AUTH_SECRET}")
+
+
+# S21-D19 (ADR-0034 point 17; the scan of S19, T48): a run of `paroles contributions work`, as
+# production composes it (its logs at DEBUG, the pages read in a child process), over pages that
+# hold the contributor's handle and a secret-looking string, and a fetch that fails saying them:
+# neither the logs, nor what the child writes, nor the audit, the steps or the checks hold the
+# handle, the key, an address, or a word of a page or of the quote.
+async def test_no_handle_text_or_key_reaches_the_logs_of_a_worker_run(
+    site: Site,
+    commands_use_test_database: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    site.clock.now = datetime.now(UTC)  # the command reads the real clock
+    registry = tmp_path / "registry"
+    registry.mkdir()
+    (registry / "publishers.yaml").write_text(
+        "publishers:\n  - {domain: journal-fictif.fr, name: Journal fictif, kind: media,"
+        " trust_tier: identified_media}\n",
+        encoding="utf-8",
+    )
+    fetcher = Talkative(
+        {
+            KNOWN: received(KNOWN, with_clues(article())),
+            UNKNOWN: received(UNKNOWN, with_clues(article("Nous fermerons trois classes."))),
+            OTHER: lambda: says_everything(OTHER),
+        }
+    )
+    environment = commands_use_test_database
+    environment.setenv("PAROLES_REGISTRY_DIR", str(registry))
+    environment.setenv("PAROLES_SNAPSHOT_DIR", str(tmp_path / "snapshots"))
+    environment.setenv("PAROLES_LOG_LEVEL", "DEBUG")
+    environment.setattr("paroles.cli.contributions.guarded_fetcher", lambda *_a, **_k: fetcher)
+    contribution_ids = [
+        await site.submit(),
+        await site.submit(UNKNOWN),
+        await site.submit(OTHER),
+        await site.submit("https://x.com/compte_fictif"),
+    ]
+    capfd.readouterr()
+
+    result = await asyncio.to_thread(CliRunner().invoke, cli, ["contributions", "work", "--once"])
+    captured = capfd.readouterr()
+
+    assert result.exit_code == 0, result.output
+    assert "4 contributions checked" in result.output
+    statuses = [(await site.contribution(each)).status for each in contribution_ids]
+    assert statuses == ["published", "awaiting_review", "submitted", "auto_rejected"]
+    said = result.output + captured.out + captured.err
+    assert "contribution_checked" in said  # the logs were read
+    assert "contribution_check_failed" in said
+    assert "RuntimeError" in said  # what failed is named, not what it said
+    witnesses = (
+        "camille-temoin",
+        CLUE,
+        AUTH_SECRET,
+        "journal-fictif",
+        "blog-inconnu",
+        "un-autre-article",
+        "douze classes",
+        "trois classes",
+        "relu par",
+    )
+    assert await leaked(site, said, witnesses) == []
 
 
 # --- How the worker runs -------------------------------------------------------------------------
