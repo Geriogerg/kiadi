@@ -139,7 +139,7 @@ def _parse_partial_date(value: object) -> PartialDate:
     try:
         parsed = date(int(year), int(month or 1), int(day or 1))
     except ValueError as exc:
-        raise ValueError(f"not a calendar date: {value}") from exc
+        raise ValueError("not a calendar date") from exc
     if day:
         return PartialDate(parsed, DatePrecision.DAY)
     return PartialDate(parsed, DatePrecision.MONTH if month else DatePrecision.YEAR)
@@ -177,8 +177,11 @@ class EntryError:
 
 class _Part(BaseModel):
     # Unknown keys are refused at every level: a typo must not be silently ignored, and a file
-    # must not be able to slip in a field the format does not have.
-    model_config = ConfigDict(frozen=True, extra="forbid", str_strip_whitespace=True)
+    # must not be able to slip in a field the format does not have. An error names the rule and
+    # the field, never the value: an entry may come from a form of the site (S20).
+    model_config = ConfigDict(
+        frozen=True, extra="forbid", str_strip_whitespace=True, hide_input_in_errors=True
+    )
 
 
 class PersonRef(_Part):

@@ -355,3 +355,30 @@ def test_any_change_to_a_valid_entry_is_either_valid_or_a_validation_error(
     data[section] = dict(data[section]) | {key: value}
     with contextlib.suppress(ValidationError):
         EntryV1.model_validate(data)
+
+
+# S20-T4: an error names the rule and the field, never the value (it may come from a form of the
+# site and be logged or answered: docs/03-architecture.md §3.5, ADR-0028).
+@pytest.mark.parametrize(
+    ("section", "field", "value"),
+    [
+        (None, "spoken_at", "2024-02-30"),
+        ("source", "published_at", "2023-13"),
+        ("source", "publisher_domain", "site_secret.example.org"),
+        ("source", "url", "ftp://secret.example.org/x"),
+        (None, "language", "Francais-secret"),
+        ("person", "wikidata_qid", "Qsecret"),
+    ],
+)
+def test_an_entry_error_never_repeats_the_value(
+    section: str | None, field: str, value: str
+) -> None:
+    data = (
+        entry_data(**{field: value}) if section is None else with_nested(section, **{field: value})
+    )
+
+    with pytest.raises(ValidationError) as refused:
+        EntryV1.model_validate(data)
+
+    assert value not in str(refused.value)
+    assert [error["msg"] for error in refused.value.errors() if value in error["msg"]] == []
