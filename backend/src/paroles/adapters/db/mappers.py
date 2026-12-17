@@ -8,10 +8,12 @@ timestamps set by the database) are not part of the domain and are left untouche
 
 from paroles.adapters.db.models import (
     AppUserRow,
+    ContributionEvidenceRow,
     ContributionRow,
     PassageRow,
     PersonAffiliationRow,
     PersonRow,
+    PipelineStepRow,
     PublisherRow,
     SourceArchiveRow,
     SourceRow,
@@ -44,6 +46,7 @@ from paroles.domain.ids import (
     UserId,
     VerificationCheckId,
 )
+from paroles.domain.verification_queue import ContributionEvidence, PipelineStep
 
 
 def person_to_domain(row: PersonRow) -> Person:
@@ -148,6 +151,52 @@ def source_archive_to_domain(row: SourceArchiveRow) -> SourceArchive:
         storage_key=row.storage_key,
         sha256=row.sha256,
         captured_at=row.captured_at,
+    )
+
+
+def source_archive_to_row(archive: SourceArchive) -> SourceArchiveRow:
+    return SourceArchiveRow(
+        id=archive.id,
+        source_id=archive.source_id,
+        provider=archive.provider,
+        status=archive.status,
+        archive_url=archive.archive_url,
+        storage_key=archive.storage_key,
+        sha256=archive.sha256,
+        captured_at=archive.captured_at,
+    )
+
+
+def pipeline_step_to_domain(row: PipelineStepRow) -> PipelineStep:
+    return PipelineStep(
+        id=row.id,
+        entity_type=row.entity_type,
+        entity_id=row.entity_id,
+        step=row.step,
+        status=row.status,
+        attempts=row.attempts,
+        updated_at=row.updated_at,
+        last_error=row.last_error,
+    )
+
+
+def contribution_evidence_to_domain(row: ContributionEvidenceRow) -> ContributionEvidence:
+    return ContributionEvidence(
+        contribution_id=ContributionId(row.contribution_id),
+        storage_key=row.storage_key,
+        sha256=row.sha256,
+        final_url=row.final_url,
+        captured_at=row.captured_at,
+    )
+
+
+def contribution_evidence_to_row(evidence: ContributionEvidence) -> ContributionEvidenceRow:
+    return ContributionEvidenceRow(
+        contribution_id=evidence.contribution_id,
+        storage_key=evidence.storage_key,
+        sha256=evidence.sha256,
+        final_url=evidence.final_url,
+        captured_at=evidence.captured_at,
     )
 
 

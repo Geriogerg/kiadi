@@ -14,6 +14,7 @@ from uuid import UUID
 
 from paroles.domain.claims import PassageCard
 from paroles.domain.contribution import ContributionCursor
+from paroles.domain.contributor_tier import ContributorRecord
 from paroles.domain.entities import (
     AppUser,
     Contribution,
@@ -39,6 +40,7 @@ from paroles.domain.ids import (
     UserId,
 )
 from paroles.domain.revisions import Revision
+from paroles.domain.verification_queue import ContributionEvidence, PipelineStep, RetryPolicy
 from paroles.ports.accounts import (
     LoginLinkRepository,
     RetiredHandleRepository,
@@ -129,6 +131,10 @@ class SourceRepository(Protocol):
     async def update(self, source: Source, context: ChangeContext) -> Source: ...
     async def archives(self, source_id: SourceId) -> Sequence[SourceArchive]:
         """The copies kept of a source, oldest first."""
+        ...
+
+    async def add_archive(self, archive: SourceArchive) -> SourceArchive:
+        """Record a copy of a source (a private snapshot, a Wayback Machine capture)."""
         ...
 
 
@@ -305,6 +311,18 @@ class ContributionRepository(Protocol):
         transaction: two changes of it are made one after the other."""
         ...
 
+    async def next_to_check(
+        self, *, now: datetime, policy: RetryPolicy, skip: Collection[ContributionId] = ()
+    ) -> Contribution | None:
+        """The proposal of a statement, by an account not deleted, that waits for its checks
+        and whose step is due at ``now`` (``verification_queue.due_at``): the one due the
+        earliest, then the oldest. Nothing is locked; ``skip`` is left out."""
+        ...
+
+    async def record_of(self, contributor: AppUser) -> ContributorRecord:
+        """What the tier of an account is decided on, as committed now (ADR-0034 point 5)."""
+        ...
+
     async def add(self, contribution: Contribution) -> Contribution: ...
     async def set_status(self, contribution: Contribution) -> Contribution:
         """Write the status and the decision of ``contribution``: what was sent never changes.
@@ -320,6 +338,32 @@ class VerificationCheckRepository(Protocol):
     async def list_for_contribution(
         self, contribution_id: ContributionId
     ) -> Sequence[VerificationCheck]: ...
+
+
+class PipelineStepRepository(Protocol):
+    async def get(self, entity_type: str, entity_id: UUID, step: str) -> PipelineStep | None:
+        """The step of this entity, as committed now. Whoever changes it holds its entity
+        first (the contribution, locked)."""
+        ...
+
+    async def save(self, step: PipelineStep) -> PipelineStep:
+        """Write the step of ``(entity_type, entity_id, step)``, added or replaced."""
+        ...
+
+
+class ContributionEvidenceRepository(Protocol):
+    async def get(self, contribution_id: ContributionId) -> ContributionEvidence | None: ...
+    async def add(self, evidence: ContributionEvidence) -> ContributionEvidence:
+        """Record the copy a contribution is held for review on: written once, never
+        changed."""
+        ...
+
+
+class AdvisoryLocks(Protocol):
+    async def hold(self, keys: Sequence[str]) -> None:
+        """Hold a lock on each key, in this order, until the end of the transaction: a
+        decision on the same keys waits for this one (ADR-0034 point 1)."""
+        ...
 
 
 class UserRepository(AddressStore, Protocol):
@@ -409,6 +453,9 @@ class UnitOfWork(Protocol):
     speaker_attributions: SpeakerAttributionRepository
     contributions: ContributionRepository
     checks: VerificationCheckRepository
+    steps: PipelineStepRepository
+    evidence: ContributionEvidenceRepository
+    locks: AdvisoryLocks
     users: UserRepository
     audit: AuditLog
     lexical_index: LexicalIndex

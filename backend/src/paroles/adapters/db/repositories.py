@@ -23,9 +23,11 @@ from sqlalchemy import (
     literal,
     or_,
     select,
+    text,
     tuple_,
     update,
 )
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import Executable
@@ -35,9 +37,11 @@ from paroles.adapters.db.models import (
     AppUserRow,
     AuditEventRow,
     Base,
+    ContributionEvidenceRow,
     ContributionRow,
     PassageRow,
     PersonRow,
+    PipelineStepRow,
     PublisherRow,
     SourceArchiveRow,
     SourceRow,
@@ -54,6 +58,7 @@ from paroles.adapters.db.revisions import (
 )
 from paroles.domain.claims import PassageCard
 from paroles.domain.contribution import ContributionCursor
+from paroles.domain.contributor_tier import ContributorRecord
 from paroles.domain.entities import (
     AppUser,
     Contribution,
@@ -67,9 +72,12 @@ from paroles.domain.entities import (
     VerificationCheck,
 )
 from paroles.domain.enums import (
+    CheckKind,
+    CheckResult,
     ContributionKind,
     ContributionStatus,
     PersonStatus,
+    PipelineStepStatus,
     SourceKind,
     VerificationLevel,
     Visibility,
@@ -92,9 +100,20 @@ from paroles.domain.ids import (
 )
 from paroles.domain.revisions import Revision
 from paroles.domain.segmentation import carry_ids
+from paroles.domain.verification_queue import (
+    CONTRIBUTION_ENTITY,
+    VERIFY_STEP,
+    ContributionEvidence,
+    PipelineStep,
+    RetryPolicy,
+)
 from paroles.ports.repositories import AuditEntry, ChangeContext
 
 MAX_PAGE_SIZE = 200
+# An account's statements that moderation took down, and the checks that contradict a
+# contribution: what keeps an account new (ADR-0034 point 5).
+_MODERATED = (Visibility.HIDDEN_MODERATED, Visibility.REMOVED_LEGAL)
+_CONTRADICTING = (CheckKind.TEXT_MATCH, CheckKind.ASR_MATCH, CheckKind.SPEAKER_IDENTITY)
 
 # What the public may read: a public statement of an accepted person (not proposed or rejected).
 PUBLIC_STATEMENT = (
@@ -372,6 +391,11 @@ class SqlSourceRepository(_VersionedRepository[Source, SourceRow]):
             .order_by(SourceArchiveRow.captured_at.nulls_last(), SourceArchiveRow.id)
         )
         return [mappers.source_archive_to_domain(row) for row in rows]
+
+    async def add_archive(self, archive: SourceArchive) -> SourceArchive:
+        self._session.add(mappers.source_archive_to_row(archive))
+        await _flush(self._session)
+        return archive
 
 
 class SqlStatementRepository(_VersionedRepository[Statement, StatementRow]):
@@ -866,6 +890,94 @@ class SqlContributionRepository:
         row = await self._session.scalar(query)
         return None if row is None else mappers.contribution_to_domain(row)
 
+    async def next_to_check(
+        self, *, now: datetime, policy: RetryPolicy, skip: Collection[ContributionId] = ()
+    ) -> Contribution | None:
+        step = PipelineStepRow
+        # verification_queue.due_at, in SQL: the queue is read on the partial index of
+        # migration 0035 (status = 'submitted').
+        pause = case(
+            *(
+                (step.attempts == attempts, literal(policy.pause_after(attempts)))
+                for attempts in range(1, len(policy.backoff_s))
+            ),
+            else_=literal(policy.pause_after(len(policy.backoff_s))),
+        )
+        due = case(
+            (step.id.is_(None), ContributionRow.created_at),
+            (step.status == PipelineStepStatus.RUNNING, step.updated_at + literal(policy.lease)),
+            (step.status == PipelineStepStatus.FAILED, step.updated_at + pause),
+            else_=None,
+        )
+        query = (
+            select(ContributionRow)
+            .join(AppUserRow, AppUserRow.id == ContributionRow.contributor_id)
+            .outerjoin(
+                step,
+                and_(
+                    step.entity_type == CONTRIBUTION_ENTITY,
+                    step.entity_id == ContributionRow.id,
+                    step.step == VERIFY_STEP,
+                ),
+            )
+            .where(
+                ContributionRow.status == ContributionStatus.SUBMITTED,
+                ContributionRow.kind == ContributionKind.ADD_STATEMENT,
+                AppUserRow.deleted_at.is_(None),
+                due <= now,
+            )
+            .order_by(due, ContributionRow.created_at, ContributionRow.id)
+            .limit(1)
+        )
+        if skip:
+            query = query.where(ContributionRow.id.not_in(list(skip)))
+        row = await self._session.scalar(query)
+        return None if row is None else mappers.contribution_to_domain(row)
+
+    async def record_of(self, contributor: AppUser) -> ContributorRecord:
+        mine = ContributionRow.contributor_id == contributor.id
+        published_new = (
+            select(func.count(func.distinct(StatementRow.contribution_id)))
+            .join(ContributionRow, ContributionRow.id == StatementRow.contribution_id)
+            .where(mine, ContributionRow.kind == ContributionKind.ADD_STATEMENT)
+            .scalar_subquery()
+        )
+        moderated = (
+            select(func.count())
+            .select_from(StatementRow)
+            .where(
+                StatementRow.contributor_id == contributor.id,
+                StatementRow.visibility.in_(_MODERATED),
+            )
+            .scalar_subquery()
+        )
+        contradicted = (
+            select(func.max(VerificationCheckRow.created_at))
+            .join(ContributionRow, ContributionRow.id == VerificationCheckRow.contribution_id)
+            .where(
+                mine,
+                VerificationCheckRow.kind.in_(_CONTRADICTING),
+                VerificationCheckRow.result == CheckResult.FAIL,
+            )
+            .scalar_subquery()
+        )
+        refused = (
+            select(func.max(ContributionRow.decided_at))
+            .where(mine, ContributionRow.status == ContributionStatus.AUTO_REJECTED)
+            .scalar_subquery()
+        )
+        row = (
+            await self._session.execute(select(published_new, moderated, contradicted, refused))
+        ).one()
+        return ContributorRecord(
+            kind=contributor.kind,
+            created_at=contributor.created_at,
+            published_new=int(row[0]),
+            moderated_statements=int(row[1]),
+            last_contradiction_at=row[2],
+            last_refusal_at=row[3],
+        )
+
     async def add(self, contribution: Contribution) -> Contribution:
         self._session.add(mappers.contribution_to_row(contribution))
         await _flush(self._session)
@@ -907,6 +1019,77 @@ class SqlVerificationCheckRepository:
             .order_by(VerificationCheckRow.created_at, VerificationCheckRow.id)
         )
         return [mappers.verification_check_to_domain(row) for row in rows]
+
+
+class SqlPipelineStepRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def get(self, entity_type: str, entity_id: UUID, step: str) -> PipelineStep | None:
+        row = await self._session.scalar(
+            select(PipelineStepRow)
+            .where(
+                PipelineStepRow.entity_type == entity_type,
+                PipelineStepRow.entity_id == entity_id,
+                PipelineStepRow.step == step,
+            )
+            .execution_options(populate_existing=True)
+        )
+        return None if row is None else mappers.pipeline_step_to_domain(row)
+
+    async def save(self, step: PipelineStep) -> PipelineStep:
+        changed = {
+            "status": step.status,
+            "attempts": step.attempts,
+            "last_error": step.last_error,
+            "updated_at": step.updated_at,
+        }
+        await _write(
+            self._session,
+            pg_insert(PipelineStepRow)
+            .values(
+                id=step.id,
+                entity_type=step.entity_type,
+                entity_id=step.entity_id,
+                step=step.step,
+                **changed,
+            )
+            .on_conflict_do_update(
+                index_elements=["entity_type", "entity_id", "step"], set_=changed
+            ),
+        )
+        return step
+
+
+class SqlContributionEvidenceRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def get(self, contribution_id: ContributionId) -> ContributionEvidence | None:
+        row = await self._session.get(ContributionEvidenceRow, contribution_id)
+        return None if row is None else mappers.contribution_evidence_to_domain(row)
+
+    async def add(self, evidence: ContributionEvidence) -> ContributionEvidence:
+        self._session.add(mappers.contribution_evidence_to_row(evidence))
+        await _flush(self._session)
+        return evidence
+
+
+# The seed of the decisions' advisory locks: apart from the searches' (0), the forms' (1, 2) and
+# the accounts' (3, 4) on the same hash.
+_DECISION_LOCK_SEED = 5
+
+
+class SqlAdvisoryLocks:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def hold(self, keys: Sequence[str]) -> None:
+        for key in keys:
+            await self._session.execute(
+                text("SELECT pg_advisory_xact_lock(hashtextextended(:key, CAST(:seed AS bigint)))"),
+                {"key": key, "seed": _DECISION_LOCK_SEED},
+            )
 
 
 class SqlUserRepository:

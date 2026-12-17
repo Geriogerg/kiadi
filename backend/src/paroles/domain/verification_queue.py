@@ -24,13 +24,14 @@ from uuid import UUID
 
 from paroles.domain.enums import PipelineStepStatus, SourceKind
 from paroles.domain.errors import InvariantViolationError
-from paroles.domain.ids import uuid7
+from paroles.domain.ids import ContributionId, uuid7
 from paroles.domain.quote_match import bare_words
 
 CONTRIBUTION_ENTITY = "contribution"
 VERIFY_STEP = "verify"
 # What ``pipeline_step.last_error`` may hold (the CHECK of migration 0035): a word of the code.
 ERROR_CODE = re.compile(r"[a-z][a-z0-9_]{0,63}")
+_SHA256 = re.compile(r"[0-9a-f]{64}")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -77,6 +78,26 @@ class PipelineStep:
             raise InvariantViolationError("updated_at must be timezone-aware")
         if self.last_error is not None and not ERROR_CODE.fullmatch(self.last_error):
             raise InvariantViolationError("a step keeps a fixed code, never a message")
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ContributionEvidence:
+    """The copy of the page a contribution is held for review on (ADR-0034 point 8): where it
+    is kept, the SHA-256 of what it holds, the address the page was read at and when."""
+
+    contribution_id: ContributionId
+    storage_key: str
+    sha256: str
+    final_url: str
+    captured_at: datetime
+
+    def __post_init__(self) -> None:
+        if not _SHA256.fullmatch(self.sha256):
+            raise InvariantViolationError("a copy is named by its SHA-256, in lower-case hex")
+        if not self.storage_key.strip():
+            raise InvariantViolationError("a copy has a storage key")
+        if self.captured_at.utcoffset() is None:
+            raise InvariantViolationError("captured_at must be timezone-aware")
 
 
 def due_at(

@@ -22,10 +22,13 @@ from paroles.adapters.db.moderation import (
 )
 from paroles.adapters.db.profile import SqlProfileReader
 from paroles.adapters.db.repositories import (
+    SqlAdvisoryLocks,
     SqlAuditLog,
+    SqlContributionEvidenceRepository,
     SqlContributionRepository,
     SqlPassageRepository,
     SqlPersonRepository,
+    SqlPipelineStepRepository,
     SqlPublisherRepository,
     SqlSourceRepository,
     SqlSpeakerAttributionRepository,
@@ -55,10 +58,13 @@ from paroles.ports.moderation import (
 )
 from paroles.ports.profile import ProfileReader
 from paroles.ports.repositories import (
+    AdvisoryLocks,
     AuditLog,
+    ContributionEvidenceRepository,
     ContributionRepository,
     PassageRepository,
     PersonRepository,
+    PipelineStepRepository,
     PublisherRepository,
     SourceRepository,
     SpeakerAttributionRepository,
@@ -87,6 +93,9 @@ class SqlUnitOfWork:
     speaker_attributions: SpeakerAttributionRepository
     contributions: ContributionRepository
     checks: VerificationCheckRepository
+    steps: PipelineStepRepository
+    evidence: ContributionEvidenceRepository
+    locks: AdvisoryLocks
     users: UserRepository
     audit: AuditLog
     lexical_index: LexicalIndex
@@ -125,6 +134,9 @@ class SqlUnitOfWork:
         self.speaker_attributions = SqlSpeakerAttributionRepository(session)
         self.contributions = SqlContributionRepository(session)
         self.checks = SqlVerificationCheckRepository(session)
+        self.steps = SqlPipelineStepRepository(session)
+        self.evidence = SqlContributionEvidenceRepository(session)
+        self.locks = SqlAdvisoryLocks(session)
         self.users = SqlUserRepository(session)
         self.audit = SqlAuditLog(session)
         self.lexical_index = SqlLexicalIndex(session)
