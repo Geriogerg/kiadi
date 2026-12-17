@@ -391,9 +391,11 @@ class GuardedFetcher:
                 return await self._fetch(_checked_url(url))
         except _StopFetchError as stop:
             return stop.failure
-        except (TimeoutError, httpcore.TimeoutException):
+        except (TimeoutError, httpcore.TimeoutException):  # TimeoutError is an OSError: first
             return FetchFailure(FetchOutcome.TRANSIENT, "timeout")
-        except (httpcore.NetworkError, httpcore.ProtocolError):
+        except (httpcore.NetworkError, httpcore.ProtocolError, OSError):
+            # OSError: what httpcore does not translate, such as an ssl.SSLError for a TLS
+            # record that does not decrypt, once the handshake is done.
             return FetchFailure(FetchOutcome.TRANSIENT, "unreachable")
 
     async def _fetch(self, url: httpx.URL) -> FetchedPage:

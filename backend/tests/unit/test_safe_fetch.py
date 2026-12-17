@@ -10,6 +10,7 @@ Nothing reaches a socket, and nothing global is patched.
 import gzip
 import importlib.metadata
 import socket
+import ssl
 import zlib
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -121,6 +122,9 @@ class FakeStream(httpcore.AsyncNetworkStream):
 
     async def read(self, max_bytes: int, timeout: float | None = None) -> bytes:  # noqa: ASYNC109 (httpcore's interface)
         self.network.timeouts.add(timeout)
+        if self.address in self.network.broken_tls:
+            # What anyio raises for a record that does not decrypt, after the handshake.
+            raise ssl.SSLError(1, "[SSL: DECRYPTION_FAILED_OR_BAD_RECORD_MAC] bad record mac")
         if not self.outgoing:
             return b""
         delay, data = self.outgoing.pop(0)
@@ -155,6 +159,7 @@ class FakeNetwork(httpcore.AsyncNetworkBackend):
         self.clock = FakeClock()
         self.routes: dict[str, Reply] = {}
         self.unreachable: set[str] = set()
+        self.broken_tls: set[str] = set()  # addresses whose reads fail once a request is sent
         self.connections: list[tuple[str, int]] = []
         self.streams: list[FakeStream] = []
         self.sent: list[Sent] = []
@@ -630,6 +635,18 @@ async def test_a_site_that_cannot_be_reached_is_tried_later(
     result = await fetch(network, names, URL)
 
     assert result == FetchFailure(FetchOutcome.TRANSIENT, code)
+
+
+async def test_a_tls_error_after_the_handshake_is_tried_later() -> None:
+    # httpcore translates the errors of a TLS handshake, not those of a record read after it.
+    network = FakeNetwork()
+    network.serve(URL, page())
+    network.broken_tls.add(PUBLIC_V4)
+
+    result = await fetch(network, {SITE: [PUBLIC_V4]}, URL)
+
+    assert result == FetchFailure(FetchOutcome.TRANSIENT, "unreachable")
+    assert network.urls == [ROBOTS]
 
 
 @pytest.mark.parametrize(
