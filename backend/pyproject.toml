@@ -20,6 +20,7 @@ dependencies = [
     "sqlalchemy[asyncio]>=2.1.9",
     "structlog>=26.1.0",
     "tenacity>=9.2.1",
+    "trafilatura>=2,<3",
     "typer>=0.29.3",
     "uvicorn[standard]>=0.55.0",
 ]
@@ -78,13 +79,19 @@ strict = true
 python_version = "3.13"
 plugins = ["pydantic.mypy"]
 warn_unreachable = true
-# Per-module `ignore_missing_imports` overrides (procrastinate, trafilatura, ...) are added with those dependencies.
+# Per-module `ignore_missing_imports` overrides (procrastinate, lxml, ...) are added with those dependencies.
 
 [[tool.mypy.overrides]]
 # The optional `ml` extra: never analysed, so mypy gives the same result with or without it
 # installed (CI does not install it). Its values are typed where the adapters use them.
 module = ["torch", "torch.*", "transformers", "transformers.*"]
 follow_imports = "skip"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# lxml ships without type hints (lxml-stubs is a separate, partial package): the page reader
+# types what it takes from it (adapters/web/extraction.py).
+module = ["lxml", "lxml.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
