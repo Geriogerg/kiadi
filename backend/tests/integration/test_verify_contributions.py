@@ -17,11 +17,13 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from tests.conftest import RecordingMailer
 from typer.testing import CliRunner
 
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
@@ -29,7 +31,9 @@ from paroles.adapters.snapshot_files import FileSnapshotStore
 from paroles.adapters.web.extraction import ChildProcessReader, InProcessReader
 from paroles.application.accounts import DeleteAccount
 from paroles.application.contributions import Contributions
+from paroles.application.embed_passages import EmbedPassages
 from paroles.application.entry_writer import EntryWriter
+from paroles.application.search_passages import SearchPassages
 from paroles.application.seed import seed_bot_users
 from paroles.application.verify_contributions import Checked, VerifyContributions
 from paroles.cli.main import app as cli
@@ -53,13 +57,20 @@ from paroles.domain.enums import (
 from paroles.domain.ids import ContributionId, PersonId, SourceId, StatementId, UserId, uuid7
 from paroles.domain.publishers import RegisteredPublishers
 from paroles.domain.registry import RegistryPublisher
+from paroles.domain.search import SearchFilters
 from paroles.domain.segmentation import segment_statement
 from paroles.domain.verification_queue import RetryPolicy
 from paroles.ports.fetch import FetchedPage, FetchFailure, FetchOutcome
 from paroles.ports.page_reader import PageReader
 from paroles.ports.repositories import ChangeContext
 
-from .conftest import AUTH_SECRET, LOCK_WAIT_S, waiting_for_the_account
+from .conftest import (
+    AUTH_SECRET,
+    LOCK_WAIT_S,
+    account_api,
+    signed_up,
+    waiting_for_the_account,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -1336,6 +1347,48 @@ async def test_no_handle_text_or_key_reaches_the_logs_of_a_worker_run(
         "relu par",
     )
     assert await leaked(site, said, witnesses) == []
+
+
+# --- From the form to the search (ADR-0034 point 19) ----------------------------------------------
+
+
+# S21-D20 (ADR-0034 point 19): words sent through the API, published by the worker, then given
+# their vectors as after an import (`paroles index embed`), are found by the person's search,
+# both by their words and by their vector.
+async def test_a_published_quote_is_found_by_the_search_both_ways(
+    site: Site, migrated_url: str, app_url: str, hashing_embedder: Any
+) -> None:
+    mailer = RecordingMailer()
+    async with account_api(migrated_url, app_url, mailer)() as client:
+        await signed_up(
+            client, mailer, email="dominique.temoin@example.org", handle="dominique-temoin"
+        )
+        sent = await client.post(
+            "/v1/contributions",
+            json={
+                "kind": "add_statement",
+                "version": 1,
+                "person_id": str(site.person.id),
+                "text": TYPED,
+                "language": "fr",
+                "source": {"url": KNOWN, "kind": "press_article"},
+            },
+        )
+    assert sent.status_code == 201, sent.text
+    site.clock.now = datetime.now(UTC)  # the API dates a contribution by the real clock
+    fetcher = FakeFetcher({KNOWN: received(KNOWN, article())})
+
+    done = await site.worker(fetcher).run_once()
+    embedder = hashing_embedder()
+    await EmbedPassages(site.uow, embedder).run()
+    hits = await SearchPassages(site.uow, embedder).run(
+        site.person.id, "ouvrir douze classes dans le canton", SearchFilters(), limit=5
+    )
+
+    assert done == [Checked(ContributionId(UUID(sent.json()["id"])), "published")]
+    [hit] = hits
+    assert hit.passage.text == ON_THE_PAGE
+    assert (hit.lexical_rank, hit.semantic_rank) == (1, 1)
 
 
 # --- How the worker runs -------------------------------------------------------------------------
