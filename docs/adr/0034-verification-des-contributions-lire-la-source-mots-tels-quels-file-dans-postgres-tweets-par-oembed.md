@@ -102,7 +102,10 @@ le 2026-12-17), la confirmation par compte (option 2, même date).
      (`isAccessibleForFree` faux) ou dans un avis à l'intérieur de l'article, jamais dans un lien du menu.
 
    Le texte publié est celui de la page (ses propres caractères, la ponctuation de fin de phrase comprise, jamais un
-   guillemet), pas celui tapé par le contributeur. Le seuil « ≥ 95 → vérifié » de la feuille de route est abandonné.
+   guillemet), pas celui tapé par le contributeur, dès que les mots y sont trouvés. Seule exception : une page qui
+   n'a donné aucun texte lisible, quand le compte est régulier (point 5) ; la contribution est alors publiée avec
+   les mots tapés, étiquetée non vérifiable, et reste hors de la recherche par défaut. Le seuil « ≥ 95 → vérifié »
+   de la feuille de route est abandonné.
    Limites connues, écrites dans la méthodologie : des mots entre guillemets peuvent être ceux d'un autre orateur
    cité ; un compte rendu à plusieurs orateurs ; une traduction entre guillemets. Elles sont mesurées, pas filtrées.
 3. **Les codes HTTP** : 404 ou 410 → `url_reachable` échoue et le texte va en relecture ; 401, 403, 451, refus de
@@ -130,12 +133,15 @@ le 2026-12-17), la confirmation par compte (option 2, même date).
    du contrôle ; l'API ne montre le contrôle des doublons que pour le refus `already_present`. Il reste un oracle : un contributeur voit
    qu'une proposition part en relecture, sans savoir pourquoi. S25 refusera d'approuver un recouvrement d'un propos
    retiré pour motif légal.
-8. **L'écriture** passe par un `EntryWriter` extrait de l'import, en création seulement : couche `community`,
-   origine `contribution`, contributeur = le compte, `source_record_id` = l'identifiant de la contribution,
-   révisions signées par le contributeur (« contribution checked by paroles-verifier <version> »). Une source déjà
-   publique ne change jamais ; une source qu'aucun propos public ne montre reçoit les champs lus sur la page. Une
-   contribution en relecture garde ses contrôles, son statut et sa preuve (`contribution_evidence` : la copie de la
-   page, son empreinte, l'adresse finale, l'heure) ; S25 relancera `verify_entry` sur cette copie.
+8. **L'écriture** passe par un `EntryWriter` extrait de l'import, en création seulement : couche `community`, origine
+   `contribution`, contributeur = le compte, `source_record_id` = l'identifiant de la contribution, révisions
+   signées par le contributeur (« contribution checked by paroles-verifier <version> »). La source est celle de
+   l'adresse **finale**, où les mots ont été lus et la copie gardée : une page atteinte par une redirection peut
+   ainsi avoir une seconde source, à l'adresse soumise, que les doublons et les verrous (points 1 et 7) traitent
+   comme la même. Une source déjà publique ne change jamais ; une source qu'aucun propos public ne montre reçoit les
+   champs lus sur la page. Une contribution en relecture garde ses contrôles, son statut et sa preuve
+   (`contribution_evidence` : la copie de la page, son empreinte, l'adresse finale, l'heure) ; S25 relancera
+   `verify_entry` sur cette copie.
 9. **Les copies de pages** : le corps reçu, compressé, d'abord dans `staging/`, puis lié dans `kept/<sha256>.gz` par
    la transaction de décision quand la contribution est publiée ou retenue. `ops purge` efface ce qui n'est plus
    référencé, la preuve des contributions finies sans publication, et toute copie plus vieille que
