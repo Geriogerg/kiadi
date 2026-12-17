@@ -272,6 +272,13 @@ class ContributionRepository(Protocol):
         """The contribution if this account made it: another's is not found."""
         ...
 
+    async def recent(
+        self, contributor_id: UserId, *, since: datetime
+    ) -> tuple[int, datetime | None]:
+        """How many contributions the account made since ``since``, whatever became of them,
+        and when the oldest of them was made."""
+        ...
+
     async def lock_for_contributor(
         self, contribution_id: ContributionId, contributor_id: UserId
     ) -> Contribution | None:

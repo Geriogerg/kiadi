@@ -27,11 +27,26 @@ class ClientLimit:
         self._limit = limit
         self._window = timedelta(seconds=window_s)
 
+    def since(self, now: datetime) -> datetime:
+        """Where the window that ends ``now`` starts."""
+        return now - self._window
+
+    def check(self, count: int, oldest: datetime | None, *, now: datetime) -> None:
+        """Refuse one more if ``count`` already sent in the window reach the limit.
+
+        Raises:
+            RateLimitedError: With the time until the oldest of the window leaves it.
+        """
+        if count < self._limit:
+            return
+        free_at = (oldest or now) + self._window  # the oldest of the window leaves it first
+        raise RateLimitedError(max(1, math.ceil((free_at - now).total_seconds())))
+
     async def reached(self, log: ClientLog, fingerprint: str, *, now: datetime) -> bool:
         """Whether the client already sent ``limit`` in the window, counted under its lock (held
         until the transaction of ``log`` ends): for a limit the answer must not show."""
         await log.lock_client(fingerprint)
-        count, _ = await log.recent(fingerprint, since=now - self._window)
+        count, _ = await log.recent(fingerprint, since=self.since(now))
         return count >= self._limit
 
     async def enforce(self, log: ClientLog, fingerprint: str, *, now: datetime) -> None:
@@ -42,9 +57,5 @@ class ClientLimit:
             RateLimitedError: If the client already sent ``limit`` in the window.
         """
         await log.lock_client(fingerprint)
-        count, oldest = await log.recent(fingerprint, since=now - self._window)
-        if count < self._limit:
-            return
-        # The oldest of the window leaves it first.
-        free_at = (oldest or now) + self._window
-        raise RateLimitedError(max(1, math.ceil((free_at - now).total_seconds())))
+        count, oldest = await log.recent(fingerprint, since=self.since(now))
+        self.check(count, oldest, now=now)

@@ -507,3 +507,32 @@ async def test_changes_to_the_contributions_of_one_account_wait_for_each_other(
     assert held.contribution.created_at < after.contribution.created_at
     assert withdrawn.contribution.status.value == "withdrawn"
     assert elsewhere.contribution.contributor_id == dominique.id
+
+
+# S20-T17: an account sends at most PAROLES_CONTRIBUTION_LIMIT contributions in its window,
+# withdrawn ones included (withdrawing frees no room); over it, it is told when to come back.
+# Another account has its own.
+async def test_a_contributor_over_the_quota_waits(
+    api: Api,
+    mailer: RecordingMailer,
+    persons: Persons,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    async with api(contribution_limit=1) as camille, api(contribution_limit=1) as dominique:
+        await signed_up(camille, mailer)
+        await signed_up(dominique, mailer, email="dominique@example.org", handle="dominique")
+        first = await submitted(camille, persons, "Premiers mots inventés.")
+        withdrawn = await camille.post(withdrawal(first))
+        over = await camille.post(PATH, json=proposal(persons.active, text="Mots de trop."))
+        theirs = await dominique.post(PATH, json=proposal(persons.active, text="Autres mots."))
+
+    assert withdrawn.status_code == 200, withdrawn.text
+    assert over.status_code == 429, over.text
+    assert over.headers["content-type"] == PROBLEM_JSON
+    assert over.headers["cache-control"] == "no-store"
+    wait = int(over.headers["retry-after"])
+    assert 0 < wait <= 24 * 3600
+    assert over.json()["retry_after_s"] == wait
+    assert "Mots de trop" not in over.text
+    assert theirs.status_code == 201, theirs.text
+    assert len(await contributions_of_people(session_factory)) == 2

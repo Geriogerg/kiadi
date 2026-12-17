@@ -19,7 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from paroles.api.accounts import signed_in
 from paroles.api.deps import get_contributions, no_index, no_store
-from paroles.api.errors import FieldRefusedError, problem_responses
+from paroles.api.errors import FieldRefusedError, RetryLaterError, problem_responses
 from paroles.api.intake import RAW
 from paroles.api.security import require_trusted_origin
 from paroles.application.contributions import Contributions, ContributionView
@@ -32,6 +32,7 @@ from paroles.domain.errors import (
     InvalidTransition,
     NotFoundError,
     ProposalRefusedError,
+    RateLimitedError,
 )
 from paroles.domain.ids import ContributionId, PersonId
 from paroles.ports.auth import SignedIn
@@ -202,6 +203,10 @@ async def submit_contribution(
     except ProposalRefusedError as refused:
         # The domain's message names the rule, never what was sent.
         raise FieldRefusedError(field=refused.field, rule=str(refused)) from None
+    except RateLimitedError as over:
+        raise RetryLaterError(
+            "Too many contributions were sent: try again later.", over.retry_after_s
+        ) from None
     response.headers["Location"] = f"{router.prefix}/{view.contribution.id}"
     return _out(view)
 

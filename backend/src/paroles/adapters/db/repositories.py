@@ -7,6 +7,7 @@ entity and its revision are flushed together, so they are kept or lost together.
 
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import replace
+from datetime import datetime
 from typing import Any
 from uuid import UUID
 
@@ -801,6 +802,19 @@ class SqlContributionRepository:
         self, contribution_id: ContributionId, contributor_id: UserId
     ) -> Contribution | None:
         return await self._of_contributor(contribution_id, contributor_id, lock=False)
+
+    async def recent(
+        self, contributor_id: UserId, *, since: datetime
+    ) -> tuple[int, datetime | None]:
+        row = (
+            await self._session.execute(
+                select(func.count(), func.min(ContributionRow.created_at)).where(
+                    ContributionRow.contributor_id == contributor_id,
+                    ContributionRow.created_at >= since,
+                )
+            )
+        ).one()
+        return int(row[0]), row[1]
 
     async def lock_for_contributor(
         self, contribution_id: ContributionId, contributor_id: UserId

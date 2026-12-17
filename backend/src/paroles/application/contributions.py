@@ -11,6 +11,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 
+from paroles.application.intake import ClientLimit
 from paroles.domain.contribution import ContributionCursor, ContributionEvent
 from paroles.domain.contribution_entry import PAYLOAD_VERSION, StatementProposal, proposal_entry
 from paroles.domain.entities import AppUser, Contribution, Person
@@ -48,10 +49,14 @@ class Contributions:
         uow_factory: Callable[[], UnitOfWork],
         *,
         max_quote_chars: int,
+        limit: int = 20,
+        window_s: int = 24 * 3600,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self._uow_factory = uow_factory
         self._max_quote_chars = max_quote_chars
+        # Per account, whatever became of them: withdrawing one frees no room.
+        self._limit = ClientLimit(limit, window_s)
         self._clock = clock
 
     async def submit(
@@ -62,11 +67,17 @@ class Contributions:
         Raises:
             ProposalRefusedError: If the proposal breaks a rule; its field says where. The
                 message never holds what was sent.
+            RateLimitedError: If the account already sent ``limit`` in the window.
         """
         now = self._clock()
         async with self._uow_factory() as uow:
-            # The lock rule (ADR-0033): the account first, then what is changed.
+            # The lock rule (ADR-0033): the account first, then what is changed. Held, the
+            # account's contributions are counted right: two at once cannot both pass.
             await uow.users.hold(contributor.id)
+            count, oldest = await uow.contributions.recent(
+                contributor.id, since=self._limit.since(now)
+            )
+            self._limit.check(count, oldest, now=now)
             person = await uow.persons.get(person_id)
             # A person a reader can see: one proposed or refused is answered as unknown.
             if (
