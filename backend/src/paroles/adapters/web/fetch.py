@@ -14,9 +14,11 @@ import ipaddress
 import re
 import zlib
 from collections.abc import AsyncIterable, AsyncIterator, Awaitable, Callable, Iterable
+from dataclasses import dataclass
 from datetime import datetime
 from types import TracebackType
 from typing import Self, cast
+from urllib.robotparser import RobotFileParser
 
 import anyio
 import httpcore
@@ -27,12 +29,20 @@ from paroles.ports.fetch import FetchedPage, FetchFailure, FetchOutcome
 type Resolver = Callable[[str], Awaitable[list[str]]]
 type IPAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
 
+# The name robots.txt knows us by (its "product token", RFC 9309), and the first word of our
+# User-Agent.
+ROBOTS_AGENT = "paroles-verifier"
+
 _SCHEMES = frozenset({"http", "https"})
 _REDIRECTS = frozenset({301, 302, 303, 307, 308})
 # What a status says of the page (ADR-0034 point 3); any other status is refused.
 _GONE = frozenset({404, 410})
 _FORBIDDEN = frozenset({401, 403, 451})
 _TRY_LATER = frozenset({408, 429, *range(500, 600)})
+# robots.txt (RFC 9309 2.3.1): read on a success; a client error allows everything; anything
+# else leaves the rules unknown, so nothing is fetched until it is read.
+_SUCCESS = range(200, 300)
+_CLIENT_ERRORS = range(400, 500)
 _PAGE_TYPES = frozenset({"text/html", "application/xhtml+xml"})
 # A page names its charset in a <meta> near its top when the header does not.
 _SNIFFED_BYTES = 2048
@@ -300,6 +310,12 @@ def _failure_of_status(status: int) -> _StopFetchError:
     return _refused("http_status")
 
 
+@dataclass(frozen=True, slots=True)
+class _Robots:
+    rules: RobotFileParser | None  # None: everything is allowed
+    expires: float  # monotonic
+
+
 class GuardedFetcher:
     """Implements ``PageFetcher``: downloads a page within the checks of ADR-0034 point 16."""
 
@@ -327,6 +343,7 @@ class GuardedFetcher:
         self._clock = clock
         self._monotonic = monotonic
         self._sleep = sleep
+        self._robots: dict[tuple[str, str], _Robots] = {}
         self._client = httpx.AsyncClient(
             transport=_GuardedTransport(CheckedBackend(network_backend, resolver)),
             trust_env=False,
@@ -361,9 +378,8 @@ class GuardedFetcher:
             return FetchFailure(FetchOutcome.TRANSIENT, "unreachable")
 
     async def _fetch(self, url: httpx.URL) -> FetchedPage:
-        origins_read: set[tuple[str, str]] = set()
         for _hop in range(self._max_redirects + 1):
-            await self._read_robots(url, origins_read)
+            await self._obey_robots(url)
             async with self._client.stream("GET", url) as response:
                 location = response.headers.get("location")
                 if response.status_code in _REDIRECTS and location is not None:
@@ -403,10 +419,38 @@ class GuardedFetcher:
             inflater.feed(chunk)
         return inflater.finish()
 
-    async def _read_robots(self, url: httpx.URL, origins_read: set[tuple[str, str]]) -> None:
+    async def _obey_robots(self, url: httpx.URL) -> None:
+        """Refuses a page robots.txt disallows to us, before it is requested; the rules of an
+        origin are kept robots_cache_s."""
         origin = (url.scheme, url.host)
-        if origin in origins_read:
-            return
-        origins_read.add(origin)
-        async with self._client.stream("GET", url.copy_with(raw_path=b"/robots.txt")):
-            pass
+        now = self._monotonic()
+        kept = self._robots.get(origin)
+        if kept is None or kept.expires <= now:
+            self._robots = {
+                key: robots for key, robots in self._robots.items() if robots.expires > now
+            }
+            kept = _Robots(await self._read_robots(url), now + self._robots_cache_s)
+            self._robots[origin] = kept
+        if kept.rules is not None and not kept.rules.can_fetch(ROBOTS_AGENT, str(url)):
+            raise _refused("robots_disallow")
+
+    async def _read_robots(self, url: httpx.URL) -> RobotFileParser | None:
+        """The rules of robots.txt, read through the same checks as a page (its redirects too);
+        parsed, never downloaded by urllib (``RobotFileParser.read`` would go around them)."""
+        target = url.copy_with(raw_path=b"/robots.txt")
+        for _hop in range(self._max_redirects + 1):
+            async with self._client.stream("GET", target) as response:
+                location = response.headers.get("location")
+                if response.status_code in _REDIRECTS and location is not None:
+                    target = _next_hop(target, location)
+                    continue
+                if response.status_code in _CLIENT_ERRORS:
+                    return None
+                if response.status_code not in _SUCCESS:
+                    raise _StopFetchError(FetchOutcome.TRANSIENT, "robots_unavailable")
+                rules = RobotFileParser()
+                rules.parse(
+                    (await self._read_body(response)).decode("utf-8", "replace").splitlines()
+                )
+                return rules
+        raise _refused("too_many_redirects")

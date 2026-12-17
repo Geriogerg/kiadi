@@ -628,3 +628,115 @@ async def test_a_page_is_decoded_by_its_charset_and_its_encoding(
     assert result.body == (PAGE if encoded else reply.body)  # the bytes once gzip is undone
     assert result.fetched_at == network.clock.now()
     assert result.fetched_at.tzinfo is UTC
+
+
+# --- C5: robots.txt (RFC 9309) ----------------------------------------------------------------
+
+ROBOTS = robots_of(f"https://{SITE}")
+
+
+def robots(text: str) -> Reply:
+    return page(text.encode(), "text/plain")
+
+
+@pytest.mark.parametrize(
+    ("routes", "expected", "urls"),
+    [
+        pytest.param(
+            {ROBOTS: robots("User-agent: paroles-verifier\nDisallow: /article\n")},
+            FetchFailure(FetchOutcome.REFUSED, "robots_disallow"),
+            [ROBOTS],
+            id="disallowed-for-us",
+        ),
+        pytest.param(
+            {ROBOTS: robots("User-agent: *\nDisallow: /\n")},
+            FetchFailure(FetchOutcome.REFUSED, "robots_disallow"),
+            [ROBOTS],
+            id="disallowed-for-all",
+        ),
+        pytest.param(
+            {
+                ROBOTS: robots(
+                    "User-agent: *\nDisallow: /\n\nUser-agent: paroles-verifier\nAllow: /\n"
+                )
+            },
+            URL,
+            [ROBOTS, URL],
+            id="allowed-for-us",
+        ),
+        pytest.param(
+            {ROBOTS: robots("User-agent: *\nDisallow: /archives/\n")},
+            URL,
+            [ROBOTS, URL],
+            id="another-path-disallowed",
+        ),
+        pytest.param({}, URL, [ROBOTS, URL], id="no-robots-404"),
+        pytest.param({ROBOTS: Reply(status=403)}, URL, [ROBOTS, URL], id="robots-403"),
+        pytest.param(
+            {ROBOTS: Reply(status=500)},
+            FetchFailure(FetchOutcome.TRANSIENT, "robots_unavailable"),
+            [ROBOTS],
+            id="robots-500",
+        ),
+        pytest.param(
+            {ROBOTS: Reply(status=503)},
+            FetchFailure(FetchOutcome.TRANSIENT, "robots_unavailable"),
+            [ROBOTS],
+            id="robots-503",
+        ),
+        pytest.param(
+            {
+                ROBOTS: redirect(f"https://{WWW}/robots.txt"),
+                f"https://{WWW}/robots.txt": robots("User-agent: *\nDisallow: /\n"),
+            },
+            FetchFailure(FetchOutcome.REFUSED, "robots_disallow"),
+            [ROBOTS, f"https://{WWW}/robots.txt"],
+            id="robots-redirected-on-the-site",
+        ),
+        pytest.param(
+            {ROBOTS: redirect(f"https://{WWW}/robots.txt")},
+            PRIVATE_ADDRESS,  # www resolves to a private address below
+            [ROBOTS],
+            id="robots-redirected-to-a-private-address",
+        ),
+        pytest.param(
+            {ROBOTS: redirect("https://cdn.example.net/robots.txt")},
+            FetchFailure(FetchOutcome.REFUSED, "redirected_elsewhere"),
+            [ROBOTS],
+            id="robots-redirected-elsewhere",
+        ),
+    ],
+)
+async def test_robots_txt_is_respected(
+    routes: dict[str, Reply], expected: str | FetchFailure, urls: list[str]
+) -> None:
+    network = FakeNetwork()
+    network.serve(URL, page())
+    network.routes.update(routes)
+    names = {SITE: [PUBLIC_V4], WWW: ["10.0.0.7" if expected == PRIVATE_ADDRESS else PUBLIC_V4]}
+
+    result = await fetch(network, names, URL)
+
+    if isinstance(expected, FetchFailure):
+        assert result == expected
+    else:
+        assert isinstance(result, FetchedPage)
+        assert result.final_url == expected
+    assert network.urls == urls
+    assert "10.0.0.7" not in {address for address, _port in network.connections}
+
+
+async def test_robots_txt_is_read_again_after_robots_cache_s() -> None:
+    network = FakeNetwork()
+    network.serve(URL, page())
+    network.serve(ROBOTS, robots("User-agent: *\nDisallow: /archives/\n"))
+
+    async with make_fetcher(network, {SITE: [PUBLIC_V4]}, robots_cache_s=3600) as fetcher:
+        first = await fetcher.fetch(URL)
+        network.clock.elapsed += 1000
+        within = await fetcher.fetch(URL)
+        network.clock.elapsed += 2700  # 3700 s after the first read
+        after = await fetcher.fetch(URL)
+
+    assert all(isinstance(result, FetchedPage) for result in (first, within, after))
+    assert network.urls == [ROBOTS, URL, URL, ROBOTS, URL]
