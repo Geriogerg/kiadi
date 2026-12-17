@@ -1,0 +1,43 @@
+{
+  "locked": "test.jsonl",
+  "sha256": "c1ba41cad8769adc32df9cf85512d3d381f5b7fae2207165865f7416cce76fc7",
+  "items": 17,
+  "generator": "mutations/1",
+  "dev_pages": [
+    "iv-01",
+    "pr-01",
+    "tw-04",
+    "ss-02",
+    "tw-01",
+    "sp-02",
+    "cw-02",
+    "lb-02",
+    "tr-01",
+    "pw-01",
+    "pa-03",
+    "tw-02",
+    "pa-04",
+    "pa-01",
+    "ot-02",
+    "ch-02"
+  ],
+  "test_pages": [
+    "ch-01",
+    "tw-05",
+    "sp-01",
+    "tr-02",
+    "tw-06",
+    "ss-01",
+    "iv-02",
+    "ot-01",
+    "pa-06",
+    "pa-02",
+    "lb-01",
+    "ot-03",
+    "pa-05",
+    "cw-01",
+    "pr-02",
+    "tw-03",
+    "pw-02"
+  ]
+}
