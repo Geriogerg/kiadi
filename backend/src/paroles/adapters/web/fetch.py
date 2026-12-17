@@ -584,7 +584,12 @@ class GuardedFetcher:
 
     async def _read_robots(self, url: httpx.URL) -> RobotFileParser | None:
         """The rules of robots.txt, read through the same checks as a page (its redirects too);
-        parsed, never downloaded by urllib (``RobotFileParser.read`` would go around them)."""
+        parsed, never downloaded by urllib (``RobotFileParser.read`` would go around them).
+
+        A robots.txt that answers without rules (a 5xx) is TRANSIENT ``robots_unavailable``.
+        One that cannot be reached keeps the code of the failure (``dns_failure``,
+        ``unreachable``, ``timeout``): it is the first request to every origin, so that code
+        names the site. TRANSIENT as well: the page is tried later."""
         target = url.copy_with(raw_path=b"/robots.txt")
         for _hop in range(self._max_redirects + 1):
             async with self._request(target) as response:

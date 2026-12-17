@@ -933,6 +933,30 @@ async def test_robots_txt_is_read_again_after_robots_cache_s() -> None:
     assert network.urls == [ROBOTS, URL, URL, ROBOTS, URL]
 
 
+@pytest.mark.parametrize(
+    ("names", "unreachable", "code"),
+    [
+        ({SITE: [PUBLIC_V4], WWW: [OTHER_PUBLIC_V4]}, {OTHER_PUBLIC_V4}, "unreachable"),
+        ({SITE: [PUBLIC_V4]}, set(), "dns_failure"),
+    ],
+)
+async def test_a_robots_txt_that_cannot_be_reached_names_the_failure(
+    names: dict[str, list[str]], unreachable: set[str], code: str
+) -> None:
+    # robots.txt is the first request to every origin: a site that cannot be reached is named
+    # as such; robots_unavailable is a robots.txt that answered without rules (a 5xx). Either
+    # way the page is tried later, and not asked for now.
+    network = FakeNetwork()
+    network.serve(ROBOTS, redirect(f"https://{WWW}/robots.txt"))
+    network.serve(URL, page())
+    network.unreachable.update(unreachable)
+
+    result = await fetch(network, names, URL)
+
+    assert result == FetchFailure(FetchOutcome.TRANSIENT, code)
+    assert network.urls == [ROBOTS]
+
+
 @pytest.mark.parametrize("max_bytes", [CAP, 5_000_000])
 async def test_robots_txt_is_read_up_to_500_kib(max_bytes: int) -> None:
     # RFC 9309 (2.5) lets a crawler ignore what follows; the rules are parsed in code the
