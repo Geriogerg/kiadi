@@ -7,8 +7,9 @@ validated line by line (all or nothing); ``preflight`` then checks what the form
 through a bot contribution, its automatic checks and the publication decision. Re-importing the
 same entries changes nothing; a changed entry revises its statement, never duplicates it.
 A created or revised statement is cut into passages in the same transaction (S06).
-What an entry says of its source is written unless its statement waits for review (S20): an
-entry held for review never changes a source that public statements share.
+What an entry says of its source is written only by an entry its checks publish, and never while
+its statement waits for review (S20): an entry held for review never changes a source that public
+statements share.
 
 An import never lifts a decision of moderation (S15): a statement hidden by a moderator takes
 the correction of its source and stays hidden; a statement removed for a legal reason is not
@@ -22,7 +23,7 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from itertools import batched
 
-from paroles.domain.contribution import ContributionEvent, decide_publication
+from paroles.domain.contribution import CheckOutcome, ContributionEvent, decide_publication
 from paroles.domain.entities import (
     AppUser,
     Contribution,
@@ -214,9 +215,12 @@ class ImportStatements:
                 uow, existing, _described(existing, entry, person, source), entry
             )
             if settled is not None:
+                # Unchanged words: the source is written as a published entry's would be (checked
+                # as one), and never under a statement that waits for review.
                 if (
                     settled is Outcome.UNCHANGED
                     and existing.visibility is not Visibility.HIDDEN_PENDING
+                    and self._published(entry, publisher_id, trust_tier)
                 ):
                     await self._write_source(uow, source, found, context)
                 return settled
@@ -245,10 +249,10 @@ class ImportStatements:
         if decision.status is ContributionStatus.AUTO_REJECTED:
             return Outcome.REJECTED
         published = decision.status is ContributionStatus.PUBLISHED
-        # What the entry says of its source is written unless its statement waits for review: a
-        # source shared with public statements never shows what waits for a decision (a statement
-        # hidden by a moderator waits for none). A new source is written in any case (its
-        # statement points at it), and only that hidden statement points at it.
+        # What the entry says of its source is written only if the entry is published (its
+        # statement may stay hidden by a moderator): a source shared with public statements never
+        # shows what waits for a decision. A new source is written in any case (its statement
+        # points at it), and only that hidden statement points at it.
         if published or found is None:
             source = await self._write_source(uow, source, found, context)
         if existing is None:
@@ -327,21 +331,41 @@ class ImportStatements:
                 details=details,
             )
 
-        domain = entry.source.publisher_domain
-        known = publisher_id is not None
         checks = [
-            check(CheckKind.SCHEMA_VALID, CheckResult.PASS, format="paroles.statement/1"),
-            check(
-                CheckKind.PUBLIC_FIGURE, CheckResult.PASS, wikidata_qid=entry.person.wikidata_qid
-            ),
-            check(
-                CheckKind.PUBLISHER_ALLOWLIST,
-                CheckResult.PASS if known else CheckResult.FAIL,
-                publisher_domain=domain,
-            ),
-            check(CheckKind.DUPLICATE, CheckResult.PASS),
+            check(kind, result, **details)
+            for kind, result, details in self._results(entry, publisher_id)
         ]
         return contribution, checks
+
+    @staticmethod
+    def _results(
+        entry: EntryV1, publisher_id: PublisherId | None
+    ) -> list[tuple[CheckKind, CheckResult, dict[str, object]]]:
+        """What the automatic checks of an import find for ``entry``, with their details."""
+        known = publisher_id is not None
+        return [
+            (CheckKind.SCHEMA_VALID, CheckResult.PASS, {"format": "paroles.statement/1"}),
+            (
+                CheckKind.PUBLIC_FIGURE,
+                CheckResult.PASS,
+                {"wikidata_qid": entry.person.wikidata_qid},
+            ),
+            (
+                CheckKind.PUBLISHER_ALLOWLIST,
+                CheckResult.PASS if known else CheckResult.FAIL,
+                {"publisher_domain": entry.source.publisher_domain},
+            ),
+            (CheckKind.DUPLICATE, CheckResult.PASS, {}),
+        ]
+
+    def _published(
+        self, entry: EntryV1, publisher_id: PublisherId | None, trust_tier: TrustTier
+    ) -> bool:
+        """Whether the checks of ``entry`` would publish it; nothing is recorded."""
+        results = self._results(entry, publisher_id)
+        outcomes = [CheckOutcome(kind, result) for kind, result, _ in results]
+        decision = decide_publication(DataLayer.CURATED, trust_tier, outcomes)
+        return decision.status is ContributionStatus.PUBLISHED
 
     async def _publisher(
         self, uow: UnitOfWork, entry: EntryV1, context: ChangeContext

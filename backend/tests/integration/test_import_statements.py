@@ -274,8 +274,9 @@ async def _source_title(session_factory: async_sessionmaker[AsyncSession]) -> li
         return [tuple(row) for row in found]
 
 
-# S20-T3: what an entry says of its source is written only when its statement is public at the
-# end: a source shared with public statements never shows what waits for a decision.
+# S20-T3: what an entry says of its source is written only by an entry its checks publish, and
+# never while its statement waits for review: a source shared with public statements never
+# shows what waits for a decision.
 async def test_an_unchanged_held_statement_leaves_its_source_unchanged(
     importer: ImportStatements, session_factory: async_sessionmaker[AsyncSession]
 ) -> None:
@@ -349,6 +350,34 @@ async def test_a_source_corrected_under_a_statement_hidden_by_a_moderator_is_upd
     assert await _source_title(session_factory) == [("Compte rendu corrigé de la séance n° 42", 2)]
     [statement] = await _rows(session_factory, StatementRow)
     assert statement.visibility is Visibility.HIDDEN_MODERATED
+
+
+# S20 review: an entry whose words are unchanged changes its source only as a published entry
+# would. With a publisher the registry does not know, its checks would hold it: the source stays
+# as it is, under a public statement and under a moderated one alike.
+@pytest.mark.parametrize("visibility", [Visibility.PUBLIC, Visibility.HIDDEN_MODERATED])
+async def test_an_unchanged_entry_its_checks_would_hold_leaves_its_source_unchanged(
+    importer: ImportStatements,
+    session_factory: async_sessionmaker[AsyncSession],
+    visibility: Visibility,
+) -> None:
+    await importer.run(numbered(entry()), contributor_handle="bot:an")
+    if visibility is Visibility.HIDDEN_MODERATED:
+        [statement] = await _rows(session_factory, StatementRow)
+        moderate = await _moderation(session_factory)
+        await moderate.run(statement.id, ModerationActionKind.HIDE, **MODERATION_REASONS)
+
+    report = await importer.run(
+        numbered(
+            entry(source={"publisher_domain": "inconnu.example", "title": "Titre non vérifié"})
+        ),
+        contributor_handle="bot:an",
+    )
+
+    assert report.unchanged == 1
+    assert await _source_title(session_factory) == [("Compte rendu de la séance n° 42", 1)]
+    [statement] = await _rows(session_factory, StatementRow)
+    assert statement.visibility is visibility
 
 
 # --- Re-import --------------------------------------------------------------------------------

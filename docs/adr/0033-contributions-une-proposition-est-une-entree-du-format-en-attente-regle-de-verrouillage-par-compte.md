@@ -115,8 +115,9 @@ Option 3, l'entrée elle-même, un quota par compte, la ligne du compte.
     échouer), lit chaque route publique et l'export avant et après l'ajout de tout ce qui attend (entrées d'import
     retenues sur une source partagée, propos communautaire masqué, contribution soumise, personne proposée) et
     vérifie que rien n'a changé ; les formulaires répondent pour ce qui attend comme pour un identifiant inconnu. Le
-    défaut trouvé est corrigé : ce qu'une entrée dit de sa source n'est écrit que si son propos n'attend pas de
-    relecture (un propos masqué par un modérateur prend la correction de sa source et reste masqué, S15).
+    défaut trouvé est corrigé : ce qu'une entrée dit de sa source n'est écrit que par une entrée que ses
+    vérifications publient, mots inchangés compris, et jamais tant que son propos attend une relecture (un propos
+    masqué par un modérateur prend la correction de sa source et reste masqué, S15).
 11. **Pseudonymes libérés** (question laissée ouverte par ADR-0032) : un pseudonyme libéré par une suppression est
     retiré pour toujours, gardé sous forme d'empreinte HMAC (`PAROLES_AUTH_SECRET`), jamais en clair. À construire
     avec S21, avant la première publication d'une contribution. Le profil public, `POST /v1/persons` et la nouvelle
