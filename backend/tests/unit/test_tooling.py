@@ -292,3 +292,42 @@ def test_make_api_runs_the_models_offline_and_make_models_downloads_them() -> No
     assert "uvicorn paroles.asgi:create_app" in recipe("api")
     assert "paroles index warm-up" in recipe("models")
     assert "HF_HUB_OFFLINE" not in recipe("models")
+
+
+# S21 (ADR-0034 point 16): the page fetcher, with its checks, is the only way to the network;
+# trafilatura's own downloader would skip them. Whatever the form of the reference.
+_DOWNLOADER = re.compile(
+    r"\b(?:fetch_url|fetch_response)\b"
+    r"|trafilatura\.downloads\b"
+    r"|from\s+trafilatura\s+import\s[^\n]*\bdownloads\b"
+    r"|[\"']trafilatura\.downloads[\"']"
+)
+
+
+def downloader_references(text: str) -> list[str]:
+    return _DOWNLOADER.findall(text)
+
+
+@pytest.mark.parametrize(
+    "planted",
+    [
+        "from trafilatura import fetch_url",
+        "page = trafilatura.downloads.fetch_response(url)",
+        "import trafilatura.downloads",
+        "from trafilatura import extract, downloads",
+        "importlib.import_module('trafilatura.downloads')",
+        "getattr(trafilatura, 'fetch_url')",
+    ],
+)
+def test_the_downloader_guard_sees_any_reference(planted: str) -> None:
+    assert downloader_references(planted)
+
+
+def test_no_module_references_trafilaturas_downloader() -> None:
+    found = {
+        path.relative_to(ROOT).as_posix(): refs
+        for path in (ROOT / "backend" / "src").rglob("*.py")
+        if (refs := downloader_references(path.read_text(encoding="utf-8")))
+    }
+
+    assert found == {}

@@ -650,3 +650,13 @@ def test_the_regular_account_settings_are_adr_0034() -> None:
     ):
         with pytest.raises(ValidationError, match=name):
             Settings(_env_file=None, database_url=DB_URL, **{name: -1})  # type: ignore[arg-type]  # parsed
+
+
+# S21 (ADR-0034 point 16): reading a stranger's page in its child process has a time limit.
+def test_the_reading_of_a_page_has_a_time_limit() -> None:
+    settings = Settings(_env_file=None, database_url=DB_URL)  # type: ignore[arg-type]  # parsed
+    assert settings.extraction_timeout_s == 10
+
+    for refused in (0, 0.5, 61):
+        with pytest.raises(ValidationError, match="extraction_timeout_s"):
+            Settings(_env_file=None, database_url=DB_URL, extraction_timeout_s=refused)  # type: ignore[arg-type]  # parsed

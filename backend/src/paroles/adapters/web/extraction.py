@@ -25,13 +25,16 @@ import socket
 import sys
 import warnings
 from collections.abc import Iterator
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from lxml import etree
 from lxml import html as lxml_html
 
 from paroles.domain.entry_format import remove_hidden
 from paroles.domain.quote_match import PageText, Paragraph
+
+if TYPE_CHECKING:  # the reading child imports this module: it needs no settings
+    from paroles.settings import Settings
 
 with warnings.catch_warnings():
     # urllib3, which trafilatura imports for its downloader (never used), warns that SOCKS
@@ -209,13 +212,17 @@ def read_tweet(html: str) -> PageText:
     return PageText(paragraphs=(Paragraph(text=text),) if text else ())
 
 
+def _reader_version() -> str:
+    return f"trafilatura/{importlib.metadata.version('trafilatura')}"
+
+
 class InProcessReader:
     """The page reader, in this process: for pages that are not a stranger's, such as those of
     the evaluation set (written for it). Production reads a fetched page with ``extract_page``."""
 
     @property
     def version(self) -> str:
-        return f"trafilatura/{importlib.metadata.version('trafilatura')}"
+        return _reader_version()
 
     def read_page(self, html: str) -> PageText | None:
         return read_page(html)
@@ -272,3 +279,28 @@ def extract_page(html: str, *, timeout_s: float) -> PageText | None:
             child.terminate()
         child.join(timeout=5)
         receiver.close()
+
+
+class ChildProcessReader:
+    """The page reader of production: a fetched page, a stranger's, is read by ``extract_page``
+    in a child process without network, within ``timeout_s``; a tweet, the few lines of HTML
+    oEmbed returns, in this process."""
+
+    def __init__(self, *, timeout_s: float) -> None:
+        self._timeout_s = timeout_s
+
+    @property
+    def version(self) -> str:
+        return _reader_version()
+
+    def read_page(self, html: str) -> PageText | None:
+        return extract_page(html, timeout_s=self._timeout_s)
+
+    def read_tweet(self, html: str) -> PageText:
+        return read_tweet(html)
+
+
+def page_reader(settings: "Settings") -> ChildProcessReader:
+    """The reader of fetched pages the settings describe; the only place that reads the
+    settings of the reader."""
+    return ChildProcessReader(timeout_s=settings.extraction_timeout_s)

@@ -10,7 +10,15 @@ from pathlib import Path
 import pytest
 
 from paroles.adapters.web import extraction
-from paroles.adapters.web.extraction import extract_page, read_page, read_tweet
+from paroles.adapters.web.extraction import (
+    ChildProcessReader,
+    InProcessReader,
+    extract_page,
+    page_reader,
+    read_page,
+    read_tweet,
+)
+from paroles.settings import Settings
 
 SRC = Path(__file__).resolve().parents[2] / "src" / "paroles"
 
@@ -222,3 +230,33 @@ def test_a_page_is_read_in_a_child_process_and_a_slow_reading_gives_nothing() ->
     assert page is not None
     assert any("douze classes" in paragraph.text for paragraph in page.paragraphs)
     assert extract_page(ARTICLE, timeout_s=0.001) is None
+
+
+# S21 (ADR-0034 point 16): production reads a stranger's page in a child process, within the
+# limit of its settings; a tweet's few lines of oEmbed HTML are read in process.
+def test_production_reads_a_page_in_a_child_within_its_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asked: list[tuple[str, float]] = []
+
+    def in_a_child(html: str, *, timeout_s: float) -> None:
+        asked.append((html, timeout_s))
+
+    monkeypatch.setattr(extraction, "extract_page", in_a_child)
+    settings = Settings(
+        _env_file=None,
+        database_url="postgresql+psycopg://u:p@127.0.0.1:5432/d",  # type: ignore[arg-type]  # parsed
+        extraction_timeout_s=7,
+    )
+
+    reader = page_reader(settings)
+
+    assert isinstance(reader, ChildProcessReader)
+    assert not isinstance(reader, InProcessReader)
+    assert reader.read_page(ARTICLE) is None
+    assert asked == [(ARTICLE, 7)]
+    assert reader.version == InProcessReader().version
+    tweet = reader.read_tweet(
+        '<blockquote class="twitter-tweet"><p>Douze classes de plus.</p></blockquote>'
+    )
+    assert [paragraph.text for paragraph in tweet.paragraphs] == ["Douze classes de plus."]

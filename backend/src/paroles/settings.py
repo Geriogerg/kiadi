@@ -344,6 +344,9 @@ class Settings(BaseSettings):
     fetch_max_redirects: int = Field(default=5, ge=0, le=10)
     fetch_host_interval_s: float = Field(default=2.0, ge=0)
     robots_cache_s: int = Field(default=3600, ge=0)
+    # How long the child process that reads a fetched page may take; past it, the page is not
+    # read (an error of the check, ADR-0034 point 3).
+    extraction_timeout_s: float = Field(default=10, ge=1, le=60)
 
     # Where `paroles ops budget-alert` writes when the month's LLM spending reaches 80 % of
     # llm_monthly_budget_eur: an address of the operator, never committed.
