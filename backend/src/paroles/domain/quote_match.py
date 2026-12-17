@@ -214,6 +214,12 @@ def _words(text: str) -> list[str]:
     return [token.word for token in _tokens(text)]
 
 
+def bare_words(text: str) -> tuple[str, ...]:
+    """The words of ``text`` as the checks compare them, without their accents: typography,
+    case and accents left out, a number kept whole with its sign."""
+    return tuple(_bare(word) for word in _words(text))
+
+
 def _regions(text: str, *, whole: bool) -> list[tuple[int, int]]:
     """The spans between quotation marks; an opening mark left open runs to the end of the
     paragraph, a closing mark without an opening one closes a quotation begun before it."""
