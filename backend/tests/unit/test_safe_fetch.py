@@ -1,0 +1,310 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""The guarded fetcher of source pages (roadmap S21, ADR-0034 points 3, 13 and 16).
+
+Every test runs on fakes: a resolver that answers from a table, a clock that only moves when the
+fetcher sleeps, and a network backend whose streams answer canned HTTP/1.1 bytes (httpcore
+speaks HTTP/1.1 over them, TLS included: the fake stream records the name TLS was started for).
+Nothing reaches a socket, and nothing global is patched.
+"""
+
+import socket
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from http import HTTPStatus
+from typing import Any
+
+import anyio
+import httpcore
+import pytest
+
+from paroles.adapters.web.fetch import GuardedFetcher
+from paroles.ports.fetch import FetchedPage, FetchFailure, FetchOutcome
+
+SITE = "journal.example.com"
+PUBLIC_V4 = "93.184.215.14"
+OTHER_PUBLIC_V4 = "151.101.65.91"
+CONTACT = "https://contact.example.org/projet"
+CAP = 100_000  # the byte cap of these tests (5 MB by default)
+START = datetime(2026, 12, 17, 9, 0, tzinfo=UTC)
+PAGE = b"<html><body><p>Je soutiens ce projet.</p></body></html>"
+
+
+class FakeClock:
+    """Wall and monotonic time, moved only by the fetcher's own sleeps."""
+
+    def __init__(self) -> None:
+        self.elapsed = 0.0
+        self.sleeps: list[float] = []
+
+    def now(self) -> datetime:
+        return START + timedelta(seconds=self.elapsed)
+
+    def monotonic(self) -> float:
+        return 1000.0 + self.elapsed
+
+    async def sleep(self, seconds: float) -> None:
+        self.sleeps.append(seconds)
+        self.elapsed += seconds
+
+
+@dataclass(frozen=True)
+class Reply:
+    """A canned HTTP/1.1 response."""
+
+    status: int = 200
+    headers: tuple[tuple[str, str], ...] = (("Content-Type", "text/html; charset=utf-8"),)
+    body: bytes = PAGE
+    length: bool = True  # else no Content-Length: the body ends when the connection closes
+    piece: int = 0  # the body is sent in pieces of this many bytes (0: in one piece)
+    delay: float = 0.0  # real seconds before each piece of the body (a trickled body)
+
+    def wire(self) -> list[tuple[float, bytes]]:
+        try:
+            reason = HTTPStatus(self.status).phrase
+        except ValueError:
+            reason = "Status"
+        lines = [f"HTTP/1.1 {self.status} {reason}", *(f"{n}: {v}" for n, v in self.headers)]
+        lines.append(f"Content-Length: {len(self.body)}" if self.length else "Connection: close")
+        head = ("\r\n".join(lines) + "\r\n\r\n").encode("latin-1")
+        size = self.piece or len(self.body) or 1
+        pieces = [self.body[start : start + size] for start in range(0, len(self.body), size)]
+        return [(0.0, head), *((self.delay, piece) for piece in pieces)]
+
+
+NOT_FOUND = Reply(status=404, headers=(), body=b"")
+
+
+def page(body: bytes = PAGE, content_type: str = "text/html; charset=utf-8", **kw: Any) -> Reply:
+    return Reply(headers=(("Content-Type", content_type),), body=body, **kw)
+
+
+def redirect(location: str, status: int = 301) -> Reply:
+    return Reply(status=status, headers=(("Location", location),), body=b"")
+
+
+@dataclass(frozen=True)
+class Sent:
+    """A request the fake network received."""
+
+    url: str
+    address: str  # the address its connection was opened to
+    headers: dict[str, str]
+    at: float  # the fake monotonic time
+
+
+class FakeStream(httpcore.AsyncNetworkStream):
+    """One connection: it answers each request written to it from the network's routes."""
+
+    def __init__(self, network: "FakeNetwork", address: str) -> None:
+        self.network = network
+        self.address = address
+        self.scheme = "http"
+        self.tls_name: str | None = None
+        self.incoming = b""
+        self.outgoing: list[tuple[float, bytes]] = []
+
+    async def write(self, buffer: bytes, timeout: float | None = None) -> None:  # noqa: ASYNC109 (httpcore's interface)
+        self.incoming += buffer
+        while b"\r\n\r\n" in self.incoming:
+            head, self.incoming = self.incoming.split(b"\r\n\r\n", 1)
+            self.outgoing.extend(self.network.answer(self, head))
+
+    async def read(self, max_bytes: int, timeout: float | None = None) -> bytes:  # noqa: ASYNC109 (httpcore's interface)
+        if not self.outgoing:
+            return b""
+        delay, data = self.outgoing.pop(0)
+        if delay:
+            await anyio.sleep(delay)
+        if len(data) > max_bytes:
+            self.outgoing.insert(0, (0.0, data[max_bytes:]))
+            data = data[:max_bytes]
+        return data
+
+    async def aclose(self) -> None:
+        pass
+
+    async def start_tls(
+        self,
+        ssl_context: Any,
+        server_hostname: str | None = None,
+        timeout: float | None = None,  # noqa: ASYNC109 (httpcore's interface)
+    ) -> "FakeStream":
+        self.scheme = "https"
+        self.tls_name = server_hostname
+        return self
+
+    def get_extra_info(self, info: str) -> Any:
+        return None
+
+
+class FakeNetwork(httpcore.AsyncNetworkBackend):
+    """The inner network backend: connections never leave the test."""
+
+    def __init__(self) -> None:
+        self.clock = FakeClock()
+        self.routes: dict[str, Reply] = {}
+        self.unreachable: set[str] = set()
+        self.connections: list[tuple[str, int]] = []
+        self.streams: list[FakeStream] = []
+        self.sent: list[Sent] = []
+
+    def serve(self, url: str, reply: Reply) -> None:
+        self.routes[url] = reply
+
+    @property
+    def urls(self) -> list[str]:
+        return [sent.url for sent in self.sent]
+
+    async def connect_tcp(
+        self,
+        host: str,
+        port: int,
+        timeout: float | None = None,  # noqa: ASYNC109 (httpcore's interface)
+        local_address: str | None = None,
+        socket_options: Any = None,
+    ) -> FakeStream:
+        self.connections.append((host, port))
+        if host in self.unreachable:
+            raise httpcore.ConnectError("connection refused")
+        stream = FakeStream(self, host)
+        self.streams.append(stream)
+        return stream
+
+    async def connect_unix_socket(
+        self,
+        path: str,
+        timeout: float | None = None,  # noqa: ASYNC109 (httpcore's interface)
+        socket_options: Any = None,
+    ) -> FakeStream:
+        raise AssertionError("a unix socket was opened")
+
+    async def sleep(self, seconds: float) -> None:
+        raise AssertionError("httpcore retried a connection")
+
+    def answer(self, stream: FakeStream, head: bytes) -> list[tuple[float, bytes]]:
+        request_line, *lines = head.decode("latin-1").split("\r\n")
+        _method, target, _version = request_line.split(" ")
+        headers = {
+            name.strip().lower(): value.strip()
+            for name, value in (line.split(":", 1) for line in lines)
+        }
+        url = f"{stream.scheme}://{headers['host']}{target}"
+        self.sent.append(Sent(url, stream.address, headers, self.clock.monotonic()))
+        return self.routes.get(url, NOT_FOUND).wire()
+
+
+class FakeResolver:
+    """Names and their addresses; an unknown name fails as the system resolver does."""
+
+    def __init__(self, table: dict[str, list[str]]) -> None:
+        self.table = table
+        self.lookups: list[str] = []
+
+    async def __call__(self, host: str) -> list[str]:
+        self.lookups.append(host)
+        if host not in self.table:
+            raise socket.gaierror(socket.EAI_NONAME, "name unknown")
+        return self.table[host]
+
+
+def make_fetcher(
+    network: FakeNetwork,
+    names: dict[str, list[str]] | FakeResolver,
+    *,
+    timeout_s: float = 10.0,
+    max_bytes: int = CAP,
+    max_redirects: int = 5,
+    host_interval_s: float = 2.0,
+    robots_cache_s: int = 3600,
+) -> GuardedFetcher:
+    clock = network.clock
+    return GuardedFetcher(
+        contact_url=CONTACT,
+        timeout_s=timeout_s,
+        max_bytes=max_bytes,
+        max_redirects=max_redirects,
+        host_interval_s=host_interval_s,
+        robots_cache_s=robots_cache_s,
+        resolver=names if isinstance(names, FakeResolver) else FakeResolver(names),
+        network_backend=network,
+        clock=clock.now,
+        monotonic=clock.monotonic,
+        sleep=clock.sleep,
+    )
+
+
+async def fetch(
+    network: FakeNetwork,
+    names: dict[str, list[str]] | FakeResolver,
+    url: str,
+    **limits: Any,
+) -> FetchedPage | FetchFailure:
+    async with make_fetcher(network, names, **limits) as fetcher:
+        return await fetcher.fetch(url)
+
+
+# --- C1: only public addresses are ever connected to --------------------------------------------
+
+PRIVATE_ADDRESS = FetchFailure(FetchOutcome.REFUSED, "private_address")
+
+
+@pytest.mark.parametrize("route", ["direct", "proxy-in-environment"])
+@pytest.mark.parametrize(
+    ("url", "answer"),
+    [
+        (f"https://{SITE}/a", ["127.0.0.1"]),
+        (f"https://{SITE}/a", ["10.1.2.3"]),
+        (f"https://{SITE}/a", ["100.64.0.1"]),  # shared address space (carrier NAT)
+        (f"https://{SITE}/a", ["169.254.169.254"]),  # the metadata service of a cloud machine
+        (f"https://{SITE}/a", ["0.0.0.0"]),  # noqa: S104 (an address the fetcher must refuse)
+        (f"https://{SITE}/a", ["224.0.0.1"]),  # multicast
+        (f"https://{SITE}/a", ["::1"]),
+        (f"https://{SITE}/a", ["fc00::1"]),
+        (f"https://{SITE}/a", ["fec0::1"]),  # site-local: Python calls it global
+        (f"https://{SITE}/a", ["64:ff9b::a00:1"]),  # NAT64 of 10.0.0.1
+        (f"https://{SITE}/a", ["64:ff9b:1::a00:1"]),  # local-use NAT64
+        (f"https://{SITE}/a", ["::ffff:10.0.0.1"]),  # IPv4-mapped
+        (f"https://{SITE}/a", ["2002:a00:1::1"]),  # 6to4
+        (f"https://{SITE}/a", ["2001:0:4136:e378:8000:63bf:3fff:fdd2"]),  # Teredo
+        (f"https://{SITE}/a", [PUBLIC_V4, "10.0.0.1"]),  # one private answer is enough
+        ("http://10.0.0.1/a", []),
+        ("http://[::ffff:7f00:1]/a", []),
+        ("http://169.254.169.254/latest/meta-data/", []),
+    ],
+)
+async def test_a_name_that_resolves_to_a_private_address_is_never_reached(
+    url: str, answer: list[str], route: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if route == "proxy-in-environment":
+        # httpx builds proxy routes from these variables, which would go around the checks.
+        for name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
+            monkeypatch.setenv(name, "http://127.0.0.1:9")
+    network = FakeNetwork()
+
+    result = await fetch(network, {SITE: answer}, url)
+
+    assert result == PRIVATE_ADDRESS
+    assert network.connections == []
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        f"ftp://{SITE}/a",
+        "file:///etc/passwd",
+        f"https://{SITE}:8443/a",
+        f"http://{SITE}:443/a",  # the port of https, in http
+        f"https://lecteur:secret@{SITE}/a",
+        f"https://lecteur@{SITE}/a",
+        "https:///a",
+        "page.html",
+        "http://[::1/a",
+    ],
+)
+async def test_only_plain_web_addresses_are_fetched(url: str) -> None:
+    network = FakeNetwork()
+
+    result = await fetch(network, {SITE: [PUBLIC_V4]}, url)
+
+    assert result == FetchFailure(FetchOutcome.REFUSED, "unsupported_address")
+    assert network.connections == []
