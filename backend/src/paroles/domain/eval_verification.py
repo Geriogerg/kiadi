@@ -703,7 +703,9 @@ class CategoryRow(_Record):
 
 
 class VerificationMetrics(_Record):
-    """``metrics``: ``false_positive_rate`` (cases not genuine that pass), ``in_scope_recall``
+    """``metrics``: ``false_positive_rate`` (cases not genuine that pass) and
+    ``false_positive_rate_written`` (the same, among the cases written by hand: the generated ones
+    are never a run of their page, so they cannot pass and say little alone), ``in_scope_recall``
     and ``recall`` (genuine cases that pass, in scope and all), ``review_share`` and
     ``agreement`` (the outcome is the expected one), each with its Wilson 95 % interval; a figure
     without cases is absent. ``safety_count`` adds the known limits that pass to the false
@@ -723,10 +725,16 @@ def measure_verification(
     """The figures of a run: each case with the outcome the checks gave it."""
 
     def share(
-        chosen: Callable[[Role, Outcome, Outcome], bool], within: set[Role]
+        chosen: Callable[[Role, Outcome, Outcome], bool],
+        within: set[Role],
+        *,
+        written_only: bool = False,
     ) -> Measure | None:
         among = [
-            (CATEGORIES[c.category], o) for c, o in results if CATEGORIES[c.category].role in within
+            (spec, o)
+            for c, o in results
+            if (spec := CATEGORIES[c.category]).role in within
+            and not (written_only and spec.generated)
         ]
         return wilson(sum(chosen(spec.role, spec.expected, o) for spec, o in among), len(among))
 
@@ -734,6 +742,9 @@ def measure_verification(
     genuine = {Role.GENUINE_IN_SCOPE, Role.GENUINE_OUT_OF_SCOPE}
     figures = {
         "false_positive_rate": share(lambda _r, _e, o: o is Outcome.PASS, {Role.NOT_GENUINE}),
+        "false_positive_rate_written": share(
+            lambda _r, _e, o: o is Outcome.PASS, {Role.NOT_GENUINE}, written_only=True
+        ),
         "in_scope_recall": share(lambda _r, _e, o: o is Outcome.PASS, {Role.GENUINE_IN_SCOPE}),
         "recall": share(lambda _r, _e, o: o is Outcome.PASS, genuine),
         "review_share": share(lambda _r, _e, o: o is Outcome.REVIEW, every),

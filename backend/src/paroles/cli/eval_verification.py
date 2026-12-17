@@ -102,6 +102,7 @@ def verification_split(*, dataset: DatasetOption) -> None:
 
 _FIGURES = {
     "false_positive_rate": "false positive rate",
+    "false_positive_rate_written": "false positive rate (written cases)",
     "in_scope_recall": "in-scope recall",
     "recall": "recall (all genuine cases)",
     "review_share": "review share",

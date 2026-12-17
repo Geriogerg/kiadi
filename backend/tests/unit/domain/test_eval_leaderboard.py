@@ -211,7 +211,7 @@ def test_the_leaderboard_has_a_verification_table() -> None:
     section = page.split("## verification_text_v1 · dev")[1]
     assert "### Vérification" in section
     rows = {line.split(" | ")[0]: line for line in section.splitlines() if line.startswith("| ")}
-    assert "Faux positifs" in rows["| Configuration"]
+    assert "Faux positifs (cas écrits)" in rows["| Configuration"]
     assert "**0.000** [0.000–0.050]" in rows["| strict"]  # the lowest false positive rate
     assert "**0.950** [0.900–1.000]" in rows["| loose"]  # the highest in-scope recall
     assert "| 7 |" in rows["| strict"]  # what a reader could be shown wrongly

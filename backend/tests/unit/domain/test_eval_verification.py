@@ -283,3 +283,17 @@ def test_an_added_negation_surrounds_the_word_after_a_subject_pronoun() -> None:
     (mutation,) = [m for m in mutate(case(quote), "") if m.category is Category.NEGATION]
 
     assert mutation.quote == "Demain nous ne financerons pas les pistes cyclables."
+
+
+def test_the_false_positive_rate_of_the_written_cases_is_reported_apart() -> None:
+    # Generated cases are never a run of their page: they cannot pass a check that asks for one,
+    # and would lower the rate of a set mostly generated. The written ones are reported alone.
+    report = measure_verification(
+        outcomes(Category.PARAPHRASE, fail=9, **{"pass": 1})
+        + outcomes(Category.ALTERED_WORD, fail=90)
+    )
+
+    assert report.metrics["false_positive_rate"].value == pytest.approx(0.01)
+    written = report.metrics["false_positive_rate_written"]
+    assert written.value == pytest.approx(0.1)
+    assert written.high == pytest.approx(0.4042, abs=1e-3)

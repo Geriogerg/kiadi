@@ -281,6 +281,7 @@ def _topics_table(entries: Sequence[tuple[str, TopicsEvalResult]]) -> list[str]:
 
 _CHECKS = (
     ("Faux positifs", "false_positive_rate", min),
+    ("Faux positifs (cas écrits)", "false_positive_rate_written", min),
     ("Rappel (dans le périmètre)", "in_scope_recall", max),
     ("Rappel (tous les vrais cas)", "recall", max),
     ("Part en revue", "review_share", min),
