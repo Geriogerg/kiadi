@@ -16,7 +16,7 @@ from paroles.domain.contribution_entry import PAYLOAD_VERSION, StatementProposal
 from paroles.domain.entities import AppUser, Contribution, Person
 from paroles.domain.entry_format import EntryV1
 from paroles.domain.enums import ContributionKind, PersonStatus
-from paroles.domain.errors import ProposalRefusedError
+from paroles.domain.errors import NotFoundError, ProposalRefusedError
 from paroles.domain.ids import ContributionId, PersonId, uuid7
 from paroles.ports.repositories import UnitOfWork
 
@@ -111,3 +111,18 @@ class Contributions:
         return ContributionPage(
             views, None if last is None else ContributionCursor(last.created_at, last.id)
         )
+
+    async def get(self, contributor: AppUser, contribution_id: ContributionId) -> ContributionView:
+        """A contribution of ``contributor``.
+
+        Raises:
+            NotFoundError: If there is none of this ID, or it is another account's: the two
+                are answered the same.
+        """
+        async with self._uow_factory() as uow:
+            found = await uow.contributions.get_for_contributor(contribution_id, contributor.id)
+            if found is None:
+                raise NotFoundError("no such contribution of this account")
+            entry = EntryV1.model_validate(found.payload)
+            person = await uow.persons.get_by_wikidata_qid(entry.person.wikidata_qid)
+        return ContributionView(found, entry, person)

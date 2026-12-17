@@ -797,6 +797,17 @@ class SqlContributionRepository:
         )
         return [mappers.contribution_to_domain(row) for row in rows]
 
+    async def get_for_contributor(
+        self, contribution_id: ContributionId, contributor_id: UserId
+    ) -> Contribution | None:
+        row = await self._session.scalar(
+            select(ContributionRow).where(
+                ContributionRow.id == contribution_id,
+                ContributionRow.contributor_id == contributor_id,
+            )
+        )
+        return None if row is None else mappers.contribution_to_domain(row)
+
     async def add(self, contribution: Contribution) -> Contribution:
         self._session.add(mappers.contribution_to_row(contribution))
         await _flush(self._session)

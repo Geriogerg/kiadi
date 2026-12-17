@@ -336,3 +336,34 @@ async def test_a_contributor_lists_only_their_own_contributions(
     assert refused.status_code == 422
     assert refused.headers["cache-control"] == "no-store"
     assert "pas-un-curseur" not in refused.text
+
+
+def unknown(answer: Any) -> dict[str, Any]:
+    """An answer of not found, but for what differs with each request: its id and its path."""
+    assert answer.status_code == 404, answer.text
+    assert answer.headers["cache-control"] == "no-store"
+    body: dict[str, Any] = answer.json()
+    del body["request_id"], body["instance"]
+    return body
+
+
+# S20-T14: a contribution is shown to its contributor only; to another account it is not there.
+async def test_a_contribution_is_shown_only_to_its_contributor(
+    api: Api, mailer: RecordingMailer, persons: Persons
+) -> None:
+    async with api() as camille, api() as dominique:
+        await signed_up(camille, mailer)
+        await signed_up(dominique, mailer, email="dominique@example.org", handle="dominique")
+        mine = await submitted(camille, persons, "Mots inventés pour le test.")
+        own = await camille.get(f"{PATH}/{mine['id']}")
+        others = await dominique.get(f"{PATH}/{mine['id']}")
+        nowhere = await dominique.get(f"{PATH}/{uuid7()}")
+        malformed = await camille.get(f"{PATH}/pas-un-identifiant")
+
+    assert own.status_code == 200, own.text
+    assert own.headers["cache-control"] == "no-store"
+    assert own.headers["x-robots-tag"] == "noindex"
+    assert own.json() == mine
+    assert unknown(others) == unknown(nowhere)
+    assert mine["id"] not in others.text.replace(others.json()["instance"], "")
+    assert malformed.status_code == 422

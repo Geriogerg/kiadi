@@ -266,6 +266,12 @@ class ContributionRepository(Protocol):
         """The contributions of an account, newest first, from just after ``after``."""
         ...
 
+    async def get_for_contributor(
+        self, contribution_id: ContributionId, contributor_id: UserId
+    ) -> Contribution | None:
+        """The contribution if this account made it: another's is not found."""
+        ...
+
     async def add(self, contribution: Contribution) -> Contribution: ...
     async def set_status(self, contribution: Contribution) -> Contribution:
         """Write the status and the decision of ``contribution``: what was sent never changes.

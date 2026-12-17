@@ -27,8 +27,8 @@ from paroles.domain.contribution import ContributionCursor
 from paroles.domain.contribution_entry import MediaSpan, StatementProposal
 from paroles.domain.entry_format import DEFAULT_MAX_TEXT_CHARS, PartialDateText
 from paroles.domain.enums import ContributionKind, ContributionStatus, SourceKind
-from paroles.domain.errors import InvalidCursorError, ProposalRefusedError
-from paroles.domain.ids import PersonId
+from paroles.domain.errors import InvalidCursorError, NotFoundError, ProposalRefusedError
+from paroles.domain.ids import ContributionId, PersonId
 from paroles.ports.auth import SignedIn
 
 # The longest values read before the domain checks them: the format bounds a URL at 2,048
@@ -40,6 +40,9 @@ _RAW_LANGUAGE_CHARS = RAW * 35
 # A page of contributions: as many by default, at most this many.
 CONTRIBUTIONS_PAGE = 20
 CONTRIBUTIONS_PAGE_MAX = 50
+
+# One answer for a contribution that does not exist and for another account's.
+NO_SUCH_CONTRIBUTION = "No such contribution."
 
 _LOCATION = {
     "Location": {
@@ -223,3 +226,26 @@ async def list_contributions(
         items=[_out(view) for view in page.views],
         next_cursor=None if page.next_cursor is None else page.next_cursor.encode(),
     )
+
+
+@router.get(
+    "/{contribution_id}",
+    responses=problem_responses(
+        HTTPStatus.UNAUTHORIZED,
+        HTTPStatus.NOT_FOUND,
+        HTTPStatus.UNPROCESSABLE_ENTITY,
+        HTTPStatus.SERVICE_UNAVAILABLE,
+    ),
+)
+async def get_contribution(
+    contribution_id: UUID,
+    session: Annotated[SignedIn, Depends(signed_in)],
+    contributions: Annotated[Contributions, Depends(get_contributions)],
+) -> ContributionOut:
+    """A contribution of the account. Another account's is answered as one that does not
+    exist."""
+    try:
+        view = await contributions.get(session.user, ContributionId(contribution_id))
+    except NotFoundError:
+        raise HTTPException(HTTPStatus.NOT_FOUND, detail=NO_SUCH_CONTRIBUTION) from None
+    return _out(view)

@@ -235,6 +235,7 @@ SESSION_ROUTES = frozenset(
         ("POST", "/v1/account/deletion"),
         ("POST", "/v1/contributions"),
         ("GET", "/v1/contributions"),
+        ("GET", "/v1/contributions/{contribution_id}"),
     }
 )
 # No content: the API's own documentation, and the metrics (refused without their token).
