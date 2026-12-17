@@ -788,6 +788,13 @@ def test_the_model_of_the_index_cannot_change_while_vectors_use_it(
         connection.execute(text(change))
 
 
+_EVIDENCE = (
+    "INSERT INTO contribution_evidence (contribution_id, storage_key, sha256, final_url, "
+    "captured_at) VALUES (uuidv7(), {key}, {sha}, {url}, now())"
+)
+_HEX = "'" + "0" * 64 + "'"
+
+
 @pytest.mark.parametrize(
     ("statement", "constraint"),
     [
@@ -808,6 +815,42 @@ def test_the_model_of_the_index_cannot_change_while_vectors_use_it(
             "INSERT INTO transcript_segment (transcript_id, ordinal, start_ms, end_ms, text) "
             "VALUES (uuidv7(), 0, 500, 500, 'x')",
             "ck_transcript_segment_ms_span",
+        ),
+        # S21 (migration 0035): a step counts its attempts from zero and keeps only a fixed code
+        # of its last error, never the text of an exception.
+        (
+            "INSERT INTO pipeline_step (entity_type, entity_id, step, status, attempts) "
+            "VALUES ('contribution', uuidv7(), 'verify', 'running', -1)",
+            "ck_pipeline_step_attempts_not_negative",
+        ),
+        (
+            "INSERT INTO pipeline_step (entity_type, entity_id, step, status, last_error) "
+            "VALUES ('contribution', uuidv7(), 'verify', 'failed', 'ConnectError: http://x')",
+            "ck_pipeline_step_last_error_code",
+        ),
+        (
+            "INSERT INTO pipeline_step (entity_type, entity_id, step, status) "
+            "VALUES ('contribution', uuidv7(), 'verify', 'pending')",
+            "ck_pipeline_step_status_enum",
+        ),
+        (
+            "INSERT INTO source_archive (source_id, provider, status) "
+            "VALUES (uuidv7(), 'internal_snapshot', 'gone')",
+            "ck_source_archive_status_enum",
+        ),
+        # The copy of a page a contribution is held on: named by its SHA-256, read at an http(s)
+        # address (migration 0035).
+        (
+            _EVIDENCE.format(key="'kept/a.gz'", sha="'ABC'", url="'https://exemple.example/a'"),
+            "ck_contribution_evidence_sha256_hex",
+        ),
+        (
+            _EVIDENCE.format(key="'kept/a.gz'", sha=_HEX, url="'file:///etc/passwd'"),
+            "ck_contribution_evidence_final_url_http",
+        ),
+        (
+            _EVIDENCE.format(key="' '", sha=_HEX, url="'https://exemple.example/a'"),
+            "ck_contribution_evidence_storage_key_not_empty",
         ),
     ],
 )
@@ -1017,6 +1060,9 @@ def test_expected_indexes_exist(engine: Engine) -> None:
         # Corrections of an entity are looked up by their target (import, export).
         target = indexes["ix_contribution_target_type_target_id"]
         assert "(target_type, target_id) WHERE (target_id IS NOT NULL)" in target
+        # S21: the worker takes the oldest contribution that waits for its checks (0035).
+        queue = indexes["ix_contribution_submitted_created_at_id"]
+        assert "(created_at, id) WHERE (status = 'submitted'::text)" in queue
         assert list(unindexed_foreign_keys) == []
 
 

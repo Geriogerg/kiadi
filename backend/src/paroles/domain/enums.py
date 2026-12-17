@@ -73,6 +73,7 @@ class ArchiveStatus(StrEnum):
     PENDING = "pending"
     OK = "ok"
     FAILED = "failed"
+    EXPIRED = "expired"  # a private copy deleted past its retention; the row stays (ADR-0034, 9)
 
 
 class SpeakerRole(StrEnum):
@@ -137,6 +138,15 @@ class LlmPurpose(StrEnum):
     STANCE = "stance"
     SUMMARY = "summary"
     TOPICS = "topics"
+
+
+class PipelineStepStatus(StrEnum):
+    """Where one step of a pipeline stands for one entity (``pipeline_step``), such as the checks
+    of a contribution (S21, ADR-0034 point 1)."""
+
+    RUNNING = "running"  # taken by a worker, until its lease ends
+    FAILED = "failed"  # tried, to be tried again after a pause
+    DONE = "done"
 
 
 class LlmOutcome(StrEnum):

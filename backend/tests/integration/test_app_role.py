@@ -91,6 +91,9 @@ def app_engine(engine: Engine) -> Engine:
         "DELETE FROM verification_check",
         "UPDATE retired_handle SET fingerprint = fingerprint",
         "DELETE FROM retired_handle",
+        # The evidence a contribution is held for review on is kept as it was read (0035).
+        "UPDATE contribution_evidence SET sha256 = sha256",
+        "UPDATE contribution_evidence SET captured_at = now()",
     ],
 )
 def test_app_role_cannot(app_engine: Engine, statement: str) -> None:
@@ -364,6 +367,9 @@ def test_app_role_privileges_are_exactly_the_intended_ones(engine: Engine) -> No
     # the handle of a deleted account is retired for good, kept as a fingerprint.
     expected["verification_check"] = {"SELECT", "INSERT"}
     expected["retired_handle"] = {"SELECT", "INSERT"}
+    # S21 (migration 0035, ADR-0034 points 8 and 9): the copy of the page a contribution is held
+    # for review on is written once; the purge deletes it with its file.
+    expected["contribution_evidence"] = {"SELECT", "INSERT", "DELETE"}
     expected["alembic_version"] = {"SELECT"}
 
     with engine.connect() as connection:

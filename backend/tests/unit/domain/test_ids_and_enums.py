@@ -89,7 +89,8 @@ EXPECTED_VALUES = {
     },
     enums.OriginKind: {"bulk_import", "contribution"},
     enums.ArchiveProvider: {"wayback", "internal_snapshot"},
-    enums.ArchiveStatus: {"pending", "ok", "failed"},
+    # A copy kept past its retention is deleted; its row stays, "expired" (S21, ADR-0034 9).
+    enums.ArchiveStatus: {"pending", "ok", "failed", "expired"},
     enums.SpeakerRole: {"subject", "interviewer", "other_guest", "unknown"},
     enums.AttributionMethod: {"text_cues", "voiceprint", "metadata", "manual"},
     enums.AttributionStatus: {"proposed", "validated", "rejected"},
@@ -169,6 +170,8 @@ EXPECTED_VALUES = {
     enums.ReplyCapacity: {"person", "representative"},
     enums.LlmPurpose: {"stance", "summary", "topics"},
     enums.LlmOutcome: {"ok", "invalid_output", "failed"},
+    # One step of a pipeline for one entity, such as the checks of a contribution (S21).
+    enums.PipelineStepStatus: {"running", "failed", "done"},
 }
 
 

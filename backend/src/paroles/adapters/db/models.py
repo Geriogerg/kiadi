@@ -65,6 +65,7 @@ from paroles.domain.enums import (
     OriginKind,
     PersonKind,
     PersonStatus,
+    PipelineStepStatus,
     PublisherKind,
     ReplyCapacity,
     ReplyStatus,
@@ -484,6 +485,14 @@ class ContributionRow(Base):
         # A contributor's own contributions, newest first, and those of the quota's window (S20,
         # migration 0033); it also serves the foreign key.
         Index("ix_contribution_contributor_id_created_at", "contributor_id", "created_at", "id"),
+        # The worker's queue: the oldest contribution that waits for its checks first (S21,
+        # migration 0035).
+        Index(
+            "ix_contribution_submitted_created_at_id",
+            "created_at",
+            "id",
+            postgresql_where=sql("status = 'submitted'"),
+        ),
     )
 
     id: Mapped[UuidPk]
@@ -514,6 +523,25 @@ class VerificationCheckRow(Base):
     engine: Mapped[str]
     engine_version: Mapped[str]
     created_at: Mapped[CreatedAt]
+
+
+class ContributionEvidenceRow(Base):
+    """The copy of the page a contribution is held for review on (S21, ADR-0034 points 8 and 9):
+    where the file is kept, its SHA-256, the address it was read at and when. Written once by the
+    decision; the purge deletes it with its file (migration 0035)."""
+
+    __tablename__ = "contribution_evidence"
+    __table_args__ = (
+        CheckConstraint("sha256 ~ '^[0-9a-f]{64}$'", name="sha256_hex"),
+        CheckConstraint("final_url ~ '^https?://[^/]+'", name="final_url_http"),
+        *_not_empty("storage_key"),
+    )
+
+    contribution_id: Mapped[UUID] = mapped_column(ForeignKey("contribution.id"), primary_key=True)
+    storage_key: Mapped[str]
+    sha256: Mapped[str]
+    final_url: Mapped[str]
+    captured_at: Mapped[datetime]
 
 
 # --- Statements, passages, context -------------------------------------------------------------
@@ -1148,14 +1176,24 @@ class RawDocumentRow(Base):
 
 
 class PipelineStepRow(Base):
+    """One step of a pipeline for one entity: the checks of a contribution are its first (S21,
+    ADR-0034 point 1). ``last_error`` keeps a fixed code, never the text of an exception
+    (migration 0035)."""
+
     __tablename__ = "pipeline_step"
-    __table_args__ = (UniqueConstraint("entity_type", "entity_id", "step"),)
+    __table_args__ = (
+        UniqueConstraint("entity_type", "entity_id", "step"),
+        CheckConstraint("attempts >= 0", name="attempts_not_negative"),
+        CheckConstraint(
+            "last_error IS NULL OR last_error ~ '^[a-z][a-z0-9_]{0,63}$'", name="last_error_code"
+        ),
+    )
 
     id: Mapped[UuidPk]
     entity_type: Mapped[str]
     entity_id: Mapped[UUID]
     step: Mapped[str]
-    status: Mapped[str]
+    status: Mapped[PipelineStepStatus]
     attempts: Mapped[int] = mapped_column(server_default=sql("0"))
     last_error: Mapped[str | None]
     updated_at: Mapped[UpdatedAt]

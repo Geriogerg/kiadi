@@ -590,7 +590,7 @@ export interface components {
          * ArchiveStatus
          * @enum {string}
          */
-        ArchiveStatus: "pending" | "ok" | "failed";
+        ArchiveStatus: "pending" | "ok" | "failed" | "expired";
         /** AuthorOut */
         AuthorOut: {
             /** Handle */

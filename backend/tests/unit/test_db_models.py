@@ -39,6 +39,7 @@ DOCUMENTED_TABLES = {
     "llm_usage",
     "contribution",
     "verification_check",
+    "contribution_evidence",
     "app_user",
     "login_link",
     "user_session",
