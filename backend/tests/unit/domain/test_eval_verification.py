@@ -231,3 +231,8 @@ def test_a_figure_without_cases_is_absent_and_every_category_has_its_row() -> No
         Outcome.FAIL,
     )
     assert row.outcomes == {"fail": 3, "review": 1}
+
+
+def test_words_ignore_case_punctuation_compatibility_forms_and_invisible_characters() -> None:
+    assert words("« L’É\u00adtat, ﬁnalement… »") == ["l", "état", "finalement"]
+    assert word_run_in("l'état finalement", "Il dit : « l’É\u200btat, ﬁnalement ».")

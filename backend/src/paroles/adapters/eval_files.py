@@ -9,13 +9,21 @@ import hashlib
 import json
 import os
 from collections.abc import Iterable, Sequence
+from html.parser import HTMLParser
 from pathlib import Path
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from paroles.domain.errors import ConflictError
-from paroles.domain.eval_set import Hypothesis, check_unique_ids, dump_jsonl, parse_jsonl
+from paroles.domain.eval_set import (
+    EvalSetError,
+    Hypothesis,
+    check_unique_ids,
+    dump_jsonl,
+    parse_jsonl,
+)
 from paroles.domain.eval_split import Split
+from paroles.domain.eval_verification import PageMeta, VerificationPage
 
 HYPOTHESES = "hypotheses.jsonl"
 ITEMS = "items.jsonl"
@@ -145,3 +153,78 @@ def write_topic_halves(
     }
     with (folder / LOCK).open("x", encoding="utf-8", newline="\n") as sink:
         sink.write(json.dumps(lock, ensure_ascii=False, indent=2) + "\n")
+
+
+PAGES = "pages"
+
+
+def read_verification_pages(folder: Path) -> list[VerificationPage]:
+    """The pages of a verification set as written: ``pages/<page_id>.json`` and its
+    ``<page_id>.html``, by page ID (roadmap S21).
+
+    Raises:
+        EvalSetError: Naming every malformed page, every page without its HTML and every
+            description named after another page.
+    """
+    pages: list[VerificationPage] = []
+    errors: list[str] = []
+    for path in sorted((folder / PAGES).glob("*.json")):
+        try:
+            meta = PageMeta.model_validate_json(path.read_bytes())
+        except ValidationError as exc:
+            reasons = "; ".join(
+                f"{'.'.join(str(part) for part in error['loc']) or 'file'}: {error['msg']}"
+                for error in exc.errors()
+            )
+            errors.append(f"{path.name}: {reasons}")
+            continue
+        if meta.page_id != path.stem:
+            errors.append(f"{path.name} describes the page {meta.page_id}")
+            continue
+        html = path.with_suffix(".html")
+        if not html.is_file():
+            errors.append(f"{path.name} has no {html.name}")
+            continue
+        pages.append(VerificationPage(**meta.model_dump(), html=html.read_text(encoding="utf-8")))
+    if errors:
+        raise EvalSetError("\n".join(errors))
+    return pages
+
+
+class _Text(HTMLParser):
+    _HIDDEN = frozenset({"script", "style", "template", "head"})
+    _BREAKS = frozenset(
+        {"p", "div", "br", "li", "blockquote", "h1", "h2", "h3", "h4", "h5", "h6", "tr", "td"}
+        | {"article", "section", "header", "footer", "nav", "aside", "dd", "dt", "figcaption"}
+    )
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+        self._hidden = 0
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag in self._HIDDEN:
+            self._hidden += 1
+        elif tag in self._BREAKS:
+            self.parts.append("\n")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in self._HIDDEN:
+            self._hidden = max(0, self._hidden - 1)
+        elif tag in self._BREAKS:
+            self.parts.append("\n")
+
+    def handle_data(self, data: str) -> None:
+        if not self._hidden:
+            self.parts.append(data)
+
+
+def visible_text(html: str) -> str:
+    """Everything a reader of the page could see, comments and embedded posts included: the
+    text of every element but scripts, styles and the head. For checking a set, never for
+    verifying a quote (the checks read the article, ADR-0034)."""
+    parser = _Text()
+    parser.feed(html)
+    parser.close()
+    return "".join(parser.parts)

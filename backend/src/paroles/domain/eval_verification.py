@@ -381,7 +381,7 @@ class VerificationPage(PageMeta):
 
 
 # Characters a reader does not see inside a word: soft hyphen, zero-width spaces and joiners.
-_INVISIBLE = dict.fromkeys(map(ord, "­\u200b‌‍⁠﻿"))
+_INVISIBLE = dict.fromkeys(map(ord, "\u00ad\u200b\u200c\u200d\u2060\ufeff"))
 _WORD = re.compile(r"\w+")
 
 
