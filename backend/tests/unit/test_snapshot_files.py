@@ -5,11 +5,14 @@ published or held, never anywhere but in their folder. A fictional page only."""
 
 import gzip
 import hashlib
+import os
+import time
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
-from paroles.adapters.snapshot_files import FileSnapshotStore
+from paroles.adapters.snapshot_files import FilePurge, FileSnapshotStore
 from paroles.ports.snapshots import StagedCopy
 
 BODY = "<html><body><p>Une page fictive, reçue telle quelle.</p></body></html>".encode()
@@ -67,3 +70,74 @@ def test_a_kept_copy_is_named_by_the_digest_of_what_it_holds(tmp_path: Path) -> 
 
     with pytest.raises(ValueError, match="sha256"):
         store.keep(StagedCopy(staged.storage_key, "0" * 64))
+
+
+DAY = 24 * 3600
+
+
+def aged(path: Path, seconds: float) -> None:
+    """Make ``path`` as old as ``seconds``."""
+    then = time.time() - seconds
+    os.utime(path, (then, then))
+
+
+# The purge leaves alone a copy kept in the last day (ADR-0034 point 9): keeping a content again
+# makes its copy young, so a decision that refers to it before the purge looks never loses it.
+def test_keeping_a_content_again_makes_its_copy_young(tmp_path: Path) -> None:
+    store = FileSnapshotStore(tmp_path)
+    kept = store.keep(store.stage(BODY, name="c-1"))
+    aged(tmp_path / kept, 30 * DAY)
+
+    store.keep(store.stage(BODY, name="c-2"))
+
+    assert time.time() - (tmp_path / kept).stat().st_mtime < DAY
+
+
+def copy_of(store: FileSnapshotStore, said: str, name: str) -> str:
+    """A kept copy of a page saying ``said``, as a decision leaves it: no longer set aside."""
+    staged = store.stage(f"<p>{said}</p>".encode(), name=name)
+    kept = store.keep(staged)
+    store.discard(staged)
+    return kept
+
+
+# ADR-0034 point 9: the purge removes what a worker stopped mid-way left set aside, and the kept
+# copies no row refers to any more; each only once a day old, so that a decision not committed
+# yet keeps its copy. It counts first, without removing anything, when asked to.
+def test_the_purge_removes_old_copies_set_aside_and_old_kept_copies_nothing_refers_to(
+    tmp_path: Path,
+) -> None:
+    store = FileSnapshotStore(tmp_path)
+    left = store.stage(BODY, name="c-1")
+    working = store.stage(BODY, name="c-2")
+    half_written = tmp_path / "staging" / "tmp-c-3.part"
+    half_written.write_bytes(b"\x1f\x8b")
+    referred = copy_of(store, "Une page qu'une ligne désigne.", "c-4")
+    forgotten = copy_of(store, "Une page que rien ne désigne plus.", "c-5")
+    just_kept = copy_of(store, "Une page gardée à l'instant.", "c-6")
+    stranger = tmp_path / "kept" / "notes.txt"
+    stranger.write_text("pas une copie")
+    for old in (tmp_path / left.storage_key, half_written, stranger):
+        aged(old, 2 * DAY)
+    for old in (referred, forgotten):
+        aged(tmp_path / old, 2 * DAY)
+    everything = sorted(tmp_path.rglob("*"))
+    before = datetime.now(UTC) - timedelta(days=1)
+
+    counted = store.purge(referenced={referred}, before=before, dry_run=True)
+    assert sorted(tmp_path.rglob("*")) == everything
+    purged = store.purge(referenced={referred}, before=before)
+
+    assert counted == purged == FilePurge(staged=2, kept=1)
+    assert not (tmp_path / left.storage_key).exists()
+    assert not half_written.exists()
+    assert not (tmp_path / forgotten).exists()
+    for stays in (working.storage_key, referred, just_kept):
+        assert (tmp_path / stays).exists(), stays
+    assert stranger.exists()
+
+
+def test_a_folder_not_made_yet_has_nothing_to_purge(tmp_path: Path) -> None:
+    store = FileSnapshotStore(tmp_path / "snapshots")
+
+    assert store.purge(referenced=(), before=datetime.now(UTC)) == FilePurge(staged=0, kept=0)

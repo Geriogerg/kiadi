@@ -5,7 +5,8 @@ Implements ``ports.snapshots.SnapshotStore``. A body is compressed into
 ``staging/<name>.gz`` while its contribution is checked; a decision that keeps it links it to
 ``kept/<sha256>.gz``, one file per content, whoever kept it first. A storage key is one of
 these two shapes and nothing else: no name or key leads out of the folder. The folder is never
-served (``PAROLES_SNAPSHOT_DIR``, ignored by git).
+served (``PAROLES_SNAPSHOT_DIR``, ignored by git). ``paroles ops purge`` removes what no row
+refers to any more, once a day old.
 """
 
 import contextlib
@@ -14,6 +15,9 @@ import hashlib
 import os
 import re
 import tempfile
+from collections.abc import Collection
+from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 from paroles.ports.snapshots import StagedCopy
@@ -25,6 +29,14 @@ _KEY = re.compile(
     rf"(?:{STAGING}/(?P<name>[A-Za-z0-9][A-Za-z0-9_-]{{0,99}})|{KEPT}/[0-9a-f]{{64}})\.gz"
 )
 _SHA256 = re.compile(r"[0-9a-f]{64}")
+
+
+@dataclass(frozen=True, slots=True)
+class FilePurge:
+    """What one purge removed, or would remove."""
+
+    staged: int  # files set aside by an attempt that never ended
+    kept: int  # kept copies no row refers to any more
 
 
 class FileSnapshotStore:
@@ -45,6 +57,9 @@ class FileSnapshotStore:
         key = f"{KEPT}/{staged.sha256}.gz"
         target = self._path(key)
         if target.exists():
+            # Young again: the purge leaves a copy kept in the last day to the decision that
+            # refers to it, not committed yet.
+            os.utime(target)
             return key
         if hashlib.sha256(gzip.decompress(source.read_bytes())).hexdigest() != staged.sha256:
             raise ValueError("a kept copy is named by the sha256 of what it holds")
@@ -55,6 +70,32 @@ class FileSnapshotStore:
 
     def discard(self, staged: StagedCopy) -> None:
         self._staged_path(staged).unlink(missing_ok=True)
+
+    def purge(
+        self, *, referenced: Collection[str], before: datetime, dry_run: bool = False
+    ) -> FilePurge:
+        """Remove what was set aside before ``before`` (an attempt that never ended), and the
+        kept copies last kept before ``before`` whose storage key is not ``referenced``; count
+        them only on a ``dry_run``. A file of ``kept/`` this store did not name stays."""
+        old = before.timestamp()
+        staged = [path for path in self._files(STAGING) if path.stat().st_mtime < old]
+        kept = [
+            path
+            for path in self._files(KEPT)
+            if _KEY.fullmatch(f"{KEPT}/{path.name}")
+            and f"{KEPT}/{path.name}" not in referenced
+            and path.stat().st_mtime < old
+        ]
+        if not dry_run:
+            for path in (*staged, *kept):
+                path.unlink(missing_ok=True)
+        return FilePurge(staged=len(staged), kept=len(kept))
+
+    def _files(self, part: str) -> list[Path]:
+        folder = self._root / part
+        if not folder.is_dir():
+            return []
+        return [path for path in folder.iterdir() if path.is_file()]
 
     def _staged_path(self, staged: StagedCopy) -> Path:
         found = _KEY.fullmatch(staged.storage_key)
