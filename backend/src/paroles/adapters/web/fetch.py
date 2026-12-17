@@ -30,7 +30,7 @@ import httpcore
 import httpx
 
 from paroles.domain.x_addresses import is_x_host
-from paroles.ports.fetch import FetchedPage, FetchFailure, FetchOutcome
+from paroles.ports.fetch import X_ADDRESS, FetchedPage, FetchFailure, FetchOutcome
 from paroles.settings import Settings
 
 type Resolver = Callable[[str], Awaitable[list[str]]]
@@ -288,7 +288,7 @@ def _checked_url(url: str) -> httpx.URL:
     ):
         raise _refused("unsupported_address")
     if is_x_host(host):  # never scraped (ADR-0030): a tweet is read through oEmbed
-        raise _refused("x_address")
+        raise _refused(X_ADDRESS)
     return parsed.copy_with(fragment=None)
 
 

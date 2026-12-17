@@ -269,7 +269,6 @@ def test_a_page_gone_is_a_failed_link_and_its_words_wait_for_review() -> None:
         "too_large",
         "http_status",
         "private_address",
-        "x_address",
     ],
 )
 def test_a_page_that_cannot_be_read_leaves_the_quote_unverifiable(code: str) -> None:
@@ -289,6 +288,24 @@ def test_a_page_that_cannot_be_read_leaves_the_quote_unverifiable(code: str) -> 
         ContributionStatus.PUBLISHED,
         VerificationLevel.UNVERIFIABLE,
     )
+
+
+# ADR-0030, ADR-0034 points 13 and 14: an address of another site whose redirection leads to X
+# (the fetcher stops there) is no tweet's address: refused as t.co is, whatever the account,
+# never published unverifiable with the words as typed.
+def test_an_address_that_leads_to_x_is_refused() -> None:
+    reader = FakeReader()
+    checks = check(
+        entry(), FetchFailure(FetchOutcome.REFUSED, "x_address"), reader=reader, staged=None
+    )
+
+    assert found(checks) == {
+        CheckKind.SCHEMA_VALID: (FAIL, "x_address_not_a_tweet"),
+        CheckKind.URL_REACHABLE: (ERROR, "x_address"),
+    }
+    assert reader.read == []
+    for tier in ContributorTier:
+        assert decided(checks, tier)[0] is ContributionStatus.AUTO_REJECTED
 
 
 def test_a_reading_that_takes_too_long_leaves_the_quote_unverifiable() -> None:

@@ -28,7 +28,7 @@ from paroles.domain.ids import ContributionId, VerificationCheckId, uuid7
 from paroles.domain.publishers import PublisherMatch, RegisteredPublishers
 from paroles.domain.quote_match import METHOD_VERSION, Context, PageText, TextMatch, verify_text
 from paroles.domain.x_addresses import is_x_host, tweet_status_id
-from paroles.ports.fetch import FetchedPage, FetchFailure, FetchOutcome
+from paroles.ports.fetch import X_ADDRESS, FetchedPage, FetchFailure, FetchOutcome
 from paroles.ports.page_reader import PageReader
 from paroles.ports.snapshots import StagedCopy
 
@@ -117,6 +117,7 @@ class TryLater:
 
 
 _VALID = Finding(CheckKind.SCHEMA_VALID, CheckResult.PASS, "valid", {"format": FORMAT_V1})
+_NOT_A_TWEET = Finding(CheckKind.SCHEMA_VALID, CheckResult.FAIL, "x_address_not_a_tweet")
 
 
 def _is_x_address(entry: EntryV1) -> bool:
@@ -169,8 +170,7 @@ def _x_address(entry: EntryV1) -> EntryChecks:
     reader (oEmbed) comes in part e: until then a moderator checks who wrote it."""
     is_tweet = tweet_status_id(entry.source.url) is not None
     if not is_tweet or entry.source.kind is not SourceKind.SOCIAL_POST:
-        refused = Finding(CheckKind.SCHEMA_VALID, CheckResult.FAIL, "x_address_not_a_tweet")
-        return EntryChecks((refused,), TrustTier.UNVERIFIED, entry)
+        return EntryChecks((_NOT_A_TWEET,), TrustTier.UNVERIFIED, entry)
     author = Finding(
         CheckKind.SPEAKER_IDENTITY, CheckResult.NEEDS_REVIEW, "tweet_reader_not_connected"
     )
@@ -186,6 +186,11 @@ def _not_fetched(entry: EntryV1, failure: FetchFailure) -> EntryChecks | TryLate
         words = Finding(CheckKind.TEXT_MATCH, CheckResult.NEEDS_REVIEW, "page_not_found")
         return EntryChecks((_VALID, gone, words), TrustTier.UNVERIFIED, entry)
     refused = Finding(CheckKind.URL_REACHABLE, CheckResult.ERROR, failure.code)
+    if failure.code == X_ADDRESS:
+        # A redirection led to X (the address sent never is X's, ``needs_page``): no tweet's
+        # address, refused as t.co is (points 13 and 14), never published unverifiable with the
+        # words as they were typed.
+        return EntryChecks((_NOT_A_TWEET, refused), TrustTier.UNVERIFIED, entry)
     return EntryChecks((_VALID, refused), TrustTier.UNVERIFIED, entry)
 
 

@@ -741,6 +741,25 @@ async def test_an_x_address_from_before_s21_is_refused_without_a_request(site: S
     assert await site.statements() == []
 
 
+# S21 (ADR-0030, ADR-0034 points 13 and 14): a link of another site that redirects to X (the
+# fetcher stops there) is refused, even from a regular account: a tweet enters by its own
+# address only, never published unverifiable under a shortened link.
+async def test_a_link_that_leads_to_x_is_refused_even_from_a_regular_account(site: Site) -> None:
+    await make_regular(site)
+    shortened = "https://lien-court.fr/abc"
+    fetcher = FakeFetcher({shortened: FetchFailure(FetchOutcome.REFUSED, "x_address")})
+    contribution_id = await site.submit(shortened, SECOND_SAID)
+
+    done = await site.worker(fetcher).run_once()
+
+    assert done == [Checked(contribution_id, "auto_rejected")]
+    assert ("schema_valid", "fail", "x_address_not_a_tweet") in await site.checks(contribution_id)
+    assert (
+        await site.rows("SELECT * FROM statement WHERE contribution_id = :id", id=contribution_id)
+        == []
+    )
+
+
 # --- The same words already there (ADR-0034 point 7) ----------------------------------------------
 
 RECORD_TITLE = "Compte rendu fictif de la séance"

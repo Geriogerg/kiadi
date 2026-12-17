@@ -155,7 +155,8 @@ le 2026-12-17), la confirmation par compte (option 2, même date).
     interne.
 13. **Les adresses X** : x.com, twitter.com, t.co (et leurs sous-domaines) et les copies connues (Wayback d'une
     adresse X, miroirs de type nitter) ne sont jamais lus comme des pages ; seule l'adresse d'un tweet est acceptée,
-    de type `social_post`, sans `spoken_at`.
+    de type `social_post`, sans `spoken_at`. L'adresse d'un autre site dont une redirection mène à X est refusée
+    comme t.co (`x_address_not_a_tweet`), quel que soit le compte : jamais publiée non vérifiable.
 14. **Les tweets** sont lus par oEmbed (`url`, `omit_script=1`, `dnt=true`, `lang=en`), par un adaptateur à part
     dont la seule adresse est écrite dans le code. robots.txt reste respecté pour toute page ; ce n'est jamais un
     interrupteur du lecteur de pages. Un tweet dont l'auteur est un compte vérifié par le mainteneur

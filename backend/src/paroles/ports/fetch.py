@@ -6,6 +6,9 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Protocol
 
+# The refusal of an address of X, at any hop (ADR-0030, ADR-0034 point 13): never read as a page.
+X_ADDRESS = "x_address"
+
 
 class FetchOutcome(StrEnum):
     """Why a page was not fetched, which says what comes next (ADR-0034 point 3)."""
