@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from paroles.adapters.db.models import AuditEventRow, PassageRow, RevisionRow, TranscriptRow
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.application.seed import BOT_HANDLES, seed_bot_users
+from paroles.domain.contributor_tier import ContributorRecord
 from paroles.domain.entities import (
     AppUser,
     Contribution,
@@ -19,10 +20,13 @@ from paroles.domain.entities import (
     Source,
     SpeakerAttribution,
     Statement,
+    VerificationCheck,
 )
 from paroles.domain.enums import (
     AttributionMethod,
     AttributionStatus,
+    CheckKind,
+    CheckResult,
     ContributionKind,
     ContributionStatus,
     DataLayer,
@@ -535,6 +539,101 @@ async def test_only_the_status_and_the_decision_of_a_contribution_change(
         )
         with pytest.raises(NotFoundError):
             await uow.contributions.set_status(replace(contribution, id=uuid7()))
+
+
+# S21 (ADR-0034 point 5): what the tier of an account is decided on, as the database holds it:
+# its contributions that published a statement (each once), its statements moderation took
+# down, its last contradicted contribution and its last refused one; nobody else's.
+async def test_the_record_of_an_account_counts_what_its_tier_is_decided_on(
+    uow: SqlUnitOfWork, author: AppUser
+) -> None:
+    other = AppUser(id=uuid7(), kind=UserKind.HUMAN, handle="autre_compte", created_at=NOW)
+    person, source = a_person(), a_source()
+    context = ChangeContext(author_id=author.id, reason="test")
+
+    def contribution(by: AppUser, status: ContributionStatus, **more: Any) -> Contribution:
+        return Contribution(
+            id=uuid7(),
+            contributor_id=by.id,
+            kind=ContributionKind.ADD_STATEMENT,
+            payload={},
+            created_at=NOW,
+            status=status,
+            **more,
+        )
+
+    def statement(made_by: Contribution, words: str, visibility: Visibility) -> Statement:
+        return Statement(
+            id=uuid7(),
+            source_id=source.id,
+            person_id=person.id,
+            text=words,
+            language="fr",
+            layer=DataLayer.COMMUNITY,
+            verification_level=VerificationLevel.AUTO_VERIFIED,
+            visibility=visibility,
+            contribution_id=made_by.id,
+            contributor_id=made_by.contributor_id,
+        )
+
+    def failed(on: Contribution, kind: CheckKind, at: datetime) -> VerificationCheck:
+        return VerificationCheck(
+            id=uuid7(),
+            contribution_id=on.id,
+            kind=kind,
+            result=CheckResult.FAIL,
+            engine="paroles-verifier",
+            engine_version="test",
+            created_at=at,
+        )
+
+    published = contribution(author, ContributionStatus.PUBLISHED)
+    taken_down = contribution(author, ContributionStatus.PUBLISHED)
+    contradicted = contribution(author, ContributionStatus.AWAITING_REVIEW)
+    refused = contribution(
+        author, ContributionStatus.AUTO_REJECTED, decided_at=NOW + timedelta(days=4)
+    )
+    theirs = contribution(other, ContributionStatus.AUTO_REJECTED, decided_at=NOW + timedelta(9))
+    async with uow:
+        before = await uow.contributions.record_of(author)
+        await uow.users.add(other)
+        await uow.persons.add(person, context)
+        await uow.sources.add(source, context)
+        for each in (published, taken_down, contradicted, refused, theirs):
+            await uow.contributions.add(each)
+        for made_by, words, visibility in (
+            (published, "Premiers mots inventés.", Visibility.PUBLIC),
+            (published, "Deuxièmes mots inventés.", Visibility.PUBLIC),
+            (taken_down, "Mots retirés par la modération.", Visibility.HIDDEN_MODERATED),
+            (theirs, "Mots d'un autre compte.", Visibility.REMOVED_LEGAL),
+        ):
+            await uow.statements.add(statement(made_by, words, visibility), context)
+        for check in (
+            failed(contradicted, CheckKind.TEXT_MATCH, NOW + timedelta(days=1)),
+            failed(contradicted, CheckKind.SPEAKER_IDENTITY, NOW + timedelta(days=2)),
+            failed(contradicted, CheckKind.URL_REACHABLE, NOW + timedelta(days=3)),
+            failed(theirs, CheckKind.TEXT_MATCH, NOW + timedelta(days=8)),
+        ):
+            await uow.checks.add(check)
+        record = await uow.contributions.record_of(author)
+        await uow.commit()
+
+    assert before == ContributorRecord(
+        kind=UserKind.HUMAN,
+        created_at=NOW,
+        published_new=0,
+        moderated_statements=0,
+        last_contradiction_at=None,
+        last_refusal_at=None,
+    )
+    assert record == ContributorRecord(
+        kind=UserKind.HUMAN,
+        created_at=NOW,
+        published_new=2,
+        moderated_statements=1,
+        last_contradiction_at=NOW + timedelta(days=2),
+        last_refusal_at=NOW + timedelta(days=4),
+    )
 
 
 async def test_audit_log_records_an_event(

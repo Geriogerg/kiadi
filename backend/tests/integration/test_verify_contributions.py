@@ -24,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.adapters.snapshot_files import FileSnapshotStore
-from paroles.adapters.web.extraction import InProcessReader
+from paroles.adapters.web.extraction import ChildProcessReader, InProcessReader
 from paroles.application.accounts import DeleteAccount
 from paroles.application.contributions import Contributions
 from paroles.application.entry_writer import EntryWriter
@@ -808,3 +808,52 @@ async def test_the_claim_and_the_decision_hold_the_account_before_the_contributi
     assert claim_left_it_free
     assert decision_left_it_free
     assert done == [Checked(contribution_id, "published")]
+
+
+# --- How the worker runs -------------------------------------------------------------------------
+
+
+# ADR-0034 point 16: production reads a fetched page in a child process without network; the
+# worker gets the same words from it.
+async def test_the_production_reader_reads_the_page_in_a_child_process(site: Site) -> None:
+    fetcher = FakeFetcher({KNOWN: received(KNOWN, article())})
+    contribution_id = await site.submit()
+    reader = ChildProcessReader(timeout_s=30)
+
+    done = await site.worker(fetcher, reader=reader).run_once()
+
+    assert done == [Checked(contribution_id, "published")]
+    [statement] = await site.statements()
+    assert statement.text == ON_THE_PAGE
+
+
+# ADR-0034 point 1: without --once the worker checks until it is asked to stop (SIGTERM), then
+# stops once the contribution it is checking is decided; the next one waits for the next run.
+async def test_the_worker_stops_when_asked_once_the_current_one_is_decided(site: Site) -> None:
+    stop = asyncio.Event()
+
+    async def asked_to_stop() -> FetchedPage:
+        stop.set()
+        return received(KNOWN, article())
+
+    first = await site.submit()
+    second = await site.submit(OTHER)
+    fetcher = FakeFetcher({KNOWN: asked_to_stop, OTHER: received(OTHER, article())})
+
+    await asyncio.wait_for(site.worker(fetcher).run(stop=stop, idle_s=60), timeout=30)
+
+    assert (await site.contribution(first)).status == "published"
+    assert (await site.contribution(second)).status == "submitted"
+    assert fetcher.calls == [KNOWN]
+
+
+# ADR-0034 point 1: when nothing is due the worker waits, and a request to stop ends the wait.
+async def test_an_idle_worker_stops_at_once_when_asked(site: Site) -> None:
+    stop = asyncio.Event()
+    worker = site.worker(FakeFetcher())
+    running = asyncio.create_task(worker.run(stop=stop, idle_s=3600))
+    await asyncio.sleep(0.2)
+
+    stop.set()
+
+    await asyncio.wait_for(running, timeout=5)
