@@ -8,6 +8,7 @@ Nothing reaches a socket, and nothing global is patched.
 """
 
 import gzip
+import importlib.metadata
 import socket
 import zlib
 from dataclasses import dataclass
@@ -808,3 +809,17 @@ async def test_requests_to_one_site_are_spaced() -> None:
         (f"https://{SITE}/suite", 4.0),  # its 2 s went by during the other site's turn
     ]
     assert network.clock.sleeps == [2.0, 2.0]
+
+
+async def test_the_user_agent_names_the_contact() -> None:
+    network = FakeNetwork()
+    network.serve(URL, page())
+
+    await fetch(network, {SITE: [PUBLIC_V4]}, URL)
+
+    version = importlib.metadata.version("paroles")
+    assert [sent.headers["user-agent"] for sent in network.sent] == [
+        f"paroles-verifier/{version} (+{CONTACT})"
+    ] * 2  # robots.txt and the page
+    # Only the encodings the fetcher undoes itself, within its cap.
+    assert {sent.headers["accept-encoding"] for sent in network.sent} == {"gzip, deflate"}

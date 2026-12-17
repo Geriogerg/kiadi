@@ -10,6 +10,7 @@ nothing here logs: a failure is a fixed code.
 """
 
 import contextlib
+import importlib.metadata
 import ipaddress
 import re
 import zlib
@@ -338,7 +339,6 @@ class GuardedFetcher:
         monotonic: Callable[[], float],
         sleep: Callable[[float], Awaitable[None]],
     ) -> None:
-        self._contact_url = contact_url
         self._timeout_s = timeout_s
         self._max_bytes = max_bytes
         self._max_redirects = max_redirects
@@ -353,6 +353,12 @@ class GuardedFetcher:
             transport=_GuardedTransport(CheckedBackend(network_backend, resolver)),
             trust_env=False,
             follow_redirects=False,
+            headers={
+                "User-Agent": f"{ROBOTS_AGENT}/{importlib.metadata.version('paroles')} "
+                f"(+{contact_url})",
+                # Only what _Inflater undoes, within the cap.
+                "Accept-Encoding": "gzip, deflate",
+            },
         )
 
     async def __aenter__(self) -> Self:
