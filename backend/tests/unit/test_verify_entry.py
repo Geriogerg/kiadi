@@ -1,0 +1,445 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""The checks of a contribution that read its source, without the database (roadmap S21,
+ADR-0034 points 2 to 6 and 13). Fictional persons, sites and pages; no network."""
+
+import re
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import Any
+
+import pytest
+
+from paroles.application.verify_entry import (
+    VERIFIER_ENGINE,
+    EntryChecks,
+    Finding,
+    TryLater,
+    needs_page,
+    verify_entry,
+)
+from paroles.domain.contribution import decide_publication
+from paroles.domain.contributor_tier import ContributorTier
+from paroles.domain.entry_format import FORMAT_V1, EntryV1
+from paroles.domain.enums import (
+    CheckKind,
+    CheckResult,
+    ContributionStatus,
+    DataLayer,
+    PublisherKind,
+    TrustTier,
+    VerificationLevel,
+)
+from paroles.domain.ids import ContributionId, uuid7
+from paroles.domain.publishers import RegisteredPublishers
+from paroles.domain.quote_match import METHOD_VERSION, PageText, Paragraph
+from paroles.domain.registry import RegistryPublisher
+from paroles.ports.fetch import FetchedPage, FetchFailure, FetchOutcome
+from paroles.ports.snapshots import StagedCopy
+
+NOW = datetime(2026, 12, 17, 12, 0, tzinfo=UTC)
+NAMES = ("Camille Fictive", "C. Fictive")
+QUOTE = "Nous ouvrirons douze classes l'an prochain dans le canton."
+# The page writes it with its own apostrophe: the page's characters are the ones kept.
+PAGE_WORDS = "Nous ouvrirons douze classes l’an prochain dans le canton."
+FILLER = tuple(
+    Paragraph(
+        f"Le conseil régional a examiné le budget des lycées pendant toute la matinée, "
+        f"chapitre après chapitre, sans incident notable, paragraphe {n}."
+    )
+    for n in range(1, 10)
+)
+ARTICLE = PageText(
+    paragraphs=(Paragraph(f"La présidente a tranché. « {PAGE_WORDS} » Elle est partie."), *FILLER),
+    full_text="tout ce que voit un lecteur",
+    title="Lycées : douze classes de plus",
+)
+WITHOUT_THE_QUOTE = PageText(paragraphs=FILLER, full_text="", title="Autre article")
+# An official record: every word is the speaker's, no quotation marks needed.
+RECORD = PageText(paragraphs=(Paragraph(f"Mme Camille Fictive. {PAGE_WORDS}"), *FILLER))
+
+MEDIA = RegistryPublisher(
+    domain="journal-fictif.example",
+    name="Journal fictif",
+    kind=PublisherKind.MEDIA,
+    trust_tier=TrustTier.IDENTIFIED_MEDIA,
+)
+MINISTRY = RegistryPublisher(
+    domain="ministere-fictif.example",
+    name="Ministère fictif",
+    kind=PublisherKind.OFFICIAL,
+    trust_tier=TrustTier.OFFICIAL,
+)
+PUBLISHERS = RegisteredPublishers((MEDIA, MINISTRY))
+ARTICLE_URL = "https://www.journal-fictif.example/politique/lycees-douze-classes"
+STAGED = StagedCopy(storage_key="staging/contribution-1.gz", sha256="0" * 64)
+
+
+@dataclass
+class FakeReader:
+    """Gives the page it was set up with; remembers what it was asked to read."""
+
+    page: PageText | None = ARTICLE
+    read: list[str] = field(default_factory=list)
+
+    @property
+    def version(self) -> str:
+        return "fake-reader/1"
+
+    def read_page(self, html: str) -> PageText | None:
+        self.read.append(html)
+        return self.page
+
+    def read_tweet(self, html: str) -> PageText:
+        raise AssertionError("no tweet is read before part e")
+
+
+def entry(**overrides: Any) -> EntryV1:
+    source = {"url": ARTICLE_URL, "kind": "press_article", "license": "all-rights-reserved"}
+    data: dict[str, Any] = {
+        "format": FORMAT_V1,
+        "person": {"wikidata_qid": "Q999999901"},
+        "text": QUOTE,
+        "language": "fr",
+        "source": source | overrides.pop("source", {}),
+        "attribution": {"method": "manual"},
+        "provenance": {
+            "adapter": "contribution",
+            "adapter_version": "1",
+            "retrieved_at": "2026-12-16T09:00:00+00:00",
+        },
+    }
+    return EntryV1.model_validate(data | overrides)
+
+
+def fetched(url: str = ARTICLE_URL) -> FetchedPage:
+    html = "<html><body>la page reçue</body></html>"
+    return FetchedPage(
+        final_url=url,
+        status=200,
+        content_type="text/html",
+        text=html,
+        body=html.encode(),
+        fetched_at=NOW,
+    )
+
+
+def check(
+    proposed: EntryV1,
+    received: FetchedPage | FetchFailure | None,
+    *,
+    reader: FakeReader | None = None,
+    staged: StagedCopy | None = STAGED,
+) -> EntryChecks:
+    result = verify_entry(
+        proposed,
+        received,
+        staged=staged,
+        reader=reader or FakeReader(),
+        publishers=PUBLISHERS,
+        names=NAMES,
+    )
+    assert isinstance(result, EntryChecks)
+    return result
+
+
+def found(checks: EntryChecks) -> dict[CheckKind, tuple[CheckResult, str]]:
+    return {finding.kind: (finding.result, finding.code) for finding in checks.findings}
+
+
+def decided(checks: EntryChecks, tier: ContributorTier) -> tuple[ContributionStatus, Any]:
+    decision = decide_publication(
+        DataLayer.COMMUNITY, checks.trust_tier, checks.outcomes, contributor_tier=tier
+    )
+    return decision.status, decision.verification_level
+
+
+PASS, FAIL, REVIEW, ERROR = (
+    CheckResult.PASS,
+    CheckResult.FAIL,
+    CheckResult.NEEDS_REVIEW,
+    CheckResult.ERROR,
+)
+
+
+def test_a_quote_found_on_a_registered_site_passes_and_keeps_the_pages_words() -> None:
+    reader = FakeReader()
+    checks = check(entry(), fetched(), reader=reader)
+
+    assert found(checks) == {
+        CheckKind.SCHEMA_VALID: (PASS, "valid"),
+        CheckKind.URL_REACHABLE: (PASS, "reachable"),
+        CheckKind.TEXT_MATCH: (PASS, "verbatim"),
+        CheckKind.PUBLISHER_ALLOWLIST: (PASS, "registered"),
+        CheckKind.ARCHIVE_CREATED: (PASS, "staged"),
+    }
+    assert reader.read == [fetched().text]
+    assert checks.trust_tier is TrustTier.IDENTIFIED_MEDIA
+    # What a publication writes: the page's own characters, its address, title and publisher.
+    written = checks.entry
+    assert written.text == PAGE_WORDS
+    assert written.source.url == ARTICLE_URL
+    assert written.source.title == "Lycées : douze classes de plus"
+    assert written.source.publisher_domain == "journal-fictif.example"
+    assert written.provenance.retrieved_at == NOW
+    assert (written.person, written.language, written.source.kind) == (
+        entry().person,
+        "fr",
+        entry().source.kind,
+    )
+    for tier in ContributorTier:
+        assert decided(checks, tier) == (
+            ContributionStatus.PUBLISHED,
+            VerificationLevel.AUTO_VERIFIED,
+        )
+
+
+def test_the_text_check_names_its_method_and_its_reader() -> None:
+    (text,) = [f for f in check(entry(), fetched()).findings if f.kind is CheckKind.TEXT_MATCH]
+
+    assert text.details == {"code": "verbatim", "method": METHOD_VERSION, "reader": "fake-reader/1"}
+
+
+def test_a_quote_found_on_an_unknown_site_has_no_publisher() -> None:
+    url = "https://blog-fictif.example/billet"
+    checks = check(entry(source={"url": url}), fetched(url))
+
+    assert found(checks)[CheckKind.PUBLISHER_ALLOWLIST] == (FAIL, "unknown_publisher")
+    assert checks.trust_tier is TrustTier.UNVERIFIED
+    assert checks.entry.source.publisher_domain is None
+    assert decided(checks, ContributorTier.NEW) == (
+        ContributionStatus.PUBLISHED,
+        VerificationLevel.QUOTE_FOUND_UNRATED_SOURCE,
+    )
+
+
+def test_the_publisher_and_the_address_come_from_the_final_page() -> None:
+    submitted = "http://journal-fictif.example/l/42"
+    checks = check(entry(source={"url": submitted}), fetched(ARTICLE_URL))
+
+    assert found(checks)[CheckKind.PUBLISHER_ALLOWLIST] == (PASS, "registered")
+    assert checks.entry.source.url == ARTICLE_URL
+
+
+def test_a_page_read_over_plain_http_gets_no_trust_and_no_waiver_of_quotation_marks() -> None:
+    https = "https://ministere-fictif.example/discours/7"
+    http = "http://ministere-fictif.example/discours/7"
+    reader = FakeReader(RECORD)
+
+    secure = check(entry(source={"url": https}), fetched(https), reader=reader)
+    plain = check(entry(source={"url": http}), fetched(http), reader=reader)
+
+    assert found(secure)[CheckKind.TEXT_MATCH] == (PASS, "verbatim")
+    assert secure.trust_tier is TrustTier.OFFICIAL
+    assert found(plain)[CheckKind.PUBLISHER_ALLOWLIST] == (FAIL, "plain_http")
+    assert found(plain)[CheckKind.TEXT_MATCH] == (REVIEW, "outside_quotation_marks")
+    assert plain.trust_tier is TrustTier.UNVERIFIED
+    assert plain.entry.source.publisher_domain is None
+
+
+def test_a_quote_absent_from_a_page_read_in_full_is_contradicted_and_never_public() -> None:
+    checks = check(entry(), fetched(), reader=FakeReader(WITHOUT_THE_QUOTE))
+
+    assert found(checks)[CheckKind.TEXT_MATCH] == (FAIL, "not_found")
+    for tier in ContributorTier:
+        status, _ = decided(checks, tier)
+        assert status is ContributionStatus.AWAITING_REVIEW
+    # Nothing of the contributor's typing is taken for the page's.
+    assert checks.entry.text == QUOTE
+
+
+def test_a_page_gone_is_a_failed_link_and_its_words_wait_for_review() -> None:
+    checks = check(entry(), FetchFailure(FetchOutcome.NOT_FOUND, "not_found"), staged=None)
+
+    assert found(checks) == {
+        CheckKind.SCHEMA_VALID: (PASS, "valid"),
+        CheckKind.URL_REACHABLE: (FAIL, "not_found"),
+        CheckKind.TEXT_MATCH: (REVIEW, "page_not_found"),
+    }
+    for tier in ContributorTier:
+        assert decided(checks, tier)[0] is ContributionStatus.AWAITING_REVIEW
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "forbidden",
+        "robots_disallow",
+        "redirected_elsewhere",
+        "not_text",
+        "too_large",
+        "http_status",
+        "private_address",
+        "x_address",
+    ],
+)
+def test_a_page_that_cannot_be_read_leaves_the_quote_unverifiable(code: str) -> None:
+    reader = FakeReader()
+    checks = check(entry(), FetchFailure(FetchOutcome.REFUSED, code), reader=reader, staged=None)
+
+    assert found(checks) == {
+        CheckKind.SCHEMA_VALID: (PASS, "valid"),
+        CheckKind.URL_REACHABLE: (ERROR, code),
+    }
+    assert reader.read == []
+    assert decided(checks, ContributorTier.NEW) == (
+        ContributionStatus.AWAITING_REVIEW,
+        VerificationLevel.PENDING,
+    )
+    assert decided(checks, ContributorTier.REGULAR) == (
+        ContributionStatus.PUBLISHED,
+        VerificationLevel.UNVERIFIABLE,
+    )
+
+
+def test_a_reading_that_takes_too_long_leaves_the_quote_unverifiable() -> None:
+    checks = check(entry(), fetched(), reader=FakeReader(page=None))
+
+    assert found(checks)[CheckKind.URL_REACHABLE] == (PASS, "reachable")
+    assert found(checks)[CheckKind.TEXT_MATCH] == (ERROR, "extraction_timeout")
+    assert decided(checks, ContributorTier.REGULAR) == (
+        ContributionStatus.PUBLISHED,
+        VerificationLevel.UNVERIFIABLE,
+    )
+
+
+@pytest.mark.parametrize("code", ["timeout", "unreachable", "dns_failure", "http_503"])
+def test_a_transient_failure_is_no_decision(code: str) -> None:
+    result = verify_entry(
+        entry(),
+        FetchFailure(FetchOutcome.TRANSIENT, code),
+        staged=None,
+        reader=FakeReader(),
+        publishers=PUBLISHERS,
+        names=NAMES,
+    )
+
+    assert result == TryLater(code)
+
+
+def test_a_page_received_but_not_staged_has_no_archive() -> None:
+    checks = check(entry(), fetched(), staged=None)
+
+    assert found(checks)[CheckKind.ARCHIVE_CREATED] == (ERROR, "not_staged")
+    assert decided(checks, ContributorTier.NEW) == (
+        ContributionStatus.PUBLISHED,
+        VerificationLevel.QUOTE_FOUND_UNRATED_SOURCE,
+    )
+
+
+@pytest.mark.parametrize("kind", ["audio", "video"])
+def test_an_audio_or_a_video_is_never_read_and_waits_for_review(kind: str) -> None:
+    proposed = entry(
+        source={"kind": kind, "url": "https://radio-fictive.example/emission/3"},
+        locator={"start_ms": 1000, "end_ms": 9000},
+    )
+    reader = FakeReader()
+
+    assert needs_page(proposed) is False
+    checks = check(proposed, None, reader=reader, staged=None)
+
+    assert found(checks) == {
+        CheckKind.SCHEMA_VALID: (PASS, "valid"),
+        CheckKind.ASR_MATCH: (REVIEW, "transcription_not_connected"),
+    }
+    assert reader.read == []
+    for tier in ContributorTier:
+        assert decided(checks, tier)[0] is ContributionStatus.AWAITING_REVIEW
+
+
+@pytest.mark.parametrize(
+    ("url", "kind"),
+    [
+        ("https://x.com/compte_fictif", "social_post"),
+        ("https://t.co/AbCdEf1234", "press_article"),
+        ("https://twitter.com/search?q=budget", "social_post"),
+        # A tweet is a social post, never an article of a press site.
+        ("https://x.com/compte_fictif/status/1890000000000000001", "press_article"),
+    ],
+)
+def test_an_x_address_that_is_not_a_tweet_is_refused_without_a_request(url: str, kind: str) -> None:
+    proposed = entry(source={"url": url, "kind": kind})
+
+    assert needs_page(proposed) is False
+    checks = check(proposed, None, staged=None)
+
+    assert found(checks) == {CheckKind.SCHEMA_VALID: (FAIL, "x_address_not_a_tweet")}
+    assert decided(checks, ContributorTier.REGULAR)[0] is ContributionStatus.AUTO_REJECTED
+
+
+def test_a_tweet_waits_for_its_reader_without_a_request() -> None:
+    proposed = entry(
+        source={
+            "url": "https://x.com/compte_fictif/status/1890000000000000001",
+            "kind": "social_post",
+        }
+    )
+
+    assert needs_page(proposed) is False
+    checks = check(proposed, None, staged=None)
+
+    assert found(checks) == {
+        CheckKind.SCHEMA_VALID: (PASS, "valid"),
+        CheckKind.SPEAKER_IDENTITY: (REVIEW, "tweet_reader_not_connected"),
+    }
+    for tier in ContributorTier:
+        assert decided(checks, tier)[0] is ContributionStatus.AWAITING_REVIEW
+
+
+def test_a_web_page_needs_its_page() -> None:
+    assert needs_page(entry()) is True
+    with pytest.raises(ValueError, match="page"):
+        verify_entry(
+            entry(), None, staged=None, reader=FakeReader(), publishers=PUBLISHERS, names=NAMES
+        )
+    with pytest.raises(ValueError, match="page"):
+        verify_entry(
+            entry(source={"url": "https://x.com/compte_fictif"}),
+            fetched(),
+            staged=None,
+            reader=FakeReader(),
+            publishers=PUBLISHERS,
+            names=NAMES,
+        )
+
+
+_FIXED_CODE = re.compile(r"^[a-z0-9_./-]+$")
+
+
+@pytest.mark.parametrize(
+    "received",
+    [
+        fetched(),
+        fetched("https://blog-fictif.example/billet"),
+        FetchFailure(FetchOutcome.NOT_FOUND, "not_found"),
+        FetchFailure(FetchOutcome.REFUSED, "forbidden"),
+    ],
+    ids=["found", "unknown", "gone", "refused"],
+)
+@pytest.mark.parametrize(
+    "page", [ARTICLE, WITHOUT_THE_QUOTE, None], ids=["with", "without", "slow"]
+)
+def test_findings_hold_fixed_codes_only(received: Any, page: PageText | None) -> None:
+    checks = check(entry(), received, reader=FakeReader(page))
+
+    for finding in checks.findings:
+        for value in finding.details.values():
+            assert isinstance(value, str)
+            assert _FIXED_CODE.fullmatch(value), value
+            assert "fictif" not in value
+            assert "classes" not in value
+
+
+def test_a_finding_becomes_a_check_of_the_verifier() -> None:
+    contribution_id = ContributionId(uuid7())
+    finding = Finding(CheckKind.URL_REACHABLE, CheckResult.FAIL, "not_found")
+
+    stored = finding.check(contribution_id, engine_version="0.1.0", created_at=NOW)
+
+    assert (stored.contribution_id, stored.kind, stored.result) == (
+        contribution_id,
+        CheckKind.URL_REACHABLE,
+        CheckResult.FAIL,
+    )
+    assert (stored.engine, stored.engine_version) == (VERIFIER_ENGINE, "0.1.0")
+    assert dict(stored.details) == {"code": "not_found"}
+    assert stored.created_at == NOW

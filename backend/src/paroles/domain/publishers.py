@@ -28,6 +28,7 @@ class PublisherMatch:
 
     publisher: RegistryPublisher
     trust_tier: TrustTier
+    over_https: bool
 
 
 def page_host(url: str) -> str | None:
@@ -62,4 +63,6 @@ class RegisteredPublishers:
         if publisher is None:
             return None
         trusted = urlsplit(url).scheme.lower() == _TRUSTED_SCHEME
-        return PublisherMatch(publisher, publisher.trust_tier if trusted else TrustTier.UNVERIFIED)
+        return PublisherMatch(
+            publisher, publisher.trust_tier if trusted else TrustTier.UNVERIFIED, trusted
+        )

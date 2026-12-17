@@ -66,6 +66,7 @@ def test_a_page_belongs_to_its_exact_registered_host(
     else:
         assert match is not None
         assert (match.publisher, match.trust_tier) == (publisher, trust_tier)
+        assert match.over_https is url.startswith("https://")
 
 
 def test_two_publishers_never_claim_one_host() -> None:

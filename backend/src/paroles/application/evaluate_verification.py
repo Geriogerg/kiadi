@@ -9,6 +9,7 @@ publisher. The evaluation needs no database and no network.
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from paroles.application.verify_entry import match_quote
 from paroles.domain.enums import CheckResult
 from paroles.domain.eval_verification import (
     Layout,
@@ -17,11 +18,8 @@ from paroles.domain.eval_verification import (
     VerificationMiss,
     VerificationPage,
 )
-from paroles.domain.quote_match import Context, TextMatch, verify_text
+from paroles.domain.quote_match import Context, PageText
 from paroles.ports.page_reader import PageReader
-
-# A page the reader could not read in time: what the checks give a contribution then.
-UNREAD = TextMatch(result=CheckResult.ERROR, code="extraction_timeout")
 
 _OUTCOMES = {
     CheckResult.PASS: Outcome.PASS,
@@ -50,18 +48,19 @@ class CheckedCase:
 
 
 def _check(reader: PageReader, page: VerificationPage) -> list[CheckedCase]:
+    """The cases of ``page``, each through the text check a contribution goes through (the
+    page read once)."""
     names = (page.person.display_name, *page.person.aliases)
+    text: PageText | None
     if page.layout is Layout.TWEET:
         text = reader.read_tweet(page.html)
         context, publisher_kind = Context.AUTHOR_TEXT, None
     else:
-        read = reader.read_page(page.html)
-        if read is None:
-            return [CheckedCase(case, Outcome.ERROR, UNREAD.code) for case in page.cases]
-        text, context, publisher_kind = read, Context.PAGE, page.publisher_kind
+        text = reader.read_page(page.html)
+        context, publisher_kind = Context.PAGE, page.publisher_kind
     checked: list[CheckedCase] = []
     for case in page.cases:
-        match = verify_text(
+        match = match_quote(
             case.quote, text, context=context, publisher_kind=publisher_kind, names=names
         )
         checked.append(CheckedCase(case, _OUTCOMES[match.result], match.code))
