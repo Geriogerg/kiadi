@@ -9,6 +9,9 @@ feedback. Synthetic data, fictional names.
 
 import asyncio
 import json
+import os
+import time
+from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -19,7 +22,9 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from typer.testing import CliRunner
 
 from paroles.adapters.db.retention import purge_expired
+from paroles.adapters.snapshot_files import FileSnapshotStore
 from paroles.cli.main import app as cli
+from paroles.settings import get_settings
 
 pytestmark = pytest.mark.integration
 
@@ -462,6 +467,10 @@ async def test_the_purge_logs_every_count_it_prints(
         "reply_requesters_erased": 1,
         "login_links_deleted": 0,
         "sessions_deleted": 0,
+        "evidence_deleted": 0,
+        "archives_expired": 0,
+        "staged_copies_deleted": 0,
+        "kept_copies_deleted": 0,
     }
 
 
@@ -568,3 +577,179 @@ async def test_spent_links_and_ended_sessions_are_deleted_the_next_day(
     assert (counts.login_links_deleted, counts.sessions_deleted) == (1, 2)
     assert ids(engine, "login_link") == {fresh, expired_today}
     assert ids(engine, "user_session") == {open_, left_today}
+
+
+# --- The private copies of checked pages (S21, ADR-0034 point 9) -------------------------------
+
+DAY_S = 24 * 3600
+
+
+def page_copy(folder: Path, said: str, *, days: float) -> tuple[str, str]:
+    """A kept copy of a fictional page, ``days`` old, as a decision leaves it: its storage key
+    and its SHA-256."""
+    store = FileSnapshotStore(folder)
+    staged = store.stage(f"<p>{said}</p>".encode(), name=f"c-{uuid4().hex[:8]}")
+    key = store.keep(staged)
+    store.discard(staged)
+    aged(folder / key, days)
+    return key, staged.sha256
+
+
+def aged(path: Path, days: float) -> None:
+    then = time.time() - days * DAY_S
+    os.utime(path, (then, then))
+
+
+def held(engine: Engine, user: UUID, status: str, copy: tuple[str, str], captured: str) -> UUID:
+    """A contribution in ``status`` with the evidence of the copy it was held on, read
+    ``captured`` ago (a PostgreSQL interval)."""
+    key, sha256 = copy
+    with engine.begin() as connection:
+        found: UUID = connection.execute(
+            text(
+                "INSERT INTO contribution (contributor_id, kind, payload, status)"
+                " VALUES (:user, 'add_statement', '{}', :status) RETURNING id"
+            ),
+            {"user": user, "status": status},
+        ).scalar_one()
+        connection.execute(
+            text(
+                "INSERT INTO contribution_evidence (contribution_id, storage_key, sha256,"
+                " final_url, captured_at) VALUES (:id, :key, :sha256,"
+                " 'https://www.journal-fictif.fr/article', now() - CAST(:captured AS interval))"
+            ),
+            {"id": found, "key": key, "sha256": sha256, "captured": captured},
+        )
+    return found
+
+
+def archived(
+    engine: Engine,
+    copy: tuple[str, str] | None,
+    captured: str,
+    *,
+    provider: str = "internal_snapshot",
+) -> UUID:
+    """A source with an archive of its page made ``captured`` ago: the copy kept, or a
+    Wayback capture (``copy`` None)."""
+    key, sha256 = copy or (None, None)
+    with engine.begin() as connection:
+        source = connection.execute(
+            text(
+                "INSERT INTO source (kind, canonical_url, origin, layer) VALUES ('press_article',"
+                " :url, 'contribution', 'community') RETURNING id"
+            ),
+            {"url": f"https://www.journal-fictif.fr/{uuid4().hex}"},
+        ).scalar_one()
+        found: UUID = connection.execute(
+            text(
+                "INSERT INTO source_archive (source_id, provider, archive_url, storage_key, sha256,"
+                " captured_at, status) VALUES (:source, :provider, :url, :key, :sha256,"
+                " now() - CAST(:captured AS interval), 'ok') RETURNING id"
+            ),
+            {
+                "source": source,
+                "provider": provider,
+                "url": None if copy else "https://web.archive.org/web/2025/https://exemple.fr",
+                "key": key,
+                "sha256": sha256,
+                "captured": captured,
+            },
+        ).scalar_one()
+    return found
+
+
+def archive_statuses(engine: Engine) -> dict[UUID, str]:
+    with engine.connect() as connection:
+        rows = connection.execute(text("SELECT id, status FROM source_archive")).all()
+    return {row.id: row.status for row in rows}
+
+
+def evidence_of(engine: Engine) -> set[UUID]:
+    with engine.connect() as connection:
+        rows = connection.execute(text("SELECT contribution_id FROM contribution_evidence")).all()
+    return {row.contribution_id for row in rows}
+
+
+# S21-D24 (ADR-0034 point 9, docs/legal/retention.md): the purge removes the copies set aside by
+# an attempt that never ended and the kept copies nothing refers to, once a day old; the evidence
+# of a contribution closed without publication (row, then its file); and every copy older than
+# PAROLES_SNAPSHOT_RETENTION_DAYS: its file deleted, its archive marked expired, its evidence
+# deleted. A dry run counts and changes nothing.
+async def test_purge_removes_orphan_and_unreferenced_snapshots(
+    engine: Engine, commands_use_test_database: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    folder = tmp_path / "snapshots"
+    commands_use_test_database.setenv("PAROLES_SNAPSHOT_DIR", str(folder))
+    user = account(engine)
+    copies = {
+        name: page_copy(folder, f"Une page fictive : {name}.", days=days)
+        for name, days in {
+            "held": 10,
+            "rejected": 10,
+            "auto_rejected": 10,
+            "withdrawn": 10,
+            "held_long_ago": 400,
+            "published": 10,
+            "published_long_ago": 400,
+            "shared": 400,
+            "orphan": 2,
+            "just_kept": 0,
+        }.items()
+    }
+    waiting = held(engine, user, "awaiting_review", copies["held"], "10 days")
+    for closed in ("rejected", "auto_rejected", "withdrawn"):
+        held(engine, user, closed, copies[closed], "10 days")
+    held(engine, user, "awaiting_review", copies["held_long_ago"], "400 days")
+    current = archived(engine, copies["published"], "10 days")
+    expired = archived(engine, copies["published_long_ago"], "400 days")
+    # One content kept twice: long ago for a source, lately for another.
+    expired_shared = archived(engine, copies["shared"], "400 days")
+    sharing = archived(engine, copies["shared"], "5 days")
+    wayback = archived(engine, None, "400 days", provider="wayback")
+    store = FileSnapshotStore(folder)
+    left = store.stage("<p>Une page fictive, laissée de côté.</p>".encode(), name="c-left-1")
+    aged(folder / left.storage_key, 2)
+    working = store.stage(b"<p>Une page fictive, en cours.</p>", name="c-working-1")
+    files = sorted(folder.rglob("*"))
+
+    dry = await asyncio.to_thread(CliRunner().invoke, cli, ["ops", "purge", "--dry-run"])
+
+    assert dry.exit_code == 0, dry.output
+    counted = (
+        "4 evidence records deleted, 2 page copies expired,"
+        " 1 copies set aside deleted, 6 kept page copies deleted"
+    )
+    assert counted in dry.output
+    assert "dry run" in dry.output
+    assert sorted(folder.rglob("*")) == files
+    assert len(evidence_of(engine)) == 5
+    assert set(archive_statuses(engine).values()) == {"ok"}
+
+    done = await asyncio.to_thread(CliRunner().invoke, cli, ["ops", "purge"])
+
+    assert done.exit_code == 0, done.output
+    assert counted in done.output
+    assert evidence_of(engine) == {waiting}
+    assert archive_statuses(engine) == {
+        current: "ok",
+        expired: "expired",
+        expired_shared: "expired",
+        sharing: "ok",
+        wayback: "ok",
+    }
+    kept = {path.relative_to(folder).as_posix() for path in folder.rglob("*.gz")}
+    assert kept == {
+        copies["held"][0],
+        copies["published"][0],
+        copies["shared"][0],
+        copies["just_kept"][0],
+        working.storage_key,
+    }
+
+
+# A purge run by a test never reaches the copies of a developer's own folder (../data/snapshots).
+def test_commands_keep_their_copies_in_a_folder_of_the_test(
+    commands_use_test_database: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    assert get_settings().snapshot_dir.is_relative_to(tmp_path)

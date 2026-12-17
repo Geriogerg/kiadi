@@ -3,7 +3,7 @@
 
 import asyncio
 from collections.abc import Callable, Coroutine
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import Annotated, Any
 
@@ -11,10 +11,16 @@ import structlog
 import typer
 
 from paroles.adapters.crypto import settings_cipher
-from paroles.adapters.db.retention import PurgeCounts, purge_expired
+from paroles.adapters.db.retention import (
+    PurgeCounts,
+    SnapshotRows,
+    purge_expired,
+    purge_snapshot_rows,
+)
 from paroles.adapters.db.session import create_engine, create_session_factory
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.adapters.mail.build import build_mailer
+from paroles.adapters.snapshot_files import FilePurge, FileSnapshotStore
 from paroles.application.budget_alert import AlertOnBudget, BudgetAlert
 from paroles.application.rotate_pii_key import KeyRotation, RotatePiiKey
 from paroles.domain.errors import (
@@ -32,18 +38,31 @@ from paroles.settings import get_settings
 ops_app = typer.Typer(no_args_is_help=True, help="Operations commands.")
 
 
-async def _purge(*, dry_run: bool) -> PurgeCounts:
-    engine = create_engine(get_settings())
+# A copy no row refers to is removed once this old: a decision not committed yet keeps its own.
+_COPY_GRACE = timedelta(days=1)
+
+
+async def _purge(*, dry_run: bool) -> tuple[PurgeCounts, SnapshotRows, FilePurge]:
+    settings = get_settings()
+    now = datetime.now(UTC)
+    engine = create_engine(settings)
     try:
         async with create_session_factory(engine)() as session:
             counts = await purge_expired(session)
+            rows = await purge_snapshot_rows(
+                session, before=now - timedelta(days=settings.snapshot_retention_days)
+            )
             if dry_run:
                 await session.rollback()
             else:
                 await session.commit()
-        return counts
     finally:
         await engine.dispose()
+    # Once the rows are committed: a file whose row is gone is never left referred to.
+    files = FileSnapshotStore(settings.snapshot_dir).purge(
+        referenced=rows.referenced, before=now - _COPY_GRACE, dry_run=dry_run
+    )
+    return counts, rows, files
 
 
 @ops_app.command()
@@ -58,12 +77,14 @@ def purge(
     stance labels after 12 months, closed reports 3 years after their decision (the decision
     stays), refused reply requests 3 years after their decision and, as long after its
     publication, who sent a published reply (the reply stays); the sign-in links and the
-    sessions of accounts the day after they expired or ended. Runs as the application role;
-    run it daily."""
+    sessions of accounts the day after they expired or ended; the copies of checked pages
+    (PAROLES_SNAPSHOT_DIR): the evidence of contributions closed unpublished, every copy past
+    PAROLES_SNAPSHOT_RETENTION_DAYS (its archive marked expired), and the files nothing refers
+    to, once a day old. Runs as the application role; run it daily."""
     settings = get_settings()
     configure_logging(settings.log_level)
     try:
-        counts = asyncio.run(_purge(dry_run=dry_run))
+        counts, rows, files = asyncio.run(_purge(dry_run=dry_run))
     except ConfigurationError as exc:
         typer.echo(f"Stopped: {exc}", err=True)
         raise typer.Exit(code=1) from None
@@ -80,6 +101,10 @@ def purge(
         reply_requesters_erased=counts.reply_requesters_erased,
         login_links_deleted=counts.login_links_deleted,
         sessions_deleted=counts.sessions_deleted,
+        evidence_deleted=rows.evidence_deleted,
+        archives_expired=rows.archives_expired,
+        staged_copies_deleted=files.staged,
+        kept_copies_deleted=files.kept,
     )
     typer.echo(
         f"{counts.searches_deleted} searches deleted, {counts.fingerprints_erased} fingerprints"
@@ -90,7 +115,11 @@ def purge(
         f" {counts.replies_deleted} refused reply requests deleted,"
         f" {counts.reply_requesters_erased} senders of published replies erased,"
         f" {counts.login_links_deleted} sign-in links deleted,"
-        f" {counts.sessions_deleted} sessions deleted"
+        f" {counts.sessions_deleted} sessions deleted,"
+        f" {rows.evidence_deleted} evidence records deleted,"
+        f" {rows.archives_expired} page copies expired,"
+        f" {files.staged} copies set aside deleted,"
+        f" {files.kept} kept page copies deleted"
         + (" (dry run: nothing changed)" if dry_run else "")
     )
 

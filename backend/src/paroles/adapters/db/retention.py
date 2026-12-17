@@ -4,9 +4,14 @@
 The application role runs the owner's function ``purge_expired_client_data()`` (migrations
 0018, 0020, 0026, 0028 and 0030): it holds no DELETE on the searches, the feedback nor the
 notices, and chooses neither the durations nor the clock.
+
+The rows of the private copies of checked pages (S21, ADR-0034 point 9) are purged by the role
+itself, which may delete an evidence and mark an archive: their duration is a setting
+(``PAROLES_SNAPSHOT_RETENTION_DAYS``), to confirm with a lawyer.
 """
 
 from dataclasses import dataclass
+from datetime import datetime
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -45,4 +50,55 @@ async def purge_expired(session: AsyncSession) -> PurgeCounts:
         reply_requesters_erased=int(row.reply_requesters_erased),
         login_links_deleted=int(row.login_links_deleted),
         sessions_deleted=int(row.sessions_deleted),
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class SnapshotRows:
+    """What one purge did to the rows of the copies of pages, and what they still refer to."""
+
+    # The evidence of contributions closed without publication, and the evidence read before
+    # the retention's start.
+    evidence_deleted: int
+    archives_expired: int  # copies of pages kept before the retention's start
+    referenced: frozenset[str]  # the storage keys a row still refers to
+
+
+# Closed without a statement: refused (by a moderator or by the checks), or withdrawn.
+_CLOSED_UNPUBLISHED = ("rejected", "auto_rejected", "withdrawn")
+
+
+async def purge_snapshot_rows(session: AsyncSession, *, before: datetime) -> SnapshotRows:
+    """Delete the evidence of the contributions closed without publication and the evidence
+    read before ``before``; mark ``expired`` the copies of pages kept before ``before``. In the
+    session's transaction: the caller commits it, then removes the files nothing refers to."""
+    evidence = await session.execute(
+        text(
+            "DELETE FROM contribution_evidence e USING contribution c"
+            " WHERE c.id = e.contribution_id"
+            " AND (c.status = ANY(:closed) OR e.captured_at < :before)"
+            " RETURNING e.contribution_id"
+        ),
+        {"closed": list(_CLOSED_UNPUBLISHED), "before": before},
+    )
+    archives = await session.execute(
+        text(
+            "UPDATE source_archive SET status = 'expired'"
+            " WHERE provider = 'internal_snapshot' AND status = 'ok' AND captured_at < :before"
+            " RETURNING id"
+        ),
+        {"before": before},
+    )
+    referenced = await session.scalars(
+        text(
+            "SELECT storage_key FROM contribution_evidence"
+            " UNION SELECT storage_key FROM source_archive"
+            " WHERE provider = 'internal_snapshot' AND status <> 'expired'"
+            " AND storage_key IS NOT NULL"
+        )
+    )
+    return SnapshotRows(
+        evidence_deleted=len(evidence.all()),
+        archives_expired=len(archives.all()),
+        referenced=frozenset(referenced),
     )

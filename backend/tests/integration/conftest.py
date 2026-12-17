@@ -407,13 +407,15 @@ async def sitting(uow_factory: Any, hashing_embedder: Any) -> Sitting:
 
 @pytest.fixture
 def commands_use_test_database(
-    migrated_url: str, app_url: str, monkeypatch: pytest.MonkeyPatch
+    migrated_url: str, app_url: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> pytest.MonkeyPatch:
-    """Commands run by CliRunner connect to the test database."""
+    """Commands run by CliRunner connect to the test database, and keep the copies of pages
+    in a folder of the test: a purge never reaches a developer's own (S21)."""
     monkeypatch.setenv("PAROLES_DATABASE_URL", migrated_url)
     monkeypatch.setenv("PAROLES_APP_DATABASE_URL", app_url)
     # A deletion and a new moderator need the accounts' secret: retired handles (S21).
     monkeypatch.setenv("PAROLES_AUTH_SECRET", AUTH_SECRET)
+    monkeypatch.setenv("PAROLES_SNAPSHOT_DIR", str(tmp_path / "snapshots-of-the-test"))
     return monkeypatch
 
 
