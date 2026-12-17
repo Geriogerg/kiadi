@@ -444,9 +444,23 @@ sequenceDiagram
   **verrous consultatifs** de transaction (`pg_advisory_xact_lock`), triés : les adresses de la source (soumise et
   finale) ou son identifiant externe, puis `quote:<QID>:<empreinte des mots>` ; deux contributions sur la même
   source ou des mêmes mots se décident l'une après l'autre. Puis les contrôles qui lisent la base (la personne est
-  encore active ; les doublons, point 7, sont une étape à venir), le niveau du compte (`record_of`, point 5), la
-  matrice (`decide_publication`), les contrôles (`verification_check`, moteur `paroles-verifier` et sa version),
-  `submitted` → `auto_checking` → statut final dans l'audit, et l'écriture (`EntryWriter`, §3.3.9).
+  encore active, les doublons), le niveau du compte (`record_of`, point 5), la matrice (`decide_publication`), les
+  contrôles (`verification_check`, moteur `paroles-verifier` et sa version), `submitted` → `auto_checking` →
+  statut final dans l'audit, et l'écriture (`EntryWriter`, §3.3.9).
+- **Les doublons** (point 7, `domain/duplicates.py`) se cherchent après les verrous : ce qu'une décision passée
+  avant a écrit est déjà validé et lu. La source est celle de l'adresse soumise ou de l'adresse finale, quel que
+  soit son identifiant externe (`statements.in_sources_at`) ; on y lit toutes les prises de parole, et celles de la
+  personne masquées ou retirées par la modération, sur toute source (`statements.moderated_of`). Les mots sont
+  comparés comme le contrôle du texte les compare (`bare_words` : sans typographie, casse ni accents). Les mots de
+  la citation dans une prise de parole **publique** de la personne sur la source → refus (`already_present`).
+  Sinon, une citation **liée** (4 mots de suite en commun, ou la citation entière dans la prise de parole) à une
+  prise de parole d'une autre personne sur la source, à une prise de parole non publique de la source, à une
+  prise de parole publique de la personne sur la source qu'elle prolonge (elle la contient, même courte, ou en
+  partage 4 mots de suite), ou à une prise de parole de la personne masquée ou retirée par la modération sur toute
+  source → relecture (`overlap`). Les mêmes mots venus d'une autre source sont permis. Le contrôle `duplicate`
+  est toujours écrit (`no_duplicate`, `already_present` ou `overlap`) ; les raisons internes (`removed_legal_overlap`,
+  `moderated_overlap`, `other_person`, `extends_public`, `held_entry`) et les identifiants des prises de parole
+  restent dans ses détails (`reasons`, `statements`), jamais montrés au contributeur (point 12).
 - **Les copies** (point 9) : le corps reçu, compressé (gzip), est écrit dans `staging/` puis, dans la transaction de
   décision, lié dans `kept/<sha256>.gz` (un même contenu n'est gardé qu'une fois) si la contribution est publiée
   (ligne `source_archive`, fournisseur `internal_snapshot`, statut `ok`, une par contenu) ou mise en relecture

@@ -367,8 +367,11 @@ Ce que fait une tentative :
 3. **Décider**, dans une seconde transaction, dans le même ordre (compte, contribution, tentative encore la
    nôtre ?), puis des verrous consultatifs sur l'adresse de la source et sur les mots de la personne. Si la
    contribution a été retirée ou son compte supprimé pendant la lecture, rien n'est écrit et la copie est jetée.
-   Sinon : les contrôles, le statut final, la prise de parole et ses passages si elle est publiée. La copie est
-   gardée (`data/snapshots/kept/<sha256>.gz`) si la contribution est publiée (une ligne `source_archive`,
+   Sinon : les contrôles (dont les doublons : les mêmes mots déjà publics pour la personne sur la même page sont
+   refusés ; des mots qui recouvrent ceux d'une autre personne sur la page, d'une prise de parole pas encore
+   publique, ou d'une prise de parole masquée ou retirée par la modération partent en relecture), le statut final,
+   la prise de parole et ses passages si elle est publiée. La copie est gardée
+   (`data/snapshots/kept/<sha256>.gz`) si la contribution est publiée (une ligne `source_archive`,
    `internal_snapshot`) ou mise en relecture (`contribution_evidence`) ; elle est effacée sinon.
 
 Une erreur passagère (site injoignable, 408, 429, 5xx, délai dépassé, exception) compte comme une tentative :
