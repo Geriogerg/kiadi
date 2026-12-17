@@ -1,9 +1,19 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """X's addresses are never read as pages (roadmap S21, ADR-0030, ADR-0034 point 13)."""
 
+from datetime import UTC, datetime
+
 import pytest
 
-from paroles.domain.x_addresses import is_x_host, tweet_status_id
+from paroles.domain.x_addresses import (
+    TweetAddress,
+    is_x_copy,
+    is_x_host,
+    parse_tweet,
+    tweet_address,
+    tweet_instant,
+    tweet_status_id,
+)
 
 
 @pytest.mark.parametrize(
@@ -70,3 +80,82 @@ TWEET = "1890000000000000001"
 )
 def test_the_address_of_a_tweet_names_its_id(url: str, expected: str | None) -> None:
     assert tweet_status_id(url) == expected
+
+
+# S21-E1 (ADR-0034 point 14): the address of a tweet names its id, and the handle typed in it
+# (an address of X answers whatever handle it holds: it is never the author's).
+@pytest.mark.parametrize(
+    ("url", "handle"),
+    [
+        (f"https://x.com/compte_fictif/status/{TWEET}", "compte_fictif"),
+        (f"https://www.twitter.com/Compte_Fictif/statuses/{TWEET}?s=20", "Compte_Fictif"),
+        (f"https://mobile.x.com/compte_fictif/status/{TWEET}/photo/1", "compte_fictif"),
+        (f"https://x.com/i/web/status/{TWEET}", None),
+    ],
+)
+def test_a_tweet_address_is_recognized(url: str, handle: str | None) -> None:
+    assert parse_tweet(url) == TweetAddress(status_id=TWEET, handle=handle)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://x.com/compte_fictif",
+        "https://x.com/search?q=budget",
+        "https://x.com/i/lists/1890000000000000001",
+        "https://t.co/AbCdEf1234",
+        f"https://x.com.evil.example/compte_fictif/status/{TWEET}",
+        f"https://xx.com/compte_fictif/status/{TWEET}",
+        f"https://twitter.co/compte_fictif/status/{TWEET}",
+        f"https://nitter.net/compte_fictif/status/{TWEET}",
+    ],
+)
+def test_other_x_addresses_are_not_tweets(url: str) -> None:
+    assert parse_tweet(url) is None
+    assert tweet_status_id(url) is None
+
+
+# S21-E1 (ADR-0034 point 14): a tweet's id holds the instant it was posted (a "snowflake": the
+# milliseconds since 2010-11-04T01:42:54.657Z, shifted 22 bits); an id counted one by one, from
+# before snowflakes, holds none.
+def test_the_instant_of_a_tweet_comes_from_its_id() -> None:
+    posted = datetime(2026, 12, 17, 9, 30, 15, 123_000, tzinfo=UTC)
+    milliseconds = int(posted.timestamp() * 1000) - 1_288_834_974_657
+    status_id = str((milliseconds << 22) | 0b1011)  # the low bits: a machine and a sequence
+
+    assert tweet_instant(status_id) == posted
+    assert tweet_instant("20") is None  # the first tweets, counted one by one
+    assert tweet_instant("29700859247") is None
+
+
+def test_the_address_kept_for_a_tweet_names_its_author_once_known() -> None:
+    assert tweet_address(TWEET) == f"https://x.com/i/web/status/{TWEET}"
+    assert tweet_address(TWEET, author="Compte_Fictif") == (
+        f"https://x.com/Compte_Fictif/status/{TWEET}"
+    )
+
+
+# S21-E2 (ADR-0034 point 13): the known copies of X (an archive of an address of X, the
+# front-ends that show its pages) are X too: never read as pages; only x.com's address is taken.
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        (f"https://web.archive.org/web/20261217000000/https://x.com/c/status/{TWEET}", True),
+        (f"https://web.archive.org/web/2026*/twitter.com/c/status/{TWEET}", True),
+        (f"http://archive.ph/20261217/https://mobile.twitter.com/c/status/{TWEET}", True),
+        (f"https://nitter.net/compte_fictif/status/{TWEET}", True),
+        (f"https://nitter.poast.org/compte_fictif/status/{TWEET}#m", True),
+        (f"https://xcancel.com/compte_fictif/status/{TWEET}", True),
+        (f"https://fxtwitter.com/compte_fictif/status/{TWEET}", True),
+        (f"https://d.fxtwitter.com/compte_fictif/status/{TWEET}", True),
+        (f"https://vxtwitter.com/compte_fictif/status/{TWEET}", True),
+        (f"https://fixupx.com/compte_fictif/status/{TWEET}", True),
+        # An archive of another site, a site that names X in its path: not a copy of X.
+        ("https://web.archive.org/web/2026/https://www.journal-fictif.fr/x.com-article", False),
+        ("https://www.journal-fictif.fr/politique/x.com/twitter.com", False),
+        ("https://notnitter.net/compte_fictif", False),
+        (f"https://x.com/compte_fictif/status/{TWEET}", False),  # X itself, not a copy
+    ],
+)
+def test_the_known_copies_of_x_are_recognized(url: str, expected: object) -> None:
+    assert is_x_copy(url) is expected
