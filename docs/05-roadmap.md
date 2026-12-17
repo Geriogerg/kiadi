@@ -1644,11 +1644,16 @@ keep contributions per ToS), rate-limited signup with privacy-friendly captcha (
     publics (titre, éditeur visibles sur la frise) ; une erreur du format d'entrée répétait la valeur reçue ;
   - **revue** (concurrence, sécurité, contrat et tests, schéma ; chaque constat vérifié par un second agent ; 5
     confirmés, mineurs, 1 écarté) : la correction de la source d'un propos masqué par un modérateur, aux mots
-    inchangés, était perdue (la règle ci-dessus ne retient plus une source que si son propos attend une relecture) ;
-    `.intranet` et `.private` passaient pour des sites publics ; un test d'API envoie maintenant une vidéo avec son
-    moment ; les tests de verrous attendent que la base montre les changements en attente d'un verrou, plus un
-    délai, et T16 vérifie le quota (trois mutations les font échouer) ; écarté : le 413 du plafond de corps n'est
-    déclaré par aucune route (convention du projet, pas de S20) ; schéma et migration 0033 : rien à redire ;
+    inchangés, était perdue ; `.intranet` et `.private` passaient pour des sites publics ; un test d'API envoie
+    maintenant une vidéo avec son moment ; les tests de verrous attendaient 0,3 s au lieu de voir les changements
+    attendre le compte, et T16 vérifie le quota ; écarté : le 413 du plafond de corps n'est déclaré par aucune
+    route (convention du projet, pas de S20) ; schéma et migration 0033 : rien à redire. Puis une relecture des
+    correctifs (2 relecteurs, contre-vérifiés ; 3 confirmés sur 5) : une entrée aux mots inchangés réécrivait sa
+    source sans ses vérifications (un éditeur inconnu du registre effaçait celui d'une source partagée sous des
+    propos `official`, défaut antérieur à S20) : la règle est maintenant une, une source n'est écrite que par une
+    entrée que ses vérifications publient, jamais sous un propos qui attend une relecture ; l'attente des tests de
+    verrous comptait n'importe quel verrou (un retrait qui verrouillait sa contribution avant le compte, ordre qui
+    s'interbloque avec une suppression, passait) ; quatre mutations font échouer ces tests ;
   - **écarts** (décidés avec le plan) : `add_source` abandonné (une source entre avec ses mots) ; un seul quota, sans
     niveau de réputation ni limite par client (S21) ; pas encore de résultats de vérification ni de file de tâches
     (S21) ; profil public, `POST /v1/persons` et nouvelle acceptation des CGU déplacés à S24 ;
@@ -1730,6 +1735,7 @@ Goal: automatic verification of text contributions + archiving.
 ### S25 · File de modération (administrateurs et modérateurs de confiance)
 
 - **Tâches** : file unifiée (contributions en attente, signalements, retours de classement) ; décisions motivées ; notification au contributeur (exposé des motifs) ; recours interne (contestation simple).
+- **Suite de S20** : une entrée d'import aux mots inchangés dont seule la source change, et que ses vérifications retiendraient (éditeur inconnu du registre), n'est aujourd'hui mise dans aucune file : la source reste telle quelle et le rapport dit « inchangé ». La mettre dans la file comme une correction à relire.
 - **Critères d'acceptation** : chaque décision produit une `moderation_action` complète et une notification ; un recours rouvre l'élément.
 - **Durée** : 8 h.
 
