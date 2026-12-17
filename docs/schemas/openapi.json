@@ -2061,6 +2061,60 @@
         ],
         "title": "AuthorOut"
       },
+      "CheckKind": {
+        "type": "string",
+        "enum": [
+          "schema_valid",
+          "url_reachable",
+          "text_match",
+          "asr_match",
+          "archive_created",
+          "duplicate",
+          "publisher_allowlist",
+          "speaker_identity",
+          "public_figure"
+        ],
+        "title": "CheckKind"
+      },
+      "CheckOut": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/CheckKind"
+          },
+          "result": {
+            "$ref": "#/components/schemas/CheckResult"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "result",
+          "code"
+        ],
+        "title": "CheckOut",
+        "description": "A check of the last decision: what it looked at, what it found, and why, in a fixed\nword (null when it is not one a contributor reads)."
+      },
+      "CheckResult": {
+        "type": "string",
+        "enum": [
+          "pass",
+          "fail",
+          "needs_review",
+          "error"
+        ],
+        "title": "CheckResult"
+      },
       "ClaimOut": {
         "properties": {
           "query_id": {
@@ -2609,6 +2663,36 @@
                 "type": "null"
               }
             ]
+          },
+          "attempts": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempts"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/CheckOut"
+            },
+            "type": "array",
+            "title": "Checks"
+          },
+          "statement_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Statement Id"
           }
         },
         "type": "object",
@@ -2624,7 +2708,10 @@
           "language",
           "spoken_at",
           "source",
-          "timestamp"
+          "timestamp",
+          "attempts",
+          "checks",
+          "statement_id"
         ],
         "title": "ContributionOut",
         "description": "A contribution, as its contributor sees it: what it proposes, and where it stands."

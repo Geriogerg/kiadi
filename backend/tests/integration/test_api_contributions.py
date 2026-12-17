@@ -7,6 +7,7 @@ import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 from typing import Any
 from uuid import UUID
 
@@ -14,12 +15,26 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from tests.conftest import RecordingMailer
+from tests.integration.test_verify_contributions import (
+    KNOWN,
+    MEDIA,
+    TITLE,
+    FakeFetcher,
+    article,
+    received,
+)
 
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
+from paroles.adapters.snapshot_files import FileSnapshotStore
+from paroles.adapters.web.extraction import InProcessReader
 from paroles.application.accounts import DeleteAccount
 from paroles.application.contributions import Contributions, ContributionView
+from paroles.application.entry_writer import EntryWriter
+from paroles.application.seed import seed_bot_users
+from paroles.application.verify_contributions import VerifyContributions
 from paroles.domain.accounts import UserSession
 from paroles.domain.contribution_entry import MediaSpan, StatementProposal, proposal_entry
+from paroles.domain.contributor_tier import TierRule
 from paroles.domain.entities import AppUser, Person
 from paroles.domain.entry_format import EntryV1, PartialDate
 from paroles.domain.enums import (
@@ -32,6 +47,9 @@ from paroles.domain.enums import (
 )
 from paroles.domain.errors import RateLimitedError
 from paroles.domain.ids import PersonId, SessionId, UserId, uuid7
+from paroles.domain.publishers import RegisteredPublishers
+from paroles.domain.verification_queue import RetryPolicy
+from paroles.ports.fetch import FetchFailure, FetchOutcome
 from paroles.ports.repositories import ChangeContext
 
 from .conftest import (
@@ -257,6 +275,10 @@ async def test_a_signed_in_account_submits_a_statement(
         "spoken_at": "2026-11",
         "source": {"url": URL, "kind": "press_article"},
         "timestamp": None,
+        # Waiting for its checks, not yet tried (S21).
+        "attempts": 0,
+        "checks": [],
+        "statement_id": None,
     }
     [account] = await rows(session_factory, "SELECT id FROM app_user WHERE kind = 'human'")
     assert (row.contributor_id, row.kind, row.status) == (account.id, "add_statement", "submitted")
@@ -503,7 +525,8 @@ async def test_a_contributor_withdraws_only_a_submitted_contribution(
     answer = withdrawn.json()
     assert answer["status"] == "withdrawn"
     assert answer["decided_at"] is not None
-    assert {**answer, "status": "submitted", "decided_at": None} == waiting
+    assert answer["attempts"] is None  # it no longer waits
+    assert {**answer, "status": "submitted", "decided_at": None, "attempts": 0} == waiting
     for refused in (again, *too_late.values()):
         assert refused.status_code == 409, refused.text
         assert refused.headers["cache-control"] == "no-store"
@@ -732,3 +755,111 @@ async def test_a_change_waiting_behind_the_deletion_of_its_account_is_refused(
         assert answer.headers["cache-control"] == "no-store"
     [row] = await contributions_of_people(session_factory)
     assert (row.status, row.decision_reason) == ("withdrawn", BY_DELETION)
+
+
+# --- What the checks decided ----------------------------------------------------------------------
+
+MORE = "Nous en parlerons au conseil le mois prochain."
+WAITING_URL = "https://www.journal-fictif.fr/politique/un-autre-article"
+
+
+def a_worker(
+    session_factory: async_sessionmaker[AsyncSession], folder: Path, fetcher: FakeFetcher
+) -> VerifyContributions:
+    """The worker of the checks on the test database, with a fake fetcher, on the real clock."""
+    return VerifyContributions(
+        lambda: SqlUnitOfWork(session_factory),
+        fetcher=fetcher,
+        reader=InProcessReader(),
+        snapshots=FileSnapshotStore(folder),
+        publishers=RegisteredPublishers((MEDIA,)),
+        writer=EntryWriter(publishers={MEDIA.domain: MEDIA}),
+        policy=RetryPolicy(),
+        tier_rule=TierRule(),
+        work_timeout_s=30.0,
+        engine_version="9.9.9",
+        clock=lambda: datetime.now(UTC),
+    )
+
+
+def check(kind: str, result: str, code: str | None) -> dict[str, Any]:
+    return {"kind": kind, "result": result, "code": code}
+
+
+FOUND_ON_A_KNOWN_SITE = [
+    check("schema_valid", "pass", "valid"),
+    check("url_reachable", "pass", "reachable"),
+    check("text_match", "pass", "verbatim"),
+    check("archive_created", "pass", "staged"),
+    check("publisher_allowlist", "pass", "registered"),
+    check("public_figure", "pass", "active_person"),
+]
+
+
+# S21-D22 (ADR-0034, points 7, 12 and 17): the contributor follows the checks of a contribution:
+# those of its last decision (kind, result, a public code), the statement it published, the
+# attempts while it waits. Never the text of the page, a score, the details of a check nor an
+# internal code: the duplicate check shows only its public refusal.
+async def test_the_contributor_sees_the_checks_and_the_published_statement(
+    api: Api,
+    mailer: RecordingMailer,
+    persons: Persons,
+    session_factory: async_sessionmaker[AsyncSession],
+    tmp_path: Path,
+) -> None:
+    await seed_bot_users(SqlUnitOfWork(session_factory), lambda: datetime.now(UTC))
+    fetcher = FakeFetcher(
+        {
+            KNOWN: received(KNOWN, article(f"{QUOTE} {MORE}")),
+            WAITING_URL: FetchFailure(FetchOutcome.TRANSIENT, "http_503"),
+        }
+    )
+    on_the_page = {"url": KNOWN, "kind": "press_article"}
+    async with api() as client:
+        await signed_up(client, mailer)
+        sent = {
+            name: (await client.post(PATH, json=proposal(persons.active, **changes))).json()["id"]
+            for name, changes in {
+                "published": {"source": on_the_page},
+                "refused": {"source": on_the_page},  # the same words, once public
+                "held": {"source": on_the_page, "text": f"{QUOTE} {MORE}"},  # adds words
+                "retried": {"source": on_the_page | {"url": WAITING_URL}},
+            }.items()
+        }
+        await a_worker(session_factory, tmp_path, fetcher).run_once()
+        sent["new"] = (await client.post(PATH, json=proposal(persons.active))).json()["id"]
+        one_by_one = {name: await client.get(f"{PATH}/{found}") for name, found in sent.items()}
+        listed = await client.get(PATH)
+
+    shown = {name: answer.json() for name, answer in one_by_one.items()}
+    for answer in one_by_one.values():
+        assert answer.status_code == 200, answer.text
+    assert listed.json()["items"] == [shown[name] for name in reversed(sent)]
+    [statement] = await rows(session_factory, "SELECT id, contribution_id FROM statement")
+    assert str(statement.contribution_id) == sent["published"]
+    progress = {
+        name: (each["status"], each["statement_id"], each["attempts"])
+        for name, each in shown.items()
+    }
+    assert progress == {
+        "published": ("published", str(statement.id), None),
+        "refused": ("auto_rejected", None, None),
+        "held": ("awaiting_review", None, None),
+        "retried": ("submitted", None, 1),
+        "new": ("submitted", None, 0),
+    }
+    assert shown["published"]["checks"] == FOUND_ON_A_KNOWN_SITE
+    already = check("duplicate", "fail", "already_present")
+    assert shown["refused"]["checks"] == [
+        *FOUND_ON_A_KNOWN_SITE[:4],
+        already,
+        *FOUND_ON_A_KNOWN_SITE[4:],
+    ]
+    # Held for an overlap with a public statement: why stays with the moderators.
+    assert shown["held"]["checks"] == FOUND_ON_A_KNOWN_SITE
+    assert shown["retried"]["checks"] == shown["new"]["checks"] == []
+    said = listed.text
+    for hidden in (TITLE, "Commentaires", "http_503", "overlap", "extends_public", "reasons"):
+        assert hidden not in said, hidden
+    for field in ("score", "details", "engine", "method", "reader", "statements"):
+        assert f'"{field}"' not in said, field

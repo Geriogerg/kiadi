@@ -7,18 +7,20 @@ as an entry of the format every statement enters by (``paroles.statement/1``), a
 published here: no source, no statement, no passage.
 """
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 
 from paroles.application.intake import ClientLimit
 from paroles.domain.contribution import ContributionCursor, ContributionEvent
 from paroles.domain.contribution_entry import PAYLOAD_VERSION, StatementProposal, proposal_entry
-from paroles.domain.entities import AppUser, Contribution, Person
+from paroles.domain.entities import AppUser, Contribution, Person, VerificationCheck
 from paroles.domain.entry_format import EntryV1
-from paroles.domain.enums import ContributionKind, PersonStatus
+from paroles.domain.enums import ContributionKind, ContributionStatus, PersonStatus
 from paroles.domain.errors import AccountGoneError, NotFoundError, ProposalRefusedError
-from paroles.domain.ids import ContributionId, PersonId, UserId, uuid7
+from paroles.domain.ids import ContributionId, PersonId, StatementId, UserId, uuid7
+from paroles.domain.public_checks import PublicCheck, public_checks
+from paroles.domain.verification_queue import CONTRIBUTION_ENTITY, VERIFY_STEP
 from paroles.ports.repositories import UnitOfWork
 
 
@@ -78,11 +80,44 @@ async def withdraw_waiting(
 
 @dataclass(frozen=True, slots=True)
 class ContributionView:
-    """A contribution as its contributor sees it: what it proposes, and who it names."""
+    """A contribution as its contributor sees it: what it proposes, who it names, and where its
+    checks stand (ADR-0034 point 12)."""
 
     contribution: Contribution
     entry: EntryV1
     person: Person | None  # None if no person holds the Wikidata ID of the entry anymore
+    attempts: int | None  # while it waits for its checks: how many times they were tried
+    checks: tuple[PublicCheck, ...] = ()  # those of its last decision
+    statement_id: StatementId | None = None  # the statement it published
+
+
+async def _views(
+    uow: UnitOfWork, found: Sequence[Contribution], persons: Mapping[str, Person]
+) -> list[ContributionView]:
+    """The views of ``found``, with the persons their entries name (by Wikidata ID)."""
+    ids = [each.id for each in found]
+    checks: dict[ContributionId, list[VerificationCheck]] = {}
+    for check in await uow.checks.of_contributions(ids):
+        checks.setdefault(check.contribution_id, []).append(check)
+    attempts = await uow.steps.attempts(CONTRIBUTION_ENTITY, ids, VERIFY_STEP)
+    written = await uow.statements.written_by(ids)
+    views = []
+    for each in found:
+        entry = EntryV1.model_validate(each.payload)
+        waiting = each.status is ContributionStatus.SUBMITTED
+        views.append(
+            ContributionView(
+                each,
+                entry,
+                persons.get(entry.person.wikidata_qid),
+                attempts=attempts.get(each.id, 0) if waiting else None,
+                checks=public_checks(checks.get(each.id, ())),
+                statement_id=(
+                    written.get(each.id) if each.status is ContributionStatus.PUBLISHED else None
+                ),
+            )
+        )
+    return views
 
 
 @dataclass(frozen=True, slots=True)
@@ -153,7 +188,7 @@ class Contributions:
             )
             await uow.contributions.add(contribution)
             await uow.commit()
-        return ContributionView(contribution, entry, person)
+        return ContributionView(contribution, entry, person, attempts=0)
 
     async def list(
         self, contributor: AppUser, *, after: ContributionCursor | None, limit: int
@@ -164,14 +199,10 @@ class Contributions:
                 contributor.id, after=after, limit=limit + 1
             )
             page = found[:limit]
-            entries = [EntryV1.model_validate(each.payload) for each in page]
             persons = await uow.persons.by_wikidata_qids(
-                {entry.person.wikidata_qid for entry in entries}
+                {EntryV1.model_validate(each.payload).person.wikidata_qid for each in page}
             )
-        views = [
-            ContributionView(each, entry, persons.get(entry.person.wikidata_qid))
-            for each, entry in zip(page, entries, strict=True)
-        ]
+            views = await _views(uow, page, persons)
         last = page[-1] if len(found) > limit else None
         return ContributionPage(
             views, None if last is None else ContributionCursor(last.created_at, last.id)
@@ -188,9 +219,10 @@ class Contributions:
             found = await uow.contributions.get_for_contributor(contribution_id, contributor.id)
             if found is None:
                 raise NotFoundError("no such contribution of this account")
-            entry = EntryV1.model_validate(found.payload)
-            person = await uow.persons.get_by_wikidata_qid(entry.person.wikidata_qid)
-        return ContributionView(found, entry, person)
+            qid = EntryV1.model_validate(found.payload).person.wikidata_qid
+            person = await uow.persons.get_by_wikidata_qid(qid)
+            [view] = await _views(uow, [found], {} if person is None else {qid: person})
+        return view
 
     async def withdraw(
         self, contributor: AppUser, contribution_id: ContributionId
@@ -218,4 +250,4 @@ class Contributions:
             entry = EntryV1.model_validate(withdrawn.payload)
             person = await uow.persons.get_by_wikidata_qid(entry.person.wikidata_qid)
             await uow.commit()
-        return ContributionView(withdrawn, entry, person)
+        return ContributionView(withdrawn, entry, person, attempts=None)

@@ -26,7 +26,13 @@ from paroles.application.contributions import Contributions, ContributionView
 from paroles.domain.contribution import ContributionCursor
 from paroles.domain.contribution_entry import MediaSpan, StatementProposal
 from paroles.domain.entry_format import DEFAULT_MAX_TEXT_CHARS, PartialDateText
-from paroles.domain.enums import ContributionKind, ContributionStatus, SourceKind
+from paroles.domain.enums import (
+    CheckKind,
+    CheckResult,
+    ContributionKind,
+    ContributionStatus,
+    SourceKind,
+)
 from paroles.domain.errors import (
     AccountGoneError,
     InvalidCursorError,
@@ -117,6 +123,15 @@ class MediaSpanOut(BaseModel):
     end_ms: int
 
 
+class CheckOut(BaseModel):
+    """A check of the last decision: what it looked at, what it found, and why, in a fixed
+    word (null when it is not one a contributor reads)."""
+
+    kind: CheckKind
+    result: CheckResult
+    code: str | None
+
+
 class ContributionOut(BaseModel):
     """A contribution, as its contributor sees it: what it proposes, and where it stands."""
 
@@ -132,6 +147,9 @@ class ContributionOut(BaseModel):
     spoken_at: str | None  # YYYY, YYYY-MM or YYYY-MM-DD: as much as the source says
     source: ProposedSourceOut
     timestamp: MediaSpanOut | None
+    attempts: int | None  # while it waits for its checks: how many times they were tried
+    checks: list[CheckOut]  # those of its last decision; none before it
+    statement_id: UUID | None  # the statement it published
 
 
 class ContributionsOut(BaseModel):
@@ -164,6 +182,11 @@ def _out(view: ContributionView) -> ContributionOut:
         spoken_at=None if entry.spoken_at is None else entry.spoken_at.written(),
         source=ProposedSourceOut(url=entry.source.url, kind=entry.source.kind),
         timestamp=moment,
+        attempts=view.attempts,
+        checks=[
+            CheckOut(kind=check.kind, result=check.result, code=check.code) for check in view.checks
+        ],
+        statement_id=view.statement_id,
     )
 
 

@@ -601,6 +601,27 @@ export interface components {
              */
             kind: "bot" | "human" | "moderation";
         };
+        /**
+         * CheckKind
+         * @enum {string}
+         */
+        CheckKind: "schema_valid" | "url_reachable" | "text_match" | "asr_match" | "archive_created" | "duplicate" | "publisher_allowlist" | "speaker_identity" | "public_figure";
+        /**
+         * CheckOut
+         * @description A check of the last decision: what it looked at, what it found, and why, in a fixed
+         *     word (null when it is not one a contributor reads).
+         */
+        CheckOut: {
+            kind: components["schemas"]["CheckKind"];
+            result: components["schemas"]["CheckResult"];
+            /** Code */
+            code: string | null;
+        };
+        /**
+         * CheckResult
+         * @enum {string}
+         */
+        CheckResult: "pass" | "fail" | "needs_review" | "error";
         /** ClaimOut */
         ClaimOut: {
             /**
@@ -808,6 +829,12 @@ export interface components {
             spoken_at: string | null;
             source: components["schemas"]["ProposedSourceOut"];
             timestamp: components["schemas"]["MediaSpanOut"] | null;
+            /** Attempts */
+            attempts: number | null;
+            /** Checks */
+            checks: components["schemas"]["CheckOut"][];
+            /** Statement Id */
+            statement_id: string | null;
         };
         /** ContributionPersonOut */
         ContributionPersonOut: {

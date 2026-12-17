@@ -517,6 +517,16 @@ class SqlStatementRepository(_VersionedRepository[Statement, StatementRow]):
         )
         return [mappers.statement_to_domain(row) for row in rows]
 
+    async def written_by(
+        self, contribution_ids: Collection[ContributionId]
+    ) -> Mapping[ContributionId, StatementId]:
+        rows = await self._session.execute(
+            select(StatementRow.contribution_id, StatementRow.id).where(
+                StatementRow.contribution_id.in_(list(contribution_ids))
+            )
+        )
+        return {ContributionId(made_by): StatementId(found) for made_by, found in rows}
+
     async def add(self, statement: Statement, context: ChangeContext) -> Statement:
         return await self._add(statement, statement.id, context)
 
@@ -1032,12 +1042,12 @@ class SqlVerificationCheckRepository:
         await _flush(self._session)
         return check
 
-    async def list_for_contribution(
-        self, contribution_id: ContributionId
+    async def of_contributions(
+        self, contribution_ids: Collection[ContributionId]
     ) -> Sequence[VerificationCheck]:
         rows = await self._session.scalars(
             select(VerificationCheckRow)
-            .where(VerificationCheckRow.contribution_id == contribution_id)
+            .where(VerificationCheckRow.contribution_id.in_(list(contribution_ids)))
             .order_by(VerificationCheckRow.created_at, VerificationCheckRow.id)
         )
         return [mappers.verification_check_to_domain(row) for row in rows]
@@ -1081,6 +1091,18 @@ class SqlPipelineStepRepository:
             ),
         )
         return step
+
+    async def attempts(
+        self, entity_type: str, entity_ids: Collection[UUID], step: str
+    ) -> Mapping[UUID, int]:
+        rows = await self._session.execute(
+            select(PipelineStepRow.entity_id, PipelineStepRow.attempts).where(
+                PipelineStepRow.entity_type == entity_type,
+                PipelineStepRow.entity_id.in_(list(entity_ids)),
+                PipelineStepRow.step == step,
+            )
+        )
+        return {row.entity_id: row.attempts for row in rows}
 
 
 class SqlContributionEvidenceRepository:

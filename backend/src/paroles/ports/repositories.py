@@ -193,6 +193,12 @@ class StatementRepository(Protocol):
         any source, in the order of their IDs."""
         ...
 
+    async def written_by(
+        self, contribution_ids: Collection[ContributionId]
+    ) -> Mapping[ContributionId, StatementId]:
+        """The statement each of these contributions created, for those that created one."""
+        ...
+
     async def add(self, statement: Statement, context: ChangeContext) -> Statement: ...
     async def update(self, statement: Statement, context: ChangeContext) -> Statement:
         """Store the new state and return it with its new ``current_revision``.
@@ -346,9 +352,11 @@ class ContributionRepository(Protocol):
 
 class VerificationCheckRepository(Protocol):
     async def add(self, check: VerificationCheck) -> VerificationCheck: ...
-    async def list_for_contribution(
-        self, contribution_id: ContributionId
-    ) -> Sequence[VerificationCheck]: ...
+    async def of_contributions(
+        self, contribution_ids: Collection[ContributionId]
+    ) -> Sequence[VerificationCheck]:
+        """Every check of these contributions, in the order they were made."""
+        ...
 
 
 class PipelineStepRepository(Protocol):
@@ -359,6 +367,12 @@ class PipelineStepRepository(Protocol):
 
     async def save(self, step: PipelineStep) -> PipelineStep:
         """Write the step of ``(entity_type, entity_id, step)``, added or replaced."""
+        ...
+
+    async def attempts(
+        self, entity_type: str, entity_ids: Collection[UUID], step: str
+    ) -> Mapping[UUID, int]:
+        """How many times the step was tried for each of these entities that has it."""
         ...
 
 
