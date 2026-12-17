@@ -78,24 +78,31 @@ class FileSnapshotStore:
         kept copies last kept before ``before`` whose storage key is not ``referenced``; count
         them only on a ``dry_run``. A file of ``kept/`` this store did not name stays."""
         old = before.timestamp()
-        staged = [path for path in self._files(STAGING) if path.stat().st_mtime < old]
+        staged = [path for path, modified in self._files(STAGING) if modified < old]
         kept = [
             path
-            for path in self._files(KEPT)
+            for path, modified in self._files(KEPT)
             if _KEY.fullmatch(f"{KEPT}/{path.name}")
             and f"{KEPT}/{path.name}" not in referenced
-            and path.stat().st_mtime < old
+            and modified < old
         ]
         if not dry_run:
             for path in (*staged, *kept):
                 path.unlink(missing_ok=True)
         return FilePurge(staged=len(staged), kept=len(kept))
 
-    def _files(self, part: str) -> list[Path]:
+    def _files(self, part: str) -> list[tuple[Path, float]]:
+        """The files of ``part`` and when each was last written. A worker removes files of
+        ``staging/`` meanwhile: one gone between the listing and the look at it is skipped."""
         folder = self._root / part
         if not folder.is_dir():
             return []
-        return [path for path in folder.iterdir() if path.is_file()]
+        found: list[tuple[Path, float]] = []
+        for path in folder.iterdir():
+            with contextlib.suppress(FileNotFoundError):
+                if path.is_file():
+                    found.append((path, path.stat().st_mtime))
+        return found
 
     def _staged_path(self, staged: StagedCopy) -> Path:
         found = _KEY.fullmatch(staged.storage_key)

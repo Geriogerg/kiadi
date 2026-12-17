@@ -141,3 +141,30 @@ def test_a_folder_not_made_yet_has_nothing_to_purge(tmp_path: Path) -> None:
     store = FileSnapshotStore(tmp_path / "snapshots")
 
     assert store.purge(referenced=(), before=datetime.now(UTC)) == FilePurge(staged=0, kept=0)
+
+
+# A worker keeps writing and removing files in staging/ (a copy discarded after each decision,
+# the temporary file of a write renamed away): a file gone between the listing of the folder and
+# the look at its age is skipped, and the purge goes on with the others.
+def test_a_file_removed_while_the_purge_lists_the_folder_is_skipped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = FileSnapshotStore(tmp_path)
+    left = store.stage(BODY, name="c-1")
+    vanishing = store.stage(BODY, name="c-2")
+    for old in (left, vanishing):
+        aged(tmp_path / old.storage_key, 2 * DAY)
+    listed = Path.is_file
+
+    def listed_then_discarded(path: Path) -> bool:
+        found = listed(path)
+        if path.name == "c-2.gz":
+            store.discard(vanishing)  # by the worker, right after the listing
+        return found
+
+    monkeypatch.setattr(Path, "is_file", listed_then_discarded)
+
+    purged = store.purge(referenced=(), before=datetime.now(UTC) - timedelta(days=1))
+
+    assert purged == FilePurge(staged=1, kept=0)
+    assert sorted(tmp_path.rglob("*.gz")) == []
