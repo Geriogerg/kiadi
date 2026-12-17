@@ -30,6 +30,7 @@ from typing import Any, cast
 from lxml import etree
 from lxml import html as lxml_html
 
+from paroles.domain.entry_format import remove_hidden
 from paroles.domain.quote_match import PageText, Paragraph
 
 with warnings.catch_warnings():
@@ -39,6 +40,7 @@ with warnings.catch_warnings():
     from trafilatura import extract
 
 READ_IN_FULL_WORDS = 120
+TITLE_MAX_CHARS = 300  # longer, it is no title a source could show
 _EMBEDDED = (
     "//blockquote[contains(concat(' ', normalize-space(@class), ' '), ' twitter-tweet ')]"
     " | //blockquote[contains(@class, 'instagram-media')]"
@@ -140,6 +142,13 @@ def _structured_paywall(root: Any) -> bool:
     return False
 
 
+def _clean_title(title: str) -> str | None:
+    """The title as a reader sees it: one line, without hidden characters; None if empty or
+    too long to be one."""
+    cleaned = " ".join(remove_hidden(title).split())
+    return cleaned if 0 < len(cleaned) <= TITLE_MAX_CHARS else None
+
+
 def read_page(html: str) -> PageText:
     """What a page says: its article, everything a reader sees, and whether it was cut by a
     paywall or could not be read. Never touches the network."""
@@ -172,6 +181,7 @@ def read_page(html: str) -> PageText:
         full_text=full_text,
         paywalled=paywalled or bool(_PAYWALL_NOTICE.search(article)),
         unreadable=unreadable,
+        title=_clean_title(title),
     )
 
 

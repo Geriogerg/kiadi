@@ -66,12 +66,14 @@ class Paragraph:
 class PageText:
     """What was read of a page: the article in paragraphs, everything a reader sees
     (``full_text``: comments, embedded posts…), and whether the page was cut by a paywall or
-    could not be read at all (an anti-robot page, an application that needs JavaScript)."""
+    could not be read at all (an anti-robot page, an application that needs JavaScript). Its
+    ``title`` is the one the page gives itself, if any: a new source takes it."""
 
     paragraphs: tuple[Paragraph, ...]
     full_text: str = ""
     paywalled: bool = False
     unreadable: bool = False
+    title: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -66,6 +66,23 @@ def test_the_article_leaves_comments_and_embedded_posts_out_but_the_page_keeps_t
     assert not page.unreadable
 
 
+# S21 (ADR-0034 point 8): a new source takes the title its page gives itself.
+@pytest.mark.parametrize(
+    ("head", "title"),
+    [
+        ("<title>Lycées : le budget voté</title>", "Lycées : le budget voté"),
+        ("<title>\n  Lycées :\tle budget\u200b voté  \n</title>", "Lycées : le budget voté"),
+        ("<title>   </title>", None),
+        ("", None),
+        (f"<title>{'mot ' * 100}</title>", None),  # no title is that long
+    ],
+)
+def test_the_title_of_a_page_is_kept_once_cleaned(head: str, title: str | None) -> None:
+    page = read_page(f"<html><head>{head}</head><body>{LEAD}{BODY}</body></html>")
+
+    assert page.title == title
+
+
 def test_a_blockquote_is_a_quotation() -> None:
     quoted = [p for p in read_page(ARTICLE).paragraphs if p.quote]
 
