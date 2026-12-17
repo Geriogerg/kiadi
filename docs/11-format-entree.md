@@ -146,6 +146,10 @@ vérifier une contribution, le site télécharge la page de sa source, avec ces 
 - **des limites** : 20 secondes pour tout, 5 Mo au plus (reçus, et une fois décompressés), des pages HTML seulement,
   2 secondes entre deux demandes au même site ; le robot dit qui il est (`paroles-verifier/<version> (+<adresse de
   contact>)`). Réglages `PAROLES_FETCH_*` et `PAROLES_ROBOTS_CACHE_S` ;
+- **le texte est lu comme un navigateur le lit** (norme WHATWG des encodages), puisque la citation a été copiée
+  depuis un navigateur : une page annoncée en « iso-8859-1 » est lue en windows-1252 (ses apostrophes courbes, ses
+  « œ » et ses « € » restent ce qu'ils sont), une marque d'ordre des octets (BOM) passe avant tout ; un encodage
+  qu'aucune page n'utilise est ignoré, et la page est lue en UTF-8 ;
 - **une adresse X** (x.com, twitter.com, t.co et les noms en dessous) n'est jamais lue comme une page, ni au départ
   ni après une redirection : un tweet est lu par oEmbed (ADR-0030) ;
 - **la page n'est jamais servie** : elle sert à vérifier les mots ; sa copie, quand elle est gardée, reste privée

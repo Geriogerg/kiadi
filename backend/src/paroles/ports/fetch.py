@@ -20,9 +20,10 @@ class FetchedPage:
     """A page as it was received.
 
     ``content_type`` is the media type, in lower case, without its parameters; ``text`` is the
-    body decoded by its charset (the header's, else the page's own ``<meta>``, else UTF-8, an
-    undecodable byte replaced); ``body`` holds the bytes once their content encoding (gzip) is
-    undone, never more than the fetcher's cap.
+    body decoded as a browser decodes it (a byte order mark, else the header's charset, else
+    the page's own ``<meta>``, else UTF-8; a label read as the WHATWG Encoding Standard reads
+    it, an undecodable byte replaced); ``body`` holds the bytes once their content encoding
+    (gzip) is undone, never more than the fetcher's cap.
     """
 
     final_url: str

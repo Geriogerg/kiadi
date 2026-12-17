@@ -53,37 +53,54 @@ _PAGE_TYPES = frozenset({"text/html", "application/xhtml+xml"})
 # A page names its charset in a <meta> near its top when the header does not.
 _SNIFFED_BYTES = 2048
 _META_CHARSET = re.compile(rb"""<meta[^>]+charset\s*=\s*["']?\s*([a-z0-9._:-]+)""", re.IGNORECASE)
-# The encodings a web page can be in (the WHATWG Encoding Standard), by Python's name for them
-# (codecs.lookup). Python knows others no page is written in, and one of them, punycode, takes
-# minutes over a few megabytes, in code the deadline cannot interrupt: they are ignored.
-_WEB_ENCODINGS = frozenset(
-    {
-        "utf-8",
-        "utf-16",
-        "utf-16-le",
-        "utf-16-be",
-        "ascii",
-        *(f"iso8859-{part}" for part in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15, 16)),
-        *(f"cp125{last}" for last in range(9)),
-        "cp874",
-        "tis-620",
-        "cp866",
-        "koi8-r",
-        "koi8-u",
-        "mac-roman",
-        "mac-cyrillic",
-        "gb2312",
-        "gbk",
-        "gb18030",
-        "big5",
-        "big5hkscs",
-        "euc_jp",
-        "iso2022_jp",
-        "shift_jis",
-        "cp932",
-        "euc_kr",
-        "cp949",
-    }
+# The encodings a web page can be in (the WHATWG Encoding Standard), by Python's name for the
+# label (codecs.lookup), and the codec that reads them as a browser does: the contributor copied
+# the quote from a browser. Latin-1 and ASCII are read as windows-1252 (a French page labelled
+# iso-8859-1 often holds its curly quotes, its oe and its euro sign), and a few others as the
+# larger encoding browsers use for them. Python knows encodings no page is written in, and one
+# of them, punycode, takes minutes over a few megabytes, in code the deadline cannot
+# interrupt: those are ignored.
+_WEB_ENCODINGS: dict[str, str] = {
+    **{
+        name: name
+        for name in (
+            "utf-8",
+            "utf-16",
+            "utf-16-le",
+            "utf-16-be",
+            *(f"iso8859-{part}" for part in (2, 3, 4, 5, 6, 7, 8, 10, 13, 14, 15, 16)),
+            *(f"cp125{last}" for last in range(9)),
+            "cp874",
+            "cp866",
+            "koi8-r",
+            "koi8-u",
+            "mac-roman",
+            "mac-cyrillic",
+            "gb18030",
+            "big5hkscs",
+            "euc_jp",
+            "iso2022_jp",
+            "cp932",
+            "cp949",
+        )
+    },
+    "ascii": "cp1252",
+    "iso8859-1": "cp1252",
+    "iso8859-9": "cp1254",
+    "iso8859-11": "cp874",
+    "tis-620": "cp874",
+    "gb2312": "gb18030",
+    "gbk": "gb18030",
+    "big5": "big5hkscs",
+    "shift_jis": "cp932",
+    "euc_kr": "cp949",
+}
+_UTF16 = frozenset({"utf-16", "utf-16-le", "utf-16-be"})
+# A byte order mark names the encoding before any label does.
+_BOMS = (
+    (codecs.BOM_UTF8, "utf-8"),
+    (codecs.BOM_UTF16_BE, "utf-16-be"),
+    (codecs.BOM_UTF16_LE, "utf-16-le"),
 )
 _GZIP_WBITS = zlib.MAX_WBITS | 16
 # NAT64 (RFC 6052): the last 32 bits are the IPv4 address it reaches.
@@ -330,23 +347,31 @@ class _Inflater:
 
 
 def _web_encoding(label: str | None) -> str | None:
-    """Python's name for the encoding ``label`` names, if a web page can be written in it."""
+    """The codec a browser reads the encoding ``label`` names with, if a web page can be
+    written in it."""
     if not label:
         return None
     try:
         name = codecs.lookup(label).name
     except (LookupError, ValueError):  # ValueError: a name with a NUL in it
         return None
-    return name if name in _WEB_ENCODINGS else None
+    return _WEB_ENCODINGS.get(name)
 
 
 def _decode(body: bytes, header_charset: str | None) -> str:
-    """The text of a page: the charset of its header, else of its own ``<meta>``, else UTF-8;
-    a byte that does not decode is replaced. A charset no page is written in is skipped."""
-    meta = _META_CHARSET.search(body[:_SNIFFED_BYTES])
-    encoding = _web_encoding(header_charset) or (
-        _web_encoding(meta.group(1).decode("ascii")) if meta else None
-    )
+    """The text of a page, read as a browser reads it: a byte order mark, else the charset of
+    its header, else of its own ``<meta>`` (never UTF-16 there: the tag could be read), else
+    UTF-8; a byte that does not decode is replaced. A charset no page is written in is
+    skipped."""
+    for bom, marked in _BOMS:
+        if body.startswith(bom):
+            return body[len(bom) :].decode(marked, errors="replace")
+    encoding = _web_encoding(header_charset)
+    if encoding is None:
+        meta = _META_CHARSET.search(body[:_SNIFFED_BYTES])
+        encoding = _web_encoding(meta.group(1).decode("ascii")) if meta else None
+        if encoding in _UTF16:
+            encoding = "utf-8"
     return body.decode(encoding or "utf-8", errors="replace")
 
 

@@ -7,6 +7,7 @@ speaks HTTP/1.1 over them, TLS included: the fake stream records the name TLS wa
 Nothing reaches a socket, and nothing global is patched.
 """
 
+import codecs
 import gzip
 import importlib.metadata
 import socket
@@ -726,6 +727,51 @@ async def test_a_page_is_decoded_by_its_charset_and_its_encoding(
     assert result.body == (PAGE if encoded else reply.body)  # the bytes once gzip is undone
     assert result.fetched_at == network.clock.now()
     assert result.fetched_at.tzinfo is UTC
+
+
+@pytest.mark.parametrize(
+    ("content_type", "body", "text"),
+    [
+        # Browsers read Latin-1 and ASCII as windows-1252: a French page labelled iso-8859-1
+        # often holds its curly quotes, its oe and its euro sign (else C1 controls, then deleted).
+        (
+            "text/html; charset=iso-8859-1",
+            b"l\x92\xc9tat, c\x9curs, 5 \x80, \x93oui\x94\x85",
+            "l\N{RIGHT SINGLE QUOTATION MARK}\xc9tat, c\N{LATIN SMALL LIGATURE OE}urs, "
+            "5 \N{EURO SIGN}, \N{LEFT DOUBLE QUOTATION MARK}oui\N{RIGHT DOUBLE QUOTATION MARK}"
+            "\N{HORIZONTAL ELLIPSIS}",
+        ),
+        ("text/html; charset=us-ascii", b"l\x92\xc9tat", "l\N{RIGHT SINGLE QUOTATION MARK}\xc9tat"),
+        ("text/html; charset=iso-8859-9", b"5 \x80", "5 \N{EURO SIGN}"),
+        ("text/html; charset=tis-620", b"\x85", "\N{HORIZONTAL ELLIPSIS}"),
+        ("text/html; charset=gb2312", b"\x81\x40", "丂"),
+        ("text/html; charset=gbk", b"\x81\x30\x81\x30", "\x80"),
+        ("text/html; charset=big5", b"\x88\x40", "\N{CJK STROKE T}"),
+        ("text/html; charset=shift_jis", b"\x87\x40", "\N{CIRCLED DIGIT ONE}"),
+        ("text/html; charset=euc-kr", b"\x81\x41", "\N{HANGUL SYLLABLE GAGG}"),
+        # A byte order mark comes before any label, and is not part of the text.
+        ("text/html; charset=iso-8859-1", codecs.BOM_UTF8 + "Élysée".encode(), "Élysée"),
+        ("text/html", codecs.BOM_UTF16_LE + "Élysée".encode("utf-16-le"), "Élysée"),
+        ("text/html", codecs.BOM_UTF16_BE + "Élysée".encode("utf-16-be"), "Élysée"),
+        # A page whose <meta> could be read is not in UTF-16: it is read as UTF-8.
+        (
+            "text/html",
+            b'<meta charset="utf-16"><p>caf\xc3\xa9</p>',
+            '<meta charset="utf-16"><p>caf\xe9</p>',
+        ),
+    ],
+)
+async def test_a_charset_is_read_as_a_browser_reads_it(
+    content_type: str, body: bytes, text: str
+) -> None:
+    # The contributor copied the quote from a browser: the matcher must see the same text.
+    network = FakeNetwork()
+    network.serve(URL, page(body, content_type))
+
+    result = await fetch(network, {SITE: [PUBLIC_V4]}, URL)
+
+    assert isinstance(result, FetchedPage)
+    assert (result.text, result.body) == (text, body)
 
 
 # --- C5: robots.txt (RFC 9309) ----------------------------------------------------------------
