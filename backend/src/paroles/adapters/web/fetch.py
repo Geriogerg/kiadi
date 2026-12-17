@@ -218,16 +218,17 @@ def _checked_url(url: str) -> httpx.URL:
     not X's. Every hop goes through it, before any request."""
     try:
         parsed = httpx.URL(url)
-    except httpx.InvalidURL:
+        host = parsed.host  # an xn-- label is decoded here, and IDNA may refuse it
+    except (httpx.InvalidURL, UnicodeError):
         raise _refused("unsupported_address") from None
     if (
         parsed.scheme not in _SCHEMES
-        or not parsed.host
+        or not host
         or parsed.userinfo
         or parsed.port is not None  # httpx drops the scheme's own port
     ):
         raise _refused("unsupported_address")
-    if is_x_host(parsed.host):  # never scraped (ADR-0030): a tweet is read through oEmbed
+    if is_x_host(host):  # never scraped (ADR-0030): a tweet is read through oEmbed
         raise _refused("x_address")
     return parsed.copy_with(fragment=None)
 
@@ -418,7 +419,13 @@ class GuardedFetcher:
         self._next_turn[host] = turn + self._host_interval_s
         if turn > now:
             await self._sleep(turn - now)
-        async with self._client.stream("GET", url) as response:
+        async with contextlib.AsyncExitStack() as stack:
+            try:
+                response = await stack.enter_async_context(self._client.stream("GET", url))
+            except (httpx.InvalidURL, httpx.RemoteProtocolError, UnicodeError):
+                # httpx reads the Location of a redirection even when it does not follow it;
+                # one it cannot read leads nowhere we can check (_next_hop reads the others).
+                raise _refused("unsupported_address") from None
             yield response
 
     async def _page(self, url: httpx.URL, response: httpx.Response) -> FetchedPage:

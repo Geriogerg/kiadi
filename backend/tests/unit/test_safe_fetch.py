@@ -321,6 +321,10 @@ async def test_the_backend_never_opens_a_unix_socket() -> None:
         "https:///a",
         "page.html",
         "http://[::1/a",
+        # Not a name IDNA can read back (httpx decodes an xn-- label when asked for the host).
+        "https://xn--zz/a",
+        "https://xn--a.com/a",
+        f"https://xn--zz.{SITE}/a",
     ],
 )
 async def test_only_plain_web_addresses_are_fetched(url: str) -> None:
@@ -477,6 +481,36 @@ async def test_redirects_stay_on_the_site(
         assert result.final_url == expected
     assert network.urls == urls
     assert "10.0.0.7" not in {address for address, _port in network.connections}
+
+
+@pytest.mark.parametrize("redirected", ["page", "robots.txt"])
+@pytest.mark.parametrize(
+    "location",
+    [
+        "http://[::1",
+        "https://xn--a.com/",
+        "//xn--a.com/",
+        "mailto:lecteur@example.com",
+        "javascript:alert(1)",
+        "data:text/html,bonjour",
+    ],
+)
+async def test_a_location_that_is_not_a_web_address_is_refused(
+    redirected: str, location: str
+) -> None:
+    # httpx reads a Location even when it is not asked to follow it: what it cannot read must
+    # come out as a failure, never as its exception (whose text holds part of the address).
+    network = FakeNetwork()
+    page_url = f"https://{SITE}/a"
+    redirecting = page_url if redirected == "page" else robots_of(f"https://{SITE}")
+    network.serve(page_url, page())
+    network.serve(redirecting, redirect(location, 302))
+
+    result = await fetch(network, {SITE: [PUBLIC_V4]}, page_url)
+
+    assert result == FetchFailure(FetchOutcome.REFUSED, "unsupported_address")
+    assert network.urls[-1] == redirecting  # nothing was asked after it
+    assert set(network.connections) == {(PUBLIC_V4, 443)}
 
 
 # --- C4: size, time, status and type --------------------------------------------------------------
