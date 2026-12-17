@@ -611,3 +611,26 @@ def test_contribution_settings_have_safe_defaults_and_bounds() -> None:
             reply_max_chars=1000,
             contribution_max_quote_chars=5001,
         )
+
+
+# S21 (ADR-0034 point 16): reading a source page has a deadline, a size, a number of redirects
+# and a pace, each with a floor or a ceiling that keeps it a guard.
+def test_fetch_settings_have_safe_defaults() -> None:
+    settings = Settings(_env_file=None, database_url=DB_URL)  # type: ignore[arg-type]  # parsed
+    assert settings.fetch_timeout_s == 20
+    assert settings.fetch_max_bytes == 5_000_000
+    assert settings.fetch_max_redirects == 5
+    assert settings.fetch_host_interval_s == 2.0
+    assert settings.robots_cache_s == 3600
+
+    for name, refused in (
+        ("fetch_timeout_s", 0.5),
+        ("fetch_timeout_s", 121),
+        ("fetch_max_bytes", 99_999),
+        ("fetch_max_redirects", -1),
+        ("fetch_max_redirects", 11),
+        ("fetch_host_interval_s", -0.1),
+        ("robots_cache_s", -1),
+    ):
+        with pytest.raises(ValidationError, match=name):
+            Settings(_env_file=None, database_url=DB_URL, **{name: refused})  # type: ignore[arg-type]  # parsed

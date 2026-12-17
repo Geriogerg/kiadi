@@ -20,8 +20,9 @@ import anyio
 import httpcore
 import pytest
 
-from paroles.adapters.web.fetch import GuardedFetcher
+from paroles.adapters.web.fetch import GuardedFetcher, guarded_fetcher, system_resolver
 from paroles.ports.fetch import FetchedPage, FetchFailure, FetchOutcome
+from paroles.settings import Settings
 
 SITE = "journal.example.com"
 PUBLIC_V4 = "93.184.215.14"
@@ -823,3 +824,33 @@ async def test_the_user_agent_names_the_contact() -> None:
     ] * 2  # robots.txt and the page
     # Only the encodings the fetcher undoes itself, within its cap.
     assert {sent.headers["accept-encoding"] for sent in network.sent} == {"gzip, deflate"}
+
+
+# --- C7: the fetcher of the settings ------------------------------------------------------------
+
+
+async def test_the_fetcher_of_the_settings_follows_them() -> None:
+    settings = Settings(
+        _env_file=None,
+        contact_url="https://contact.example.org/autre",
+        fetch_max_bytes=100_000,
+        fetch_max_redirects=0,
+        fetch_host_interval_s=0,  # the real clock: no wait in a test
+    )
+    network = FakeNetwork()
+    network.serve(URL, redirect(f"https://{SITE}/ailleurs"))
+    network.serve(f"https://{SITE}/gros", page(b"a" * 100_001))
+    resolver = FakeResolver({SITE: [PUBLIC_V4]})
+
+    async with guarded_fetcher(settings, resolver=resolver, network_backend=network) as fetcher:
+        redirected = await fetcher.fetch(URL)
+        large = await fetcher.fetch(f"https://{SITE}/gros")
+
+    assert redirected == FetchFailure(FetchOutcome.REFUSED, "too_many_redirects")
+    assert large == TOO_LARGE
+    assert network.sent[0].headers["user-agent"].endswith(" (+https://contact.example.org/autre)")
+
+
+async def test_the_system_resolver_answers_addresses() -> None:
+    # A literal address: getaddrinfo answers it without asking any server.
+    assert await system_resolver("127.0.0.1") == ["127.0.0.1"]

@@ -329,6 +329,15 @@ class Settings(BaseSettings):
     contribution_limit: int = Field(default=20, ge=1)
     contribution_window_s: int = Field(default=24 * 3600, ge=1)
 
+    # Reading a source page (S21, ADR-0034 point 16). One deadline for the whole fetch (robots.txt,
+    # redirects, body); the most bytes received, and once decompressed; the redirections followed
+    # within the site; the pause between two requests to one host; how long robots.txt is kept.
+    fetch_timeout_s: float = Field(default=20, ge=1, le=120)
+    fetch_max_bytes: int = Field(default=5_000_000, ge=100_000)
+    fetch_max_redirects: int = Field(default=5, ge=0, le=10)
+    fetch_host_interval_s: float = Field(default=2.0, ge=0)
+    robots_cache_s: int = Field(default=3600, ge=0)
+
     # Where `paroles ops budget-alert` writes when the month's LLM spending reaches 80 % of
     # llm_monthly_budget_eur: an address of the operator, never committed.
     alert_email: str | None = None

@@ -13,10 +13,12 @@ import contextlib
 import importlib.metadata
 import ipaddress
 import re
+import socket
+import time
 import zlib
 from collections.abc import AsyncIterable, AsyncIterator, Awaitable, Callable, Iterable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from types import TracebackType
 from typing import Self, cast
 from urllib.robotparser import RobotFileParser
@@ -27,6 +29,7 @@ import httpx
 
 from paroles.domain.x_addresses import is_x_host
 from paroles.ports.fetch import FetchedPage, FetchFailure, FetchOutcome
+from paroles.settings import Settings
 
 type Resolver = Callable[[str], Awaitable[list[str]]]
 type IPAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
@@ -480,3 +483,32 @@ class GuardedFetcher:
                 )
                 return rules
         raise _refused("too_many_redirects")
+
+
+async def system_resolver(host: str) -> list[str]:
+    """The addresses the system resolves ``host`` to, each once, in its order."""
+    answers = await anyio.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+    return list(dict.fromkeys(str(sockaddr[0]) for *_rest, sockaddr in answers))
+
+
+def guarded_fetcher(
+    settings: Settings,
+    *,
+    resolver: Resolver | None = None,
+    network_backend: httpcore.AsyncNetworkBackend | None = None,
+) -> GuardedFetcher:
+    """The fetcher the settings describe, on the system's resolver and network (a test gives
+    its own). The only place that reads the settings of the fetcher."""
+    return GuardedFetcher(
+        contact_url=settings.contact_url,
+        timeout_s=settings.fetch_timeout_s,
+        max_bytes=settings.fetch_max_bytes,
+        max_redirects=settings.fetch_max_redirects,
+        host_interval_s=settings.fetch_host_interval_s,
+        robots_cache_s=settings.robots_cache_s,
+        resolver=resolver or system_resolver,
+        network_backend=network_backend or httpcore.AnyIOBackend(),
+        clock=lambda: datetime.now(UTC),
+        monotonic=time.monotonic,
+        sleep=anyio.sleep,
+    )
