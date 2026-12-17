@@ -9,8 +9,9 @@ dependencies = [
     "cryptography>=51.0.1",
     "defusedxml>=0.7.1",
     "fastapi>=0.165.0",
-    # httpcore comes with httpx; declared because the guarded fetcher (S21) uses it directly:
-    # its own transport and network backend (ADR-0034 point 21).
+    # httpcore and anyio come with httpx; declared because the guarded fetcher (S21) uses them
+    # directly: its own transport and network backend, its deadline (ADR-0034 point 21).
+    "anyio>=4,<5",
     "httpcore>=1,<2",
     "httpx>=0.29.0",
     "pgvector>=0.5.1",

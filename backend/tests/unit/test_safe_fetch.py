@@ -7,7 +7,9 @@ speaks HTTP/1.1 over them, TLS included: the fake stream records the name TLS wa
 Nothing reaches a socket, and nothing global is patched.
 """
 
+import gzip
 import socket
+import zlib
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
@@ -455,3 +457,174 @@ async def test_redirects_stay_on_the_site(
         assert result.final_url == expected
     assert network.urls == urls
     assert "10.0.0.7" not in {address for address, _port in network.connections}
+
+
+# --- C4: size, time, status and type --------------------------------------------------------------
+
+URL = f"https://{SITE}/article"
+
+
+def gzip_bomb(size: int) -> bytes:
+    """``size`` zero bytes, gzipped (a thousand times smaller)."""
+    packer = zlib.compressobj(9, zlib.DEFLATED, zlib.MAX_WBITS | 16)
+    zeros = bytes(1_000_000)
+    return b"".join(packer.compress(zeros) for _ in range(size // len(zeros))) + packer.flush()
+
+
+def gzipped(body: bytes, **kw: Any) -> Reply:
+    headers = (("Content-Type", "text/html"), ("Content-Encoding", "gzip"))
+    return Reply(headers=headers, body=body, **kw)
+
+
+def unread(network: FakeNetwork) -> int:
+    """Bytes the fake network had to send that were never read."""
+    return sum(len(data) for stream in network.streams for _delay, data in stream.outgoing)
+
+
+REPLACED = "\N{REPLACEMENT CHARACTER}"
+TOO_LARGE = FetchFailure(FetchOutcome.REFUSED, "too_large")
+NOT_TEXT = FetchFailure(FetchOutcome.REFUSED, "not_text")
+FORBIDDEN = FetchFailure(FetchOutcome.REFUSED, "forbidden")
+GONE = FetchFailure(FetchOutcome.NOT_FOUND, "not_found")
+
+
+@pytest.mark.parametrize(
+    ("reply", "expected", "left_unread"),
+    [
+        # Declared too large: refused before a byte of the body is read.
+        (page(b"a" * (CAP + 1), piece=10_000), TOO_LARGE, CAP + 1),
+        # Undeclared: reading stops at the cap.
+        (page(b"a" * 3 * CAP, length=False, piece=10_000), TOO_LARGE, "some"),
+        # A gzip bomb: 10 MB of zeros in 10 KB, stopped as soon as it passes the cap.
+        (gzipped(gzip_bomb(10_000_000), piece=1_000), TOO_LARGE, "some"),
+        (page(b"%PDF-1.7", "application/pdf"), NOT_TEXT, None),
+        (page(b"\x89PNG", "image/png"), NOT_TEXT, None),
+        (page(b"Bonjour", "text/plain; charset=utf-8"), NOT_TEXT, None),
+        (Reply(headers=(), body=PAGE), NOT_TEXT, None),
+        (Reply(status=404), GONE, None),
+        (Reply(status=410), GONE, None),
+        (Reply(status=401), FORBIDDEN, None),
+        (Reply(status=403), FORBIDDEN, None),
+        (Reply(status=451), FORBIDDEN, None),
+        (Reply(status=408), FetchFailure(FetchOutcome.TRANSIENT, "http_408"), None),
+        (Reply(status=429), FetchFailure(FetchOutcome.TRANSIENT, "http_429"), None),
+        (Reply(status=500), FetchFailure(FetchOutcome.TRANSIENT, "http_500"), None),
+        (Reply(status=503), FetchFailure(FetchOutcome.TRANSIENT, "http_503"), None),
+        (Reply(status=204, body=b""), FetchFailure(FetchOutcome.REFUSED, "http_status"), None),
+        (Reply(status=418), FetchFailure(FetchOutcome.REFUSED, "http_status"), None),
+        (Reply(status=302), FetchFailure(FetchOutcome.REFUSED, "http_status"), None),  # where to?
+        # An encoding we did not ask for, or a broken one.
+        (
+            Reply(headers=(("Content-Type", "text/html"), ("Content-Encoding", "br"))),
+            FetchFailure(FetchOutcome.REFUSED, "bad_encoding"),
+            None,
+        ),
+        (gzipped(b"not gzip at all"), FetchFailure(FetchOutcome.REFUSED, "bad_encoding"), None),
+    ],
+)
+async def test_size_time_status_and_type_limits(
+    reply: Reply, expected: FetchFailure, left_unread: int | str | None
+) -> None:
+    network = FakeNetwork()
+    network.serve(URL, reply)
+
+    result = await fetch(network, {SITE: [PUBLIC_V4]}, URL)
+
+    assert result == expected
+    if left_unread == "some":
+        assert unread(network) > 0
+    elif left_unread is not None:
+        assert unread(network) == left_unread
+
+
+async def test_a_trickled_body_ends_at_the_deadline() -> None:
+    network = FakeNetwork()
+    network.serve(URL, page(b"a" * 1_000, piece=1, delay=0.01))  # 10 s in all
+    started = anyio.current_time()
+
+    result = await fetch(network, {SITE: [PUBLIC_V4]}, URL, timeout_s=0.3)
+
+    assert result == FetchFailure(FetchOutcome.TRANSIENT, "timeout")
+    assert anyio.current_time() - started < 2
+
+
+@pytest.mark.parametrize(
+    ("names", "unreachable", "code"),
+    [
+        ({}, set(), "dns_failure"),
+        ({SITE: []}, set(), "dns_failure"),
+        ({SITE: [PUBLIC_V4]}, {PUBLIC_V4}, "unreachable"),
+    ],
+)
+async def test_a_site_that_cannot_be_reached_is_tried_later(
+    names: dict[str, list[str]], unreachable: set[str], code: str
+) -> None:
+    network = FakeNetwork()
+    network.unreachable.update(unreachable)
+
+    result = await fetch(network, names, URL)
+
+    assert result == FetchFailure(FetchOutcome.TRANSIENT, code)
+
+
+@pytest.mark.parametrize(
+    ("reply", "text", "content_type"),
+    [
+        (
+            page("<p>Élysée</p>".encode("latin-1"), "text/html; charset=ISO-8859-1"),
+            "<p>Élysée</p>",
+            "text/html",
+        ),
+        (
+            page(b'<meta charset="windows-1252"><p>l\x92\xc9tat</p>', "text/html"),
+            '<meta charset="windows-1252"><p>l\N{RIGHT SINGLE QUOTATION MARK}\xc9tat</p>',
+            "text/html",
+        ),
+        (
+            page(
+                b'<meta http-equiv="Content-Type" content="text/html; charset=iso-8859-15">\xa4',
+                "text/html",
+            ),
+            '<meta http-equiv="Content-Type" content="text/html; charset=iso-8859-15">'
+            "\N{EURO SIGN}",
+            "text/html",
+        ),
+        # The header comes before the page's own <meta>.
+        (
+            page('<meta charset="windows-1252">é'.encode(), "text/html; charset=utf-8"),
+            '<meta charset="windows-1252">é',
+            "text/html",
+        ),
+        # Without a charset, or with one that is not a text encoding: UTF-8, bytes replaced.
+        (page(b"<p>caf\xe9</p>", "text/html"), f"<p>caf{REPLACED}</p>", "text/html"),
+        (page(b"<p>caf\xe9</p>", "text/html; charset=rot13"), f"<p>caf{REPLACED}</p>", "text/html"),
+        (
+            page(PAGE, "Application/XHTML+XML; Charset=UTF-8"),
+            PAGE.decode(),
+            "application/xhtml+xml",
+        ),
+        (gzipped(gzip.compress(PAGE)), PAGE.decode(), "text/html"),
+        (
+            Reply(
+                headers=(("Content-Type", "text/html"), ("Content-Encoding", "deflate")),
+                body=zlib.compress(PAGE),
+            ),
+            PAGE.decode(),
+            "text/html",
+        ),
+    ],
+)
+async def test_a_page_is_decoded_by_its_charset_and_its_encoding(
+    reply: Reply, text: str, content_type: str
+) -> None:
+    network = FakeNetwork()
+    network.serve(URL, reply)
+
+    result = await fetch(network, {SITE: [PUBLIC_V4]}, URL)
+
+    assert isinstance(result, FetchedPage)
+    assert (result.status, result.content_type, result.text) == (200, content_type, text)
+    encoded = any(name == "Content-Encoding" for name, _value in reply.headers)
+    assert result.body == (PAGE if encoded else reply.body)  # the bytes once gzip is undone
+    assert result.fetched_at == network.clock.now()
+    assert result.fetched_at.tzinfo is UTC

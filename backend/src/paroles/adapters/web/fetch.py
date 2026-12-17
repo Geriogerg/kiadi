@@ -11,11 +11,14 @@ nothing here logs: a failure is a fixed code.
 
 import contextlib
 import ipaddress
+import re
+import zlib
 from collections.abc import AsyncIterable, AsyncIterator, Awaitable, Callable, Iterable
 from datetime import datetime
 from types import TracebackType
 from typing import Self, cast
 
+import anyio
 import httpcore
 import httpx
 
@@ -26,6 +29,15 @@ type IPAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
 
 _SCHEMES = frozenset({"http", "https"})
 _REDIRECTS = frozenset({301, 302, 303, 307, 308})
+# What a status says of the page (ADR-0034 point 3); any other status is refused.
+_GONE = frozenset({404, 410})
+_FORBIDDEN = frozenset({401, 403, 451})
+_TRY_LATER = frozenset({408, 429, *range(500, 600)})
+_PAGE_TYPES = frozenset({"text/html", "application/xhtml+xml"})
+# A page names its charset in a <meta> near its top when the header does not.
+_SNIFFED_BYTES = 2048
+_META_CHARSET = re.compile(rb"""<meta[^>]+charset\s*=\s*["']?\s*([a-z0-9._:-]+)""", re.IGNORECASE)
+_GZIP_WBITS = zlib.MAX_WBITS | 16
 # NAT64 (RFC 6052): the last 32 bits are the IPv4 address it reaches.
 _NAT64 = ipaddress.IPv6Network("64:ff9b::/96")
 _IPV4_BITS = 0xFFFFFFFF
@@ -82,9 +94,15 @@ class CheckedBackend(httpcore.AsyncNetworkBackend):
 
     async def _public_addresses(self, host: str) -> list[IPAddress]:
         literal = _ip(host)
-        answers: list[IPAddress | None] = (
-            [literal] if literal is not None else [_ip(a) for a in await self._resolve(host)]
-        )
+        if literal is not None:
+            answers: list[IPAddress | None] = [literal]
+        else:
+            try:
+                answers = [_ip(answer) for answer in await self._resolve(host)]
+            except OSError:
+                raise _StopFetchError(FetchOutcome.TRANSIENT, "dns_failure") from None
+            if not answers:
+                raise _StopFetchError(FetchOutcome.TRANSIENT, "dns_failure")
         public = [a for a in answers if a is not None and is_public_address(a)]
         if len(public) != len(answers):
             raise _refused("private_address")
@@ -216,6 +234,72 @@ def _next_hop(current: httpx.URL, location: str) -> httpx.URL:
     return target
 
 
+class _Inflater:
+    """Undoes a content encoding without ever holding more than ``limit`` bytes: a gzip bomb
+    stops as soon as it passes the limit, whatever it would grow to."""
+
+    def __init__(self, encoding: str, limit: int) -> None:
+        self._limit = limit
+        self._out = bytearray()
+        coding = encoding.strip().lower()
+        if coding in {"", "identity"}:
+            self._zlib = None
+        elif coding in {"gzip", "x-gzip"}:
+            self._zlib = zlib.decompressobj(_GZIP_WBITS)
+        elif coding == "deflate":
+            self._zlib = zlib.decompressobj()
+        else:  # not one we asked for (Accept-Encoding)
+            raise _refused("bad_encoding")
+
+    def feed(self, data: bytes) -> None:
+        if self._zlib is None:
+            self._add(data)
+            return
+        try:
+            while data:
+                # max_length >= 1 (0 would mean no limit): over the limit, _add stops first.
+                self._add(self._zlib.decompress(data, self._limit + 1 - len(self._out)))
+                data = self._zlib.unconsumed_tail
+        except zlib.error:
+            raise _refused("bad_encoding") from None
+
+    def finish(self) -> bytes:
+        if self._zlib is not None:
+            try:
+                self._add(self._zlib.flush())
+            except zlib.error:
+                raise _refused("bad_encoding") from None
+        return bytes(self._out)
+
+    def _add(self, data: bytes) -> None:
+        self._out += data
+        if len(self._out) > self._limit:
+            raise _refused("too_large")
+
+
+def _decode(body: bytes, header_charset: str | None) -> str:
+    """The text of a page: the charset of its header, else of its own ``<meta>``, else UTF-8;
+    a byte that does not decode is replaced, and a name that is not a text encoding skipped."""
+    meta = _META_CHARSET.search(body[:_SNIFFED_BYTES])
+    for charset in (header_charset, meta.group(1).decode("ascii") if meta else None):
+        if charset:
+            try:
+                return body.decode(charset, errors="replace")
+            except LookupError:
+                continue
+    return body.decode("utf-8", errors="replace")
+
+
+def _failure_of_status(status: int) -> _StopFetchError:
+    if status in _GONE:
+        return _StopFetchError(FetchOutcome.NOT_FOUND, "not_found")
+    if status in _FORBIDDEN:
+        return _refused("forbidden")
+    if status in _TRY_LATER:
+        return _StopFetchError(FetchOutcome.TRANSIENT, f"http_{status}")
+    return _refused("http_status")
+
+
 class GuardedFetcher:
     """Implements ``PageFetcher``: downloads a page within the checks of ADR-0034 point 16."""
 
@@ -264,10 +348,17 @@ class GuardedFetcher:
         await self._client.aclose()
 
     async def fetch(self, url: str) -> FetchedPage | FetchFailure:
+        """One deadline for everything (robots.txt, redirects, the body), also against a body
+        sent a byte at a time; a failure is a fixed code, never what an exception says."""
         try:
-            return await self._fetch(_checked_url(url))
+            with anyio.fail_after(self._timeout_s):
+                return await self._fetch(_checked_url(url))
         except _StopFetchError as stop:
             return stop.failure
+        except (TimeoutError, httpcore.TimeoutException):
+            return FetchFailure(FetchOutcome.TRANSIENT, "timeout")
+        except (httpcore.NetworkError, httpcore.ProtocolError):
+            return FetchFailure(FetchOutcome.TRANSIENT, "unreachable")
 
     async def _fetch(self, url: httpx.URL) -> FetchedPage:
         origins_read: set[tuple[str, str]] = set()
@@ -278,16 +369,39 @@ class GuardedFetcher:
                 if response.status_code in _REDIRECTS and location is not None:
                     url = _next_hop(url, location)
                     continue
-                body = await response.aread()
-                return FetchedPage(
-                    final_url=str(url),
-                    status=response.status_code,
-                    content_type=response.headers.get("content-type", ""),
-                    text=body.decode("utf-8", errors="replace"),
-                    body=body,
-                    fetched_at=self._clock(),
-                )
+                return await self._page(url, response)
         raise _refused("too_many_redirects")
+
+    async def _page(self, url: httpx.URL, response: httpx.Response) -> FetchedPage:
+        if response.status_code != httpx.codes.OK:
+            raise _failure_of_status(response.status_code)
+        media_type = response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+        if media_type not in _PAGE_TYPES:
+            raise _refused("not_text")
+        body = await self._read_body(response)
+        return FetchedPage(
+            final_url=str(url),
+            status=response.status_code,
+            content_type=media_type,
+            text=_decode(body, response.charset_encoding),
+            body=body,
+            fetched_at=self._clock(),
+        )
+
+    async def _read_body(self, response: httpx.Response) -> bytes:
+        """The body once decoded; the cap holds for the bytes received and for the bytes they
+        decode to. A declared length over it is refused before the body is read."""
+        declared = response.headers.get("content-length", "")
+        if declared.isdigit() and int(declared) > self._max_bytes:
+            raise _refused("too_large")
+        inflater = _Inflater(response.headers.get("content-encoding", ""), self._max_bytes)
+        received = 0
+        async for chunk in response.aiter_raw():
+            received += len(chunk)
+            if received > self._max_bytes:
+                raise _refused("too_large")
+            inflater.feed(chunk)
+        return inflater.finish()
 
     async def _read_robots(self, url: httpx.URL, origins_read: set[tuple[str, str]]) -> None:
         origin = (url.scheme, url.host)
