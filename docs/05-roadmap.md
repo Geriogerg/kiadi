@@ -1642,6 +1642,13 @@ keep contributions per ToS), rate-limited signup with privacy-friendly captcha (
     le statut et la décision d'une contribution ;
   - **corrigé en chemin** : une entrée d'import retenue pour relecture réécrivait la source partagée avec des propos
     publics (titre, éditeur visibles sur la frise) ; une erreur du format d'entrée répétait la valeur reçue ;
+  - **revue** (concurrence, sécurité, contrat et tests, schéma ; chaque constat vérifié par un second agent ; 5
+    confirmés, mineurs, 1 écarté) : la correction de la source d'un propos masqué par un modérateur, aux mots
+    inchangés, était perdue (la règle ci-dessus ne retient plus une source que si son propos attend une relecture) ;
+    `.intranet` et `.private` passaient pour des sites publics ; un test d'API envoie maintenant une vidéo avec son
+    moment ; les tests de verrous attendent que la base montre les changements en attente d'un verrou, plus un
+    délai, et T16 vérifie le quota (trois mutations les font échouer) ; écarté : le 413 du plafond de corps n'est
+    déclaré par aucune route (convention du projet, pas de S20) ; schéma et migration 0033 : rien à redire ;
   - **écarts** (décidés avec le plan) : `add_source` abandonné (une source entre avec ses mots) ; un seul quota, sans
     niveau de réputation ni limite par client (S21) ; pas encore de résultats de vérification ni de file de tâches
     (S21) ; profil public, `POST /v1/persons` et nouvelle acceptation des CGU déplacés à S24 ;
