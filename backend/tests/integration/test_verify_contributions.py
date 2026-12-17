@@ -763,7 +763,10 @@ async def test_a_link_that_leads_to_x_is_refused_even_from_a_regular_account(sit
 # --- The same words already there (ADR-0034 point 7) ----------------------------------------------
 
 RECORD_TITLE = "Compte rendu fictif de la séance"
-TRACKED = f"{KNOWN}?utm_source=lettre"  # the same page, by another address
+# The same page by an address that redirects to it, and where a page now ends that once was at
+# KNOWN.
+MOVED = f"{KNOWN}-ancienne-adresse"
+FINAL = f"{KNOWN}-v2"
 
 
 async def already_there(
@@ -834,12 +837,12 @@ async def duplicate_check(site: Site, contribution_id: ContributionId) -> Any:
 
 
 # S21-D11 (ADR-0034 point 7): words already public for the person on the same source are
-# refused, whether a contribution or an import put them there, and whatever address leads to
-# the page (the one sent, or the one it ends at). The refused contribution writes nothing.
+# refused, whether a contribution or an import put them there, also when the address sent
+# redirects to the page that holds them. The refused contribution writes nothing.
 @pytest.mark.parametrize("earlier", ["contributed", "imported"])
 async def test_a_duplicate_of_a_public_statement_is_refused(site: Site, earlier: str) -> None:
     html = article()
-    fetcher = FakeFetcher({KNOWN: received(KNOWN, html), TRACKED: received(KNOWN, html)})
+    fetcher = FakeFetcher({KNOWN: received(KNOWN, html), MOVED: received(KNOWN, html)})
     if earlier == "contributed":
         await site.submit()
         assert [c.outcome for c in await site.worker(fetcher).run_once()] == ["published"]
@@ -847,7 +850,7 @@ async def test_a_duplicate_of_a_public_statement_is_refused(site: Site, earlier:
     else:
         whole = f"Le budget est voté. {ON_THE_PAGE} Nous tiendrons parole."
         there = await already_there(site, whole, external_id="CR-2026-17")
-    contribution_id = await site.submit(TRACKED, account=await site.add_account("dominique-t"))
+    contribution_id = await site.submit(MOVED, account=await site.add_account("dominique-t"))
 
     done = await site.worker(fetcher).run_once()
 
@@ -864,6 +867,25 @@ async def test_a_duplicate_of_a_public_statement_is_refused(site: Site, earlier:
         "refused by its checks",
     )
     assert await site.rows("SELECT * FROM contribution_evidence") == []
+
+
+# S21-D11 (ADR-0034 point 7): the same source is the one at the address sent or at the one the
+# page ends at: words already public for the person at the address sent, on a page that now
+# redirects elsewhere on its site, are refused too.
+async def test_a_duplicate_at_the_address_sent_is_refused_after_a_redirection(site: Site) -> None:
+    there = await already_there(site, f"Le budget est voté. {ON_THE_PAGE} Nous tiendrons parole.")
+    fetcher = FakeFetcher({KNOWN: received(FINAL, article())})
+    contribution_id = await site.submit()
+
+    done = await site.worker(fetcher).run_once()
+
+    assert done == [Checked(contribution_id, "auto_rejected")]
+    assert await site.statements() == [there]
+    check = await duplicate_check(site, contribution_id)
+    assert (check.result, check.details) == (
+        "fail",
+        {"code": "already_present", "statements": [str(there.id)]},
+    )
 
 
 # S21-D11 (ADR-0034 point 7, §11.5): the same words from another source are another statement:
@@ -1076,6 +1098,39 @@ async def test_two_identical_quotes_publish_once(site: Site) -> None:
         "fail",
         {"code": "already_present", "statements": [str(statement.id)]},
     )
+
+
+def in_turn(*answers: FetchedPage) -> Answer:
+    """An address that answers each fetch with the next of ``answers``."""
+    pending = list(answers)
+
+    async def answer() -> FetchedPage:
+        return pending.pop(0)
+
+    return answer
+
+
+# S21-D16 (ADR-0034 points 1 and 7): the locks of a decision hold the address sent as well as the
+# one the page ends at. Two contributions sent to one address, the second's words holding the
+# first's and adding some, the page redirecting by the second reading: the second waits for the
+# first's decision, then sees its statement, and waits for a moderator.
+async def test_words_around_a_statement_sent_to_one_address_wait_when_its_page_moves(
+    site: Site,
+) -> None:
+    html = article(f"{ON_THE_PAGE} {SECOND_SAID}")
+    fetcher = FakeFetcher({KNOWN: in_turn(received(KNOWN, html), received(FINAL, html))})
+    first = await site.submit()
+    second = await site.submit(
+        said=f"{TYPED} {SECOND_SAID}", account=await site.add_account("dominique-t")
+    )
+
+    done = await one_after_the_other(site, fetcher, first, second)
+
+    assert done == [Checked(first, "published"), Checked(second, "awaiting_review")]
+    [statement] = await site.statements()
+    assert statement.contribution_id == first
+    check = await duplicate_check(site, second)
+    assert (check.result, check.details["statements"]) == ("needs_review", [str(statement.id)])
 
 
 # S21-D17 (ADR-0034 point 8): a source the public already sees never changes: a curated one
