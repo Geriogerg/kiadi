@@ -482,10 +482,14 @@ class VerifyContributions:
     async def _archive(
         uow: UnitOfWork, statement: Statement, kept: str, staged: StagedCopy, page: FetchedPage
     ) -> None:
-        """The kept copy, referenced by the source once per content."""
+        """The kept copy, referenced by the source once per content while that copy lives: an
+        archive the purge marked expired refers to a file it removed, so a copy kept again gets
+        a live archive of its own."""
         for archive in await uow.sources.archives(statement.source_id):
-            if archive.provider is ArchiveProvider.INTERNAL_SNAPSHOT and (
-                archive.sha256 == staged.sha256
+            if (
+                archive.provider is ArchiveProvider.INTERNAL_SNAPSHOT
+                and archive.status is ArchiveStatus.OK
+                and archive.sha256 == staged.sha256
             ):
                 return
         await uow.sources.add_archive(

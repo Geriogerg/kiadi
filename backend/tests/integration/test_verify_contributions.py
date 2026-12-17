@@ -26,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from tests.conftest import RecordingMailer
 from typer.testing import CliRunner
 
+from paroles.adapters.db.retention import purge_snapshot_rows
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.adapters.snapshot_files import FileSnapshotStore
 from paroles.adapters.web.extraction import ChildProcessReader, InProcessReader
@@ -1061,6 +1062,53 @@ async def test_a_contribution_never_changes_an_existing_source(site: Site) -> No
     assert await site.rows("SELECT * FROM source") == before
     assert before[0].title == RECORD_TITLE
     assert await site.rows("SELECT * FROM revision WHERE entity_type = 'source'") == history
+
+
+# --- The copies of the pages (ADR-0034 point 9) ---------------------------------------------------
+
+RETENTION = timedelta(days=365)
+
+
+async def purge(site: Site) -> None:
+    """What `paroles ops purge` does at the site's clock: the rows past their retention, then
+    the files nothing refers to any more, once a day old."""
+    async with site.session_factory() as session:
+        rows = await purge_snapshot_rows(session, before=site.clock() - RETENTION)
+        await session.commit()
+    FileSnapshotStore(site.folder).purge(
+        referenced=rows.referenced, before=site.clock() - timedelta(days=1)
+    )
+
+
+# S21 (ADR-0034 point 9): a page whose copy expired and was removed is read again, with the very
+# same bytes, by a contribution that is published: the copy kept again is referenced by a live
+# archive of the source, and the next purge leaves it.
+async def test_a_copy_kept_again_after_its_archive_expired_is_referenced(site: Site) -> None:
+    html = article(also=SECOND_SAID)
+    digest = hashlib.sha256(html.encode()).hexdigest()
+    first = await site.submit()
+    assert await site.worker(FakeFetcher({KNOWN: received(KNOWN, html)})).run_once() == [
+        Checked(first, "published")
+    ]
+    site.clock.advance(days=366)
+    await purge(site)
+    assert site.files("kept") == []
+    second = await site.submit(said=SECOND_SAID, account=await site.add_account("dominique-t"))
+    fetcher = FakeFetcher({KNOWN: received(KNOWN, html, at=site.clock())})
+
+    done = await site.worker(fetcher).run_once()
+    site.clock.advance(days=2)
+    await purge(site)
+
+    assert done == [Checked(second, "published")]
+    archives = await site.rows(
+        "SELECT status, storage_key, captured_at FROM source_archive ORDER BY captured_at"
+    )
+    assert [tuple(row) for row in archives] == [
+        ("expired", f"kept/{digest}.gz", NOW),
+        ("ok", f"kept/{digest}.gz", NOW + timedelta(days=366)),
+    ]
+    assert [path.name for path in site.files("kept")] == [f"{digest}.gz"]
 
 
 # --- What happens meanwhile ----------------------------------------------------------------------
