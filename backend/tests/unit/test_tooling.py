@@ -358,3 +358,19 @@ def test_the_worker_checks_the_contributions_natively_and_in_its_container() -> 
     for name, service in compose["services"].items():
         if name != "worker":
             assert not any("snapshots" in volume for volume in service.get("volumes", [])), name
+
+
+# S21 (ADR-0034 point 1): `docker compose stop worker` lets the contribution under way be decided
+# (docs/ops/dev.md): Docker waits longer than its work outside the database lasts, with room for
+# the decision, before it kills the worker.
+def test_the_worker_container_is_given_the_time_to_finish_its_contribution() -> None:
+    compose = yaml.safe_load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
+    fields = Settings.model_fields
+    work_s = float(fields["worker_work_timeout_s"].default) + float(
+        fields["extraction_timeout_s"].default
+    )
+
+    grace = re.fullmatch(r"(\d+)s", compose["services"]["worker"].get("stop_grace_period", ""))
+
+    assert grace is not None
+    assert int(grace.group(1)) >= work_s + 10

@@ -68,6 +68,9 @@ services:
     # publishes, refuses or holds them. It reads the registry of publishers, and keeps the
     # private copies of the pages in its own volume, which nothing serves.
     command: ["paroles", "contributions", "work"]
+    # On `docker compose stop`, the contribution under way is decided first: its work outside
+    # the database lasts 30 s at most (20 s, plus 10 s to extract the text), then the decision.
+    stop_grace_period: 45s
     volumes:
       - ./data/registry:/data/registry:ro
       - snapshots:/data/snapshots
