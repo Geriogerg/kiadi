@@ -1060,9 +1060,11 @@ def test_expected_indexes_exist(engine: Engine) -> None:
         # Corrections of an entity are looked up by their target (import, export).
         target = indexes["ix_contribution_target_type_target_id"]
         assert "(target_type, target_id) WHERE (target_id IS NOT NULL)" in target
-        # S21: the worker takes the oldest contribution that waits for its checks (0035).
-        queue = indexes["ix_contribution_submitted_created_at_id"]
-        assert "(created_at, id) WHERE (status = 'submitted'::text)" in queue
+        # S21: the worker finds the contributions that wait for their checks by their status
+        # (0001); its order is computed from their steps, which no index of contribution serves,
+        # so no other index of contribution costs every change of status (0035 adds none).
+        assert "(status)" in indexes["ix_contribution_status"]
+        assert "ix_contribution_submitted_created_at_id" not in indexes
         assert list(unindexed_foreign_keys) == []
 
 

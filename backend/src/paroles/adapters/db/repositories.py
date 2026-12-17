@@ -926,8 +926,9 @@ class SqlContributionRepository:
         self, *, now: datetime, policy: RetryPolicy, skip: Collection[ContributionId] = ()
     ) -> Contribution | None:
         step = PipelineStepRow
-        # verification_queue.due_at, in SQL: the queue is read on the partial index of
-        # migration 0035 (status = 'submitted').
+        # verification_queue.due_at, in SQL. The contributions that wait are found by their
+        # status (ix_contribution_status); their order is computed from their steps, which no
+        # index serves: they are sorted.
         pause = case(
             *(
                 (step.attempts == attempts, literal(policy.pause_after(attempts)))

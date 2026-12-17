@@ -485,14 +485,6 @@ class ContributionRow(Base):
         # A contributor's own contributions, newest first, and those of the quota's window (S20,
         # migration 0033); it also serves the foreign key.
         Index("ix_contribution_contributor_id_created_at", "contributor_id", "created_at", "id"),
-        # The worker's queue: the oldest contribution that waits for its checks first (S21,
-        # migration 0035).
-        Index(
-            "ix_contribution_submitted_created_at_id",
-            "created_at",
-            "id",
-            postgresql_where=sql("status = 'submitted'"),
-        ),
     )
 
     id: Mapped[UuidPk]

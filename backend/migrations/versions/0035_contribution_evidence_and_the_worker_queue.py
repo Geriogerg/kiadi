@@ -5,8 +5,6 @@
   where its file is kept, its SHA-256, the address it was read at (after redirections) and when.
   Written once by the decision; the application role reads, adds and deletes one (the purge
   deletes it with its file, point 9), never changes one;
-- ``contribution``: a partial index on ``(created_at, id)`` of those that wait for their checks,
-  the worker's queue (point 1);
 - ``pipeline_step`` (unused until now, empty): its status is one of ``running``, ``failed`` and
   ``done``; its attempts count from zero; ``last_error`` holds a fixed code, never the text of an
   exception (point 17);
@@ -26,7 +24,6 @@ branch_labels: str | None = None
 depends_on: str | None = None
 
 ROLE = "paroles_app"
-QUEUE = "ix_contribution_submitted_created_at_id"
 ARCHIVE_STATUS = "ck_source_archive_status_enum"
 STEP_STATUS = "ck_pipeline_step_status_enum"
 STEP_ATTEMPTS = "ck_pipeline_step_attempts_not_negative"
@@ -60,14 +57,6 @@ def upgrade() -> None:
     )
     op.execute(f"GRANT SELECT, INSERT, DELETE ON contribution_evidence TO {ROLE}")
 
-    op.create_index(
-        QUEUE,
-        "contribution",
-        ["created_at", "id"],
-        unique=False,
-        postgresql_where=sa.text("status = 'submitted'"),
-    )
-
     op.create_check_constraint(
         op.f(STEP_STATUS), "pipeline_step", "status IN ('running', 'failed', 'done')"
     )
@@ -94,10 +83,6 @@ def downgrade() -> None:
     op.drop_constraint(op.f(STEP_ERROR), "pipeline_step", type_="check")
     op.drop_constraint(op.f(STEP_ATTEMPTS), "pipeline_step", type_="check")
     op.drop_constraint(op.f(STEP_STATUS), "pipeline_step", type_="check")
-
-    op.drop_index(
-        QUEUE, table_name="contribution", postgresql_where=sa.text("status = 'submitted'")
-    )
 
     op.execute(f"REVOKE ALL ON contribution_evidence FROM {ROLE}")
     op.drop_table("contribution_evidence")

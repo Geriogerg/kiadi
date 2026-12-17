@@ -744,8 +744,8 @@ contribution (
   created_at, decided_at, decision_reason text
 )
 -- index (contributor_id, created_at, id) : les contributions d'un compte et son quota (migration 0033)
--- index partiel (created_at, id) WHERE status = 'submitted' : la file du vérificateur, la plus ancienne
--- d'abord (S21, migration 0035)
+-- la file du vérificateur (S21) lit les contributions qui attendent par l'index de status (migration 0001) ;
+-- son ordre se calcule depuis leurs étapes (pipeline_step), qu'aucun index ne sert
 -- le rôle applicatif ne modifie que status, decided_at et decision_reason : ce qui a été envoyé ne change jamais
 verification_check (
   id uuid PK, contribution_id FK,
