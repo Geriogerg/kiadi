@@ -26,7 +26,7 @@ from paroles.application.contributions import Contributions
 from paroles.application.entry_writer import EntryWriter
 from paroles.application.seed import seed_bot_users
 from paroles.application.verify_contributions import Checked, VerifyContributions
-from paroles.domain.contribution_entry import StatementProposal
+from paroles.domain.contribution_entry import MediaSpan, StatementProposal
 from paroles.domain.contributor_tier import TierRule
 from paroles.domain.entities import AppUser, Person
 from paroles.domain.enums import (
@@ -41,7 +41,7 @@ from paroles.domain.ids import ContributionId, PersonId, UserId, uuid7
 from paroles.domain.publishers import RegisteredPublishers
 from paroles.domain.registry import RegistryPublisher
 from paroles.domain.verification_queue import RetryPolicy
-from paroles.ports.fetch import FetchedPage, FetchFailure
+from paroles.ports.fetch import FetchedPage, FetchFailure, FetchOutcome
 from paroles.ports.page_reader import PageReader
 from paroles.ports.repositories import ChangeContext
 
@@ -164,13 +164,16 @@ class Site:
         *,
         kind: SourceKind = SourceKind.PRESS_ARTICLE,
         account: AppUser | None = None,
+        timestamp: MediaSpan | None = None,
     ) -> ContributionId:
         """A contribution as the site's form sends it, waiting for its checks."""
         contributions = Contributions(self.uow, max_quote_chars=3000, clock=self.clock)
         view = await contributions.submit(
             account or self.account,
             person_id=self.person.id,
-            proposal=StatementProposal(text=said, language="fr", source_url=url, source_kind=kind),
+            proposal=StatementProposal(
+                text=said, language="fr", source_url=url, source_kind=kind, timestamp=timestamp
+            ),
         )
         return view.contribution.id
 
@@ -341,3 +344,159 @@ async def test_a_quote_found_on_a_known_site_is_published_auto_verified(site: Si
         ("contribution.auto_checking", None, {"from": "submitted", "to": "auto_checking"}),
         ("contribution.published", None, {"from": "auto_checking", "to": "published"}),
     ]
+
+
+# S21-D5 (ADR-0009, ADR-0034 point 6): the same words found on a site the registry does not
+# know are published as found on an unrated source; no publisher is linked.
+async def test_a_quote_found_on_an_unknown_site_is_published_as_found_unrated(site: Site) -> None:
+    fetcher = FakeFetcher({UNKNOWN: received(UNKNOWN, article())})
+    contribution_id = await site.submit(UNKNOWN)
+
+    done = await site.worker(fetcher).run_once()
+
+    assert done == [Checked(contribution_id, "published")]
+    [statement] = await site.statements()
+    assert (statement.text, statement.verification_level, statement.visibility) == (
+        ON_THE_PAGE,
+        "quote_found_unrated_source",
+        "public",
+    )
+    source = await site.one("SELECT * FROM source WHERE id = :id", id=statement.source_id)
+    assert (source.canonical_url, source.publisher_id) == (UNKNOWN, None)
+    assert ("publisher_allowlist", "fail", "unknown_publisher") in await site.checks(
+        contribution_id
+    )
+    assert await site.rows("SELECT * FROM publisher") == []
+    assert len(site.files("kept")) == 1
+
+
+async def evidence(site: Site, contribution_id: ContributionId) -> Any:
+    return await site.one(
+        "SELECT * FROM contribution_evidence WHERE contribution_id = :id", id=contribution_id
+    )
+
+
+# S21-D6 (principle 4, ADR-0034 points 2 and 8): words absent from a page read in full contradict
+# the contribution: never public, nothing written but its checks, its status and the evidence a
+# moderator reads (the copy of the page, kept).
+async def test_a_quote_absent_from_a_readable_page_is_never_public(site: Site) -> None:
+    html = article("Nous fermerons trois classes dans le canton.")
+    fetcher = FakeFetcher({KNOWN: received(KNOWN, html)})
+    contribution_id = await site.submit()
+
+    done = await site.worker(fetcher).run_once()
+
+    assert done == [Checked(contribution_id, "awaiting_review")]
+    assert (await site.contribution(contribution_id)).status == "awaiting_review"
+    assert await site.statements() == []
+    assert await site.rows("SELECT * FROM source") == []
+    assert ("text_match", "fail", "not_found") in await site.checks(contribution_id)
+    digest = hashlib.sha256(html.encode()).hexdigest()
+    kept = await evidence(site, contribution_id)
+    assert (kept.storage_key, kept.sha256, kept.final_url, kept.captured_at) == (
+        f"kept/{digest}.gz",
+        digest,
+        KNOWN,
+        NOW,
+    )
+    assert gzip.decompress((site.folder / kept.storage_key).read_bytes()) == html.encode()
+    assert site.files("staging") == []
+
+
+# S21-D7 (ADR-0034 point 3): a page that is gone (404, 410) proves nothing either way: the
+# contribution waits for a moderator, never public; nothing was received, nothing is kept.
+async def test_a_dead_link_is_never_public(site: Site) -> None:
+    fetcher = FakeFetcher({KNOWN: FetchFailure(FetchOutcome.NOT_FOUND, "http_410")})
+    contribution_id = await site.submit()
+
+    done = await site.worker(fetcher).run_once()
+
+    assert done == [Checked(contribution_id, "awaiting_review")]
+    assert await site.statements() == []
+    checks = await site.checks(contribution_id)
+    assert ("url_reachable", "fail", "http_410") in checks
+    assert ("text_match", "needs_review", "page_not_found") in checks
+    assert await site.rows("SELECT * FROM contribution_evidence") == []
+    assert site.files("kept") == site.files("staging") == []
+
+
+# A page that shows nothing without JavaScript: no text to look for the words in.
+EMPTY_PAGE = (
+    '<!doctype html><html lang="fr"><head><title>Application</title></head>'
+    '<body><div id="app"></div><script src="/app.js"></script></body></html>'
+)
+
+
+async def make_regular(site: Site) -> None:
+    """Make the site's account regular (ADR-0034 point 5): ten contributions that published a
+    new statement, each on its own page, then thirty-one days without a setback."""
+    pages = {f"{KNOWN}-{n}": received(f"{KNOWN}-{n}", article()) for n in range(10)}
+    for url in pages:
+        await site.submit(url)
+    published = await site.worker(FakeFetcher(pages)).run_once()
+    assert {checked.outcome for checked in published} == {"published"}
+    site.clock.advance(days=31)
+
+
+# S21-D8 (ADR-0009, ADR-0034 point 5): words that could not be looked for (a page without text)
+# wait for a moderator when a new account sends them; a regular account's are published with
+# the label unverifiable, outside the default search.
+async def test_a_page_without_text_waits_for_review_from_a_new_account_and_is_public_unverifiable_from_a_regular_one(  # noqa: E501
+    site: Site,
+) -> None:
+    await make_regular(site)
+    newcomer = AppUser(
+        id=UserId(uuid7()), kind=UserKind.HUMAN, handle="dominique-temoin", created_at=site.clock()
+    )
+    async with site.uow() as uow:
+        await uow.users.add(newcomer)
+        await uow.commit()
+    fetcher = FakeFetcher({UNKNOWN: received(UNKNOWN, EMPTY_PAGE, at=site.clock())})
+    from_regular = await site.submit(UNKNOWN)
+    from_new = await site.submit(UNKNOWN, account=newcomer)
+
+    done = await site.worker(fetcher).run_once()
+
+    assert done == [
+        Checked(from_regular, "published"),
+        Checked(from_new, "awaiting_review"),
+    ]
+    for contribution_id in (from_regular, from_new):
+        [(kind, result, _)] = [
+            check for check in await site.checks(contribution_id) if check[0] == "text_match"
+        ]
+        assert (kind, result) == ("text_match", "error")
+    [statement] = await site.rows(
+        "SELECT * FROM statement WHERE contribution_id = :id", id=from_regular
+    )
+    assert (statement.verification_level, statement.visibility) == ("unverifiable", "public")
+    assert statement.text == TYPED  # nothing was read: the words as they were sent
+    passages = await site.rows(
+        "SELECT is_searchable FROM passage WHERE statement_id = :id", id=statement.id
+    )
+    assert passages
+    assert not any(row.is_searchable for row in passages)
+    assert await site.rows("SELECT * FROM statement WHERE contribution_id = :id", id=from_new) == []
+    assert (await evidence(site, from_new)).final_url == UNKNOWN
+
+
+# S21-D9 (ADR-0034 point 4): an audio or a video is never downloaded; a moderator listens at its
+# moment until the transcription comes. Nothing is fetched, nothing is kept.
+@pytest.mark.parametrize("kind", [SourceKind.VIDEO, SourceKind.AUDIO])
+async def test_an_audio_or_video_contribution_waits_for_review_without_reading_the_page(
+    site: Site, kind: SourceKind
+) -> None:
+    fetcher = FakeFetcher()
+    contribution_id = await site.submit(
+        "https://videos-fictives.fr/emission/42", kind=kind, timestamp=MediaSpan(61_000, 75_000)
+    )
+
+    done = await site.worker(fetcher).run_once()
+
+    assert done == [Checked(contribution_id, "awaiting_review")]
+    assert fetcher.calls == []
+    assert ("asr_match", "needs_review", "transcription_not_connected") in await site.checks(
+        contribution_id
+    )
+    assert await site.statements() == []
+    assert site.files("kept") == site.files("staging") == []
