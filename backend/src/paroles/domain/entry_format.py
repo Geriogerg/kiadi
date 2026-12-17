@@ -70,6 +70,12 @@ def _is_hidden(code_point: int) -> bool:
     return code_point in _CONTROLS or code_point in _DIRECTION_MARKS or code_point in _ZERO_WIDTH
 
 
+def remove_hidden(value: str) -> str:
+    """``value`` without the hidden or control characters §11.6 refuses, in NFC."""
+    kept = "".join(character for character in value if not _is_hidden(ord(character)))
+    return unicodedata.normalize("NFC", kept)
+
+
 def _safe_text(value: str) -> str:
     """Normalise to NFC and refuse hidden or control characters (§11.6). Markup stays text."""
     value = unicodedata.normalize("NFC", value)
