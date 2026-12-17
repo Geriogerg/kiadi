@@ -104,6 +104,8 @@ def test_the_date_of_the_words_is_optional() -> None:
         "https://box.home.arpa/",
         "https://service.localhost/",
         "https://serveur.internal/",
+        "https://wiki.intranet/",
+        "https://nas.private/",
         "https://site.test/",
         "https://site.example/",
         "https://site.invalid/",

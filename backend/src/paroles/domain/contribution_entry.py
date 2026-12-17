@@ -34,7 +34,7 @@ _LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 # digits, and is refused with it.
 _TOP_LABEL = re.compile(r"[a-z]{2,63}|xn--[a-z0-9-]{1,59}")
 # Names that are never a public site: special-use names (RFC 6761, 6762, 7686, 8375, 9476) and
-# the names of private networks.
+# the names of private networks (all six of RFC 6762, appendix G).
 _PRIVATE_NAMES = frozenset(
     {
         "alt",
@@ -43,12 +43,14 @@ _PRIVATE_NAMES = frozenset(
         "example",
         "home",
         "internal",
+        "intranet",
         "invalid",
         "lan",
         "local",
         "localdomain",
         "localhost",
         "onion",
+        "private",
         "test",
     }
 )
