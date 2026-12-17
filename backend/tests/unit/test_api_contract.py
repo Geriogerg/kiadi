@@ -181,6 +181,7 @@ def test_every_operation_has_a_short_id(document: dict[str, Any]) -> None:
         "submit_contribution",
         "list_contributions",
         "get_contribution",
+        "withdraw_contribution",
     }
 
 
@@ -211,6 +212,7 @@ ERRORS = {
     "submit_contribution": {"401", "403", "422", "429", "503"},
     "list_contributions": {"401", "422", "503"},
     "get_contribution": {"401", "404", "422", "503"},
+    "withdraw_contribution": {"401", "403", "404", "409", "422", "503"},
 }
 
 

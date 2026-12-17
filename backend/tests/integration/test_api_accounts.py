@@ -988,6 +988,7 @@ UNSAFE = [
     ("/v1/account/export", None),
     ("/v1/account/deletion", {"handle": HANDLE}),
     ("/v1/contributions", CONTRIBUTION),
+    (f"/v1/contributions/{CONTRIBUTION['person_id']}/withdrawal", None),
 ]
 
 
@@ -1031,6 +1032,7 @@ async def test_unsafe_account_routes_refuse_another_origin_or_none(
         ("POST", "/v1/contributions", CONTRIBUTION),
         ("GET", "/v1/contributions", None),
         ("GET", f"/v1/contributions/{CONTRIBUTION['person_id']}", None),
+        ("POST", f"/v1/contributions/{CONTRIBUTION['person_id']}/withdrawal", None),
     ],
 )
 async def test_account_routes_without_a_session_answer_401(

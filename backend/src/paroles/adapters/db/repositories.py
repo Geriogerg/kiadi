@@ -800,12 +800,23 @@ class SqlContributionRepository:
     async def get_for_contributor(
         self, contribution_id: ContributionId, contributor_id: UserId
     ) -> Contribution | None:
-        row = await self._session.scalar(
-            select(ContributionRow).where(
-                ContributionRow.id == contribution_id,
-                ContributionRow.contributor_id == contributor_id,
-            )
+        return await self._of_contributor(contribution_id, contributor_id, lock=False)
+
+    async def lock_for_contributor(
+        self, contribution_id: ContributionId, contributor_id: UserId
+    ) -> Contribution | None:
+        return await self._of_contributor(contribution_id, contributor_id, lock=True)
+
+    async def _of_contributor(
+        self, contribution_id: ContributionId, contributor_id: UserId, *, lock: bool
+    ) -> Contribution | None:
+        query = select(ContributionRow).where(
+            ContributionRow.id == contribution_id,
+            ContributionRow.contributor_id == contributor_id,
         )
+        if lock:
+            query = query.with_for_update().execution_options(populate_existing=True)
+        row = await self._session.scalar(query)
         return None if row is None else mappers.contribution_to_domain(row)
 
     async def add(self, contribution: Contribution) -> Contribution:

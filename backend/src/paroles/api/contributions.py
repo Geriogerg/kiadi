@@ -27,7 +27,12 @@ from paroles.domain.contribution import ContributionCursor
 from paroles.domain.contribution_entry import MediaSpan, StatementProposal
 from paroles.domain.entry_format import DEFAULT_MAX_TEXT_CHARS, PartialDateText
 from paroles.domain.enums import ContributionKind, ContributionStatus, SourceKind
-from paroles.domain.errors import InvalidCursorError, NotFoundError, ProposalRefusedError
+from paroles.domain.errors import (
+    InvalidCursorError,
+    InvalidTransition,
+    NotFoundError,
+    ProposalRefusedError,
+)
 from paroles.domain.ids import ContributionId, PersonId
 from paroles.ports.auth import SignedIn
 
@@ -248,4 +253,34 @@ async def get_contribution(
         view = await contributions.get(session.user, ContributionId(contribution_id))
     except NotFoundError:
         raise HTTPException(HTTPStatus.NOT_FOUND, detail=NO_SUCH_CONTRIBUTION) from None
+    return _out(view)
+
+
+@router.post(
+    "/{contribution_id}/withdrawal",
+    dependencies=[Depends(require_trusted_origin)],
+    responses=problem_responses(
+        HTTPStatus.UNAUTHORIZED,
+        HTTPStatus.FORBIDDEN,
+        HTTPStatus.NOT_FOUND,
+        HTTPStatus.CONFLICT,
+        HTTPStatus.UNPROCESSABLE_ENTITY,
+        HTTPStatus.SERVICE_UNAVAILABLE,
+    ),
+)
+async def withdraw_contribution(
+    contribution_id: UUID,
+    session: Annotated[SignedIn, Depends(signed_in)],
+    contributions: Annotated[Contributions, Depends(get_contributions)],
+) -> ContributionOut:
+    """Withdraw a contribution of the account while it waits for its checks; once they
+    started, it stays as it is (409)."""
+    try:
+        view = await contributions.withdraw(session.user, ContributionId(contribution_id))
+    except NotFoundError:
+        raise HTTPException(HTTPStatus.NOT_FOUND, detail=NO_SUCH_CONTRIBUTION) from None
+    except InvalidTransition:
+        raise HTTPException(
+            HTTPStatus.CONFLICT, detail="Only a contribution waiting for its checks is withdrawn."
+        ) from None
     return _out(view)

@@ -272,6 +272,13 @@ class ContributionRepository(Protocol):
         """The contribution if this account made it: another's is not found."""
         ...
 
+    async def lock_for_contributor(
+        self, contribution_id: ContributionId, contributor_id: UserId
+    ) -> Contribution | None:
+        """As ``get_for_contributor``, as committed now and locked until the end of the
+        transaction: two changes of it are made one after the other."""
+        ...
+
     async def add(self, contribution: Contribution) -> Contribution: ...
     async def set_status(self, contribution: Contribution) -> Contribution:
         """Write the status and the decision of ``contribution``: what was sent never changes.

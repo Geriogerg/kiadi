@@ -112,9 +112,14 @@ def proposal(person: Person, **changes: Any) -> dict[str, Any]:
     } | changes
 
 
-async def rows(session_factory: async_sessionmaker[AsyncSession], query: str) -> list[Any]:
+async def rows(
+    session_factory: async_sessionmaker[AsyncSession], query: str, **params: Any
+) -> list[Any]:
     async with session_factory() as session:
-        return list(await session.execute(text(query)))
+        return list(await session.execute(text(query), params))
+
+
+BY_ID = "SELECT * FROM contribution WHERE id = :id"
 
 
 async def contributions_of_people(
@@ -367,3 +372,70 @@ async def test_a_contribution_is_shown_only_to_its_contributor(
     assert unknown(others) == unknown(nowhere)
     assert mine["id"] not in others.text.replace(others.json()["instance"], "")
     assert malformed.status_code == 422
+
+
+# --- Withdrawing ---------------------------------------------------------------------------------
+
+
+def withdrawal(contribution: dict[str, Any] | str) -> str:
+    found = contribution if isinstance(contribution, str) else contribution["id"]
+    return f"{PATH}/{found}/withdrawal"
+
+
+# S20-T15 (criterion 3): a contribution can be withdrawn while it waits for its checks, and only
+# then: once they started, once decided, or once withdrawn, it stays as it is. What it proposed
+# never changes.
+async def test_a_contributor_withdraws_only_a_submitted_contribution(
+    api: Api,
+    mailer: RecordingMailer,
+    persons: Persons,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    async with api() as camille, api() as dominique:
+        await signed_up(camille, mailer)
+        await signed_up(dominique, mailer, email="dominique@example.org", handle="dominique")
+        waiting = await submitted(camille, persons, "Mots inventés qui attendent.")
+        checked = {
+            status: await submitted(camille, persons, f"Mots inventés, {status}.")
+            for status in ("auto_checking", "awaiting_review", "published", "rejected")
+        }
+        async with session_factory() as session:
+            for status, contribution in checked.items():
+                await session.execute(
+                    text("UPDATE contribution SET status = :status WHERE id = :id"),
+                    {"status": status, "id": contribution["id"]},
+                )
+            await session.commit()
+        [before] = await rows(session_factory, BY_ID, id=waiting["id"])
+
+        by_another = await dominique.post(withdrawal(waiting))
+        nowhere = await dominique.post(withdrawal(str(uuid7())))
+        withdrawn = await camille.post(withdrawal(waiting))
+        again = await camille.post(withdrawal(waiting))
+        too_late = {
+            status: await camille.post(withdrawal(each)) for status, each in checked.items()
+        }
+        listed = await camille.get(PATH)
+
+    assert unknown(by_another) == unknown(nowhere)
+    assert withdrawn.status_code == 200, withdrawn.text
+    assert withdrawn.headers["cache-control"] == "no-store"
+    answer = withdrawn.json()
+    assert answer["status"] == "withdrawn"
+    assert answer["decided_at"] is not None
+    assert {**answer, "status": "submitted", "decided_at": None} == waiting
+    for refused in (again, *too_late.values()):
+        assert refused.status_code == 409, refused.text
+        assert refused.headers["cache-control"] == "no-store"
+    [after] = await rows(session_factory, BY_ID, id=waiting["id"])
+    assert (after.status, after.decision_reason) == ("withdrawn", "withdrawn by its contributor")
+    assert after.decided_at == datetime.fromisoformat(answer["decided_at"])
+    assert (after.payload, after.created_at, after.kind) == (
+        before.payload,
+        before.created_at,
+        before.kind,
+    )
+    statuses = {item["id"]: item["status"] for item in listed.json()["items"]}
+    assert statuses == {waiting["id"]: "withdrawn"} | {
+        each["id"]: status for status, each in checked.items()
+    }

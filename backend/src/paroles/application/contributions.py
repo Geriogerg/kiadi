@@ -8,10 +8,10 @@ published here: no source, no statement, no passage.
 """
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 
-from paroles.domain.contribution import ContributionCursor
+from paroles.domain.contribution import ContributionCursor, ContributionEvent
 from paroles.domain.contribution_entry import PAYLOAD_VERSION, StatementProposal, proposal_entry
 from paroles.domain.entities import AppUser, Contribution, Person
 from paroles.domain.entry_format import EntryV1
@@ -22,6 +22,7 @@ from paroles.ports.repositories import UnitOfWork
 
 # One answer for a person that does not exist and for one a reader cannot see.
 NO_SUCH_PERSON = "choose a person of the site"
+WITHDRAWN = "withdrawn by its contributor"  # the decision of a withdrawal
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,3 +127,28 @@ class Contributions:
             entry = EntryV1.model_validate(found.payload)
             person = await uow.persons.get_by_wikidata_qid(entry.person.wikidata_qid)
         return ContributionView(found, entry, person)
+
+    async def withdraw(
+        self, contributor: AppUser, contribution_id: ContributionId
+    ) -> ContributionView:
+        """Withdraw a contribution of ``contributor`` that waits for its checks.
+
+        Raises:
+            NotFoundError: If there is none of this ID, or it is another account's.
+            InvalidTransition: If it is no longer waiting: its checks started, it was decided
+                or withdrawn.
+        """
+        async with self._uow_factory() as uow:
+            found = await uow.contributions.lock_for_contributor(contribution_id, contributor.id)
+            if found is None:
+                raise NotFoundError("no such contribution of this account")
+            withdrawn = replace(
+                found.apply(ContributionEvent.WITHDRAW),
+                decided_at=self._clock(),
+                decision_reason=WITHDRAWN,
+            )
+            await uow.contributions.set_status(withdrawn)
+            entry = EntryV1.model_validate(withdrawn.payload)
+            person = await uow.persons.get_by_wikidata_qid(entry.person.wikidata_qid)
+            await uow.commit()
+        return ContributionView(withdrawn, entry, person)
