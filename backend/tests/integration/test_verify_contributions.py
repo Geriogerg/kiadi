@@ -8,6 +8,7 @@ process (one test reads through the production reader, in a child process). A fa
 Fictional persons, accounts, sites and pages; invented words only.
 """
 
+import asyncio
 import gzip
 import hashlib
 from collections.abc import Awaitable, Callable
@@ -500,3 +501,140 @@ async def test_an_audio_or_video_contribution_waits_for_review_without_reading_t
     )
     assert await site.statements() == []
     assert site.files("kept") == site.files("staging") == []
+
+
+# --- The queue: pauses, attempts, a lease -------------------------------------------------------
+
+OTHER = "https://www.journal-fictif.fr/politique/un-autre-article"
+UNAVAILABLE = FetchFailure(FetchOutcome.TRANSIENT, "http_503")
+
+
+async def step_of(site: Site, contribution_id: ContributionId) -> Any:
+    return await site.one(
+        "SELECT * FROM pipeline_step WHERE entity_type = 'contribution' AND entity_id = :id",
+        id=contribution_id,
+    )
+
+
+# S21-D10 (ADR-0034 points 1 and 3): a page that cannot be fetched this time is a failed
+# attempt, tried again after a pause (1 min first); meanwhile the contributions sent after it go
+# first, the one due the earliest first.
+async def test_a_failure_is_retried_later_and_the_next_contribution_goes_first(
+    site: Site,
+) -> None:
+    fetcher = FakeFetcher({KNOWN: UNAVAILABLE, OTHER: received(OTHER, article())})
+    worker = site.worker(fetcher)
+    first = await site.submit()
+
+    tried = await worker.run_once()
+    paused = await worker.run_once()
+    step = await step_of(site, first)
+    waiting = (await site.contribution(first)).status
+    site.clock.advance(seconds=30)
+    second = await site.submit(OTHER)
+    site.clock.advance(seconds=90)
+    fetcher.answers[KNOWN] = received(KNOWN, article())
+    later = await worker.run_once()
+
+    assert tried == [Checked(first, "retry")]
+    assert paused == []
+    assert (step.status, step.attempts, step.last_error) == ("failed", 1, "http_503")
+    assert waiting == "submitted"
+    # The second was due 30 s after the first was made, the first 1 min after its failure.
+    assert later == [Checked(second, "published"), Checked(first, "published")]
+    assert fetcher.calls == [KNOWN, OTHER, KNOWN]
+    assert (await step_of(site, first)).attempts == 2
+    assert (await step_of(site, first)).last_error is None
+    assert (
+        "contribution_check_failed",
+        {"contribution": str(first), "attempt": 1, "code": "http_503"},
+    ) in site.logged
+
+
+# S21-D10 (ADR-0034 point 1): five attempts that fail, and the contribution waits for a
+# moderator: four tries of its page, 1 min, 10 min, 1 h and 6 h apart, then a fifth attempt
+# that reads nothing (could not be checked). Never published by a failure.
+async def test_five_failures_send_it_to_review(site: Site) -> None:
+    fetcher = FakeFetcher({KNOWN: UNAVAILABLE})
+    worker = site.worker(fetcher)
+    contribution_id = await site.submit()
+
+    outcomes = [await worker.run_once()]
+    for pause in (
+        timedelta(minutes=1),
+        timedelta(minutes=10),
+        timedelta(hours=1),
+        timedelta(hours=6),
+    ):
+        site.clock.advance(seconds=pause.total_seconds() - 1)
+        assert await worker.run_once() == []  # a second too early
+        site.clock.advance(seconds=1)
+        outcomes.append(await worker.run_once())
+
+    assert [checked.outcome for [checked] in outcomes] == ["retry"] * 4 + ["awaiting_review"]
+    assert fetcher.calls == [KNOWN] * 4
+    assert await site.checks(contribution_id) == [
+        ("text_match", "needs_review", "could_not_be_checked")
+    ]
+    step = await step_of(site, contribution_id)
+    assert (step.status, step.attempts) == ("done", 5)
+    assert await site.statements() == []
+    assert await worker.run_once() == []
+
+
+class Killed(BaseException):
+    """The worker's process stops in the middle of its work (SIGKILL, a crash)."""
+
+
+async def killed() -> FetchedPage:
+    raise Killed
+
+
+# S21-D10 (ADR-0034 point 1): a worker killed after its claim leaves the step running; once its
+# lease is over (15 min) another takes it, and the attempt the killed one made counts.
+async def test_a_worker_killed_after_its_claim_counts_one_attempt(site: Site) -> None:
+    fetcher = FakeFetcher({KNOWN: killed})
+    contribution_id = await site.submit()
+
+    with pytest.raises(Killed):
+        await site.worker(fetcher).run_once()
+    running = await step_of(site, contribution_id)
+    fetcher.answers[KNOWN] = received(KNOWN, article())
+    site.clock.advance(minutes=15, seconds=-1)
+    during_the_lease = await site.worker(fetcher).run_once()
+    site.clock.advance(seconds=1)
+    after_it = await site.worker(fetcher).run_once()
+
+    assert (running.status, running.attempts) == ("running", 1)
+    assert during_the_lease == []
+    assert after_it == [Checked(contribution_id, "published")]
+    assert (await step_of(site, contribution_id)).attempts == 2
+
+
+SAID_BY_AN_ERROR = "mots de la page https://interne.example/secret camille-temoin"
+
+
+async def broken() -> FetchedPage:
+    raise RuntimeError(SAID_BY_AN_ERROR)
+
+
+async def slow() -> FetchedPage:
+    await asyncio.sleep(5)
+    raise AssertionError("never this late")
+
+
+# S21 (ADR-0034 points 1 and 17): any exception of the work, or its time limit, is a failed
+# attempt that keeps a fixed code; what the exception said reaches neither the step nor the log.
+@pytest.mark.parametrize(("answer", "code"), [(broken, "unexpected_error"), (slow, "work_timeout")])
+async def test_an_error_or_a_slow_page_is_a_failed_attempt_with_a_fixed_code(
+    site: Site, answer: Answer, code: str
+) -> None:
+    contribution_id = await site.submit()
+
+    done = await site.worker(FakeFetcher({KNOWN: answer}), work_timeout_s=0.2).run_once()
+
+    assert done == [Checked(contribution_id, "retry")]
+    step = await step_of(site, contribution_id)
+    assert (step.status, step.last_error) == ("failed", code)
+    assert site.logged
+    assert all("interne" not in str(fields) for _, fields in site.logged)
