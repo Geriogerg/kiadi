@@ -8,6 +8,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
+from uuid import UUID
 
 import pytest
 from sqlalchemy import text
@@ -31,7 +32,7 @@ from paroles.domain.enums import (
 from paroles.domain.ids import PersonId, SessionId, UserId, uuid7
 from paroles.ports.repositories import ChangeContext
 
-from .conftest import Api, account_api, an_account, paused, signed_up
+from .conftest import HANDLE, Api, account_api, an_account, paused, signed_up
 
 pytestmark = pytest.mark.integration
 
@@ -536,3 +537,47 @@ async def test_a_contributor_over_the_quota_waits(
     assert "Mots de trop" not in over.text
     assert theirs.status_code == 201, theirs.text
     assert len(await contributions_of_people(session_factory)) == 2
+
+
+# --- The deletion of an account ----------------------------------------------------------------
+
+
+BY_DELETION = "withdrawn: its account was deleted"
+
+
+# S20-T18 (ADR-0032, 12): a deleted account sends nothing more to be checked. What still waits is
+# withdrawn; what its checks already took stays, under the anonymous handle, as it is.
+async def test_deleting_an_account_withdraws_its_submitted_contributions(
+    api: Api,
+    mailer: RecordingMailer,
+    persons: Persons,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    async with api() as client:
+        await signed_up(client, mailer)
+        waiting = [await submitted(client, persons, f"Mots qui attendent, {n}.") for n in (1, 2)]
+        checking = await submitted(client, persons, "Mots que les vérifications ont pris.")
+        async with session_factory() as session:
+            await session.execute(
+                text("UPDATE contribution SET status = 'auto_checking' WHERE id = :id"),
+                {"id": checking["id"]},
+            )
+            await session.commit()
+        before = {row.id: row for row in await contributions_of_people(session_factory)}
+        deleted = await client.post("/v1/account/deletion", json={"handle": HANDLE})
+
+    assert deleted.status_code == 204, deleted.text
+    after = {row.id: row for row in await contributions_of_people(session_factory)}
+    assert after.keys() == before.keys()
+    for each in waiting:
+        row = after[UUID(each["id"])]
+        assert (row.status, row.decision_reason) == ("withdrawn", BY_DELETION)
+        assert row.decided_at is not None
+    assert after[UUID(checking["id"])].status == "auto_checking"
+    assert after[UUID(checking["id"])].decided_at is None
+    for found, row in after.items():
+        assert (row.payload, row.created_at, row.contributor_id) == (
+            before[found].payload,
+            before[found].created_at,
+            before[found].contributor_id,
+        )

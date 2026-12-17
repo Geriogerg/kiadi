@@ -16,6 +16,7 @@ from uuid import UUID
 
 import structlog
 
+from paroles.application.contributions import withdraw_waiting
 from paroles.application.intake import ClientLimit
 from paroles.application.moderate_statement import is_moderator
 from paroles.domain.accounts import (
@@ -117,9 +118,11 @@ class DeleteAccount:
             user = await uow.users.lock(account_id) or user
             if user.deleted_at is not None:
                 return Deletion(user.id, done=False)
-            await uow.users.anonymize(
-                anonymized(user, handle=new_anonymous_handle(), now=self._clock())
-            )
+            now = self._clock()
+            await uow.users.anonymize(anonymized(user, handle=new_anonymous_handle(), now=now))
+            # Then the contributions it changes, as every change of them: after the account
+            # (ADR-0033). A change that waited for the account then finds it deleted.
+            await withdraw_waiting(uow, user.id, now=now)
             await uow.sessions.erase(user.id)
             await uow.audit.record(
                 "app_user.deleted", actor_id=by, target_type=AUDIT_TARGET, target_id=user.id

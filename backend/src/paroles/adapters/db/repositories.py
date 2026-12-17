@@ -803,6 +803,19 @@ class SqlContributionRepository:
     ) -> Contribution | None:
         return await self._of_contributor(contribution_id, contributor_id, lock=False)
 
+    async def lock_submitted(self, contributor_id: UserId) -> Sequence[Contribution]:
+        rows = await self._session.scalars(
+            select(ContributionRow)
+            .where(
+                ContributionRow.contributor_id == contributor_id,
+                ContributionRow.status == ContributionStatus.SUBMITTED,
+            )
+            .order_by(ContributionRow.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        return [mappers.contribution_to_domain(row) for row in rows]
+
     async def recent(
         self, contributor_id: UserId, *, since: datetime
     ) -> tuple[int, datetime | None]:

@@ -18,12 +18,29 @@ from paroles.domain.entities import AppUser, Contribution, Person
 from paroles.domain.entry_format import EntryV1
 from paroles.domain.enums import ContributionKind, PersonStatus
 from paroles.domain.errors import NotFoundError, ProposalRefusedError
-from paroles.domain.ids import ContributionId, PersonId, uuid7
+from paroles.domain.ids import ContributionId, PersonId, UserId, uuid7
 from paroles.ports.repositories import UnitOfWork
 
 # One answer for a person that does not exist and for one a reader cannot see.
 NO_SUCH_PERSON = "choose a person of the site"
 WITHDRAWN = "withdrawn by its contributor"  # the decision of a withdrawal
+WITHDRAWN_BY_DELETION = "withdrawn: its account was deleted"
+
+
+async def withdraw_waiting(uow: UnitOfWork, contributor_id: UserId, *, now: datetime) -> None:
+    """Withdraw the contributions of a deleted account that wait for their checks: it sends
+    nothing more to be checked. Those the checks took stay as they are (ADR-0032, 12).
+
+    Called by the deletion, which holds the account first (the lock rule, ADR-0033).
+    """
+    for waiting in await uow.contributions.lock_submitted(contributor_id):
+        await uow.contributions.set_status(
+            replace(
+                waiting.apply(ContributionEvent.WITHDRAW),
+                decided_at=now,
+                decision_reason=WITHDRAWN_BY_DELETION,
+            )
+        )
 
 
 @dataclass(frozen=True, slots=True)
