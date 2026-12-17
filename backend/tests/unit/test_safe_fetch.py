@@ -784,3 +784,27 @@ async def test_x_addresses_are_never_fetched(
     assert network.urls == urls
     assert set(resolver.lookups) <= {SITE}
     assert OTHER_PUBLIC_V4 not in {address for address, _port in network.connections}
+
+
+async def test_requests_to_one_site_are_spaced() -> None:
+    network = FakeNetwork()
+    other = "autre.example.net"
+    network.serve(URL, page())
+    network.serve(f"https://{SITE}/suite", page())
+    network.serve(f"https://{other}/a", page())
+    names = {SITE: [PUBLIC_V4], other: [OTHER_PUBLIC_V4]}
+
+    async with make_fetcher(network, names, host_interval_s=2.0) as fetcher:
+        await fetcher.fetch(URL)
+        await fetcher.fetch(f"https://{other}/a")
+        await fetcher.fetch(f"https://{SITE}/suite")
+
+    start = network.sent[0].at
+    assert [(sent.url, sent.at - start) for sent in network.sent] == [
+        (ROBOTS, 0.0),
+        (URL, 2.0),  # robots.txt counts: the page waits for it
+        (robots_of(f"https://{other}"), 2.0),  # another site does not wait
+        (f"https://{other}/a", 4.0),
+        (f"https://{SITE}/suite", 4.0),  # its 2 s went by during the other site's turn
+    ]
+    assert network.clock.sleeps == [2.0, 2.0]

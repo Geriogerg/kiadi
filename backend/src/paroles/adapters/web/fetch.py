@@ -348,6 +348,7 @@ class GuardedFetcher:
         self._monotonic = monotonic
         self._sleep = sleep
         self._robots: dict[tuple[str, str], _Robots] = {}
+        self._next_turn: dict[str, float] = {}  # monotonic, by host
         self._client = httpx.AsyncClient(
             transport=_GuardedTransport(CheckedBackend(network_backend, resolver)),
             trust_env=False,
@@ -384,13 +385,28 @@ class GuardedFetcher:
     async def _fetch(self, url: httpx.URL) -> FetchedPage:
         for _hop in range(self._max_redirects + 1):
             await self._obey_robots(url)
-            async with self._client.stream("GET", url) as response:
+            async with self._request(url) as response:
                 location = response.headers.get("location")
                 if response.status_code in _REDIRECTS and location is not None:
                     url = _next_hop(url, location)
                     continue
                 return await self._page(url, response)
         raise _refused("too_many_redirects")
+
+    @contextlib.asynccontextmanager
+    async def _request(self, url: httpx.URL) -> AsyncIterator[httpx.Response]:
+        """GET ``url`` once its host's turn has come: requests to one host (robots.txt
+        included) are host_interval_s apart. A turn is taken before the wait, so fetches that
+        run together queue up."""
+        host = url.host.rstrip(".")
+        now = self._monotonic()
+        self._next_turn = {name: turn for name, turn in self._next_turn.items() if turn > now}
+        turn = max(now, self._next_turn.get(host, now))
+        self._next_turn[host] = turn + self._host_interval_s
+        if turn > now:
+            await self._sleep(turn - now)
+        async with self._client.stream("GET", url) as response:
+            yield response
 
     async def _page(self, url: httpx.URL, response: httpx.Response) -> FetchedPage:
         if response.status_code != httpx.codes.OK:
@@ -443,7 +459,7 @@ class GuardedFetcher:
         parsed, never downloaded by urllib (``RobotFileParser.read`` would go around them)."""
         target = url.copy_with(raw_path=b"/robots.txt")
         for _hop in range(self._max_redirects + 1):
-            async with self._client.stream("GET", target) as response:
+            async with self._request(target) as response:
                 location = response.headers.get("location")
                 if response.status_code in _REDIRECTS and location is not None:
                     target = _next_hop(target, location)
