@@ -25,15 +25,20 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
+from paroles.adapters.snapshot_files import FileSnapshotStore
 from paroles.adapters.sources.an_syceron import SyceronAdapter
 from paroles.adapters.sources.registry_files import load_topics
+from paroles.adapters.web.extraction import InProcessReader
 from paroles.api.app import create_app
 from paroles.api.deps import ClaimModels
 from paroles.application.contributions import Contributions
 from paroles.application.embed_passages import EmbedPassages
+from paroles.application.entry_writer import EntryWriter
 from paroles.application.export_statements import ExportStatements
 from paroles.application.import_statements import ImportStatements
+from paroles.application.verify_contributions import VerifyContributions
 from paroles.domain.contribution_entry import StatementProposal
+from paroles.domain.contributor_tier import TierRule
 from paroles.domain.entities import Contribution, Person, Source, Statement
 from paroles.domain.entry_format import EntryV1
 from paroles.domain.enums import (
@@ -48,8 +53,11 @@ from paroles.domain.enums import (
     Visibility,
 )
 from paroles.domain.ids import ContributionId, PassageId, PersonId, SourceId, StatementId, uuid7
+from paroles.domain.publishers import RegisteredPublishers
 from paroles.domain.segmentation import segment_statement
 from paroles.domain.topics import Taxonomy, TopicLabel, TopicMethod
+from paroles.domain.verification_queue import RetryPolicy
+from paroles.ports.fetch import FetchedPage, FetchFailure, FetchOutcome
 from paroles.ports.repositories import ChangeContext
 from paroles.settings import Settings
 
@@ -78,6 +86,13 @@ COMMUNITY_URL = "https://en-attente.example.org/article-marqueur"
 COMMUNITY_TITLE = "Titre-communautaire-en-attente"
 SUBMITTED_TEXT = "Marqueur-soumis : Bruno Exemple répond dans une contribution soumise."
 SUBMITTED_URL = "https://soumis.example.org/marqueur"
+# What the worker of S21 took: a contribution it held for review (its page kept as evidence),
+# and one whose page could not be fetched, waiting to be tried again.
+CHECKED_TEXT = "Marqueur-retenu : Bruno Exemple répond dans une contribution relue."
+CHECKED_URL = "https://retenu.example.org/marqueur"
+CHECKED_TITLE = "Titre-retenu-par-le-verificateur"
+RETRY_TEXT = "Marqueur-a-reessayer : Bruno Exemple répond sur une page injoignable."
+RETRY_URL = "https://injoignable.example.org/marqueur"
 PROPOSED_NAME = "Claire Exemple"  # found by the same search as the sitting's persons
 MARKERS = (
     HELD_TEXT,
@@ -88,6 +103,11 @@ MARKERS = (
     COMMUNITY_TITLE,
     SUBMITTED_TEXT,
     SUBMITTED_URL,
+    CHECKED_TEXT,
+    CHECKED_URL,
+    CHECKED_TITLE,
+    RETRY_TEXT,
+    RETRY_URL,
     PROPOSED_NAME,
 )
 TAXONOMY = Taxonomy(load_topics(Path(__file__).parents[1] / "fixtures" / "topics" / "topics.yaml"))
@@ -314,6 +334,7 @@ class Waiting:
     statements: tuple[StatementId, ...]
     passages: tuple[PassageId, ...]
     person: PersonId
+    contributions: tuple[ContributionId, ...]
 
 
 async def _held_by_the_import(session_factory: async_sessionmaker[AsyncSession]) -> None:
@@ -354,7 +375,89 @@ async def _held_by_the_import(session_factory: async_sessionmaker[AsyncSession])
     assert report.held_for_review == 2, report  # what the seeding means to write
 
 
-async def _waiting(session_factory: async_sessionmaker[AsyncSession]) -> Waiting:
+class _Pages:
+    """The pages the worker asks for, as set up; no network."""
+
+    def __init__(self, answers: dict[str, FetchedPage | FetchFailure]) -> None:
+        self._answers = answers
+
+    async def fetch(self, url: str) -> FetchedPage | FetchFailure:
+        return self._answers[url]
+
+
+def _page_without_the_words() -> str:
+    """A page long enough to be read in full, where the words sent are not."""
+    filler = "".join(
+        f"<p>La commission a lu le rapport annuel ligne par ligne, sans rien conclure ({n}).</p>"
+        for n in range(20)
+    )
+    return (
+        f"<!doctype html><html lang='fr'><head><title>{CHECKED_TITLE}</title></head><body>"
+        f"<main><article><h1>{CHECKED_TITLE}</h1>"
+        f"<p>« Nous verrons cela plus tard », a dit un autre orateur.</p>{filler}"
+        "</article></main></body></html>"
+    )
+
+
+async def _checked_by_the_worker(
+    session_factory: async_sessionmaker[AsyncSession],
+    contributor: Any,
+    person: Person,
+    folder: Path,
+) -> tuple[ContributionId, ...]:
+    """Two contributions the worker takes (S21): it holds one for review, its page kept as
+    evidence, and cannot fetch the page of the other, which waits to be tried again."""
+    contributions = Contributions(lambda: SqlUnitOfWork(session_factory), max_quote_chars=3000)
+    sent = [
+        await contributions.submit(
+            contributor,
+            person_id=person.id,
+            proposal=StatementProposal(
+                text=said, language="fr", source_url=url, source_kind=SourceKind.PRESS_ARTICLE
+            ),
+        )
+        for said, url in ((CHECKED_TEXT, CHECKED_URL), (RETRY_TEXT, RETRY_URL))
+    ]
+    page = _page_without_the_words()
+    pages = _Pages(
+        {
+            CHECKED_URL: FetchedPage(
+                final_url=CHECKED_URL,
+                status=200,
+                content_type="text/html",
+                text=page,
+                body=page.encode(),
+                fetched_at=datetime.now(UTC),
+            ),
+            RETRY_URL: FetchFailure(FetchOutcome.TRANSIENT, "http_503"),
+        }
+    )
+    worker = VerifyContributions(
+        lambda: SqlUnitOfWork(session_factory),
+        fetcher=pages,
+        reader=InProcessReader(),
+        snapshots=FileSnapshotStore(folder),
+        publishers=RegisteredPublishers(()),
+        writer=EntryWriter(publishers={}),
+        policy=RetryPolicy(),
+        tier_rule=TierRule(),
+        work_timeout_s=30,
+        engine_version="test",
+        clock=lambda: datetime.now(UTC),
+    )
+    held, retried = (view.contribution.id for view in sent)
+    done = await worker.run_once()
+    # What the seeding means to leave: a contribution held with its evidence, one to retry.
+    assert [(each.contribution_id, each.outcome) for each in done] == [
+        (held, "awaiting_review"),
+        (retried, "retry"),
+    ]
+    async with SqlUnitOfWork(session_factory) as uow:
+        assert await uow.evidence.get(held) is not None
+    return held, retried
+
+
+async def _waiting(session_factory: async_sessionmaker[AsyncSession], folder: Path) -> Waiting:
     """Add everything that waits for a decision, after the first reading."""
     await _held_by_the_import(session_factory)
     contributor = await an_account(session_factory)
@@ -410,6 +513,7 @@ async def _waiting(session_factory: async_sessionmaker[AsyncSession]) -> Waiting
         )
         await uow.persons.add(proposed, context)
         await uow.commit()
+    checked = await _checked_by_the_worker(session_factory, contributor, bruno, folder)
     # A contribution just submitted, as a contributor submits it (S20): it waits for its checks.
     await Contributions(lambda: SqlUnitOfWork(session_factory), max_quote_chars=3000).submit(
         contributor,
@@ -432,6 +536,7 @@ async def _waiting(session_factory: async_sessionmaker[AsyncSession]) -> Waiting
         statements=tuple(sorted({StatementId(row.statement_id) for row in hidden})),
         passages=tuple(PassageId(row.id) for row in hidden),
         person=proposed.id,
+        contributions=checked,
     )
 
 
@@ -472,6 +577,7 @@ async def test_content_that_waits_never_reaches_a_public_read(
     session_factory: async_sessionmaker[AsyncSession],
     hashing_embedder: Any,
     app_factory: Callable[..., Any],
+    tmp_path: Path,
 ) -> None:
     embedder = hashing_embedder()
     ids = await _sitting(session_factory, embedder)
@@ -479,7 +585,7 @@ async def test_content_that_waits_never_reaches_a_public_read(
     try:
         before = await _read_everything(app, ids)
         exported_before = await _exported(session_factory)
-        waiting = await _waiting(session_factory)
+        waiting = await _waiting(session_factory, tmp_path)
         after = await _read_everything(app, ids)
         exported_after = await _exported(session_factory)
     finally:
@@ -496,10 +602,13 @@ async def test_content_that_waits_never_reaches_a_public_read(
         submitted = await session.execute(
             text(
                 "SELECT payload->>'text', payload->'source'->>'url' FROM contribution"
-                " WHERE status = 'submitted'"
+                " WHERE status = 'submitted' ORDER BY id"
             )
         )
-        assert [tuple(row) for row in submitted] == [(SUBMITTED_TEXT, SUBMITTED_URL)]
+        assert [tuple(row) for row in submitted] == [
+            (RETRY_TEXT, RETRY_URL),
+            (SUBMITTED_TEXT, SUBMITTED_URL),
+        ]
     # Nothing changed for a reader.
     for route in PUBLIC_READS:
         assert after[route] == before[route], route
@@ -576,10 +685,12 @@ async def test_content_that_waits_is_answered_as_unknown(
     migrated_url: str,
     app_url: str,
     recording_mailer: Any,
+    *,
+    tmp_path: Path,
 ) -> None:
     embedder = hashing_embedder()
     await _sitting(session_factory, embedder)
-    waiting = await _waiting(session_factory)
+    waiting = await _waiting(session_factory, tmp_path)
     settings = settings_of(
         migrated_url,
         app_url,
@@ -597,7 +708,12 @@ async def test_content_that_waits_is_answered_as_unknown(
             unknown = await _asked_about(client, waiting, uuid4())
             named = {
                 target: await _asked_about(client, waiting, target)
-                for target in (*waiting.statements, *waiting.passages, waiting.person)
+                for target in (
+                    *waiting.statements,
+                    *waiting.passages,
+                    waiting.person,
+                    *waiting.contributions,
+                )
             }
     finally:
         await app.state.engine.dispose()
