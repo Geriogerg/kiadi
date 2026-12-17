@@ -154,7 +154,9 @@ provenance viennent de la contribution qui a écrit l'état actuel de la prise d
 
 - **Import en masse** (`paroles import`) : réservé au mainteneur, en ligne de commande, jusqu'à la V2 (ADR-0011).
 - **Contribution unitaire** d'un utilisateur : V2 seulement, avec les comptes, la modération et la vérification
-  automatique (S19 à S25).
+  automatique (S19 à S25). Depuis S20 (ADR-0033), `POST /v1/contributions` construit et valide l'entrée au moment
+  de la soumission (`domain/contribution_entry.py`) et la garde dans la contribution, en attente de S21 ; voir
+  l'adaptateur `contribution` ci-dessous.
 
 ## 11.10 Adaptateurs
 
@@ -242,3 +244,21 @@ test `slow` sur les données réelles locales quand elles existent.
   l'entrée. Date : le jour de la séance (précision jour). Repère : `start_ms` du premier paragraphe à `end_ms` du
   paragraphe suivant (attribut `stime`, en secondes depuis le début de la vidéo de la séance).
 - **Aucune longueur minimale** : les interventions de moins de 10 mots sont gardées et comptées dans le rapport.
+
+### `contribution` : la proposition d'un compte (S20, ADR-0033)
+
+Pas une commande : l'API de contribution produit l'entrée. Le contributeur donne la personne (une personne active,
+nommée dans l'entrée par son QID), le texte, sa langue, sa date (avec sa précision) s'il la connaît, l'adresse de la
+source et sa nature, et pour l'audio ou la vidéo le moment des mots (`locator.start_ms` / `end_ms`, obligatoire, dans
+une journée ; refusé pour un texte). Le reste est fixé, jamais choisi :
+
+- `source.license` : `all-rights-reserved` (une courte citation garde les droits de sa source) ;
+- `attribution.method` : `manual` ;
+- `provenance` : `{adapter: "contribution", adapter_version: "1", retrieved_at: <heure de la soumission>}` ;
+- ni `title`, ni `published_at`, ni `publisher_domain` : la confiance d'un éditeur vient du registre au moment de la
+  décision, jamais du contributeur.
+
+Plus strict que le format : l'adresse est celle d'une page d'un site public (ni adresse IP, ni port, ni identifiants,
+ni nom réservé ou local), gardée sans fragment ni paramètres de partage (`utm_*`, `fbclid`, `gclid`, `si`…) ; la
+citation fait au plus `PAROLES_CONTRIBUTION_MAX_QUOTE_CHARS` caractères (3 000). Une erreur du format ne répète jamais
+la valeur envoyée.

@@ -313,12 +313,13 @@ d'authentification : un lien envoyé par courriel, puis une session dans un cook
 - **Session** : un jeton dans un cookie `HttpOnly`, `SameSite=Lax`, `Path=/`, d'une durée de 30 jours
   (`PAROLES_SESSION_TTL_S`), gardé en base sous son SHA-256 (`user_session`). Derrière https : `Secure`, nommé
   `__Host-paroles_session` ; sinon `paroles_session`. Un seul assistant (`session_cookie`) le pose et l'efface,
-  avec les mêmes attributs. Seules les routes de compte lisent le cookie (`get_session_token`, un test le
-  vérifie) ; dans le frontend, les appels de compte partent en `credentials: "include"`, tous les autres en
+  avec les mêmes attributs. Seules les routes de session, celles du compte et depuis S20 celles de ses
+  contributions (§3.3.9), lisent le cookie (`get_session_token`, un test le vérifie) ; dans le frontend, les appels
+  de session partent en `credentials: "include"`, tous les autres en
   `"same-origin"` (`"omit"` retirerait aussi l'authentification HTTP de la préproduction protégée par mot de
   passe) : en production, où le site et l'API ont la même origine, le cookie les accompagne, mais aucune autre
   route ne le lit.
-- **Requêtes de compte qui changent quelque chose** : CORS avec `allow_credentials`, et sur ces routes seulement
+- **Requêtes de session qui changent quelque chose** : CORS avec `allow_credentials`, et sur ces routes seulement
   un contrôle de l'en-tête `Origin` (`require_trusted_origin`) : il doit être l'une des origines de
   `PAROLES_API_CORS_ORIGINS` ou celle de `PAROLES_PUBLIC_SITE_URL`, sinon 403 (un `Origin` absent aussi). Les
   origines sont comparées telles qu'un navigateur les écrit (`settings.browser_origin` : minuscules, sans le port
@@ -339,7 +340,7 @@ d'authentification : un lien envoyé par courriel, puis une session dans un cook
   et ligne de journal `account_deleted` (identifiant du compte seulement), relue après une restauration
   (`docs/ops/restore.md`). Un opérateur peut supprimer un compte : `paroles admin delete-account COMPTE --as
   MODÉRATEUR`. Ordre des verrous, le même partout : verrou consultatif de l'adresse, lignes de ses liens, ligne du
-  compte (relue) ; `ops rotate-pii-key` prend aussi les liens avant les comptes ; plusieurs liens, ou plusieurs
+  compte (relue), puis ses contributions qui attendent, retirées (S20, §3.3.9) ; `ops rotate-pii-key` prend aussi les liens avant les comptes ; plusieurs liens, ou plusieurs
   sessions, sont toujours verrouillés dans l'ordre de leurs identifiants (suppression, rotation, purge : migrations
   `0031` et `0032`). Une suppression
   attend l'ouverture
@@ -348,6 +349,39 @@ d'authentification : un lien envoyé par courriel, puis une session dans un cook
   d'audit ou une erreur (`test_api_accounts.py` cherche ces valeurs dans toute la base, les journaux, l'audit et
   les erreurs). La console de développement imprime le lien d'un courriel (`Mail.console_link`), jamais un
   serveur de courriel.
+
+### 3.3.9 Contributions (S20, ADR-0033)
+
+Un compte propose les mots d'une personne avec leur source ; ils attendent les vérifications de S21. **Rien n'est
+publié en S20** : aucune source, aucune prise de parole, aucun passage n'est écrit. Le code :
+`domain/contribution_entry.py` (règles de la proposition, entrée qu'elle devient), `application/contributions.py`
+(`Contributions`), `api/contributions.py` (routes).
+
+- **Proposer** (`POST /v1/contributions`) : `{kind: "add_statement", version: 1, person_id, text, language,
+  spoken_at?, source: {url, kind}, timestamp?: {start_ms, end_ms}}` → `201` et `Location`. La proposition est
+  gardée comme une **entrée `paroles.statement/1`** (`contribution.payload`, `payload_schema_version = 1`, statut
+  `submitted`) : licence `all-rights-reserved`, attribution `manual`, provenance `{adapter: "contribution",
+  adapter_version: "1", retrieved_at: <soumission>}`, personne nommée par son QID. S21 l'écrira comme un import
+  (`docs/11-format-entree.md`).
+- **Règles** (422 sur le champ en cause, jamais la valeur envoyée) : une personne active (inconnue, proposée ou
+  refusée : la même réponse) ; la source est la page d'un site public (http ou https, un nom de domaine en ASCII,
+  ni adresse IP, ni port, ni identifiants, ni nom réservé ou local), gardée sans fragment ni paramètres de partage
+  (`utm_*`, `fbclid`…) ; l'audio et la vidéo exigent leur moment (dans une journée), un texte n'en a pas ; une
+  citation de `PAROLES_CONTRIBUTION_MAX_QUOTE_CHARS` caractères au plus (3 000) ; aucun fichier (champ inconnu ou
+  envoi multipart : 422 ; corps trop gros : 413).
+- **Suivre** : `GET /v1/contributions` (les siennes, les plus récentes d'abord, curseur sur `(created_at, id)`, 20
+  par page, 50 au plus) et `GET /v1/contributions/{id}` (celle d'un autre compte : le même 404 qu'un identifiant
+  inconnu). Chaque contribution est rendue comme elle a été proposée, avec la personne nommée et son statut.
+- **Retirer** (`POST /v1/contributions/{id}/withdrawal`) : seulement depuis `submitted`, par la machine à états
+  (§3.6) ; sinon 409.
+- **Quota** : 20 contributions par compte sur 24 heures (`PAROLES_CONTRIBUTION_LIMIT`,
+  `PAROLES_CONTRIBUTION_WINDOW_S`), retirées comprises ; au-delà, 429 et `Retry-After`.
+- **Verrous** : tout changement des contributions d'un compte tient d'abord la ligne du compte (`users.hold`,
+  `FOR NO KEY UPDATE`), relit `deleted_at`, puis verrouille ce qu'il change. Deux changements d'un même compte se font
+  l'un après l'autre ; un changement qui attendait derrière la suppression de son compte répond 401 et n'écrit rien.
+  La suppression retire les contributions qui attendent (§3.3.8).
+- Ce sont des routes de session (§3.3.8) : cookie, origine vérifiée sur les POST, `no-store` et `noindex`,
+  erreurs comprises.
 
 ## 3.4 Modèle de données
 
@@ -590,12 +624,15 @@ contribution (
   id uuid PK, contributor_id FK app_user,  -- le robot d'import est un app_user de kind=bot
   kind contribution_kind,                 -- add_person | add_source | add_statement | correct_statement | fix_attribution | add_context
                                           -- add_person : aussi utilisé par `registry sync` (contribution du robot)
-  payload jsonb NOT NULL,                 -- validé par un schéma Pydantic versionné (payload_schema_version)
+  payload jsonb NOT NULL,                 -- validé par un schéma Pydantic versionné (payload_schema_version) ;
+                                          -- add_statement : une entrée paroles.statement/1 (import, S20)
   payload_schema_version int,
   status contribution_status,             -- voir la machine à états §3.6
   target_type text, target_id uuid,       -- pour les corrections
   created_at, decided_at, decision_reason text
 )
+-- index (contributor_id, created_at, id) : les contributions d'un compte et son quota (migration 0033)
+-- le rôle applicatif ne modifie que status, decided_at et decision_reason : ce qui a été envoyé ne change jamais
 verification_check (
   id uuid PK, contribution_id FK,
   kind check_kind,                        -- url_reachable | text_match | asr_match | archive_created
@@ -738,17 +775,19 @@ pipeline_step (id uuid PK, entity_type text, entity_id uuid, step text, status t
 | `GET /v1/account` | `{handle, email, created_at, roles, terms_version}` ; 401 sans session | V2 (fait, S19) |
 | `POST /v1/account/export` | Fichier `compte-paroles.json` (`Content-Disposition: attachment`), format `paroles.account-export/1` ; 401, 403 | V2 (fait, S19) |
 | `POST /v1/account/deletion` | `{handle}` (le pseudonyme tapé de nouveau) → 204 et le cookie effacé ; 422 si ce n'est pas le pseudonyme du compte ; 401, 403 | V2 (fait, S19) |
-| `POST /v1/contributions` | Soumettre une contribution (source, prise de parole, correction) | V2 |
-| `GET /v1/contributions/{id}` | État, vérifications, historique | V2 |
+| `POST /v1/contributions` | Proposer une prise de parole (§3.3.9) : `{kind: "add_statement", version: 1, person_id, text, language, spoken_at?, source{url, kind}, timestamp?{start_ms, end_ms}}` → `201` (la contribution) et `Location` ; 422 (sur le champ, jamais la valeur), 413, 429 + `Retry-After` (quota du compte), 401, 403, 503 | V2 (fait, S20) |
+| `GET /v1/contributions?cursor=&limit=` | Les contributions du compte, les plus récentes d'abord : `{items: [{id, kind, version, status, created_at, decided_at, person{id, name}, text, language, spoken_at, source{url, kind}, timestamp}], next_cursor}` ; `limit` de 1 à 50 (20) ; 422 (curseur illisible), 401, 503 | V2 (fait, S20) |
+| `GET /v1/contributions/{id}` | Une contribution du compte ; celle d'un autre : le même 404 qu'un identifiant inconnu ; 401, 503. Résultats des vérifications : S21 | V2 (fait, S20) |
+| `POST /v1/contributions/{id}/withdrawal` | Retirer une contribution qui attend ses vérifications → `200` (la contribution, `withdrawn`) ; 409 si elle n'attend plus ; 404, 401, 403, 503 | V2 (fait, S20) |
 | `GET /v1/review/queue` | File de relecture (filtrée par privilèges) | V3 |
 | `POST /v1/contributions/{id}/votes` | Vote utile / pas utile, avec motifs | V3 |
 | `/admin/*` | Modération, annotation ; transcriptions et validation des attributions (avec l'audio, après le MVP) | MVP (admin) |
 
-Conventions : chaque réponse porte `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` et une politique de contenu `default-src 'none'` ; un corps de plus de 128 Kio est refusé (413) ; `GET /metrics` (hors contrat) ne répond qu'avec le jeton `PAROLES_METRICS_TOKEN` (S16, ADR-0028) ; pagination par curseur ; limitation de débit par IP sur `POST /v1/claims/search`, `POST /v1/reports` et `POST /v1/replies` (un compteur par route), et sur les deux routes de lien (`/v1/auth/sign-up`, `/v1/auth/login-link` : un compteur pour les deux) ; en-têtes `X-Method-Version` et `X-Robots-Tag: noindex` sur toutes les réponses de recherche, sur les fiches de personnes et sur toute erreur ; CORS laisse lire `X-Request-ID`, `Retry-After`, `X-Method-Version` et `Location` aux origines autorisées, et leur permet d'envoyer des cookies (`allow_credentials`, S19 ; aucune autre origine ne reçoit `Access-Control-Allow-Origin`). Les routes de compte (`/v1/auth/*`, `/v1/account*`) répondent avec `Cache-Control: no-store` et `X-Robots-Tag: noindex`, erreurs comprises, et celles qui changent quelque chose exigent une origine autorisée (§3.3.8). Erreurs au format `application/problem+json` (RFC 9457), toutes construites par le modèle `Problem` (`type`, `title`, `status`, `instance`, `detail`, `request_id` ; `errors` pour un 422, sans jamais la valeur envoyée ; `retry_after_s` pour un 429).
+Conventions : chaque réponse porte `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` et une politique de contenu `default-src 'none'` ; un corps de plus de 128 Kio est refusé (413) ; `GET /metrics` (hors contrat) ne répond qu'avec le jeton `PAROLES_METRICS_TOKEN` (S16, ADR-0028) ; pagination par curseur ; limitation de débit par IP sur `POST /v1/claims/search`, `POST /v1/reports` et `POST /v1/replies` (un compteur par route), et sur les deux routes de lien (`/v1/auth/sign-up`, `/v1/auth/login-link` : un compteur pour les deux) ; par compte sur `POST /v1/contributions` (S20) ; en-têtes `X-Method-Version` et `X-Robots-Tag: noindex` sur toutes les réponses de recherche, sur les fiches de personnes et sur toute erreur ; CORS laisse lire `X-Request-ID`, `Retry-After`, `X-Method-Version` et `Location` aux origines autorisées, et leur permet d'envoyer des cookies (`allow_credentials`, S19 ; aucune autre origine ne reçoit `Access-Control-Allow-Origin`). Les routes de session (`/v1/auth/*`, `/v1/account*`, et depuis S20 `/v1/contributions*`) répondent avec `Cache-Control: no-store` et `X-Robots-Tag: noindex`, erreurs comprises, et celles qui changent quelque chose exigent une origine autorisée (§3.3.8). Erreurs au format `application/problem+json` (RFC 9457), toutes construites par le modèle `Problem` (`type`, `title`, `status`, `instance`, `detail`, `request_id` ; `errors` pour un 422, sans jamais la valeur envoyée ; `retry_after_s` pour un 429).
 
 **Contrat (R05, ADR-0020).** Le document OpenAPI est versionné dans `docs/schemas/openapi.json` ; `make gen-api` l'exporte (`python -m paroles.api.contract`), puis génère les types du frontend (`frontend/src/lib/api/schema.d.ts`, openapi-typescript). Deux contrôles : un test compare le document au code (`test_the_openapi_document_matches_its_snapshot`), la CI régénère le client et refuse toute différence. Dans le document :
 - chaque route `/v1` déclare ses erreurs (404, 409, 422, 429, 503 selon la route) en `application/problem+json` vers `Problem`, et ses en-têtes (`Location`, `X-Method-Version`, `Retry-After`) ;
-- les identifiants d'opération sont les noms des fonctions (`search_claim`, `stream_claim`, `get_claim`, `search_persons`, `get_person`, `get_statement`, `get_statement_revisions`, `get_methodology`, `send_stance_feedback`, `healthz`, et depuis S19 `request_sign_up`, `request_login_link`, `open_session`, `get_session`, `close_session`, `get_account`, `export_account`, `delete_account`) ;
+- les identifiants d'opération sont les noms des fonctions (`search_claim`, `stream_claim`, `get_claim`, `search_persons`, `get_person`, `get_statement`, `get_statement_revisions`, `get_methodology`, `send_stance_feedback`, `healthz`, et depuis S19 `request_sign_up`, `request_login_link`, `open_session`, `get_session`, `close_session`, `get_account`, `export_account`, `delete_account`, et depuis S20 `submit_contribution`, `list_contributions`, `get_contribution`, `withdraw_contribution`) ;
 - les codes de raison sont des listes fermées : `unclassified` (`budget`, `error`, `unavailable`, `pending`), `summary.reason` (`no_passages`, `budget`, `invalid`, `error`, `outdated`, `unavailable`), `error.code` (`classifier_refused`, `internal`) ;
 - les événements du flux forment une union discriminée par `event`, `ClaimStreamEvent`, déclarée dans l'`itemSchema` de la réponse SSE (mot-clé d'OpenAPI 3.2, que FastAPI écrit déjà) : chaque variante porte le nom de l'événement (ligne `event:`) et le modèle de ses données (JSON de la ligne `data:`). openapi-typescript ne lit pas `itemSchema` : le frontend type ses événements par `components["schemas"]["ClaimStreamEvent"]`. Le flux construit chaque événement à partir de cette union : ce qui part est ce qui est déclaré.
 
@@ -773,6 +812,8 @@ stateDiagram-v2
     auto_rejected --> [*]
     rejected --> [*]
 ```
+
+Depuis S20, la contribution d'un compte naît en `submitted` et y attend les vérifications de S21 (§3.3.9) : rien n'est écrit d'autre. Elle n'en sort que par S21, ou par un retrait (`withdraw`), de son auteur ou de la suppression de son compte. L'import, lui, écrit chaque contribution directement dans son état final.
 
 Depuis S15, la modération agit sur la **visibilité de la prise de parole** (`public` → `hidden_moderated` → `public`, ou → `removed_legal`), pas sur le statut de la contribution : `under_dispute` n'est écrit par aucun code ; il reste réservé aux contributions de la V2.
 

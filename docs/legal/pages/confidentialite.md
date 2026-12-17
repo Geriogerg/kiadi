@@ -40,7 +40,7 @@ passe. Le site enregistre :
 
 Quand vous ouvrez un lien de connexion, le site dépose un cookie de session. Il sert seulement à vous reconnaître
 quand vous êtes connecté : votre navigateur l’envoie avec chaque demande faite au site, mais le site ne le lit que
-pour les demandes de votre compte. Il ne sert pas à mesurer l’audience et il n’est envoyé à aucun autre site. Il
+pour les demandes de votre compte et de vos contributions. Il ne sert pas à mesurer l’audience et il n’est envoyé à aucun autre site. Il
 est effacé quand vous vous déconnectez.
 
 Le courriel qui porte le lien ne contient rien d’autre que ce lien et des explications.
@@ -49,8 +49,9 @@ Sur la page [Mon compte](/compte), vous pouvez voir votre adresse, votre pseudon
 acceptée ; télécharger dans un fichier ces données, vos liens de connexion, vos sessions et les actions faites par votre
 compte, notées dans le journal (sans les empreintes, calculées avec une clé secrète du site) ; vous déconnecter et supprimer
 votre compte. La suppression efface votre adresse, ferme vos sessions et supprime vos liens de
-connexion. Ce que vous avez contribué reste publié, sous un pseudonyme anonyme ; l’acceptation des conditions
-d’utilisation est gardée avec ce pseudonyme anonyme.
+connexion. Ce que vous avez contribué reste publié, sous un pseudonyme anonyme ; une contribution qui attendait
+encore ses vérifications est retirée. L’acceptation des conditions d’utilisation est gardée avec ce pseudonyme
+anonyme.
 
 ## Quand vous faites une recherche {#recherche}
 
@@ -121,6 +122,8 @@ site au public. Cette page est la seule à les indiquer.
   puis supprimé le lendemain de son expiration.
 - **Session** : 30 jours au plus ; supprimée le lendemain de sa fin, qu’elle ait expiré ou que vous vous soyez
   déconnecté.
+- **Contribution** (les mots proposés, l’adresse de leur source, la date de l’envoi) : gardée avec les propos
+  une fois publiés. Pour une contribution retirée ou refusée, la durée reste à fixer.
 - **Compte** (adresse, pseudonyme, conditions acceptées) : gardé tant que vous ne le supprimez pas. À la
   suppression, l’adresse est effacée aussitôt et le pseudonyme remplacé par un pseudonyme anonyme. Aucune durée
   n’est fixée pour l’instant pour un compte inactif : elle le sera après relecture par un juriste.

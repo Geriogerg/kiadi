@@ -115,9 +115,10 @@ def create_app(
         CORSMiddleware,
         allow_origins=settings.api_cors_origins,
         # What the site uses, and no more: it reads, and it posts JSON. With credentials: the
-        # site sends the session cookie of an account (S19, ADR-0032), and only to the account
-        # routes (``credentials: "omit"`` elsewhere). The origins are plain ones, never ``*``
-        # (Settings), and the account routes also check the Origin (require_trusted_origin).
+        # site sends the session cookie of an account (S19, ADR-0032), which only the routes of a
+        # session read: the account's and its contributions' (S20, ADR-0033). The origins are
+        # plain ones, never ``*`` (Settings), and the routes of a session that change something
+        # also check the Origin (require_trusted_origin).
         allow_credentials=True,
         allow_methods=["GET", "POST"],
         allow_headers=["Content-Type"],

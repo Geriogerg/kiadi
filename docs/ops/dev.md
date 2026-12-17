@@ -261,6 +261,77 @@ et sessions supprimés, audit `app_user.deleted` au nom du modérateur, et une l
 compte seulement) dans le journal. Un compte robot est refusé ; un compte déjà supprimé ne change pas
 (« Nothing to do »).
 
+## Contributions (S20, ADR-0033)
+
+Un compte propose les paroles d'une personne avec l'adresse de leur source ; la proposition est gardée comme une
+entrée `paroles.statement/1` et **attend** en `submitted` les vérifications de S21 : rien n'est publié, aucune
+source ni prise de parole n'est écrite. Pas encore de page (S24) : en local, on passe par l'API. Prérequis : les
+comptes marchent (section précédente) et `make migrate` a appliqué la migration 0033.
+
+### Essayer avec curl
+
+Le cookie de session est gardé dans un fichier temporaire (il vaut une session : ne pas le committer, ne pas le
+coller ailleurs). Toute requête qui change quelque chose porte l'`Origin` du site, sinon 403.
+
+```bash
+API=http://localhost:8000
+ORIGIN="Origin: http://localhost:3000"
+JAR=$(mktemp)
+
+# 1. Demander un lien pour un compte existant (créé depuis /inscription), puis copier le jeton :
+#    la partie après « # » du lien que `make api` imprime (ligne `mail_not_sent`, clé "link").
+curl -s -X POST "$API/v1/auth/login-link" -H "$ORIGIN" -H 'Content-Type: application/json' \
+  -d '{"email": "moi@example.org"}'
+TOKEN=…   # coller le jeton
+curl -s -X POST "$API/v1/auth/session" -H "$ORIGIN" -H 'Content-Type: application/json' \
+  -c "$JAR" -d "{\"token\": \"$TOKEN\"}"
+
+# 2. Choisir une personne active (son identifiant).
+curl -s "$API/v1/persons?q=nom" | python3 -m json.tool
+
+# 3. Proposer ses paroles : 201, la contribution en `submitted`, et son adresse dans `Location`.
+curl -s -X POST "$API/v1/contributions" -H "$ORIGIN" -H 'Content-Type: application/json' -b "$JAR" -d '{
+  "kind": "add_statement", "version": 1,
+  "person_id": "UUID-DE-LA-PERSONNE",
+  "text": "Les mots exacts de la personne.",
+  "language": "fr",
+  "spoken_at": "2026-03",
+  "source": {"url": "https://www.example.org/page", "kind": "speech_text"}
+}'
+
+# 4. Ses contributions, les plus récentes d'abord (`?limit=` jusqu'à 50, `?cursor=` pour la page suivante),
+#    puis une seule.
+curl -s "$API/v1/contributions" -b "$JAR" | python3 -m json.tool
+curl -s "$API/v1/contributions/ID" -b "$JAR" | python3 -m json.tool
+
+# 5. La retirer tant qu'elle attend : 200 et `withdrawn` ; une seconde fois, 409.
+curl -s -X POST "$API/v1/contributions/ID/withdrawal" -H "$ORIGIN" -b "$JAR"
+
+rm "$JAR"
+```
+
+Ce que l'API refuse (422, sur le champ en cause, sans répéter ce qui a été envoyé) :
+
+- une source qui n'est pas la page d'un site public : autre chose que `http(s)`, une adresse IP, un nom sans
+  domaine public (`localhost`, `.local`, `.test`, `.internal`…), des identifiants (`user@`), un port. L'adresse est
+  gardée sans fragment ni paramètres de suivi (`utm_*`, `fbclid`, `gclid`…) ;
+- un fichier : il n'y a pas de champ pour en envoyer un (`extra="forbid"`) ;
+- une citation plus longue que `PAROLES_CONTRIBUTION_MAX_QUOTE_CHARS` ;
+- `kind` `audio` ou `video` sans `timestamp` (`{"start_ms": …, "end_ms": …}`, dans les 24 premières heures), ou un
+  `timestamp` pour une source écrite ;
+- une personne qui n'est pas active sur le site (même réponse qu'une personne inconnue).
+
+Une contribution d'un autre compte répond 404, comme une contribution qui n'existe pas. Au-delà de la limite,
+429 avec `Retry-After` (les contributions retirées comptent). La suppression d'un compte retire ses contributions
+qui attendaient encore (« withdrawn: its account was deleted »).
+
+### Réglages
+
+| Variable | Effet | Défaut |
+|---|---|---|
+| `PAROLES_CONTRIBUTION_MAX_QUOTE_CHARS` | Longueur maximale d'une citation proposée (caractères, espaces du bord retirés) ; au plus la limite du format, et 4 octets par caractère doivent tenir dans `PAROLES_MAX_BODY_BYTES` | 3 000 |
+| `PAROLES_CONTRIBUTION_LIMIT`, `PAROLES_CONTRIBUTION_WINDOW_S` | Contributions d'un même compte dans la fenêtre ; au-delà, 429 | 20 par 24 heures |
+
 ## Observabilité, coûts et sécurité (S16, ADR-0028)
 
 Rien de tout cela n'est nécessaire en local : sans réglage, rien ne part vers un service extérieur.

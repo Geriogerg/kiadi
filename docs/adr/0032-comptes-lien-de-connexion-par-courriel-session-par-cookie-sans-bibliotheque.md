@@ -83,8 +83,8 @@ d'usage `application/accounts.py` l'implémente. OAuth GitHub viendra s'y ajoute
    empreinte est en base (`user_session`), ce qui permet la déconnexion et la révocation. Derrière https : `Secure` et le
    nom `__Host-paroles_session` ; en http local : `paroles_session`. Le même code pose et efface le cookie (un
    `__Host-` sans `Secure` serait ignoré par le navigateur).
-7. **CSRF** : `SameSite=Lax` et l'origine vérifiée (option 2) sur toute requête non sûre de `/v1/auth` et `/v1/account`
-   (dont l'export, qui écrit dans l'audit : c'est un POST). Les origines admises sont `PAROLES_API_CORS_ORIGINS` et
+7. **CSRF** : `SameSite=Lax` et l'origine vérifiée (option 2) sur toute requête non sûre de `/v1/auth`, `/v1/account`
+   et, depuis S20, `/v1/contributions` (ADR-0033) (dont l'export, qui écrit dans l'audit : c'est un POST). Les origines admises sont `PAROLES_API_CORS_ORIGINS` et
    celle de `PAROLES_PUBLIC_SITE_URL`, écrites comme un navigateur les envoie (minuscules, sans le port par défaut du
    schéma, une adresse IPv6 abrégée entre crochets, un nom accentué en punycode `xn--…` ; `settings.browser_origin`) ;
    une origine CORS écrite autrement, ou une adresse du site sans origine valable (port hors de 1-65535, hôte qu'un
@@ -95,8 +95,9 @@ d'usage `application/accounts.py` l'implémente. OAuth GitHub viendra s'y ajoute
    origine (chemin, barre finale) sont refusés dans tous les environnements. Les méthodes restent GET et POST.
    Les appels du compte envoient le cookie (`credentials: "include"`) ; les autres sont en `credentials:
    "same-origin"` : en développement (autre origine) ils n'envoient rien, en production (même origine) ils envoient
-   le cookie comme toute requête du site, mais seules les routes du compte le lisent (`api/deps.py::
-   get_session_token`) : une recherche, un signalement ou un retour ne sont jamais liés à un compte. `"omit"`, retenu
+   le cookie comme toute requête du site, mais seules les routes de session le lisent, celles du compte et, depuis
+   S20, celles de ses contributions (`api/deps.py::get_session_token`, ADR-0033) : une recherche, un signalement ou un
+   retour ne sont jamais liés à un compte. `"omit"`, retenu
    d'abord, retirait aussi l'authentification HTTP de la préproduction protégée par mot de passe (Caddy) : chaque
    appel du navigateur y aurait reçu 401.
 9. **Clés** : `PAROLES_AUTH_SECRET` est la clé HMAC de l'empreinte des adresses (exigée en production). La changer
@@ -117,11 +118,12 @@ d'usage `application/accounts.py` l'implémente. OAuth GitHub viendra s'y ajoute
     se réinscrire), le profil n'est plus public ; dans la même transaction, les sessions et les liens du compte sont
     supprimés. `kind` et `roles` restent : les modifications d'un modérateur restent signées « la modération »
     (ADR-0027). Contributions, révisions et audit pointent toujours vers la ligne : chaque page publique montre le
-    nouveau pseudonyme aussitôt. L'acceptation des CGU reste, rattachée au compte anonymisé, comme preuve de la licence
+    nouveau pseudonyme aussitôt ; depuis S20, la suppression retire les contributions qui attendent encore leurs
+    vérifications (ADR-0033, point 8). L'acceptation des CGU reste, rattachée au compte anonymisé, comme preuve de la licence
     acceptée. Un journal `account_deleted` (identifiant seul) permet de rejouer la suppression après la restauration
     d'une sauvegarde ; `paroles admin delete-account` le fait, et sert aux demandes reçues par courriel. Tous les
     chemins prennent les verrous dans le même ordre (verrou consultatif de l'adresse, puis les lignes de ses liens,
-    puis la ligne du compte, relue ; `ops rotate-pii-key` prend aussi les liens avant les comptes ; une instruction
+    puis la ligne du compte, relue, puis ses contributions en attente (S20) ; `ops rotate-pii-key` prend aussi les liens avant les comptes ; une instruction
     qui verrouille plusieurs liens ou plusieurs sessions, suppression, rotation ou purge (migrations 0031 et 0032),
     les prend dans l'ordre de leurs identifiants) : une suppression
     attend un lien en train de s'ouvrir puis ferme sa session ; un lien demandé pendant une suppression ne lui survit
@@ -148,8 +150,8 @@ d'usage `application/accounts.py` l'implémente. OAuth GitHub viendra s'y ajoute
   - la sûreté du code maison repose sur ses tests (lien à usage unique, cookie, origine, énumération) ;
   - sans preuve de travail, seules les limites de débit freinent les inscriptions en masse : à compléter avant
     l'ouverture publique ;
-  - un pseudonyme libéré par une suppression peut être repris par quelqu'un d'autre : à trancher avant les profils
-    publics (S20) ;
+  - un pseudonyme libéré par une suppression peut être repris par quelqu'un d'autre : tranché par ADR-0033 (retiré pour
+    toujours, gardé en empreinte HMAC), à construire avec S21, avant la première publication d'une contribution ;
   - qui connaît une adresse peut épuiser ses limites (6 demandes par jour suffisent) et empêcher son propriétaire de
     recevoir un lien tant qu'il continue ; la preuve de travail (point 10) le rendra coûteux à l'ouverture publique,
     et OAuth GitHub offrira un autre chemin ;
@@ -164,8 +166,8 @@ d'usage `application/accounts.py` l'implémente. OAuth GitHub viendra s'y ajoute
   - ⚠️ durée d'inactivité au-delà de laquelle supprimer un compte : à fixer avec le juriste.
 - Suivi :
   - à la mise en ligne : OAuth GitHub, preuve de travail, avis du juriste (cookie, conservation, CGU) ;
-  - S20 : profil public et réutilisation des pseudonymes ; S24 : contributions dans l'export, limite des retours par
-    compte ; S25 : routes de modération authentifiées et audit des connexions d'administrateur ; S37 : rôle `importer` ;
+  - S21 : retrait des pseudonymes libérés (ADR-0033) ; S24 : profil public, contributions dans l'export, limite des
+    retours par compte ; S25 : routes de modération authentifiées et audit des connexions d'administrateur ; S37 : rôle `importer` ;
   - base (relecture du schéma) : le droit `UPDATE` du rôle applicatif sur `app_user` porte sur toute la table
     (antérieur à S19 : `add-moderator` et l'anonymisation en ont besoin), à restreindre par colonnes ; index pour la
     purge des liens (`expires_at`) et des sessions quand leur nombre le demandera.

@@ -124,6 +124,7 @@ entry of this format through `paroles import`; a source is an adapter that produ
 | Registry | `cd backend && uv run paroles registry validate` (checks `data/registry/*.yaml`) · `uv run paroles registry sync [--dry-run] [--refresh]` (persons.yaml + Wikidata → database; needs `make migrate` and `make seed`) |
 | Vectors, search | `uv sync --all-groups --extra ml` (torch, transformers; not in CI) · `uv run paroles index embed [--model] [--device auto] [--replace]` · GPU machine: `index export-texts` → `index embed-file` → `index import-vectors` (`docs/ops/gpu-batch.md`) · `uv run paroles search Q… "hypothesis"` · `uv run pytest -m ml` (real models, local) · `uv run python ../scripts/explain_search.py` · themes: `uv run paroles topics assign [--threshold] [--arbitrate --budget-eur N]` (after each import; labels the passages from their stored vectors; `--arbitrate` is paid) |
 | Accounts (S19) | sign up at `/inscription`, open the link `make api` prints · `uv run paroles admin delete-account HANDLE_OR_ID --as MODERATOR` (an anonymization; replays a deletion after a restore, `docs/ops/restore.md`) (`docs/ops/dev.md`, « Comptes ») |
+| Contributions (S20) | no page yet (S24): signed in, `POST /v1/contributions`, `GET /v1/contributions[/{id}]`, `POST /v1/contributions/{id}/withdrawal` with the session cookie and the site's `Origin` (curl recipe: `docs/ops/dev.md`, « Contributions »); a proposal waits in `submitted` until S21 |
 | Moderation (S15) | `uv run paroles admin add-moderator HANDLE` (once) · `uv run paroles moderation queue [--status] [--category]` · `moderation show REPORT --as HANDLE` · `moderation hide\|restore\|remove-legal STATEMENT --as HANDLE --facts "…" --ground "…" [--report ID]` (refused without both reasons) · `moderation reject REPORT --as … --facts … --ground …` · `moderation acknowledge-pending` · `moderation reply show\|verify --means "…"\|publish\|refuse --reason "…" REPLY --as HANDLE` (`docs/ops/dev.md`) |
 | Ops (S16, S17) | `uv run paroles ops costs [--month YYYY-MM]` (LLM spend from `llm_usage`) · `ops budget-alert` (one mail a month from 80 % of the budget; daily in production) · `ops rotate-pii-key [--dry-run]` (after moving the former key to `PAROLES_PII_OLD_KEYS`) · `ops purge [--dry-run]` (retention) · `make audit` (known vulnerabilities of both lock files) (`docs/ops/dev.md`) · S17: deploy = push a tag `vX.Y.Z` (`docs/ops/deploy.md`; a migration must keep the previous release working) · restore: `backup.sh restore latest` in the `backup` service (`docs/ops/restore.md`) |
 | Import | `uv run paroles import FILE --as bot:an [--dry-run]` (maintainer only; validates the whole file, then the persons) · `uv run paroles export --out FILE` · `uv run paroles data schema` (JSON Schema of the format) · from S04: `uv run paroles adapt an --zip PATH --out ../data/seed/an-17.jsonl` · `uv run paroles segment` (cuts into passages the statements that lack current ones; the import cuts those it writes) |
@@ -149,11 +150,15 @@ entry of this format through `paroles import`; a source is an adapter that produ
   `moderation reply show` commands print it, and record that they did. A moderation decision always carries its facts
   and its ground, and changes a statement's visibility through the repository (a revision with a fixed public reason).
 - Accounts (ADR-0032): the address, a token (link or session) and the handle are never logged, never in an error,
-  never in `audit_event.details`; tokens are stored as SHA-256 only. Only the account routes read the session cookie
-  (`api/deps.py::get_session_token`), and every account route that changes something checks the
-  `Origin` (`require_trusted_origin`). In the frontend the account calls are `credentials: "include"`; every other call
-  is `"same-origin"` (`"omit"` would strip the staging's Basic auth). A link or sign-in request answers the same whether
+  never in `audit_event.details`; tokens are stored as SHA-256 only. Only the session routes (the account's and, from
+  S20, its contributions') read the session cookie (`api/deps.py::get_session_token`), and every session route that
+  changes something checks the `Origin` (`require_trusted_origin`). In the frontend the session calls are
+  `credentials: "include"`; every other call is `"same-origin"` (`"omit"` would strip the staging's Basic auth). A link or sign-in request answers the same whether
   the address has an account or not, also over its per-address limit (only the per-client limit answers 429).
+- Contributions (ADR-0033): a proposal is stored as a `paroles.statement/1` entry (`domain/contribution_entry.py`) in
+  status `submitted`, and nothing else is written before S21's checks. Every change to an account's contributions
+  holds the account row first (`users.hold`, then re-check `deleted_at`), then locks what it changes; the deletion
+  locks the account, then its waiting contributions. A contribution's payload never changes (`set_status` only).
 - Nothing sent to an outside service holds text or personal data (ADR-0028): an error report holds the error and the
   request id, never the request; an LLM trace holds model, prompt version, tokens, duration and cost, never the
   hypothesis, a passage or the answer. Security headers are set by the applications (`api/security.py`,

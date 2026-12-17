@@ -1554,7 +1554,7 @@ Acceptance: >=95% correct turns on fixtures, zero interviewer questions stored a
 
 ## V2 : couche communautaire (contribution + vérification automatique qui étiquette)
 
-> Politique de publication : ADR-0009 et `03-architecture.md` §3.7. La vérification **étiquette** (auto_verified, quote_found_unrated_source, unverifiable) et **ne bloque que les contradictions**. Ajouter à S20 : `POST /v1/persons` (ajout par QID Wikidata, statut `proposed` sans QID), profil public `GET /v1/users/{handle}`, interrupteur « Inclure les contributions non vérifiées » dans la recherche (S24).
+> Politique de publication : ADR-0009 et `03-architecture.md` §3.7. La vérification **étiquette** (auto_verified, quote_found_unrated_source, unverifiable) et **ne bloque que les contradictions**. Ajouter à S24 (déplacés de S20 par ADR-0033) : `POST /v1/persons` (ajout par QID Wikidata, statut `proposed` sans QID), profil public `GET /v1/users/{handle}` (après le retrait des pseudonymes libérés, S21), interrupteur « Inclure les contributions non vérifiées » dans la recherche.
 
 > Avant de démarrer : **ouvrir l'ADR d'authentification** et **faire valider le parcours de contribution par un juriste** (statut d'hébergeur, modération a priori des contenus en attente).
 
@@ -1599,7 +1599,8 @@ Acceptance: >=95% correct turns on fixtures, zero interviewer questions stored a
     ALTCHA, avec un délimiteur après l'expiration, CVE-2025-68113) est à construire avant l'ouverture publique, avec
     OAuth ; la vérification de l'e-mail est l'ouverture du lien ; un seul jeu de CGU, sans route de nouvelle
     acceptation (à faire quand le texte changera) ;
-  - **à trancher** : réutilisation d'un pseudonyme libéré par une suppression (avant S20) ; ⚠️ conservation d'un an
+  - **à trancher** : réutilisation d'un pseudonyme libéré par une suppression (tranché par ADR-0033 : retiré pour
+    toujours, gardé en empreinte HMAC ; à construire avec S21) ; ⚠️ conservation d'un an
     des données d'identification (décret n° 2021-1362) et durée d'inactivité, avec le juriste ; limite des retours
     par compte (S24) ; routes de modération authentifiées (S25) ; qui connaît une adresse peut épuiser ses limites
     (preuve de travail à l'ouverture) ; rotation de `PAROLES_AUTH_SECRET` (non construite) ; droit `UPDATE` de
@@ -1622,6 +1623,38 @@ keep contributions per ToS), rate-limited signup with privacy-friendly captcha (
 - **Critères d'acceptation** : une soumission sans URL ou avec un fichier est rejetée (422) ; une contribution en attente n'apparaît dans aucune route publique (test sur toutes les routes de lecture) ; les transitions respectent la machine à états du domaine (réutilisée).
 - **Durée** : 8 h.
 
+- **Résultat (2026-12-17)** (ADR-0033) :
+  - **rien n'est publié en S20** : une proposition est une contribution `add_statement` (version 1) en `submitted`,
+    la file de S21, et son `payload` est l'**entrée `paroles.statement/1`** qu'elle devient (licence
+    `all-rights-reserved`, attribution `manual`, provenance `contribution`) ; aucune source, prise de parole ni
+    passage n'est écrit avant les vérifications ;
+  - **quatre routes de session** : `POST /v1/contributions` (201 et `Location`), `GET /v1/contributions` (les
+    siennes, curseur), `GET /v1/contributions/{id}` (celle d'un autre : le même 404 qu'un identifiant inconnu),
+    `POST /v1/contributions/{id}/withdrawal` (seulement depuis `submitted`, sinon 409) ; cookie, origine vérifiée,
+    `no-store` et `noindex`, erreurs comprises ;
+  - **règles** : une personne active ; la page d'un site public (ni IP sous aucune forme, ni port, ni identifiants,
+    ni nom réservé), gardée sans paramètres de partage ; le moment des mots pour l'audio et la vidéo (dans une
+    journée), aucun pour un texte ; 3 000 caractères au plus (`PAROLES_CONTRIBUTION_MAX_QUOTE_CHARS`) ; 20
+    contributions par compte et par jour, retirées comprises (`PAROLES_CONTRIBUTION_LIMIT`, `…_WINDOW_S`) ;
+  - **verrous** : tout changement des contributions d'un compte tient d'abord la ligne du compte
+    (`FOR NO KEY UPDATE`) et relit sa suppression ; la suppression d'un compte retire ses contributions qui
+    attendent ; migration 0033 : index `(contributor_id, created_at, id)`, et le rôle applicatif ne modifie plus que
+    le statut et la décision d'une contribution ;
+  - **corrigé en chemin** : une entrée d'import retenue pour relecture réécrivait la source partagée avec des propos
+    publics (titre, éditeur visibles sur la frise) ; une erreur du format d'entrée répétait la valeur reçue ;
+  - **écarts** (décidés avec le plan) : `add_source` abandonné (une source entre avec ses mots) ; un seul quota, sans
+    niveau de réputation ni limite par client (S21) ; pas encore de résultats de vérification ni de file de tâches
+    (S21) ; profil public, `POST /v1/persons` et nouvelle acceptation des CGU déplacés à S24 ;
+  - **critères d'acceptation** : sans URL ou avec un fichier → 422 (ou 413), rien d'écrit, rien de répété
+    (`test_a_submission_without_a_url_or_with_a_file_is_refused`,
+    `test_a_source_that_is_not_the_page_of_a_public_site_is_refused`) ; rien en attente sur aucune route publique
+    (`test_every_route_is_classified`, `test_content_that_waits_never_reaches_a_public_read`,
+    `test_content_that_waits_is_answered_as_unknown`) ; transitions par la machine à états
+    (`test_a_contributor_withdraws_only_a_submitted_contribution`,
+    `test_deleting_an_account_withdraws_its_submitted_contributions`) ;
+  - **en local** : `make migrate` (migration 0033) ; pas encore de page (S24) : la recette curl est dans
+    `docs/ops/dev.md`, « Contributions ».
+
 **Prompt Claude Code :**
 ```
 Read CLAUDE.md, docs/03-architecture.md §3.4.5 and §3.6.
@@ -1637,6 +1670,13 @@ Goal: contribution submission API reusing the domain state machine and the bot p
 > **ADR-0031** : S21 vérifie aussi les **tweets** (ex-S34) : lecture du tweet par le point oEmbed de X (texte, compte,
 > date), compte auteur parmi les comptes X enregistrés de la personne (Wikidata P2002 ou `persons.yaml`), retweet refusé,
 > seul le texte de la personne dans une citation de tweet. L'archivage Wayback est éteint par défaut en local.
+
+> **ADR-0033** : S21 part des contributions en `submitted` (une entrée `paroles.statement/1` dans `payload`) : les
+> prendre en suivant la règle de verrouillage (la ligne du compte d'abord), les vérifier, les décider
+> (`decide_publication`) et les écrire par le chemin de l'import ; montrer les résultats des vérifications dans
+> `GET /v1/contributions/{id}` ; tracer chaque transition dans l'audit ; `verification_check` en ajout seul ; ajouter le
+> niveau « régulier » et une limite par client au quota ; **retirer pour toujours les pseudonymes libérés** (empreinte
+> HMAC) avant la première publication d'une contribution.
 
 - **Tâches** : `Fetcher` (httpx, respect de robots.txt, limitation par domaine, User-Agent explicite) ; extraction trafilatura ; normalisation ; RapidFuzz avec seuils 95 / 85 ; contrôle de liste blanche des éditeurs ; détection de doublon (empreinte de la citation normalisée + trigrammes) ; archive Wayback (SPN2, file d'attente, ralentissement progressif) ; instantané interne privé (HTML gzip + SHA-256) ; jeu d'évaluation de vérification (100 cas : vrais, altérés, paraphrases, hors page) ; seuils calibrés et ADR.
 - **Critères d'acceptation** : sur le jeu de vérification, faux positifs (citation altérée vérifiée) ≤ 1 %, rappel des vraies citations ≥ 90 % ; une erreur 429 du Wayback ne bloque pas la vérification (archive `pending`, nouvelle tentative).
@@ -1676,7 +1716,7 @@ Goal: automatic verification of text contributions + archiving.
 
 ### S24 · Interface de contribution
 
-- **Tâches** : assistant en 3 étapes (URL → passage ou horodatage → personne et contexte) ; affichage en direct des vérifications ; page « Mes contributions » ; règles de contribution en langage clair.
+- **Tâches** : assistant en 3 étapes (URL → passage ou horodatage → personne et contexte) ; affichage en direct des vérifications ; page « Mes contributions » ; règles de contribution en langage clair. Déplacé de S20 (ADR-0033) : profil public `GET /v1/users/{handle}`, `POST /v1/persons`, contributions dans l'export du compte, CGU qui ouvrent la contribution (nouvelle version et nouvelle acceptation, licence des contributions : point 16 de la checklist).
 - **Critères d'acceptation** : test E2E de contribution valide jusqu'à `awaiting_review` ; messages d'échec compréhensibles (test des textes).
 - **Durée** : 10 h.
 
@@ -1797,7 +1837,7 @@ Goal: bridging-based validation of contributions.
 - Revue du backend, avant S08b : [x] R09 (base reconstruite le 2026-12-09 : 2 436 prises de parole, 5 083 passages, `docs/ops/dev.md`) · [x] R11 · [x] R12 (22 hypothèses sur 78 sans résultat plein texte au lieu de 60, inchangé après R09 ; le critère se compte sur les 64 attendues dans le corpus : 12, décision du mainteneur du 2026-12-09, ADR-0022) · [x] R13 (pool à 20 : 1 729 candidats au lieu de 936 sur la base reconstruite après R09 ; révision d'ADR-0016)
 - Revue du backend, sous condition : [ ] R08 (si les mesures de R06 montrent une cible de latence manquée) · [ ] R10 (si l'adaptateur change après l'annotation)
 - [x] S15 · [x] R07 · [x] R14 · [x] R15 (`docs/legal/retention.md` à jour le 2026-12-09 ; purge quotidienne en production depuis S17) · [x] S16 (code fait le 2026-12-10 ; restent à vérifier sur le serveur, S17b : l'erreur dans GlitchTip, le compte Langfuse, la note Observatory) · [x] S17a (code fait le 2026-12-15, ADR-0029)
-- Recentrage (ADR-0030, ADR-0031), dans cet ordre : [x] S32 (recherche sans LLM, NLI ; code fait le 2026-12-16) · [x] S19 (comptes par lien envoyé par courriel ; fait le 2026-12-16) · [ ] S20 · [ ] S21 (avec les tweets, ex-S34) · [ ] S24 (absorbe S33) · [ ] S25 · [ ] S37 (jeux de données de la communauté) · [ ] S22 (relecture humaine tant que la transcription n'est pas branchée) · [ ] S35 (autres législatures) · [ ] S36 (refonte, à définir)
+- Recentrage (ADR-0030, ADR-0031), dans cet ordre : [x] S32 (recherche sans LLM, NLI ; code fait le 2026-12-16) · [x] S19 (comptes par lien envoyé par courriel ; fait le 2026-12-16) · [x] S20 (API de contribution, rien publié avant S21 ; fait le 2026-12-17) · [ ] S21 (avec les tweets, ex-S34) · [ ] S24 (absorbe S33) · [ ] S25 · [ ] S37 (jeux de données de la communauté) · [ ] S22 (relecture humaine tant que la transcription n'est pas branchée) · [ ] S35 (autres législatures) · [ ] S36 (refonte, à définir)
 - Puis : [ ] S08b (annotation, puis mesures du NLI, de S09 et de S14) · [ ] S17b (le serveur, avec le mainteneur) · [ ] checklist juridique · [ ] S18 → **Démo MVP**
 - Couche LLM, après un produit qui marche : R06 et R08 (ci-dessus) · [ ] synthèse rallumée · [ ] Mistral comparé au NLI sur le même split · [ ] S23
 - **V2** : S19 à S25 et S37 sont dans la liste du recentrage ci-dessus (ADR-0031) ; S33 et S34 y sont absorbées
