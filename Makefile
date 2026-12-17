@@ -34,8 +34,8 @@ models: ## Download the weights of the models the settings name, once (needs the
 web: ## Run the web app natively with reload (http://localhost:3000, or WEB_PORT=...); it calls the API on API_PORT
 	cd frontend && NEXT_TELEMETRY_DISABLED=1 NEXT_PUBLIC_API_URL=http://localhost:$(API_PORT) pnpm dev --port $(WEB_PORT)
 
-worker: ## Run the placeholder worker natively
-	cd backend && uv run paroles worker-placeholder
+worker: ## Check the contributions that wait (S21): read their source, then publish, refuse or hold them
+	cd backend && uv run paroles contributions work
 
 up-full: ## Build and start everything in Docker (CI / prod-like)
 	$(COMPOSE) --profile full up -d --build --wait

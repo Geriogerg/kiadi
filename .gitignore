@@ -23,6 +23,8 @@ out/
 **/data/raw/
 **/data/seed/
 **/data/annotation/
+# the private copies of the pages contributions are checked on (S21): never served, never committed
+**/data/snapshots/
 *.parquet
 # audio/video never committed (public repo)
 *.mp3

@@ -4,12 +4,10 @@
 import asyncio
 import io
 import sys
-import time
 from datetime import UTC, datetime
 from importlib.metadata import version as package_version
 from typing import Annotated
 
-import structlog
 import typer
 
 from paroles.adapters.db.roles import APP_ROLE, app_role_password, enable_app_role
@@ -19,6 +17,7 @@ from paroles.application.accounts import DeleteAccount, Deletion
 from paroles.application.add_moderator import add_moderator
 from paroles.application.seed import seed_bot_users
 from paroles.cli.adapt import adapt_app
+from paroles.cli.contributions import contributions_app
 from paroles.cli.data import data_app, export_entries, import_entries, segment_statements
 from paroles.cli.eval import eval_app
 from paroles.cli.index import index_app, search_passages
@@ -41,6 +40,7 @@ app.add_typer(eval_app, name="eval")
 app.add_typer(ops_app, name="ops")
 app.add_typer(topics_app, name="topics")
 app.add_typer(moderation_app, name="moderation")
+app.add_typer(contributions_app, name="contributions")
 app.command("import")(import_entries)
 app.command("export")(export_entries)
 app.command("segment")(segment_statements)
@@ -60,26 +60,6 @@ def main() -> None:
 def version() -> None:
     """Print the installed paroles version."""
     typer.echo(package_version("paroles"))
-
-
-@app.command("worker-placeholder")
-def worker_placeholder(
-    interval: Annotated[float, typer.Option(min=0, help="Seconds between two log lines.")] = 30.0,
-    max_ticks: Annotated[
-        int | None, typer.Option(min=1, hidden=True, help="Stop after N lines (tests).")
-    ] = None,
-) -> None:
-    """Stand in for the task worker until the queue exists: log "worker alive" periodically."""
-    configure_logging(get_settings().log_level)
-    logger = structlog.get_logger("paroles.worker")
-    ticks = 0
-    try:
-        while max_ticks is None or ticks < max_ticks:
-            logger.info("worker alive")
-            ticks += 1
-            time.sleep(interval)
-    except KeyboardInterrupt:
-        logger.info("worker stopped")
 
 
 async def _seed() -> list[str]:

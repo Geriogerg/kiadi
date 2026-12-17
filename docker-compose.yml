@@ -64,7 +64,13 @@ services:
 
   worker:
     <<: *backend
-    command: ["paroles", "worker-placeholder"]
+    # Checks the contributions that wait (S21, ADR-0034): reads their source pages, then
+    # publishes, refuses or holds them. It reads the registry of publishers, and keeps the
+    # private copies of the pages in its own volume, which nothing serves.
+    command: ["paroles", "contributions", "work"]
+    volumes:
+      - ./data/registry:/data/registry:ro
+      - snapshots:/data/snapshots
 
   web:
     build:
@@ -130,3 +136,4 @@ services:
 volumes:
   pgdata:
   labelstudio:
+  snapshots:

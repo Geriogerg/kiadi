@@ -20,9 +20,11 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --extra ml --no-editable
 
 FROM python:3.13.18-slim
+# /data/snapshots: the private copies of the worker's checked pages (S21); a new volume mounted
+# there starts from this folder, the user's own.
 RUN useradd --system --uid 10001 --no-create-home paroles \
-    && mkdir -p /app/models \
-    && chown paroles /app/models
+    && mkdir -p /app/models /data/snapshots \
+    && chown paroles /app/models /data/snapshots
 COPY --from=builder /app/.venv /app/.venv
 ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \

@@ -90,6 +90,9 @@ def test_env_example_lists_every_setting_and_parses() -> None:
         "backend/data/raw/x.zip",
         "backend/data/cache/x.json",
         "backend/data/annotation/x.json",
+        # S21 (ADR-0034 point 9): the private copies of checked pages.
+        "data/snapshots/kept/x.gz",
+        "backend/data/snapshots/staging/x.gz",
     ],
 )
 def test_data_folders_are_ignored_from_backend_too(path: str) -> None:
@@ -331,3 +334,27 @@ def test_no_module_references_trafilaturas_downloader() -> None:
     }
 
     assert found == {}
+
+
+# S21 (ADR-0034 point 1): the worker that checks the contributions runs natively (`make worker`)
+# or in its container (`make up-full`), with the registry of publishers it reads, read-only, and
+# a volume for the private copies of pages, which nothing serves.
+def test_the_worker_checks_the_contributions_natively_and_in_its_container() -> None:
+    makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
+    compose = yaml.safe_load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
+    dockerfile = (ROOT / "backend" / "Dockerfile").read_text(encoding="utf-8")
+    found = re.search(r"^worker:.*## (.+)\n\t(.+)$", makefile, re.MULTILINE)
+    worker = compose["services"]["worker"]
+
+    assert found is not None
+    assert found.group(2) == "cd backend && uv run paroles contributions work"
+    assert "placeholder" not in found.group(1)
+    assert worker["command"] == ["paroles", "contributions", "work"]
+    assert "./data/registry:/data/registry:ro" in worker["volumes"]
+    assert "snapshots:/data/snapshots" in worker["volumes"]
+    assert "snapshots" in compose["volumes"]
+    # The image's user writes the copies: the folder a new volume starts from is its own.
+    assert "/data/snapshots" in dockerfile
+    for name, service in compose["services"].items():
+        if name != "worker":
+            assert not any("snapshots" in volume for volume in service.get("volumes", [])), name
