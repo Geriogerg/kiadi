@@ -182,6 +182,17 @@ class StatementRepository(Protocol):
         """Whether a public statement shows the source."""
         ...
 
+    async def in_sources_at(self, urls: Collection[str]) -> Sequence[Statement]:
+        """Every statement, whatever its person and visibility, of a source at one of these
+        addresses, whatever its external id: the source of a contribution (ADR-0034 point 7).
+        In the order of their IDs."""
+        ...
+
+    async def moderated_of(self, person_id: PersonId) -> Sequence[Statement]:
+        """The statements of the person hidden by moderation or removed for a legal reason, on
+        any source, in the order of their IDs."""
+        ...
+
     async def add(self, statement: Statement, context: ChangeContext) -> Statement: ...
     async def update(self, statement: Statement, context: ChangeContext) -> Statement:
         """Store the new state and return it with its new ``current_revision``.

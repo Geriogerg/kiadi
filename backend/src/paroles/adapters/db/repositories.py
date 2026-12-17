@@ -495,6 +495,28 @@ class SqlStatementRepository(_VersionedRepository[Statement, StatementRow]):
         )
         return bool(found)
 
+    async def in_sources_at(self, urls: Collection[str]) -> Sequence[Statement]:
+        rows = await self._session.scalars(
+            select(StatementRow)
+            .join(SourceRow, SourceRow.id == StatementRow.source_id)
+            .where(SourceRow.canonical_url.in_(list(urls)))
+            .order_by(StatementRow.id)
+        )
+        return [mappers.statement_to_domain(row) for row in rows]
+
+    async def moderated_of(self, person_id: PersonId) -> Sequence[Statement]:
+        rows = await self._session.scalars(
+            select(StatementRow)
+            .where(
+                StatementRow.person_id == person_id,
+                StatementRow.visibility.in_(
+                    (Visibility.HIDDEN_MODERATED, Visibility.REMOVED_LEGAL)
+                ),
+            )
+            .order_by(StatementRow.id)
+        )
+        return [mappers.statement_to_domain(row) for row in rows]
+
     async def add(self, statement: Statement, context: ChangeContext) -> Statement:
         return await self._add(statement, statement.id, context)
 

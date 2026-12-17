@@ -11,7 +11,7 @@ Fictional persons, accounts, sites and pages; invented words only.
 import asyncio
 import gzip
 import hashlib
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -32,19 +32,25 @@ from paroles.application.seed import seed_bot_users
 from paroles.application.verify_contributions import Checked, VerifyContributions
 from paroles.domain.contribution_entry import MediaSpan, StatementProposal
 from paroles.domain.contributor_tier import TierRule
-from paroles.domain.entities import AppUser, Person
+from paroles.domain.entities import AppUser, Contribution, Person, Source, Statement
 from paroles.domain.enums import (
+    ContributionKind,
+    ContributionStatus,
     DataLayer,
+    OriginKind,
     PersonKind,
     PersonStatus,
     PublisherKind,
     SourceKind,
     TrustTier,
     UserKind,
+    VerificationLevel,
+    Visibility,
 )
-from paroles.domain.ids import ContributionId, PersonId, UserId, uuid7
+from paroles.domain.ids import ContributionId, PersonId, SourceId, StatementId, UserId, uuid7
 from paroles.domain.publishers import RegisteredPublishers
 from paroles.domain.registry import RegistryPublisher
+from paroles.domain.segmentation import segment_statement
 from paroles.domain.verification_queue import RetryPolicy
 from paroles.ports.fetch import FetchedPage, FetchFailure, FetchOutcome
 from paroles.ports.page_reader import PageReader
@@ -63,6 +69,8 @@ TYPED = "Nous ouvrirons douze classes l'an prochain dans le canton."
 ON_THE_PAGE = (
     "Nous ouvrirons douze classes l\N{RIGHT SINGLE QUOTATION MARK}an prochain dans le canton."
 )
+# Other words of the same person, for a second contribution.
+SECOND_SAID = "Les familles auront une réponse avant les vacances de printemps."
 KNOWN = "https://www.journal-fictif.fr/politique/lycees-douze-classes"
 UNKNOWN = "https://blog-inconnu.fr/billets/lycees"
 TITLE = "Lycées : douze classes de plus"
@@ -79,13 +87,15 @@ FILLER = "".join(
 )
 
 
-def article(said: str = ON_THE_PAGE, *, title: str = TITLE) -> str:
+def article(said: str = ON_THE_PAGE, *, title: str = TITLE, also: str = "") -> str:
     """A page of a fictional newspaper: an article long enough to be read in full, ``said``
-    between quotation marks, a comments section."""
+    between quotation marks (``also`` too, later, if given), a comments section."""
+    later = f"<p>Plus tard, elle a ajouté : « {also} »</p>" if also else ""
     return f"""<!doctype html><html lang="fr"><head><title>{title}</title></head><body>
 <header><nav><a href="/">Accueil</a> <a href="/politique">Politique</a></nav></header>
 <main><article><h1>{title}</h1>
 <p>La présidente a tranché devant les élus. « {said} » Elle a quitté la salle.</p>
+{later}
 {FILLER}
 </article></main>
 <section id="comments"><h2>Commentaires</h2>
@@ -171,13 +181,14 @@ class Site:
         *,
         kind: SourceKind = SourceKind.PRESS_ARTICLE,
         account: AppUser | None = None,
+        person: Person | None = None,
         timestamp: MediaSpan | None = None,
     ) -> ContributionId:
         """A contribution as the site's form sends it, waiting for its checks."""
         contributions = Contributions(self.uow, max_quote_chars=3000, clock=self.clock)
         view = await contributions.submit(
             account or self.account,
-            person_id=self.person.id,
+            person_id=(person or self.person).id,
             proposal=StatementProposal(
                 text=said, language="fr", source_url=url, source_kind=kind, timestamp=timestamp
             ),
@@ -187,8 +198,37 @@ class Site:
     def log(self, event: str, /, **fields: Any) -> None:
         self.logged.append((event, fields))
 
+    async def add_account(self, handle: str) -> AppUser:
+        account = AppUser(
+            id=UserId(uuid7()), kind=UserKind.HUMAN, handle=handle, created_at=self.clock()
+        )
+        async with self.uow() as uow:
+            await uow.users.add(account)
+            await uow.commit()
+        return account
+
+    async def add_person(self, name: str, qid: str) -> Person:
+        person = Person(
+            id=PersonId(uuid7()),
+            display_name=name,
+            kind=PersonKind.POLITICIAN,
+            layer=DataLayer.CURATED,
+            wikidata_qid=qid,
+        )
+        async with self.uow() as uow:
+            registry = await uow.users.get_by_handle("bot:registry")
+            assert registry is not None
+            await uow.persons.add(person, ChangeContext(author_id=registry.id, reason="test"))
+            await uow.commit()
+        return person
+
     def worker(
-        self, fetcher: FakeFetcher, *, reader: PageReader | None = None, **options: Any
+        self,
+        fetcher: FakeFetcher,
+        *,
+        reader: PageReader | None = None,
+        uow_factory: Callable[[], SqlUnitOfWork] | None = None,
+        **options: Any,
     ) -> VerifyContributions:
         settings: dict[str, Any] = {
             "policy": RetryPolicy(),
@@ -196,7 +236,7 @@ class Site:
             "work_timeout_s": 30.0,
         } | options
         return VerifyContributions(
-            self.uow,
+            uow_factory or self.uow,
             fetcher=fetcher,
             reader=reader or InProcessReader(),
             snapshots=FileSnapshotStore(self.folder),
@@ -308,6 +348,7 @@ async def test_a_quote_found_on_a_known_site_is_published_auto_verified(site: Si
 
     assert await site.checks(contribution_id) == [
         ("archive_created", "pass", "staged"),
+        ("duplicate", "pass", "no_duplicate"),
         ("public_figure", "pass", "active_person"),
         ("publisher_allowlist", "pass", "registered"),
         ("schema_valid", "pass", "valid"),
@@ -460,7 +501,7 @@ async def test_a_page_without_text_waits_for_review_from_a_new_account_and_is_pu
         await uow.commit()
     fetcher = FakeFetcher({UNKNOWN: received(UNKNOWN, EMPTY_PAGE, at=site.clock())})
     from_regular = await site.submit(UNKNOWN)
-    from_new = await site.submit(UNKNOWN, account=newcomer)
+    from_new = await site.submit(UNKNOWN, SECOND_SAID, account=newcomer)  # not the same words
 
     done = await site.worker(fetcher).run_once()
 
@@ -683,6 +724,329 @@ async def test_an_x_address_from_before_s21_is_refused_without_a_request(site: S
     assert fetcher.calls == []
     assert ("schema_valid", "fail", "x_address_not_a_tweet") in await site.checks(contribution_id)
     assert await site.statements() == []
+
+
+# --- The same words already there (ADR-0034 point 7) ----------------------------------------------
+
+RECORD_TITLE = "Compte rendu fictif de la séance"
+TRACKED = f"{KNOWN}?utm_source=lettre"  # the same page, by another address
+
+
+async def already_there(
+    site: Site,
+    said: str,
+    *,
+    url: str = KNOWN,
+    person: Person | None = None,
+    visibility: Visibility = Visibility.PUBLIC,
+    external_id: str | None = None,
+) -> Any:
+    """A statement imported earlier by bot:an (curated layer), on the source at ``url``, made
+    if none is there; its row."""
+    async with site.uow() as uow:
+        bot = await uow.users.get_by_handle("bot:an")
+        assert bot is not None
+        context = ChangeContext(author_id=bot.id, reason="test")
+        source = await uow.sources.first_at_url(url)
+        if source is None:
+            source = await uow.sources.add(
+                Source(
+                    id=SourceId(uuid7()),
+                    kind=SourceKind.PRESS_ARTICLE,
+                    canonical_url=url,
+                    layer=DataLayer.CURATED,
+                    origin=OriginKind.BULK_IMPORT,
+                    title=RECORD_TITLE,
+                    external_id=external_id,
+                    license="all-rights-reserved",
+                ),
+                context,
+            )
+        imported = Contribution(
+            id=ContributionId(uuid7()),
+            contributor_id=bot.id,
+            kind=ContributionKind.ADD_STATEMENT,
+            payload={"text": said, "source": {"url": url}},
+            created_at=NOW,
+            status=ContributionStatus.PUBLISHED,
+            decided_at=NOW,
+        )
+        await uow.contributions.add(imported)
+        statement = await uow.statements.add(
+            Statement(
+                id=StatementId(uuid7()),
+                source_id=source.id,
+                person_id=(person or site.person).id,
+                text=said,
+                language="fr",
+                layer=DataLayer.CURATED,
+                verification_level=VerificationLevel.AUTO_VERIFIED,
+                visibility=visibility,
+                contribution_id=imported.id,
+            ),
+            context,
+        )
+        await uow.passages.replace_for_statement(statement.id, segment_statement(statement))
+        await uow.commit()
+    return await site.one("SELECT * FROM statement WHERE id = :id", id=statement.id)
+
+
+async def duplicate_check(site: Site, contribution_id: ContributionId) -> Any:
+    return await site.one(
+        "SELECT result, details FROM verification_check"
+        " WHERE contribution_id = :id AND kind = 'duplicate'",
+        id=contribution_id,
+    )
+
+
+# S21-D11 (ADR-0034 point 7): words already public for the person on the same source are
+# refused, whether a contribution or an import put them there, and whatever address leads to
+# the page (the one sent, or the one it ends at). The refused contribution writes nothing.
+@pytest.mark.parametrize("earlier", ["contributed", "imported"])
+async def test_a_duplicate_of_a_public_statement_is_refused(site: Site, earlier: str) -> None:
+    html = article()
+    fetcher = FakeFetcher({KNOWN: received(KNOWN, html), TRACKED: received(KNOWN, html)})
+    if earlier == "contributed":
+        await site.submit()
+        assert [c.outcome for c in await site.worker(fetcher).run_once()] == ["published"]
+        [there] = await site.statements()
+    else:
+        whole = f"Le budget est voté. {ON_THE_PAGE} Nous tiendrons parole."
+        there = await already_there(site, whole, external_id="CR-2026-17")
+    contribution_id = await site.submit(TRACKED, account=await site.add_account("dominique-t"))
+
+    done = await site.worker(fetcher).run_once()
+
+    assert done == [Checked(contribution_id, "auto_rejected")]
+    assert await site.statements() == [there]
+    check = await duplicate_check(site, contribution_id)
+    assert (check.result, check.details) == (
+        "fail",
+        {"code": "already_present", "statements": [str(there.id)]},
+    )
+    contribution = await site.contribution(contribution_id)
+    assert (contribution.status, contribution.decision_reason) == (
+        "auto_rejected",
+        "refused by its checks",
+    )
+    assert await site.rows("SELECT * FROM contribution_evidence") == []
+
+
+# S21-D11 (ADR-0034 point 7, §11.5): the same words from another source are another statement:
+# published, the duplicate check passed and stored.
+async def test_the_same_words_from_another_source_are_published(site: Site) -> None:
+    there = await already_there(site, ON_THE_PAGE, url=OTHER)
+    fetcher = FakeFetcher({KNOWN: received(KNOWN, article())})
+    contribution_id = await site.submit()
+
+    done = await site.worker(fetcher).run_once()
+
+    assert done == [Checked(contribution_id, "published")]
+    published = await site.rows(
+        "SELECT * FROM statement WHERE contribution_id = :id", id=contribution_id
+    )
+    assert [row.text for row in published] == [ON_THE_PAGE]
+    assert published[0].source_id != there.source_id
+    assert ("duplicate", "pass", "no_duplicate") in await site.checks(contribution_id)
+
+
+# S21-D11 (ADR-0034 points 7 and 12): words that overlap a statement of the person hidden or
+# removed by moderation, on any source, or one of the source still held, wait for a moderator
+# exactly as any other review does (same status, same reason, the copy kept); why stays in the
+# check's details, with the statement it rests on, never in the contribution's record.
+@pytest.mark.parametrize(
+    ("visibility", "url", "reason"),
+    [
+        (Visibility.HIDDEN_MODERATED, OTHER, "moderated_overlap"),
+        (Visibility.REMOVED_LEGAL, OTHER, "removed_legal_overlap"),
+        (Visibility.HIDDEN_PENDING, KNOWN, "held_entry"),
+    ],
+)
+async def test_words_overlapping_a_hidden_or_removed_statement_wait_like_any_other_review(
+    site: Site, visibility: Visibility, url: str, reason: str
+) -> None:
+    overlapping = "Douze classes l'an prochain dans le canton voisin, peut-être."
+    there = await already_there(site, overlapping, url=url, visibility=visibility)
+    fetcher = FakeFetcher(
+        {
+            KNOWN: received(KNOWN, article()),
+            UNKNOWN: received(UNKNOWN, article("Nous fermerons trois classes dans le canton.")),
+        }
+    )
+    overlap = await site.submit()
+    absent = await site.submit(UNKNOWN)  # held by its text check
+
+    done = await site.worker(fetcher).run_once()
+
+    assert done == [Checked(overlap, "awaiting_review"), Checked(absent, "awaiting_review")]
+    assert await site.statements() == [there]
+    check = await duplicate_check(site, overlap)
+    assert (check.result, check.details) == (
+        "needs_review",
+        {"code": "overlap", "reasons": [reason], "statements": [str(there.id)]},
+    )
+    held, other = await site.contribution(overlap), await site.contribution(absent)
+    assert (held.status, held.decision_reason, held.decided_at) == (
+        other.status,
+        other.decision_reason,
+        other.decided_at,
+    )
+    assert (await evidence(site, overlap)).final_url == KNOWN
+
+
+# S21-D12 (ADR-0034 point 7): another person's words on the same source wait for a moderator;
+# the statement already there is not touched, and nothing is written for the other person.
+async def test_two_persons_with_the_same_words_on_one_source_never_rewrite_each_other(
+    site: Site,
+) -> None:
+    other = await site.add_person("Dominique Fictif", "Q999999902")
+    fetcher = FakeFetcher({KNOWN: received(KNOWN, article())})
+    await site.submit()
+    await site.worker(fetcher).run_once()
+    [hers] = await site.statements()
+    second = await site.submit(person=other, account=await site.add_account("dominique-t"))
+
+    done = await site.worker(fetcher).run_once()
+
+    assert done == [Checked(second, "awaiting_review")]
+    assert await site.statements() == [hers]  # the same row: not one field changed
+    check = await duplicate_check(site, second)
+    assert (check.result, check.details) == (
+        "needs_review",
+        {"code": "overlap", "reasons": ["other_person"], "statements": [str(hers.id)]},
+    )
+
+
+class DecidingSlowly(SqlUnitOfWork):
+    """A unit of work that, once it holds the locks of a decision, stops before its commit until
+    the test lets it go on: the decision is written, not yet seen by anyone else."""
+
+    def __init__(
+        self,
+        session_factory: async_sessionmaker[AsyncSession],
+        *,
+        reached: asyncio.Event,
+        go: asyncio.Event,
+    ) -> None:
+        super().__init__(session_factory)
+        self._reached, self._go = reached, go
+        self._decides = False
+
+    async def __aenter__(self) -> "DecidingSlowly":
+        await super().__aenter__()
+        hold = self.locks.hold
+
+        async def held(keys: Sequence[str]) -> None:
+            await hold(keys)
+            self._decides = True
+
+        self.locks.hold = held  # type: ignore[method-assign]  # the pause point
+        return self
+
+    async def commit(self) -> None:
+        if self._decides:
+            self._reached.set()
+            await self._go.wait()
+        await super().commit()
+
+
+async def decision_locks_waited_for(site: Site) -> bool:
+    """Whether a session comes to wait for an advisory lock (a decision's) within LOCK_WAIT_S."""
+    try:
+        async with asyncio.timeout(LOCK_WAIT_S):
+            while True:
+                await asyncio.sleep(0.02)
+                waiting = await site.one(
+                    "SELECT count(*) AS n FROM pg_stat_activity"
+                    " WHERE datname = current_database()"
+                    " AND wait_event_type = 'Lock' AND wait_event = 'advisory'"
+                )
+                if waiting.n:
+                    return True
+    except TimeoutError:
+        return False
+
+
+async def one_after_the_other(
+    site: Site, fetcher: FakeFetcher, first: ContributionId, second: ContributionId
+) -> list[Checked | None]:
+    """Decide ``first`` up to its commit, its locks held; decide ``second`` until it waits for
+    them; then let the first commit. What became of both, in that order."""
+    reached, go = asyncio.Event(), asyncio.Event()
+    slow = site.worker(
+        fetcher,
+        uow_factory=lambda: DecidingSlowly(site.session_factory, reached=reached, go=go),
+    )
+    deciding = asyncio.create_task(slow.check_next(skip={second}))
+    await asyncio.wait_for(reached.wait(), timeout=LOCK_WAIT_S)
+    waiting = asyncio.create_task(site.worker(fetcher).check_next(skip={first}))
+    waited = await decision_locks_waited_for(site)
+    go.set()
+    done = await asyncio.wait_for(asyncio.gather(deciding, waiting), timeout=30)
+    assert waited, "the second decision never waited for the locks of the first"
+    return list(done)
+
+
+# S21-D16 (ADR-0034 points 1 and 8): two contributions of one page nobody cited yet, decided at
+# the same time: the second waits for the first's locks, then finds the source it made and
+# points at it. One source, made once.
+async def test_two_contributions_of_one_new_page_share_one_source(site: Site) -> None:
+    fetcher = FakeFetcher({KNOWN: received(KNOWN, article(also=SECOND_SAID))})
+    first = await site.submit()
+    second = await site.submit(said=SECOND_SAID, account=await site.add_account("dominique-t"))
+
+    done = await one_after_the_other(site, fetcher, first, second)
+
+    assert done == [Checked(first, "published"), Checked(second, "published")]
+    statements = await site.statements()
+    assert len(statements) == 2
+    [source] = await site.rows("SELECT * FROM source")
+    assert {row.source_id for row in statements} == {source.id}
+    made = await site.rows("SELECT * FROM revision WHERE entity_type = 'source'")
+    assert len(made) == 1
+
+
+# S21-D16 (ADR-0034 points 1 and 7): the same words sent twice and decided at the same time are
+# published once: the second decision waits for the first's locks, then finds its statement.
+async def test_two_identical_quotes_publish_once(site: Site) -> None:
+    fetcher = FakeFetcher({KNOWN: received(KNOWN, article())})
+    first = await site.submit()
+    second = await site.submit(account=await site.add_account("dominique-t"))
+
+    done = await one_after_the_other(site, fetcher, first, second)
+
+    assert done == [Checked(first, "published"), Checked(second, "auto_rejected")]
+    [statement] = await site.statements()
+    assert statement.contribution_id == first
+    check = await duplicate_check(site, second)
+    assert (check.result, check.details) == (
+        "fail",
+        {"code": "already_present", "statements": [str(statement.id)]},
+    )
+
+
+# S21-D17 (ADR-0034 point 8): a source the public already sees never changes: a curated one
+# with its own external id at the page's address keeps every field and its history; the
+# contribution's statement only points at it.
+async def test_a_contribution_never_changes_an_existing_source(site: Site) -> None:
+    there = await already_there(
+        site, "Le budget sera voté avant l'été, sans retard.", external_id="CR-2026-17"
+    )
+    before = await site.rows("SELECT * FROM source")
+    history = await site.rows("SELECT * FROM revision WHERE entity_type = 'source'")
+    fetcher = FakeFetcher({KNOWN: received(KNOWN, article())})
+    contribution_id = await site.submit()
+
+    done = await site.worker(fetcher).run_once()
+
+    assert done == [Checked(contribution_id, "published")]
+    [statement] = await site.rows(
+        "SELECT * FROM statement WHERE contribution_id = :id", id=contribution_id
+    )
+    assert statement.source_id == there.source_id
+    assert await site.rows("SELECT * FROM source") == before
+    assert before[0].title == RECORD_TITLE
+    assert await site.rows("SELECT * FROM revision WHERE entity_type = 'source'") == history
 
 
 # --- What happens meanwhile ----------------------------------------------------------------------

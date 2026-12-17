@@ -55,12 +55,12 @@ def match_quote(
 
 @dataclass(frozen=True, slots=True)
 class Finding:
-    """What one check found: a fixed ``code``, and other fixed words in ``extra``."""
+    """What one check found: a fixed ``code``, and other fixed words or ids in ``extra``."""
 
     kind: CheckKind
     result: CheckResult
     code: str
-    extra: Mapping[str, str] = field(default_factory=dict)
+    extra: Mapping[str, str | tuple[str, ...]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "extra", MappingProxyType(dict(self.extra)))
@@ -70,8 +70,12 @@ class Finding:
         return CheckOutcome(self.kind, self.result)
 
     @property
-    def details(self) -> dict[str, str]:
-        return {"code": self.code, **self.extra}
+    def details(self) -> dict[str, str | list[str]]:
+        extra = {
+            key: value if isinstance(value, str) else list(value)
+            for key, value in self.extra.items()
+        }
+        return {"code": self.code, **extra}
 
     def check(
         self, contribution_id: ContributionId, *, engine_version: str, created_at: datetime

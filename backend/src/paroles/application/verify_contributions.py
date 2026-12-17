@@ -51,6 +51,7 @@ from paroles.domain.contribution import (
     decide_publication,
 )
 from paroles.domain.contributor_tier import ContributorTier, TierRule, contributor_tier
+from paroles.domain.duplicates import find_duplicates
 from paroles.domain.entities import AppUser, Contribution, Person, SourceArchive, Statement
 from paroles.domain.entry_format import EntryV1
 from paroles.domain.enums import (
@@ -111,18 +112,25 @@ def _silent(event: str, /, **fields: str | int) -> None:
     """A log that says nothing."""
 
 
-class DuplicateCheck(Protocol):
-    """The checks of a decision that look for the same words already there (ADR-0034 point 7),
-    under the decision's locks."""
-
-    async def __call__(
-        self, uow: UnitOfWork, entry: EntryV1, person: Person
-    ) -> Sequence[Finding]: ...
-
-
-async def no_duplicate_check(uow: UnitOfWork, entry: EntryV1, person: Person) -> Sequence[Finding]:
-    """No finding: the duplicate check is not built yet (ADR-0034 point 7)."""
-    return ()
+async def duplicate_finding(
+    uow: UnitOfWork, entry: EntryV1, person: Person, *, urls: Collection[str]
+) -> Finding:
+    """The duplicate check of ``entry`` (ADR-0034 point 7), made under the decision's locks:
+    the statements of its source (at one of ``urls``, the address sent and the one the page
+    ended at) and those of ``person`` that moderation hid or removed. Its internal reasons and
+    the statements it rests on stay in its details."""
+    verdict = find_duplicates(
+        entry.text,
+        person_id=person.id,
+        on_the_source=await uow.statements.in_sources_at(urls),
+        moderated=await uow.statements.moderated_of(person.id),
+    )
+    extra: dict[str, tuple[str, ...]] = {}
+    if verdict.reasons:
+        extra["reasons"] = tuple(reason.value for reason in verdict.reasons)
+    if verdict.statements:
+        extra["statements"] = tuple(str(statement) for statement in verdict.statements)
+    return Finding(CheckKind.DUPLICATE, verdict.result, verdict.code, extra)
 
 
 # Why the checks decided as they did; the decision's own words, never shown with a page's text.
@@ -189,7 +197,6 @@ class VerifyContributions:
         engine_version: str,
         clock: Callable[[], datetime],
         log: WorkLog = _silent,
-        duplicates: DuplicateCheck = no_duplicate_check,
     ) -> None:
         self._uow_factory = uow_factory
         self._fetcher = fetcher
@@ -204,7 +211,6 @@ class VerifyContributions:
         self._version = f"{engine_version}+{reader.version}"
         self._clock = clock
         self._log = log
-        self._duplicates = duplicates
 
     async def run_once(self) -> list[Checked]:
         """Check every contribution due now, each once; what became of them, in order."""
@@ -373,18 +379,21 @@ class VerifyContributions:
                 return self._discarded(claim)
             account, contribution, step = mine
             ref = checked.source
+            urls = (proposed.source.url, ref.url)
             await uow.locks.hold(
                 decision_locks(
-                    urls=(proposed.source.url, ref.url),
+                    urls=urls,
                     external=None if ref.external_id is None else (ref.kind, ref.external_id),
                     person_qid=checked.person.wikidata_qid,
                     text=checked.text,
                 )
             )
+            # What the locks guard is read from here on: what a decision before held them for
+            # is committed and seen.
             person = await uow.persons.get_by_wikidata_qid(checked.person.wikidata_qid)
             findings = (*checks.findings, _person_finding(person))
             if person is not None:
-                findings = (*findings, *await self._duplicates(uow, checked, person))
+                findings = (*findings, await duplicate_finding(uow, checked, person, urls=urls))
             tier = contributor_tier(
                 await uow.contributions.record_of(account), now=now, rule=self._tier_rule
             )
