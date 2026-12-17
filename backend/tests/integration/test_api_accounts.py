@@ -11,8 +11,7 @@ import hashlib
 import json
 import re
 import secrets
-from collections.abc import AsyncIterator, Callable
-from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -34,24 +33,31 @@ from paroles.application.moderate_statement import ModerateStatement
 from paroles.application.rotate_pii_key import RotatePiiKey
 from paroles.cli.main import app as cli
 from paroles.domain.accounts import TERMS_VERSION, email_lookup_hash
-from paroles.domain.entities import AppUser
-from paroles.domain.enums import ModerationActionKind, UserKind
-from paroles.domain.ids import UserId, uuid7
+from paroles.domain.enums import ModerationActionKind
+from paroles.domain.ids import uuid7
 from paroles.logging import configure_logging
 from paroles.settings import Settings
 
-from .conftest import PII_KEY, load_an_sitting
+from .conftest import (
+    AUTH_SECRET,
+    COOKIE,
+    EMAIL,
+    HANDLE,
+    PII_KEY,
+    SITE,
+    Api,
+    account_api,
+    an_account,
+    link_for,
+    load_an_sitting,
+    paused,
+    settings_of,
+    sign_up,
+    signed_up,
+    token_of,
+)
 
 pytestmark = pytest.mark.integration
-
-SITE = "http://localhost:3000"
-AUTH_SECRET = "not-a-real-account-key"
-EMAIL = "camille.temoin@example.org"
-HANDLE = "camille-temoin"
-# The link of a mail, on the site the settings name.
-LINK = re.compile(r"https?://[^/\s]+/connexion/lien#([A-Za-z0-9_-]{43})")
-
-Api = Callable[..., AbstractAsyncContextManager[httpx.AsyncClient]]
 
 
 @pytest.fixture
@@ -59,54 +65,10 @@ def mailer(recording_mailer: Any) -> Any:
     return recording_mailer()
 
 
-def settings_of(migrated_url: str, app_url: str, **overrides: Any) -> Settings:
-    """The settings of an app with accounts, on the test database."""
-    options: dict[str, Any] = {
-        "env": "test",
-        "database_url": migrated_url,
-        "app_database_url": app_url,
-        "fingerprint_salt": "not-a-real-salt",
-        "pii_key": PII_KEY,
-        "auth_secret": AUTH_SECRET,
-        "api_cors_origins": [SITE],
-        "public_site_url": SITE,
-    }
-    return Settings(_env_file=None, **(options | overrides))
-
-
 @pytest.fixture
 def api(migrated_url: str, app_url: str, mailer: Any) -> Api:
-    """``api(**settings)`` opens a client of an app with accounts. It sends the Origin of the
-    site, as the browser does on the site's own requests; ``client_address`` is where the
-    requests come from."""
-
-    @asynccontextmanager
-    async def open_api(
-        client_address: str = "127.0.0.1", **overrides: Any
-    ) -> AsyncIterator[httpx.AsyncClient]:
-        app = create_app(settings_of(migrated_url, app_url, **overrides), mailer=mailer)
-        transport = httpx.ASGITransport(app=app, client=(client_address, 50000))
-        try:
-            async with httpx.AsyncClient(
-                transport=transport, base_url="http://test", headers={"Origin": SITE}
-            ) as client:
-                yield client
-        finally:
-            # Also when the test fails inside: a connection left open would fail another.
-            await app.state.engine.dispose()
-
-    return open_api
-
-
-def sign_up(email: str = EMAIL, handle: str = HANDLE, **changes: Any) -> dict[str, Any]:
-    return {"email": email, "handle": handle, "terms_version": TERMS_VERSION} | changes
-
-
-def token_of(mail: Any) -> str:
-    """The token of the link a mail carries."""
-    found = LINK.search(mail.body)
-    assert found is not None, "the mail carries no sign-in link"
-    return found.group(1)
+    """``api(**settings)`` opens a client of an app with accounts (``account_api``)."""
+    return account_api(migrated_url, app_url, mailer)
 
 
 def sha256(token: str) -> str:
@@ -122,26 +84,6 @@ async def humans(session_factory: async_sessionmaker[AsyncSession]) -> list[Any]
     async with session_factory() as session:
         found = await session.execute(text("SELECT * FROM app_user WHERE kind = 'human'"))
         return list(found)
-
-
-async def an_account(
-    session_factory: async_sessionmaker[AsyncSession],
-    *,
-    email: str = EMAIL,
-    handle: str = HANDLE,
-) -> AppUser:
-    """An account made as the opening of its sign-up link makes it."""
-    user = AppUser(
-        id=UserId(uuid7()), kind=UserKind.HUMAN, handle=handle, created_at=datetime.now(UTC)
-    )
-    async with SqlUnitOfWork(session_factory) as uow:
-        await uow.users.add_with_address(
-            user,
-            email_hash=email_lookup_hash(email, key=AUTH_SECRET),
-            email_encrypted=FernetCipher(PII_KEY).encrypt(email),
-        )
-        await uow.commit()
-    return user
 
 
 # --- Asking for a link (C7) ---
@@ -440,23 +382,6 @@ async def test_without_their_keys_the_link_routes_answer_503(api: Api, mailer: A
 
 
 # --- Opening a link: the session (C8) ---
-
-COOKIE = "paroles_session"  # over plain http; __Host-paroles_session behind https
-
-
-async def link_for(client: httpx.AsyncClient, mailer: Any, path: str, body: Any) -> str:
-    """Ask for a link; the token of the mail it sends."""
-    answer = await client.post(path, json=body)
-    assert answer.status_code == 202, answer.text
-    return token_of(mailer.sent[-1])
-
-
-async def signed_up(client: httpx.AsyncClient, mailer: Any, **changes: Any) -> httpx.Response:
-    """Sign up and open the link: the client holds the session cookie."""
-    token = await link_for(client, mailer, "/v1/auth/sign-up", sign_up(**changes))
-    opened = await client.post("/v1/auth/session", json={"token": token})
-    assert opened.status_code == 200, opened.text
-    return opened
 
 
 async def table(session_factory: async_sessionmaker[AsyncSession], query: str) -> list[Any]:
@@ -1336,44 +1261,6 @@ async def test_no_address_token_handle_or_hash_reaches_the_logs_answers_or_audit
 # --- A deletion while a link is asked for or opened (review of S19) ---
 
 
-class Paused(SqlUnitOfWork):
-    """A unit of work that stops at one point (``after_use``: once its link is locked;
-    otherwise: before it commits) until the test lets it go on."""
-
-    def __init__(
-        self,
-        session_factory: async_sessionmaker[AsyncSession],
-        *,
-        reached: asyncio.Event,
-        go: asyncio.Event,
-        after_use: bool = False,
-    ) -> None:
-        super().__init__(session_factory)
-        self._reached, self._go, self._after_use = reached, go, after_use
-
-    async def _stop(self) -> None:
-        self._reached.set()
-        await self._go.wait()
-
-    async def __aenter__(self) -> "Paused":
-        await super().__aenter__()
-        if self._after_use:
-            use = self.login_links.use
-
-            async def used(*arguments: Any, **named: Any) -> Any:
-                found = await use(*arguments, **named)
-                await self._stop()
-                return found
-
-            self.login_links.use = used  # type: ignore[method-assign]  # the pause point
-        return self
-
-    async def commit(self) -> None:
-        if not self._after_use:
-            await self._stop()
-        await super().commit()
-
-
 def accounts_on(uow_factory: Callable[[], SqlUnitOfWork], mailer: Any) -> Accounts:
     return Accounts(
         uow_factory,
@@ -1387,17 +1274,6 @@ def accounts_on(uow_factory: Callable[[], SqlUnitOfWork], mailer: Any) -> Accoun
         client_window_s=3600,
         address_hourly_limit=100,
         address_daily_limit=100,
-    )
-
-
-def paused(
-    session_factory: async_sessionmaker[AsyncSession], *, after_use: bool = False
-) -> tuple[Callable[[], SqlUnitOfWork], asyncio.Event, asyncio.Event]:
-    reached, go = asyncio.Event(), asyncio.Event()
-    return (
-        lambda: Paused(session_factory, reached=reached, go=go, after_use=after_use),
-        reached,
-        go,
     )
 
 
