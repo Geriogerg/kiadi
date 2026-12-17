@@ -7,8 +7,8 @@ validated line by line (all or nothing); ``preflight`` then checks what the form
 through a bot contribution, its automatic checks and the publication decision. Re-importing the
 same entries changes nothing; a changed entry revises its statement, never duplicates it.
 A created or revised statement is cut into passages in the same transaction (S06).
-What an entry says of its source is written only when its statement is public at the end
-(S20): an entry held for review never changes a source that public statements share.
+What an entry says of its source is written unless its statement waits for review (S20): an
+entry held for review never changes a source that public statements share.
 
 An import never lifts a decision of moderation (S15): a statement hidden by a moderator takes
 the correction of its source and stays hidden; a statement removed for a legal reason is not
@@ -214,7 +214,10 @@ class ImportStatements:
                 uow, existing, _described(existing, entry, person, source), entry
             )
             if settled is not None:
-                if settled is Outcome.UNCHANGED and existing.visibility is Visibility.PUBLIC:
+                if (
+                    settled is Outcome.UNCHANGED
+                    and existing.visibility is not Visibility.HIDDEN_PENDING
+                ):
                     await self._write_source(uow, source, found, context)
                 return settled
         # The removal is about the words, not about one record of one file: the same words of
@@ -242,10 +245,10 @@ class ImportStatements:
         if decision.status is ContributionStatus.AUTO_REJECTED:
             return Outcome.REJECTED
         published = decision.status is ContributionStatus.PUBLISHED
-        # What the entry says of its source is written only when its statement is public at the
-        # end: a source shared with public statements never shows what waits for a decision. A
-        # new source is written in any case (its statement points at it), and only that hidden
-        # statement points at it.
+        # What the entry says of its source is written unless its statement waits for review: a
+        # source shared with public statements never shows what waits for a decision (a statement
+        # hidden by a moderator waits for none). A new source is written in any case (its
+        # statement points at it), and only that hidden statement points at it.
         if published or found is None:
             source = await self._write_source(uow, source, found, context)
         if existing is None:

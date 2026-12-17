@@ -307,6 +307,50 @@ async def test_a_reimport_that_changes_only_the_source_of_a_published_entry_upda
     assert await _source_title(session_factory) == [("Compte rendu corrigé de la séance n° 42", 2)]
 
 
+MODERATION_REASONS = {
+    "facts": "Faits inventés pour le test.",
+    "ground": "Fondement inventé pour le test.",
+    "moderator_handle": "moderatrice-exemple",
+}
+
+
+async def _moderation(session_factory: async_sessionmaker[AsyncSession]) -> ModerateStatement:
+    """Moderation, with the moderator of ``MODERATION_REASONS`` on the site."""
+    async with SqlUnitOfWork(session_factory) as uow:
+        await uow.users.add(
+            AppUser(
+                id=uuid7(),
+                kind=UserKind.ADMIN,
+                handle=MODERATION_REASONS["moderator_handle"],
+                created_at=NOW,
+                roles=("moderator",),
+            )
+        )
+        await uow.commit()
+    return ModerateStatement(lambda: SqlUnitOfWork(session_factory))
+
+
+# S20 review: a statement hidden by a moderator waits for no review: like a statement whose words
+# change (S15-B10), it takes the correction of its source, and stays hidden.
+async def test_a_source_corrected_under_a_statement_hidden_by_a_moderator_is_updated(
+    importer: ImportStatements, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    await importer.run(numbered(entry()), contributor_handle="bot:an")
+    [statement] = await _rows(session_factory, StatementRow)
+    moderate = await _moderation(session_factory)
+    await moderate.run(statement.id, ModerationActionKind.HIDE, **MODERATION_REASONS)
+
+    report = await importer.run(
+        numbered(entry(source={"title": "Compte rendu corrigé de la séance n° 42"})),
+        contributor_handle="bot:an",
+    )
+
+    assert report.unchanged == 1
+    assert await _source_title(session_factory) == [("Compte rendu corrigé de la séance n° 42", 2)]
+    [statement] = await _rows(session_factory, StatementRow)
+    assert statement.visibility is Visibility.HIDDEN_MODERATED
+
+
 # --- Re-import --------------------------------------------------------------------------------
 
 
@@ -370,23 +414,8 @@ async def test_a_reimport_does_not_lift_a_moderation_decision(
         numbered(entry(), entry(text=removed_text, provenance=removed_record)),
         contributor_handle="bot:an",
     )
-    async with SqlUnitOfWork(session_factory) as uow:
-        await uow.users.add(
-            AppUser(
-                id=uuid7(),
-                kind=UserKind.ADMIN,
-                handle="moderatrice-exemple",
-                created_at=NOW,
-                roles=("moderator",),
-            )
-        )
-        await uow.commit()
-    moderate = ModerateStatement(lambda: SqlUnitOfWork(session_factory))
-    reasons = {
-        "facts": "Faits inventés pour le test.",
-        "ground": "Fondement inventé pour le test.",
-        "moderator_handle": "moderatrice-exemple",
-    }
+    moderate = await _moderation(session_factory)
+    reasons = MODERATION_REASONS
 
     async def stored() -> tuple[StatementRow, StatementRow]:
         by_text = {row.source_record_id: row for row in await _rows(session_factory, StatementRow)}
