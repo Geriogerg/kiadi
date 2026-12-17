@@ -19,7 +19,7 @@ from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.application.accounts import DeleteAccount
 from paroles.application.contributions import Contributions
 from paroles.domain.accounts import UserSession
-from paroles.domain.contribution_entry import StatementProposal, proposal_entry
+from paroles.domain.contribution_entry import MediaSpan, StatementProposal, proposal_entry
 from paroles.domain.entities import AppUser, Person
 from paroles.domain.entry_format import EntryV1, PartialDate
 from paroles.domain.enums import (
@@ -302,6 +302,71 @@ async def test_a_person_that_cannot_be_chosen_is_refused_the_same_way(
     assert bodies[1] == bodies[0]
     assert bodies[2] == bodies[0]
     assert await contributions_of_people(session_factory) == []
+
+
+VIDEO = "https://video-exemple.fr/emission/12"
+MOMENT = {"start_ms": 61_000, "end_ms": 75_500}
+
+
+# S20 review (D3 through the API): words in an audio or a video come with their moment, which is
+# kept in the entry and shown back; a moment is refused when it is missing, out of the day or
+# given for a text, on the field the form showed.
+async def test_words_in_a_video_are_submitted_with_their_moment(
+    api: Api,
+    mailer: RecordingMailer,
+    persons: Persons,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    video = {"url": VIDEO, "kind": "video"}
+    async with api() as client:
+        await signed_up(client, mailer)
+        answer = await client.post(
+            PATH, json=proposal(persons.active, source=video, timestamp=MOMENT)
+        )
+        shown = await client.get(f"{PATH}/{answer.json().get('id')}")
+        refused = {
+            ("timestamp",): [
+                proposal(persons.active, source={"url": VIDEO, "kind": "audio"}),
+                proposal(persons.active, timestamp=MOMENT),  # a press article
+            ],
+            ("timestamp", "end_ms"): [
+                proposal(
+                    persons.active,
+                    source=video,
+                    timestamp={"start_ms": 0, "end_ms": 24 * 3_600_000 + 1},
+                )
+            ],
+        }
+        refusals = {
+            field: [await client.post(PATH, json=body) for body in bodies]
+            for field, bodies in refused.items()
+        }
+
+    assert answer.status_code == 201, answer.text
+    assert answer.json()["source"] == video
+    assert answer.json()["timestamp"] == MOMENT
+    assert shown.status_code == 200, shown.text
+    assert shown.json()["timestamp"] == MOMENT
+    [row] = await contributions_of_people(session_factory)
+    assert (
+        EntryV1.model_validate(row.payload).locator
+        == proposal_entry(
+            StatementProposal(
+                text=QUOTE,
+                language="fr",
+                source_url=VIDEO,
+                source_kind=SourceKind.VIDEO,
+                timestamp=MediaSpan(start_ms=61_000, end_ms=75_500),
+            ),
+            wikidata_qid="Q987654321",
+            submitted_at=row.created_at,
+            max_quote_chars=3000,
+        ).locator
+    )
+    for field, answers in refusals.items():
+        for refusal in answers:
+            assert refusal.status_code == 422, refusal.text
+            assert [issue["loc"] for issue in refusal.json()["errors"]] == [["body", *field]]
 
 
 # --- Following one's contributions --------------------------------------------------------------
