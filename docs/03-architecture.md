@@ -474,7 +474,8 @@ sequenceDiagram
   restent dans ses détails (`reasons`, `statements`), jamais montrés au contributeur (point 12).
 - **Les copies** (point 9) : le corps reçu, compressé (gzip), est écrit dans `staging/` puis, dans la transaction de
   décision, lié dans `kept/<sha256>.gz` (un même contenu n'est gardé qu'une fois) si la contribution est publiée
-  (ligne `source_archive`, fournisseur `internal_snapshot`, statut `ok`, une par contenu) ou mise en relecture
+  (ligne `source_archive`, fournisseur `internal_snapshot`, statut `ok`, une par contenu tant que sa copie vit :
+  une archive `expired` ne compte plus, et une copie gardée à nouveau reçoit sa propre ligne) ou mise en relecture
   (`contribution_evidence`, que S25 relira). La copie de `staging/` est effacée à la fin de chaque tentative. Le
   dossier (`PAROLES_SNAPSHOT_DIR`) n'est jamais servi et est ignoré par git.
 - **La purge** (`paroles ops purge`, chaque jour ; `adapters/db/retention.py`, `FileSnapshotStore.purge`) : dans une
