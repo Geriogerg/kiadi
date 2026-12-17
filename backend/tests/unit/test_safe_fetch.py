@@ -531,6 +531,11 @@ def gzip_bomb(size: int) -> bytes:
     return b"".join(packer.compress(zeros) for _ in range(size // len(zeros))) + packer.flush()
 
 
+def raw_deflate(body: bytes) -> bytes:
+    packer = zlib.compressobj(wbits=-zlib.MAX_WBITS)
+    return packer.compress(body) + packer.flush()
+
+
 def gzipped(body: bytes, **kw: Any) -> Reply:
     headers = (("Content-Type", "text/html"), ("Content-Encoding", "gzip"))
     return Reply(headers=headers, body=body, **kw)
@@ -580,6 +585,12 @@ GONE = FetchFailure(FetchOutcome.NOT_FOUND, "not_found")
             None,
         ),
         (gzipped(b"not gzip at all"), FetchFailure(FetchOutcome.REFUSED, "bad_encoding"), None),
+        # A gzip stream that stops before its end: the transfer was cut, the text is not whole.
+        (
+            gzipped(gzip.compress(PAGE)[: len(gzip.compress(PAGE)) // 2]),
+            FetchFailure(FetchOutcome.TRANSIENT, "truncated"),
+            None,
+        ),
     ],
 )
 async def test_size_time_status_and_type_limits(
@@ -707,6 +718,15 @@ async def test_a_tls_error_after_the_handshake_is_tried_later() -> None:
             Reply(
                 headers=(("Content-Type", "text/html"), ("Content-Encoding", "deflate")),
                 body=zlib.compress(PAGE),
+            ),
+            PAGE.decode(),
+            "text/html",
+        ),
+        # "deflate" sent without its zlib header, as some servers do (browsers and httpx read it).
+        (
+            Reply(
+                headers=(("Content-Type", "text/html"), ("Content-Encoding", "deflate")),
+                body=raw_deflate(PAGE),
             ),
             PAGE.decode(),
             "text/html",

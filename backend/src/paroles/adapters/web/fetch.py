@@ -106,6 +106,7 @@ _BOMS = (
     (codecs.BOM_UTF16_LE, "utf-16-le"),
 )
 _GZIP_WBITS = zlib.MAX_WBITS | 16
+_RAW_DEFLATE_WBITS = -zlib.MAX_WBITS
 # NAT64 (RFC 6052): the last 32 bits are the IPv4 address it reaches.
 _NAT64 = ipaddress.IPv6Network("64:ff9b::/96")
 _IPV4_BITS = 0xFFFFFFFF
@@ -320,6 +321,7 @@ class _Inflater:
         self._received_limit = received_limit
         self._received = 0
         self._out = bytearray()
+        self._deflate = False
         coding = encoding.strip().lower()
         if coding in {"", "identity"}:
             self._zlib = None
@@ -327,6 +329,7 @@ class _Inflater:
             self._zlib = zlib.decompressobj(_GZIP_WBITS)
         elif coding == "deflate":
             self._zlib = zlib.decompressobj()
+            self._deflate = True
         else:  # not one we asked for (Accept-Encoding)
             raise _refused("bad_encoding")
 
@@ -338,12 +341,23 @@ class _Inflater:
             self._add(data)
             return
         try:
-            while data:
-                # max_length >= 1 (0 would mean no limit): over the limit, _add stops first.
-                self._add(self._zlib.decompress(data, self._limit + 1 - len(self._out)))
-                data = self._zlib.unconsumed_tail
+            self._inflate(data)
         except zlib.error:
-            raise _refused("bad_encoding") from None
+            if not (self._deflate and self._received == len(data) and not self._out):
+                raise _refused("bad_encoding") from None
+            # Its first bytes are no zlib header: "deflate" sent raw, as httpx reads it too.
+            self._zlib = zlib.decompressobj(_RAW_DEFLATE_WBITS)
+            try:
+                self._inflate(data)
+            except zlib.error:
+                raise _refused("bad_encoding") from None
+
+    def _inflate(self, data: bytes) -> None:
+        inflater = self._zlib
+        while data and inflater is not None:
+            # max_length >= 1 (0 would mean no limit): over the limit, _add stops first.
+            self._add(inflater.decompress(data, self._limit + 1 - len(self._out)))
+            data = inflater.unconsumed_tail
 
     def finish(self) -> bytes:
         if self._zlib is not None:
@@ -351,6 +365,8 @@ class _Inflater:
                 self._add(self._zlib.flush())
             except zlib.error:
                 raise _refused("bad_encoding") from None
+            if not self._zlib.eof:  # the stream stopped before its end: the transfer was cut
+                raise _StopFetchError(FetchOutcome.TRANSIENT, "truncated")
         return bytes(self._out)
 
     def head(self) -> bytes:
