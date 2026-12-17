@@ -20,7 +20,12 @@ import anyio
 import httpcore
 import pytest
 
-from paroles.adapters.web.fetch import GuardedFetcher, guarded_fetcher, system_resolver
+from paroles.adapters.web.fetch import (
+    CheckedBackend,
+    GuardedFetcher,
+    guarded_fetcher,
+    system_resolver,
+)
 from paroles.ports.fetch import FetchedPage, FetchFailure, FetchOutcome
 from paroles.settings import Settings
 
@@ -292,6 +297,15 @@ async def test_a_name_that_resolves_to_a_private_address_is_never_reached(
     result = await fetch(network, {SITE: answer}, url)
 
     assert result == PRIVATE_ADDRESS
+    assert network.connections == []
+
+
+async def test_the_backend_never_opens_a_unix_socket() -> None:
+    network = FakeNetwork()
+    backend = CheckedBackend(network, FakeResolver({}))
+
+    with pytest.raises(Exception, match="unsupported_address"):
+        await backend.connect_unix_socket("/var/run/docker.sock")
     assert network.connections == []
 
 
