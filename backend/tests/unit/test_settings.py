@@ -660,3 +660,38 @@ def test_the_reading_of_a_page_has_a_time_limit() -> None:
     for refused in (0, 0.5, 61):
         with pytest.raises(ValidationError, match="extraction_timeout_s"):
             Settings(_env_file=None, database_url=DB_URL, extraction_timeout_s=refused)  # type: ignore[arg-type]  # parsed
+
+
+# S21 (ADR-0034 points 1 and 9): the worker's queue and the private copies of pages. A step taken
+# is taken again after its lease; the fifth attempt goes to review; the work outside the
+# database has one time limit; the copies live in data/snapshots at the repository's root.
+def test_the_worker_settings_are_adr_0034() -> None:
+    settings = Settings(_env_file=None, database_url=DB_URL)  # type: ignore[arg-type]  # parsed
+    assert settings.worker_lease_s == 900
+    assert settings.worker_max_attempts == 5
+    assert settings.worker_work_timeout_s == 20
+    assert settings.worker_idle_interval_s == 30
+    assert settings.snapshot_dir == Path("../data/snapshots")
+    assert settings.snapshot_retention_days == 365
+
+    for name, refused in (
+        ("worker_lease_s", 59),
+        ("worker_max_attempts", 0),
+        ("worker_work_timeout_s", 0),
+        ("worker_idle_interval_s", 0),
+        ("snapshot_retention_days", 0),
+    ):
+        with pytest.raises(ValidationError, match=name):
+            Settings(_env_file=None, database_url=DB_URL, **{name: refused})  # type: ignore[arg-type]  # parsed
+
+
+# A worker still at work must keep its claim: the lease outlasts the work and its reading.
+def test_the_lease_of_a_claim_outlasts_the_work() -> None:
+    with pytest.raises(ValidationError, match="worker_lease_s"):
+        Settings(
+            _env_file=None,
+            database_url=DB_URL,  # type: ignore[arg-type]  # parsed
+            worker_lease_s=60,
+            worker_work_timeout_s=55,
+            extraction_timeout_s=10,
+        )

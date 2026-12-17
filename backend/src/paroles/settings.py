@@ -347,6 +347,20 @@ class Settings(BaseSettings):
     # How long the child process that reads a fetched page may take; past it, the page is not
     # read (an error of the check, ADR-0034 point 3).
     extraction_timeout_s: float = Field(default=10, ge=1, le=60)
+    # The worker that checks the contributions (S21, ADR-0034 point 1). A step taken is taken
+    # again once its lease is over (the worker was killed); at its last attempt a contribution
+    # goes to review without being read; the work outside the database (the fetch, the copy set
+    # aside, the reading) has one time limit, plus the reading's own; an idle worker looks for
+    # work again after this pause.
+    worker_lease_s: int = Field(default=15 * 60, ge=60)
+    worker_max_attempts: int = Field(default=5, ge=1, le=20)
+    worker_work_timeout_s: float = Field(default=20, gt=0, le=300)
+    worker_idle_interval_s: float = Field(default=30, gt=0, le=3600)
+    # The private copies of checked pages (ADR-0034 point 9), relative to the current directory
+    # (backend/): never served, ignored by git. How many days a copy is kept (to confirm with a
+    # lawyer, docs/legal/retention.md); `paroles ops purge` deletes older ones.
+    snapshot_dir: Path = Path("../data/snapshots")
+    snapshot_retention_days: int = Field(default=365, ge=1)
 
     # Where `paroles ops budget-alert` writes when the month's LLM spending reaches 80 % of
     # llm_monthly_budget_eur: an address of the operator, never committed.
@@ -374,6 +388,17 @@ class Settings(BaseSettings):
                     f"max_body_bytes must be at least {needed}: a text of {longest} "
                     "characters would be refused (PAROLES_MAX_BODY_BYTES)"
                 )
+        return self
+
+    @model_validator(mode="after")
+    def _the_lease_outlasts_the_work(self) -> Self:
+        """A worker still at work keeps its claim: no other takes the contribution meanwhile."""
+        work_s = self.worker_work_timeout_s + self.extraction_timeout_s
+        if self.worker_lease_s <= work_s:
+            raise ValueError(
+                f"worker_lease_s must be longer than the work it covers ({work_s:g} s: "
+                "worker_work_timeout_s and extraction_timeout_s) (PAROLES_WORKER_LEASE_S)"
+            )
         return self
 
     @model_validator(mode="after")
