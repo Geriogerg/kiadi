@@ -97,7 +97,7 @@ Le schéma est dans `backend/src/paroles/domain/eval_set.py`. Un champ inconnu e
 | `turns_v1` | 30 entretiens vie-publique | Segmentation des tours (S31, après le MVP) |
 | `speakers_v1` | 20 épisodes | Attribution des locuteurs (S05, après le MVP) |
 | `topics_v1` | 200 passages, 100 `dev` et 100 `test` (verrouillée) | Thèmes : outils faits à S14, annotation à S08b (`docs/ops/eval-topics.md`, `evals/datasets/topics_v1/DATASHEET.md`) |
-| `verification_v1` | 100 cas texte + 40 cas audio | Vérification (V2) |
+| `verification_text_v1` | 33 pages inventées, 288 cas écrits + 288 générés ; 16 pages `dev`, 17 `test` (verrouillée) | Vérification des citations d'une contribution (S21, ADR-0034 point 20 ; `docs/ops/eval-verification.md`, `evals/datasets/verification_text_v1/DATASHEET.md`). L'audio (transcription) attend la couche après le MVP |
 | `quotes_v1` | 50 articles (+ FRACAS si accès) | Extraction des citations (V2) |
 
 ## 7.2 Métriques
@@ -138,6 +138,13 @@ Conventions (ADR-0017, harnais `paroles eval stance`, procédure `docs/ops/eval-
 - bootstrap percentile sur les hypothèses (1 000 tirages, graine 42) ; les tirages où un chiffre n'est pas défini sont écartés et comptés (`undefined`) ;
 - un run d'évaluation n'a ni budget, ni journal (`llm_usage`), ni cache : il affiche ce qu'il a coûté.
 
+**Vérification des citations** (S21, ADR-0034 point 20, harnais `paroles eval verification`, procédure `docs/ops/eval-verification.md`) :
+- chaque cas a une catégorie, qui fixe le résultat attendu (`pass`, `review`, `fail`, `error`) et son rôle : vraie citation sous une forme acceptée, vraie citation sous une autre forme, pas les mots de la personne tels quels, limite connue, page illisible ;
+- **taux de faux positifs** = part des cas « pas ses mots tels quels » qui passent (**métrique de sécurité**, borne ≤ 0,01 sur la valeur) ; **rappel dans le périmètre** = part des vraies citations sous une forme acceptée qui passent (borne ≥ 0,90) ; rappel de toutes les vraies citations, part en relecture, accord avec le résultat attendu ;
+- intervalles de Wilson à 95 % sur les cas ; les limites connues (autre orateur, traduction) qui passent sont comptées à part avec les faux positifs (« montrés à tort »), jamais dans les bornes ;
+- chaque page est lue par le lecteur de la production (trafilatura), dans le processus : les pages sont celles du jeu ; un tweet comme le texte de son auteur ;
+- le run garde chaque cas dont le résultat n'est pas celui attendu, avec son code, pour l'analyse des erreurs.
+
 **Synthèse** (ADR-0010 ; reportée à la couche LLM par ADR-0030, rien à mesurer avant) : relecture manuelle de 30 synthèses du split dev ; part des phrases dont les passages cités soutiennent bien le contenu (fidélité, cible ≥ 95 %) ; la vérification automatique des renvois et des citations mot pour mot est un test unitaire, pas une métrique.
 
 **Bout en bout** (sur 30 hypothèses de test) : proportion de passages affichés dans la bonne colonne parmi ceux affichés (précision affichée) et rappel des passages *gold* pertinents.
@@ -165,6 +172,7 @@ configurations Mistral (c, d, e) se mesurent avec la couche LLM, sur le même sp
 - `paroles eval <task> --config ../evals/configs/<name>.yaml --dataset ../evals/datasets/v1 --split dev|test` (depuis `backend/`) → `evals/results/<YYYY-MM-DD>_<git-sha>_<config>.json` (métriques, IC, versions exactes des modèles et prompts, hash du jeu, coût). Pour la recherche (S09) : `paroles eval retrieval --config … --dataset ../evals/datasets/v1 [--split dev|test]` écrit `evals/results/<date>_<révision>_<jeu>-<split>_<config>.json` (un run de test ne remplace jamais celui de dev) ; la révision finit en `-dirty` si des fichiers suivis hors `evals/results/` n'étaient pas commités. Pour la position (S10) : `paroles eval stance --config ../evals/configs/stance/<nom>.yaml --dataset ../evals/datasets/v1 [--split dev|test]`, même nommage ; `--cases FICHIER` mesure des cas synthétiques sans rien écrire (`--cassette` pour rejouer les réponses de Mistral sans clé, `--record` pour les enregistrer).
 - `LEADERBOARD.md` régénéré automatiquement (tableau par tâche, meilleure configuration en gras, lien vers le JSON).
 - **CI** : `eval smoke` à chaque `push` et chaque _pull request_ (30 items, cassettes, déterministe) ; échec si la régression dépasse les seuils de `evals/thresholds.yaml`. Pour la position, c'est un test pytest qui rejoue la cassette de la configuration de production sur `backend/tests/fixtures/stance/smoke.jsonl` ; ⚠️ pas encore en place : la cassette attend une clé Mistral (ADR-0017, `docs/ops/eval-stance.md` §4).
+- Pour la vérification des citations (S21) : `paroles eval verification --config ../evals/configs/verification/verbatim.yaml --dataset ../evals/datasets/verification_text_v1 [--split dev|test]`, même nommage ; un test de la CI (`backend/tests/unit/test_verification_gate.py`) tient les bornes de `evals/thresholds.yaml` sur dev à chaque changement.
 - **Hebdomadaire** (workflow manuel ou cron) : eval complète sur dev avec les vraies API, pour détecter la **dérive du fournisseur** (même version annoncée, comportement différent).
 - **Chaque changement de modèle ou de prompt en production** exige un résultat sur `test` et un ADR (ou une mise à jour de l'ADR-0005).
 - La page `/methodologie` affiche les **métriques de la version en production**, avec leur date.

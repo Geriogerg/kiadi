@@ -17,7 +17,8 @@
 # verification: the quote checks of S21 on evals/datasets/verification_text_v1 (ADR-0034 point
 # 20), bounds set before any run: at most 1 % of the cases that are not the person's words as
 # they are pass (false_positive_rate), at least 90 % of the genuine cases in scope pass
-# (in_scope_recall). Checked in CI on the dev half (a slow test); the test half is read once.
+# (in_scope_recall). Held on the dev half by a CI test (backend/tests/unit/test_verification_gate.py);
+# the test half is read once.
 stance:
   macro_f1: {min: 0.70}
   critical_flip_rate: {max: 0.03}

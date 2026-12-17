@@ -85,11 +85,15 @@ le 2026-12-17), la confirmation par compte (option 2, même date).
    - mots trouvés mais une condition manque → **à relire**, avec son code (`too_short`, `partial_sentence`,
      `outside_quotation_marks`, `across_quotations`, `incise`, `question_turn`, `elided`, `incise_removed`,
      `outside_article`) ;
-   - mots absents, mais une phrase très proche où chaque mot différent n'est qu'une coquille (au plus deux lettres,
-     jamais une négation, un chiffre ou un nombre) → **à relire** (`near_match`) ;
+   - mots absents, mais une suite de mots de la page de même longueur où au plus deux mots diffèrent, chacun d'au
+     plus deux lettres, jamais une négation, un chiffre ou un nombre → **à relire** (`near_match`). Une fenêtre de
+     mots, sans score : aucune bibliothèque de proximité ;
    - mots absents d'une page lue en entier (article d'au moins 120 mots, sans marque d'abonnement ni page de
-     contrôle anti-robot) → **échec** : la contribution n'est jamais publique ; d'une page lue en partie → à relire ;
-     d'une page réservée aux abonnés → **erreur** (`paywalled`), donc non vérifiable (ADR-0009) ; aucun texte → erreur.
+     contrôle anti-robot) → **échec** : la contribution n'est jamais publique ; d'une page lue en partie (brève, mur
+     de consentement) → à relire ; d'une page réservée aux abonnés → **erreur** (`paywalled`), donc non vérifiable
+     (ADR-0009) ; d'une page anti-robot ou d'une application qui ne montre rien sans JavaScript → **erreur**
+     (`unreadable`) ; aucun texte → erreur. L'abonnement se lit dans les données structurées
+     (`isAccessibleForFree` faux) ou dans un avis à l'intérieur de l'article, jamais dans un lien du menu.
 
    Le texte publié est celui de la page (ses propres caractères, la ponctuation de fin de phrase comprise, jamais un
    guillemet), pas celui tapé par le contributeur. Le seuil « ≥ 95 → vérifié » de la feuille de route est abandonné.
@@ -174,9 +178,17 @@ le 2026-12-17), la confirmation par compte (option 2, même date).
     générées (un mot changé, une négation, un nombre, un mot retiré). Partage par page, test verrouillé. Seuils :
     taux de faux positifs (un cas non authentique publié) au plus 0,01 et rappel des vraies citations « dans le
     périmètre » (phrase entière entre guillemets, fragment entre guillemets, compte rendu officiel, tweet) au moins
-    0,90. ⚠️ Pages synthétiques : la mesure sur de vraies pages vient avec S08b.
-21. **Dépendances** : trafilatura (Apache-2.0, extraction de l'article), rapidfuzz (MIT, proximité des phrases) ;
-    httpcore et anyio, déjà installés par httpx, déclarés directement parce que le transport les utilise.
+    0,90, sur la valeur. Les mutations sont générées (`mutations/1`), jamais écrites à la main ; les pages sont
+    réparties par une recherche locale à graine fixe, pour que chaque sorte de page et chaque catégorie soient des
+    deux côtés. Premier run sur dev (17 décembre 2026, 276 cas,
+    `evals/results/2026-12-17_58dfb3d_verification_text_v1-dev_verbatim.json`) : faux positifs 0,000 [0,000–0,021],
+    rappel dans le périmètre 1,000 [0,926–1,000], accord 0,967 ; les 9 cas montrés à tort sont des limites connues
+    (6 autres orateurs, 3 traductions). Un test de la CI tient les bornes sur dev ; test est lu une fois, à la fin
+    de S21. ⚠️ Pages synthétiques : la mesure sur de vraies pages vient avec S08b.
+21. **Dépendances** : trafilatura (Apache-2.0, extraction de l'article ; il tire lxml, htmldate, courlan,
+    dateparser, sous licences permissives), lu dans un processus fils sans réseau ; httpcore et anyio, déjà installés
+    par httpx, déclarés directement parce que le transport les utilise. rapidfuzz, prévu d'abord, n'est pas pris : la
+    proximité est une fenêtre de mots (point 2).
 
 ## Conséquences
 - Positives :
