@@ -118,6 +118,9 @@ Tout autre champ est refusé (un champ mal orthographié ne doit pas être ignor
 - Réimporter une entrée identique ne change rien. Une entrée reconnue dont le contenu a changé (correction à la source)
   crée une **révision** de la prise de parole existante, jamais un doublon. Si cette correction est mise en attente de
   revue, la réimporter à l'identique ne l'ajoute pas une seconde fois à la file.
+- Une prise de parole écrite par une contribution (couche `community`, S21) a pour `source_record_id` l'identifiant
+  de sa contribution. Un import ne la révise jamais : l'entrée qui la rencontre est comptée `withheld`, et rien n'est
+  écrit, ni la prise de parole ni sa source.
 - La même citation venue de deux sources différentes donne deux prises de parole, chacune liée à sa source.
   Les regrouper à l'affichage est une question d'interface, pas de données.
 

@@ -194,7 +194,8 @@ uv run paroles moderation reply refuse <id> --as … --reason "<pourquoi>"
   parole masquée quitte aussitôt la recherche, les listes, sa page et son historique ; `restore` la remet en ligne.
   `remove-legal` est définitif pour l'application : `restore` ne le lève pas, et un nouvel import ne touche plus la
   prise de parole (l'entrée est comptée `withheld`), ni ne recrée les mêmes mots de la même personne sous un autre
-  identifiant ou depuis une autre source.
+  identifiant ou depuis une autre source. Un import ne révise pas non plus une prise de parole écrite par une contribution
+  (S21) : son entrée est comptée `withheld` elle aussi.
 - Après un `restore`, si la prise de parole a été corrigée par un import pendant qu'elle était masquée, ses passages
   n'ont ni vecteur ni thème : lancer `paroles index embed`, puis `paroles topics assign` (la commande le rappelle).
 - `reply publish` est refusée si la prise de parole n'est plus publique : la remettre en ligne d'abord, ou refuser la

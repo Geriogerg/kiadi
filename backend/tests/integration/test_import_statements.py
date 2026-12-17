@@ -19,11 +19,13 @@ from paroles.adapters.db.models import (
     VerificationCheckRow,
 )
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
+from paroles.application.entry_writer import EntryWriter
 from paroles.application.export_statements import ExportStatements
 from paroles.application.import_statements import ImportStatements
 from paroles.application.moderate_statement import ModerateStatement
 from paroles.application.seed import seed_bot_users
-from paroles.domain.entities import AppUser, Person
+from paroles.domain.contribution import PublicationDecision
+from paroles.domain.entities import AppUser, Contribution, Person
 from paroles.domain.entry_format import FORMAT_V1, EntryV1
 from paroles.domain.enums import (
     ContributionKind,
@@ -40,7 +42,7 @@ from paroles.domain.enums import (
     Visibility,
 )
 from paroles.domain.errors import DomainError
-from paroles.domain.ids import uuid7
+from paroles.domain.ids import ContributionId, uuid7
 from paroles.domain.registry import RegistryPublisher
 from paroles.domain.segmentation import SEGMENTER_VERSION, passage_spans
 from paroles.ports.repositories import ChangeContext
@@ -561,6 +563,105 @@ async def test_an_entry_without_record_id_is_found_again_by_its_text(
 
     assert report.unchanged == 1
     assert await _count(session_factory, "statement") == 1
+
+
+# --- A statement a contribution wrote (S21, ADR-0034 point 8) --------------------------------
+
+COMMUNITY_PAGE = "https://exemple.example/entretien/7"
+
+
+async def _community_statement(session_factory: async_sessionmaker[AsyncSession]) -> StatementRow:
+    """The statement a checked contribution of a person's account wrote, as the verification
+    writes it."""
+    account = AppUser(id=uuid7(), kind=UserKind.HUMAN, handle="camille-fictive", created_at=NOW)
+    written = entry(
+        text="Mots lus sur la page, inventés eux aussi pour le test.",
+        spoken_at=None,
+        locator=None,
+        source={"url": COMMUNITY_PAGE, "external_id": None, "title": "Titre lu sur la page"},
+        provenance={"adapter": "contribution", "source_record_id": None},
+    )
+    contribution = Contribution(
+        id=ContributionId(uuid7()),
+        contributor_id=account.id,
+        kind=ContributionKind.ADD_STATEMENT,
+        payload=written.to_json_dict(),
+        created_at=NOW,
+        status=ContributionStatus.PUBLISHED,
+        decided_at=NOW,
+    )
+    writer = EntryWriter(publishers=PUBLISHERS)
+    async with SqlUnitOfWork(session_factory) as uow:
+        registry = await uow.users.get_by_handle("bot:registry")
+        person = await uow.persons.get_by_wikidata_qid(QID)
+        assert registry is not None
+        assert person is not None
+        await uow.users.add(account)
+        await uow.contributions.add(contribution)
+        publisher_id, _ = await writer.publisher(
+            uow, written, ChangeContext(author_id=registry.id, reason="registry")
+        )
+        await writer.create_contributed(
+            uow,
+            written,
+            person=person,
+            contribution=contribution,
+            decision=PublicationDecision(
+                status=ContributionStatus.PUBLISHED,
+                verification_level=VerificationLevel.AUTO_VERIFIED,
+                visibility=Visibility.PUBLIC,
+            ),
+            publisher_id=publisher_id,
+            engine_version="test",
+        )
+        await uow.commit()
+    [statement] = await _rows(session_factory, StatementRow)
+    return statement
+
+
+def _seen(row: StatementRow) -> tuple[Any, ...]:
+    return (
+        row.text,
+        row.layer,
+        row.contributor_id,
+        row.verification_level,
+        row.visibility,
+        row.spoken_at,
+        row.current_revision,
+        row.source_id,
+    )
+
+
+# An entry that meets, on its source, the record of a statement a contribution wrote leaves it as
+# it is, and writes nothing: neither its words nor its source change, and no contribution is made.
+# It is counted as withheld, like the entry of a statement removed for a legal reason: left alone.
+# (The same words met under another record of the source are a follow-up of ADR-0034.)
+@pytest.mark.parametrize("words", ["the same", "corrected"])
+async def test_an_import_never_revises_a_community_statement(
+    importer: ImportStatements,
+    session_factory: async_sessionmaker[AsyncSession],
+    words: str,
+) -> None:
+    community = await _community_statement(session_factory)
+    seen = _seen(community)
+    passages = {row.id for row in await _rows(session_factory, PassageRow)}
+    counts = [await _count(session_factory, table) for table in ("revision", "contribution")]
+    meeting = entry(
+        text=community.text if words == "the same" else "Mots corrigés par un import, inventés.",
+        source={"url": COMMUNITY_PAGE, "external_id": None},
+        provenance={"source_record_id": community.source_record_id},
+    )
+
+    report = await importer.run(numbered(meeting), contributor_handle="bot:an")
+
+    assert (report.entries, report.withheld) == (1, 1)
+    [after] = await _rows(session_factory, StatementRow)
+    assert _seen(after) == seen
+    assert after.layer is DataLayer.COMMUNITY
+    assert {row.id for row in await _rows(session_factory, PassageRow)} == passages
+    assert [await _count(session_factory, table) for table in ("revision", "contribution")] == (
+        counts
+    )
 
 
 # --- Segmentation into passages (S06) ----------------------------------------------------------

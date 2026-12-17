@@ -13,34 +13,36 @@ statements share.
 
 An import never lifts a decision of moderation (S15): a statement hidden by a moderator takes
 the correction of its source and stays hidden; a statement removed for a legal reason is not
-touched at all, and its entry is counted as withheld.
+touched at all, and its entry is counted as withheld. Nor does it ever revise a statement a
+contribution wrote (community layer, S21, ADR-0034 point 8): its entry is withheld too, and
+nothing is written, not even its source.
+
+The writing itself (publisher, source, statement, passages) is the ``EntryWriter``'s, shared with
+the verification of contributions.
 """
 
-import hashlib
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from datetime import datetime
 from enum import StrEnum
 from itertools import batched
 
+from paroles.application.entry_writer import EntryWriter, described, text_sha256
 from paroles.domain.contribution import CheckOutcome, ContributionEvent, decide_publication
 from paroles.domain.entities import (
     AppUser,
     Contribution,
     Person,
-    Publisher,
-    Source,
     Statement,
     VerificationCheck,
 )
-from paroles.domain.entry_format import EntryError, EntryV1, PartialDate
+from paroles.domain.entry_format import EntryError, EntryV1
 from paroles.domain.enums import (
     CheckKind,
     CheckResult,
     ContributionKind,
     ContributionStatus,
     DataLayer,
-    OriginKind,
     PersonStatus,
     TrustTier,
     UserKind,
@@ -50,13 +52,11 @@ from paroles.domain.errors import ImportRefusedError
 from paroles.domain.ids import (
     ContributionId,
     PublisherId,
-    SourceId,
     StatementId,
     VerificationCheckId,
     uuid7,
 )
 from paroles.domain.registry import RegistryPublisher
-from paroles.domain.segmentation import segment_statement
 from paroles.ports.repositories import ChangeContext, UnitOfWork
 
 CHECK_ENGINE = "paroles-import"
@@ -69,7 +69,8 @@ class Outcome(StrEnum):
     REVISED = "revised"
     HELD_FOR_REVIEW = "held_for_review"
     REJECTED = "rejected"
-    WITHHELD = "withheld"  # the entry of a statement removed for a legal reason: left alone
+    # Left alone: the entry of a statement removed for a legal reason, or written by a contribution.
+    WITHHELD = "withheld"
 
 
 @dataclass(slots=True)
@@ -87,36 +88,6 @@ class ImportReport:
         setattr(self, outcome.value, getattr(self, outcome.value) + 1)
 
 
-def _instant(value: PartialDate | None) -> datetime | None:
-    """The first instant (UTC) of a date known to the year, the month or the day."""
-    if value is None:
-        return None
-    return datetime(value.day.year, value.day.month, value.day.day, tzinfo=UTC)
-
-
-def _sha256(text: str) -> str:
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
-
-
-def _described(base: Statement, entry: EntryV1, person: Person, source: Source) -> Statement:
-    """``base`` with everything the entry says; its trust fields and history are kept."""
-    locator = entry.locator
-    return replace(
-        base,
-        source_id=source.id,
-        person_id=person.id,
-        text=entry.text,
-        language=entry.language,
-        spoken_at=_instant(entry.spoken_at),
-        spoken_at_precision=None if entry.spoken_at is None else entry.spoken_at.precision,
-        source_record_id=entry.provenance.source_record_id,
-        char_start=None if locator is None else locator.char_start,
-        char_end=None if locator is None else locator.char_end,
-        start_ms=None if locator is None else locator.start_ms,
-        end_ms=None if locator is None else locator.end_ms,
-    )
-
-
 class ImportStatements:
     """Bulk import of entries by a bot account (maintainer only until V2, ADR-0011)."""
 
@@ -130,7 +101,7 @@ class ImportStatements:
         batch_size: int = 200,
     ) -> None:
         self._uow_factory = uow_factory
-        self._publishers = publishers
+        self._writer = EntryWriter(publishers=publishers)
         self._now = now
         self._engine_version = engine_version
         self._batch_size = batch_size
@@ -198,21 +169,22 @@ class ImportStatements:
             reason=f"import by {bot.handle} ({entry.provenance.adapter} "
             f"{entry.provenance.adapter_version})",
         )
-        publisher_id, trust_tier = await self._publisher(uow, entry, context)
-        found = await self._find_source(uow, entry)
-        source = self._wanted_source(entry, found, publisher_id)
+        writer = self._writer
+        publisher_id, trust_tier = await writer.publisher(uow, entry, context)
+        found = await writer.find_source(uow, entry)
+        source = writer.wanted_source(entry, found, publisher_id)
         existing = (
             None
             if found is None
             else await uow.statements.find_in_source(
                 source.id,
                 source_record_id=entry.provenance.source_record_id,
-                text_sha256=_sha256(entry.text),
+                text_sha256=text_sha256(entry.text),
             )
         )
         if existing is not None:
             settled = await self._nothing_to_write(
-                uow, existing, _described(existing, entry, person, source), entry
+                uow, existing, described(existing, entry, person, source), entry
             )
             if settled is not None:
                 # Unchanged words: the source is written as a published entry's would be (checked
@@ -222,11 +194,11 @@ class ImportStatements:
                     and existing.visibility is not Visibility.HIDDEN_PENDING
                     and self._published(entry, publisher_id, trust_tier)
                 ):
-                    await self._write_source(uow, source, found, context)
+                    await writer.write_source(uow, source, found, context)
                 return settled
         # The removal is about the words, not about one record of one file: the same words of
         # the person stay out under another record ID or from another source.
-        elif await uow.statements.has_removed_text(person.id, _sha256(entry.text)):
+        elif await uow.statements.has_removed_text(person.id, text_sha256(entry.text)):
             return Outcome.WITHHELD
 
         contribution, checks = self._contribution(entry, bot, existing, publisher_id)
@@ -254,7 +226,7 @@ class ImportStatements:
         # shows what waits for a decision. A new source is written in any case (its statement
         # points at it), and only that hidden statement points at it.
         if published or found is None:
-            source = await self._write_source(uow, source, found, context)
+            source = await writer.write_source(uow, source, found, context)
         if existing is None:
             new = Statement(
                 id=StatementId(uuid7()),
@@ -268,20 +240,18 @@ class ImportStatements:
                 contribution_id=contribution.id,
                 contributor_id=bot.id,
             )
-            stored = await uow.statements.add(_described(new, entry, person, source), written)
-            await uow.passages.replace_for_statement(stored.id, segment_statement(stored))
+            await writer.add_statement(uow, described(new, entry, person, source), written)
             return Outcome.CREATED if published else Outcome.HELD_FOR_REVIEW
         if not published:
             return Outcome.HELD_FOR_REVIEW  # the correction waits; the statement is unchanged
         moderated = existing.visibility is Visibility.HIDDEN_MODERATED
         corrected = replace(
-            _described(existing, entry, person, source),
+            described(existing, entry, person, source),
             verification_level=decision.verification_level,
             # Only a moderator restores what a moderator hid.
             visibility=existing.visibility if moderated else decision.visibility,
         )
-        stored = await uow.statements.update(corrected, written)
-        await uow.passages.replace_for_statement(stored.id, segment_statement(stored))
+        await writer.revise_statement(uow, corrected, written)
         return Outcome.REVISED
 
     @staticmethod
@@ -291,6 +261,8 @@ class ImportStatements:
         """The outcome of an entry that changes nothing of its statement; None if it does."""
         if existing.visibility is Visibility.REMOVED_LEGAL:
             return Outcome.WITHHELD  # whatever the entry says now
+        if existing.layer is DataLayer.COMMUNITY:
+            return Outcome.WITHHELD  # what a contribution wrote is never revised by an import
         if described == existing:
             return Outcome.UNCHANGED
         if await uow.contributions.pending_correction(existing.id, entry.to_json_dict()):
@@ -366,70 +338,3 @@ class ImportStatements:
         outcomes = [CheckOutcome(kind, result) for kind, result, _ in results]
         decision = decide_publication(DataLayer.CURATED, trust_tier, outcomes)
         return decision.status is ContributionStatus.PUBLISHED
-
-    async def _publisher(
-        self, uow: UnitOfWork, entry: EntryV1, context: ChangeContext
-    ) -> tuple[PublisherId | None, TrustTier]:
-        """The publisher and its trust tier come from the registry only (§11.3)."""
-        domain = entry.source.publisher_domain
-        registered = None if domain is None else self._publishers.get(domain)
-        if domain is None or registered is None:
-            return None, TrustTier.UNVERIFIED
-        existing = await uow.publishers.get_by_domain(domain)
-        wanted = Publisher(
-            id=existing.id if existing is not None else PublisherId(uuid7()),
-            name=registered.name,
-            domain=domain,
-            kind=registered.kind,
-            trust_tier=registered.trust_tier,
-            wikidata_qid=None if existing is None else existing.wikidata_qid,
-            allowlisted_for_av=registered.allowlisted_for_av,
-        )
-        if existing is None:
-            await uow.publishers.add(wanted, context)
-        elif wanted != existing:
-            await uow.publishers.update(wanted, context)
-        return wanted.id, registered.trust_tier
-
-    @staticmethod
-    async def _find_source(uow: UnitOfWork, entry: EntryV1) -> Source | None:
-        ref = entry.source
-        if ref.external_id is not None:
-            return await uow.sources.get_by_external_id(ref.kind, ref.external_id)
-        return await uow.sources.get_by_url(ref.url)
-
-    @staticmethod
-    def _wanted_source(
-        entry: EntryV1, existing: Source | None, publisher_id: PublisherId | None
-    ) -> Source:
-        """The source as the entry describes it; nothing is written."""
-        ref = entry.source
-        return Source(
-            id=existing.id if existing is not None else SourceId(uuid7()),
-            kind=ref.kind,
-            canonical_url=ref.url,
-            layer=DataLayer.CURATED if existing is None else existing.layer,
-            origin=OriginKind.BULK_IMPORT if existing is None else existing.origin,
-            publisher_id=publisher_id,
-            external_id=ref.external_id,
-            title=ref.title,
-            published_at=_instant(ref.published_at),
-            published_at_precision=None if ref.published_at is None else ref.published_at.precision,
-            language=entry.language,
-            license=ref.license.value,
-            # When it was first retrieved; a re-import alone is not a change of the source.
-            retrieved_at=(
-                entry.provenance.retrieved_at if existing is None else existing.retrieved_at
-            ),
-            content_hash=None if existing is None else existing.content_hash,
-        )
-
-    @staticmethod
-    async def _write_source(
-        uow: UnitOfWork, wanted: Source, existing: Source | None, context: ChangeContext
-    ) -> Source:
-        if existing is None:
-            return await uow.sources.add(wanted, context)
-        if wanted == existing:
-            return existing
-        return await uow.sources.update(wanted, context)

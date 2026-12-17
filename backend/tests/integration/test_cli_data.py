@@ -105,7 +105,7 @@ def test_import_then_export(
     assert first.exit_code == 0, first.output
     assert first.output == (
         "2 entries: 2 created, 0 unchanged, 0 revised, 0 held for review, 0 rejected,"
-        " 0 withheld (removed for a legal reason)\n"
+        " 0 withheld (removed for a legal reason, or contributed)\n"
     )
     assert "2 entries: 0 created, 2 unchanged" in second.output
     assert exported.exit_code == 0, exported.output

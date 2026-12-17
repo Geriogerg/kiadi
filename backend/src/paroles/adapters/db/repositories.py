@@ -350,6 +350,15 @@ class SqlSourceRepository(_VersionedRepository[Source, SourceRow]):
             SourceRow.canonical_url == canonical_url, SourceRow.external_id.is_(None)
         )
 
+    async def first_at_url(self, canonical_url: str) -> Source | None:
+        row = await self._session.scalar(
+            select(SourceRow)
+            .where(SourceRow.canonical_url == canonical_url)
+            .order_by(SourceRow.id)  # UUIDv7: the oldest first
+            .limit(1)
+        )
+        return None if row is None else self._to_domain(row)
+
     async def add(self, source: Source, context: ChangeContext) -> Source:
         return await self._add(source, source.id, context)
 
@@ -446,6 +455,17 @@ class SqlStatementRepository(_VersionedRepository[Statement, StatementRow]):
                     StatementRow.person_id == person_id,
                     StatementRow.text_sha256 == text_sha256,
                     StatementRow.visibility == Visibility.REMOVED_LEGAL,
+                )
+            )
+        )
+        return bool(found)
+
+    async def any_public_in_source(self, source_id: SourceId) -> bool:
+        found = await self._session.scalar(
+            select(
+                exists().where(
+                    StatementRow.source_id == source_id,
+                    StatementRow.visibility == Visibility.PUBLIC,
                 )
             )
         )

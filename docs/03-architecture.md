@@ -144,7 +144,7 @@ sequenceDiagram
 ```
 
 Points clés :
-- **Idempotence** : une source est reconnue par `(source_kind, external_id)` (ou son URL), une prise de parole par son identifiant d'origine (ou l'empreinte de son texte) ; on relance sans doublon, et une entrée modifiée à la source crée une nouvelle `revision` (`docs/11-format-entree.md` §11.5). Un import ne lève jamais une décision de modération (S15) : une prise de parole masquée (`hidden_moderated`) reçoit sa correction et reste masquée ; une prise de parole retirée pour raison légale (`removed_legal`) n'est pas touchée et l'entrée est comptée `withheld`.
+- **Idempotence** : une source est reconnue par `(source_kind, external_id)` (ou son URL), une prise de parole par son identifiant d'origine (ou l'empreinte de son texte) ; on relance sans doublon, et une entrée modifiée à la source crée une nouvelle `revision` (`docs/11-format-entree.md` §11.5). Un import ne lève jamais une décision de modération (S15) : une prise de parole masquée (`hidden_moderated`) reçoit sa correction et reste masquée ; une prise de parole retirée pour raison légale (`removed_legal`) n'est pas touchée et l'entrée est comptée `withheld`. Un import ne révise jamais non plus une prise de parole écrite par une contribution (couche `community`, S21) : rien n'est écrit, ni elle ni sa source, et l'entrée est comptée `withheld`. L'écriture elle-même (éditeur, source, prise de parole, passages) est celle de l'`EntryWriter` (`application/entry_writer.py`), partagé avec la vérification des contributions (§3.3.9).
 - **Tours de parole** : une source à plusieurs intervenants (entretien, débat) mélange les mots de la personne et ceux des autres. C'est l'**adaptateur** qui sépare les tours (`Turn(speaker_raw, text)`) : seuls les tours de la personne deviennent des entrées ; les autres (questions, interruptions, présidence de séance) ne sont jamais des prises de parole.
 
 ### 3.3.2 Transcription (audio, après le MVP)
@@ -386,6 +386,15 @@ publié en S20** : aucune source, aucune prise de parole, aucun passage n'est é
   La suppression retire les contributions qui attendent (§3.3.8).
 - Ce sont des routes de session (§3.3.8) : cookie, origine vérifiée sur les POST, `no-store` et `noindex`,
   erreurs comprises.
+- **Écriture d'une contribution publiée** (S21, ADR-0034 point 8 ; `application/entry_writer.py`) : en création
+  seulement, à partir de l'entrée telle que les vérifications la laissent (`application/verify_entry.py` : les mots
+  de la page, l'adresse finale, le titre de la page). Couche `community`, origine `contribution`, contributeur = le
+  compte, `source_record_id` = l'identifiant de la contribution ; chaque révision est signée par le contributeur
+  (« contribution checked by paroles-verifier <version> ») ; les passages sont découpés dans la même transaction.
+  La source est celle qui est déjà à cette adresse, quel que soit son identifiant externe : si une prise de parole
+  publique la montre, elle ne change jamais ; sinon elle reçoit ce qui a été lu sur la page (titre, éditeur de
+  l'adresse), et garde le reste. Une nouvelle source est de la couche `community`. Seule une contribution publiée
+  écrit, et une seule fois.
 
 ## 3.4 Modèle de données
 
