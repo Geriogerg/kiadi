@@ -65,7 +65,7 @@ Trois processus applicatifs (`web`, `api`, `worker`) et une seule base. Au MVP, 
 paroles/
 ├── domain/        # Entités, objets valeur, règles métier pures, énumérations. AUCUN import d'infra.
 ├── ports/         # Protocoles (typing.Protocol) : Transcriber, Embedder, Reranker, StanceClassifier,
-│                  # TopicAssigner, LexicalIndex, VectorIndex, Archiver, Fetcher, TaskQueue, Clock, Repositories,
+│                  # TopicAssigner, LexicalIndex, VectorIndex, Archiver, PageFetcher (S21), TaskQueue, Clock, Repositories,
 │                  # Mailer, PiiCipher (S15), LlmTracer (S16)…
 ├── application/   # Cas d'usage (services) : SearchClaim, IngestSource, SubmitContribution, VerifyContribution,
 │                  # SendReport, RequestReply, ModerateStatement, RejectReport, HandleReply, AcknowledgePending (S15),
@@ -78,6 +78,9 @@ paroles/
 │   ├── sources/   #   an_syceron.py (adaptateur AN), jsonl_reader.py (lecture du format d'entrée), wikidata.py,
 │   │              #   registry_files.py (lecture de data/registry) ; après le MVP : vie_publique.py, rss_podcast.py
 │   ├── mail/      #   console.py (développement : rien ne part), smtp.py (smtplib), build.py (choix par configuration) (S15)
+│   ├── web/       #   extraction.py (l'article d'une page, dans un processus sans réseau), fetch.py (GuardedFetcher :
+│   │              #   une page téléchargée vers des adresses publiques seulement, robots.txt respecté, un seul site,
+│   │              #   limites de taille et de durée ; jamais une adresse X) (S21, ADR-0034)
 │   ├── crypto.py  #   FernetCipher : adresses e-mail chiffrées au repos, clé PAROLES_PII_KEY (S15) ; anciennes clés encore lues (S16)
 │   ├── observability/ # errors.py (erreurs vers GlitchTip, sans rien de la requête), langfuse.py (traces des appels au
 │   │              #   modèle par OTLP, sans texte), metrics.py (compteurs Prometheus) (S16, ADR-0028)

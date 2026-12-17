@@ -129,8 +129,30 @@ Tout autre champ est refusé (un champ mal orthographié ne doit pas être ignor
 | Caractères invisibles qui changent ce qu'une citation paraît dire | Normalisation NFC ; refus, dans **tous** les champs texte, des caractères de contrôle (U+0000 à U+001F sauf saut de ligne et tabulation, U+007F à U+009F ; un saut de ligne s'écrit U+000A seul), des marques et contrôles de direction (U+061C, U+200E, U+200F, U+202A à U+202E, U+2066 à U+2069) et des caractères de largeur nulle (U+200B à U+200D, U+FEFF). Les espaces insécables de la typographie française (U+00A0, U+202F) sont acceptées. ⚠️ U+200C et U+200D sont légitimes en persan et dans les écritures indiennes : à revoir avant d'ouvrir ces langues (nouvelle version du format). |
 | Instructions cachées dans une citation (injection de prompt) | Les citations sont transmises aux modèles comme des données, jamais comme des instructions ; sorties structurées ; la vérification mot pour mot de la synthèse (ADR-0010) s'applique. |
 | Fichiers énormes ou malveillants | Limites de 11.2, lecture en flux. Les adaptateurs lisent le XML sans entités externes. |
-| Adresse interne dans une URL de source | Quand une URL est récupérée (vérification automatique, V2), les adresses privées ou locales et les redirections vers elles sont refusées, avec limites de taille et de durée. |
+| Adresse interne dans une URL de source | Quand la page d'une source est lue (vérification d'une contribution, S21), seules les adresses publiques sont jointes, à chaque redirection aussi, avec des limites de taille et de durée : voir ci-dessous. |
 | Un fichier qui se déclare « officiel » | Impossible : les champs de confiance n'existent pas dans le format (11.1). |
+
+**Comment la page d'une source est lue** (S21, ADR-0034 points 13, 16 et 17 ; `adapters/web/fetch.py`). Pour
+vérifier une contribution, le site télécharge la page de sa source, avec ces règles :
+- **des adresses publiques seulement** : le nom du site est cherché une fois, et la page n'est demandée que si toutes
+  les adresses trouvées sont publiques (ni réseau privé ou local, ni adresse réservée ; une IPv4 cachée dans une IPv6,
+  NAT64 compris, est vérifiée elle aussi ; les tunnels 6to4 et Teredo sont refusés). La connexion part vers l'adresse
+  vérifiée, et le chiffrement (TLS) se fait au nom du site. Aucun proxy ; seulement http et https sur leurs ports
+  habituels, sans nom ni mot de passe dans l'adresse ;
+- **robots.txt est respecté** (RFC 9309) : il est lu pour chaque site sous le nom `paroles-verifier` et gardé une
+  heure ; une page qu'il interdit n'est pas demandée ;
+- **un seul site** : 5 redirections au plus, suivies une à une, sans quitter le site (avec ou sans `www.`, de http
+  vers https) ; chacune repasse par toutes les règles ;
+- **des limites** : 20 secondes pour tout, 5 Mo au plus (reçus, et une fois décompressés), des pages HTML seulement,
+  2 secondes entre deux demandes au même site ; le robot dit qui il est (`paroles-verifier/<version> (+<adresse de
+  contact>)`). Réglages `PAROLES_FETCH_*` et `PAROLES_ROBOTS_CACHE_S` ;
+- **une adresse X** (x.com, twitter.com, t.co et les noms en dessous) n'est jamais lue comme une page, ni au départ
+  ni après une redirection : un tweet est lu par oEmbed (ADR-0030) ;
+- **la page n'est jamais servie** : elle sert à vérifier les mots ; sa copie, quand elle est gardée, reste privée
+  (ADR-0034, point 9).
+
+Un échec ne garde qu'un code fixe (`private_address`, `robots_disallow`, `too_large`…), jamais l'adresse ni le texte
+d'une erreur.
 
 ## 11.7 Exporter
 
