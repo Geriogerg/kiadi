@@ -740,3 +740,47 @@ async def test_robots_txt_is_read_again_after_robots_cache_s() -> None:
 
     assert all(isinstance(result, FetchedPage) for result in (first, within, after))
     assert network.urls == [ROBOTS, URL, URL, ROBOTS, URL]
+
+
+# --- C6: X is never read as a page; one site at a time; who we are -------------------------------
+
+X_ADDRESS = FetchFailure(FetchOutcome.REFUSED, "x_address")
+X_NAMES = ["x.com", "www.x.com", "twitter.com", "mobile.twitter.com", "t.co"]
+
+
+@pytest.mark.parametrize(
+    ("url", "routes", "urls"),
+    [
+        ("https://x.com/personne/status/1", {}, []),
+        ("https://twitter.com/personne/status/1", {}, []),
+        ("https://mobile.twitter.com/personne/status/1", {}, []),
+        ("https://t.co/AbCdEf", {}, []),
+        ("HTTPS://X.COM./personne", {}, []),
+        ("http://www.x.com/", {}, []),
+        pytest.param(
+            f"https://{SITE}/lien",
+            {f"https://{SITE}/lien": redirect("https://t.co/AbCdEf", 302)},
+            [ROBOTS, f"https://{SITE}/lien"],
+            id="a-redirect-hop",
+        ),
+        pytest.param(
+            f"https://{SITE}/lien",
+            {ROBOTS: redirect("https://x.com/robots.txt", 302)},
+            [ROBOTS],
+            id="a-robots-redirect-hop",
+        ),
+    ],
+)
+async def test_x_addresses_are_never_fetched(
+    url: str, routes: dict[str, Reply], urls: list[str]
+) -> None:
+    network = FakeNetwork()
+    network.routes.update(routes)
+    resolver = FakeResolver({SITE: [PUBLIC_V4]} | {name: [OTHER_PUBLIC_V4] for name in X_NAMES})
+
+    result = await fetch(network, resolver, url)
+
+    assert result == X_ADDRESS
+    assert network.urls == urls
+    assert set(resolver.lookups) <= {SITE}
+    assert OTHER_PUBLIC_V4 not in {address for address, _port in network.connections}

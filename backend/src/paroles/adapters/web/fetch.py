@@ -24,6 +24,7 @@ import anyio
 import httpcore
 import httpx
 
+from paroles.domain.x_addresses import is_x_host
 from paroles.ports.fetch import FetchedPage, FetchFailure, FetchOutcome
 
 type Resolver = Callable[[str], Awaitable[list[str]]]
@@ -209,7 +210,8 @@ class _GuardedTransport(httpx.AsyncBaseTransport):
 
 
 def _checked_url(url: str) -> httpx.URL:
-    """``url`` without its fragment, if it names a page of a web site in the plain way."""
+    """``url`` without its fragment, if it names a page of a web site in the plain way and is
+    not X's. Every hop goes through it, before any request."""
     try:
         parsed = httpx.URL(url)
     except httpx.InvalidURL:
@@ -221,6 +223,8 @@ def _checked_url(url: str) -> httpx.URL:
         or parsed.port is not None  # httpx drops the scheme's own port
     ):
         raise _refused("unsupported_address")
+    if is_x_host(parsed.host):  # never scraped (ADR-0030): a tweet is read through oEmbed
+        raise _refused("x_address")
     return parsed.copy_with(fragment=None)
 
 
