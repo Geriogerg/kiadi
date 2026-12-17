@@ -418,6 +418,7 @@ _SUBSTITUTES = (
     "seulement",
 )
 _NEGATION_WORDS = frozenset({"pas", "jamais", "plus", "rien", "aucun", "aucune", "guère", "point"})
+_SUBJECTS = frozenset({"je", "tu", "il", "elle", "on", "nous", "vous", "ils", "elles"})
 _NUMBER_WORDS = {
     "deux": "trois",
     "trois": "quatre",
@@ -428,10 +429,17 @@ _NUMBER_WORDS = {
     "huit": "neuf",
     "neuf": "dix",
     "dix": "onze",
+    "onze": "douze",
+    "douze": "treize",
+    "treize": "quatorze",
+    "quatorze": "quinze",
+    "quinze": "seize",
+    "seize": "dix-sept",
     "vingt": "trente",
     "trente": "quarante",
     "quarante": "cinquante",
     "cinquante": "soixante",
+    "soixante": "soixante-dix",
     "cent": "mille",
     "cents": "mille",
     "mille": "cent",
@@ -497,7 +505,7 @@ def _dropped(quote: str, spans: list[_Span], rng: random.Random) -> list[str]:
 
 
 def _negated(quote: str, spans: list[_Span], rng: random.Random) -> list[str]:
-    del rng  # one way only: a negation removed, or added after the first word
+    del rng  # one way only: a negation removed, or added around the likely verb
     folded = [quote[start:end].casefold() for start, end in spans]
     removed = {i for i, word in enumerate(folded) if word in _NEGATION_WORDS or word in ("ne", "n")}
     if removed & {i for i, word in enumerate(folded) if word in _NEGATION_WORDS}:
@@ -512,7 +520,8 @@ def _negated(quote: str, spans: list[_Span], rng: random.Random) -> list[str]:
         return [kept]
     if len(spans) < _MUTABLE_WORDS:
         return []
-    start, end = spans[1]
+    verb = next((i for i in _interior(spans) if folded[i - 1] in _SUBJECTS), 1)
+    start, end = spans[verb]
     return [quote[:start] + "ne " + quote[start:end] + " pas" + quote[end:]]
 
 
@@ -577,33 +586,90 @@ def _labels(page: VerificationPage) -> set[str]:
     return {page.layout.value} | {case.category.value for case in page.cases}
 
 
+def _lonely(labels: Sequence[set[str]], sides: Sequence[int]) -> set[str]:
+    """The kinds and categories that one half only holds."""
+    held: tuple[set[str], set[str]] = (set(), set())
+    for page_labels, side in zip(labels, sides, strict=True):
+        held[side].update(page_labels)
+    return held[0] ^ held[1]
+
+
+def _after_move(labels: Sequence[set[str]], sides: Sequence[int], index: int) -> int:
+    """How many kinds and categories would be lonely once the page ``index`` changes half."""
+    moved = list(sides)
+    moved[index] ^= 1
+    return len(_lonely(labels, moved))
+
+
+_SPLIT_ATTEMPTS = 50
+_SPLIT_MOVES = 500
+
+
 def split_pages(
     pages: Sequence[VerificationPage],
 ) -> tuple[list[VerificationPage], list[VerificationPage]]:
     """``(dev, test)``: every page whole in one half, each kind of page and each category in
-    both. Pages are taken in the order of the hash of their ID, each to the half that lacks
-    more of its kinds and categories (the half with fewer pages on a tie, dev on a full tie):
-    the same pages give the same halves, whatever their order.
+    both, halves of about the same size.
+
+    A small search from a fixed seed: starting from pages dealt to each half in turn (in the
+    order of the hash of their ID), a page holding a kind or category that one half lacks moves
+    to the other half, the move that leaves fewest of them first; then pages move from the
+    larger half while nothing becomes lonely. The same pages give the same halves, whatever
+    their order.
 
     Raises:
-        EvalSetError: Naming each kind of page or category that only one half holds: the set
-            needs another page of it.
+        EvalSetError: Naming each kind of page or category that only one half can hold: the
+            set needs another page of it.
     """
     ordered = sorted(pages, key=lambda page: hashlib.sha256(page.page_id.encode()).hexdigest())
-    halves: tuple[list[VerificationPage], list[VerificationPage]] = ([], [])
-    covered: tuple[set[str], set[str]] = (set(), set())
-    for page in ordered:
-        labels = _labels(page)
-        dev_gain, test_gain = len(labels - covered[0]), len(labels - covered[1])
-        side = 1 if (test_gain, -len(halves[1])) > (dev_gain, -len(halves[0])) else 0
-        halves[side].append(page)
-        covered[side].update(labels)
-    lonely = sorted(covered[0] ^ covered[1])
-    if lonely:
-        raise EvalSetError(
-            f"only one half holds: {', '.join(lonely)}. Add a page of each to the set"
+    labels = [_labels(page) for page in ordered]
+    rng = random.Random(0)  # noqa: S311 (a reproducible split, not a secret)
+    best: list[int] = [index % 2 for index in range(len(ordered))]
+    for attempt in range(_SPLIT_ATTEMPTS):
+        sides = (
+            [index % 2 for index in range(len(ordered))]
+            if attempt == 0
+            else [rng.randrange(2) for _ in ordered]
         )
-    return halves
+        for _ in range(_SPLIT_MOVES):
+            lonely = _lonely(labels, sides)
+            if not lonely:
+                break
+            label = rng.choice(sorted(lonely))
+            holders = [index for index, held in enumerate(labels) if label in held]
+            scores = {index: (_after_move(labels, sides, index), rng.random()) for index in holders}
+            sides[min(holders, key=scores.__getitem__)] ^= 1
+        if len(_lonely(labels, sides)) < len(_lonely(labels, best)):
+            best = list(sides)
+        if not _lonely(labels, best):
+            break
+    if missing := sorted(_lonely(labels, best)):
+        raise EvalSetError(
+            f"only one half can hold: {', '.join(missing)}. Add a page of each to the set"
+        )
+    _even_out(labels, best)
+    dev = [page for page, side in zip(ordered, best, strict=True) if side == 0]
+    test = [page for page, side in zip(ordered, best, strict=True) if side == 1]
+    return dev, test
+
+
+def _even_out(labels: Sequence[set[str]], sides: list[int]) -> None:
+    """Move pages from the larger half while that leaves no kind or category lonely."""
+    moved = True
+    while moved:
+        moved = False
+        larger = int(sides.count(1) > sides.count(0))
+        if abs(sides.count(1) - sides.count(0)) <= 1:
+            return
+        for index, side in enumerate(sides):
+            if side != larger:
+                continue
+            sides[index] ^= 1
+            if _lonely(labels, sides):
+                sides[index] ^= 1
+                continue
+            moved = True
+            break
 
 
 _Z = 1.959963984540054  # the 95 % quantile of the normal law, both sides

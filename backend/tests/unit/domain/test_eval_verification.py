@@ -1,11 +1,14 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """The evaluation of quote verification (roadmap S21, ADR-0034 point 20): generated cases."""
 
+import random
+
 import pytest
 
 from paroles.domain.enums import PublisherKind
 from paroles.domain.eval_set import EvalSetError
 from paroles.domain.eval_verification import (
+    CATEGORIES,
     Category,
     Layout,
     Outcome,
@@ -236,3 +239,47 @@ def test_a_figure_without_cases_is_absent_and_every_category_has_its_row() -> No
 def test_words_ignore_case_punctuation_compatibility_forms_and_invisible_characters() -> None:
     assert words("« L’É\u00adtat, ﬁnalement… »") == ["l", "état", "finalement"]
     assert word_run_in("l'état finalement", "Il dit : « l’É\u200btat, ﬁnalement ».")
+
+
+def planted(seed: int) -> list[VerificationPage]:
+    """Twelve pages, each category written on one page of each half: a split exists."""
+    rng = random.Random(seed)  # noqa: S311 (a test set, not a secret)
+    ids = [f"pa-{n:02d}" for n in range(1, 13)]
+    on: dict[str, list[Category]] = {page_id: [] for page_id in ids}
+    for category, spec in CATEGORIES.items():
+        if Layout.PRESS_ARTICLE in spec.layouts and not spec.generated:
+            on[rng.choice(ids[0::2])].append(category)
+            on[rng.choice(ids[1::2])].append(category)
+    return [a_page(page_id, Layout.PRESS_ARTICLE, Category.ABSENT, *on[page_id]) for page_id in ids]
+
+
+@pytest.mark.parametrize("seed", range(5))
+def test_a_set_whose_categories_are_each_on_two_pages_is_split(seed: int) -> None:
+    pages = planted(seed)
+
+    dev, test = split_pages(pages)
+
+    assert labels(dev) == labels(test) == labels(pages)
+    assert abs(len(dev) - len(test)) <= 2
+
+
+@pytest.mark.parametrize(
+    ("quote", "changed"),
+    [
+        ("Nous ouvrirons douze classes cette année.", ("douze", "treize")),
+        ("Il faudra quinze ans pour finir.", ("quinze", "seize")),
+        ("Elle a promis soixante logements neufs.", ("soixante", "soixante-dix")),
+    ],
+)
+def test_a_number_written_in_words_is_changed(quote: str, changed: tuple[str, str]) -> None:
+    (mutation,) = [m for m in mutate(case(quote), "") if m.category is Category.NUMBER]
+
+    assert mutation.quote == quote.replace(*changed)
+
+
+def test_an_added_negation_surrounds_the_word_after_a_subject_pronoun() -> None:
+    quote = "Demain nous financerons les pistes cyclables."
+
+    (mutation,) = [m for m in mutate(case(quote), "") if m.category is Category.NEGATION]
+
+    assert mutation.quote == "Demain nous ne financerons pas les pistes cyclables."

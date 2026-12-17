@@ -121,15 +121,11 @@ def check_lock(folder: Path) -> list[str]:
 SAMPLE = "sample.jsonl"
 
 
-def write_topic_halves(
-    folder: Path,
-    dev: Sequence[BaseModel],
-    test: Sequence[BaseModel],
-    *,
-    taxonomy_version: str,
-    topics: Sequence[str],
+def write_locked_halves(
+    folder: Path, dev: Sequence[BaseModel], test: Sequence[BaseModel], **lock: object
 ) -> None:
-    """Write dev.jsonl, test.jsonl and LOCK.json of a set of annotated themes (roadmap S14).
+    """Write dev.jsonl, test.jsonl and LOCK.json, which records the SHA-256 of the test half
+    and ``lock``'s fields.
 
     Raises:
         ConflictError: If the folder already holds a test half or a lock: it is written once.
@@ -144,15 +140,30 @@ def write_topic_halves(
     content = "".join(dump_jsonl(test)).encode()
     with (folder / TEST).open("xb") as sink:  # never over an existing file
         sink.write(content)
-    lock = {
+    record = {
         "locked": TEST,
         "sha256": hashlib.sha256(content).hexdigest(),
         "items": len(test),
-        "taxonomy_version": taxonomy_version,
-        "topics": list(topics),
+        **lock,
     }
     with (folder / LOCK).open("x", encoding="utf-8", newline="\n") as sink:
-        sink.write(json.dumps(lock, ensure_ascii=False, indent=2) + "\n")
+        sink.write(json.dumps(record, ensure_ascii=False, indent=2) + "\n")
+
+
+def write_topic_halves(
+    folder: Path,
+    dev: Sequence[BaseModel],
+    test: Sequence[BaseModel],
+    *,
+    taxonomy_version: str,
+    topics: Sequence[str],
+) -> None:
+    """Write dev.jsonl, test.jsonl and LOCK.json of a set of annotated themes (roadmap S14).
+
+    Raises:
+        ConflictError: If the folder already holds a test half or a lock: it is written once.
+    """
+    write_locked_halves(folder, dev, test, taxonomy_version=taxonomy_version, topics=list(topics))
 
 
 PAGES = "pages"
