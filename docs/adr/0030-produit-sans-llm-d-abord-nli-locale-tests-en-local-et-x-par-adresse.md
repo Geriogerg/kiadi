@@ -1,6 +1,6 @@
 # 0030. Un produit sans LLM d'abord : position par NLI locale, synthèse reportée, tout tester en local, tweets par adresse collée
 
-- Statut : proposed (complété par ADR-0031 : la V2 passe juste après S32, en local ; S33 et S34 y sont absorbées)
+- Statut : proposed (complété par ADR-0031 : la V2 passe juste après S32, en local ; S33 et S34 y sont absorbées ; en partie remplacé par ADR-0034, point 14 : la confirmation du mainteneur porte sur chaque compte (`persons.yaml`, `x_accounts`), plus sur chaque tweet ; un compte connu seulement par Wikidata n'est pas cru ; un retweet attend une relecture au lieu d'être refusé ; un tweet est lu par oEmbed)
 - Date : 2026-12-15
 - Décideur(s) : mainteneur
 - Remplace en partie : ADR-0005 (LLM de position en production), ADR-0010 (synthèse affichée), ADR-0011 (sources du MVP),
@@ -87,7 +87,8 @@ classifieur.
   `persons.yaml` ; un tweet n'est accepté que si son auteur est un compte enregistré de la personne. Retweet refusé ;
   dans une citation de tweet, seul le texte de la personne compte. Source `social_post`, licence `all-rights-reserved`
   (seule la citation est gardée), date au jour du tweet. Affichage : « X · 22/03/2023 · lien ». Pas de moissonnage ;
-  l'API payante se rediscute seulement si la saisie à la main ne suffit plus.
+  l'API payante se rediscute seulement si la saisie à la main ne suffit plus. (Modifié par ADR-0034, point 14 : voir
+  le statut et la suite ci-dessous.)
 - **Nouvel ordre** (`docs/05-roadmap.md`) : S32 recherche sans LLM → S33 saisie à la main → S34 comptes X et tweets par
   adresse → S35 autres législatures → refonte du site (à définir) → S08b (annotation et mesure du NLI) → S17b, checklist
   juridique, S18 → couche LLM (R06, synthèse, Mistral comparé au NLI).

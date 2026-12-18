@@ -1680,8 +1680,10 @@ Goal: contribution submission API reusing the domain state machine and the bot p
 ### S21 · Vérification automatique des textes et archivage
 
 > **ADR-0031** : S21 vérifie aussi les **tweets** (ex-S34) : lecture du tweet par le point oEmbed de X (texte, compte,
-> date), compte auteur parmi les comptes X enregistrés de la personne (Wikidata P2002 ou `persons.yaml`), retweet refusé,
-> seul le texte de la personne dans une citation de tweet. L'archivage Wayback est éteint par défaut en local.
+> date). L'archivage Wayback est éteint par défaut en local. **ADR-0034, points 13 à 15** (qui modifient ADR-0030) :
+> seul un compte vérifié par le mainteneur (`persons.yaml`, `x_accounts`) publie un tweet sans relecture ; un compte
+> connu seulement par Wikidata (P2002), un autre compte, un retweet, des mots que le tweet met entre guillemets et un
+> tweet indisponible attendent une relecture.
 
 > **ADR-0033** : S21 part des contributions en `submitted` (une entrée `paroles.statement/1` dans `payload`) : les
 > prendre en suivant la règle de verrouillage (la ligne du compte d'abord), les vérifier, les décider
