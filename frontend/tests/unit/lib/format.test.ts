@@ -76,6 +76,8 @@ describe("isTweet", () => {
       "https://x.com/search?q=compte_fictif",
       "https://exemple.example/compte_fictif/status/1890000000000000001",
       "https://x.com.exemple.example/compte_fictif/status/1890000000000000001",
+      // An id with a leading zero names no tweet, as the API reads it.
+      "https://x.com/compte_fictif/status/0189000000000000000",
       "pas une adresse",
     ]) {
       expect(isTweet({ kind: "social_post", url }), url).toBe(false);

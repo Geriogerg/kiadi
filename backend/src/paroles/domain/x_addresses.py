@@ -21,8 +21,9 @@ _TWEET_HOSTS = frozenset(
 X_HANDLE_PATTERN = r"[A-Za-z0-9_]{1,15}"
 X_HANDLE = re.compile(X_HANDLE_PATTERN)
 # /<account>/status/<id>, or /i/web/status/<id>; a photo or a video of the tweet is the tweet.
+# An id is written without a leading zero: one tweet, one id (the source's external id).
 _TWEET_PATH = re.compile(
-    rf"/(?:(?P<handle>{X_HANDLE_PATTERN})|i/web)/status(?:es)?/(?P<id>[0-9]{{1,19}})"
+    rf"/(?:(?P<handle>{X_HANDLE_PATTERN})|i/web)/status(?:es)?/(?P<id>[1-9][0-9]{{0,18}})"
     r"(?:/(?:photo|video)/[0-9]+)?/?"
 )
 # The sites that show the pages of X under their own name (front-ends in the manner of Nitter,

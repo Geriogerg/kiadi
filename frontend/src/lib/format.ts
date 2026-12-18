@@ -43,13 +43,13 @@ export function sourceHost(url: string): string | null {
 }
 
 // The hosts a tweet is shown at, and the path of one: /<account>/status/<id>, or
-// /i/web/status/<id>; a photo or a video of the tweet is the tweet (as the API reads them,
-// backend domain/x_addresses.py).
+// /i/web/status/<id>, an id without a leading zero; a photo or a video of the tweet is the tweet
+// (as the API reads them, backend domain/x_addresses.py).
 const TWEET_HOSTS = new Set(
   ["x.com", "twitter.com"].flatMap((site) => ["", "www.", "mobile."].map((at) => `${at}${site}`)),
 );
 const TWEET_PATH =
-  /^\/(?:[A-Za-z0-9_]{1,15}|i\/web)\/status(?:es)?\/[0-9]{1,19}(?:\/(?:photo|video)\/[0-9]+)?\/?$/;
+  /^\/(?:[A-Za-z0-9_]{1,15}|i\/web)\/status(?:es)?\/[1-9][0-9]{0,18}(?:\/(?:photo|video)\/[0-9]+)?\/?$/;
 
 /** Whether a source is a tweet: a social post at the address of a tweet on X (ADR-0034). */
 export function isTweet(source: { kind: SourceKind; url: string }): boolean {

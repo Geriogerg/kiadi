@@ -67,6 +67,9 @@ TWEET = "1890000000000000001"
         ("https://x.com/compte_fictif/status/12ab", None),
         (f"https://x.com/compte_fictif/status/{TWEET}/likes", None),
         (f"https://x.com/compte_fictif/status/{TWEET}0", None),  # 20 digits: no tweet
+        # A leading zero would give one tweet two ids (review of part e): X writes none.
+        (f"https://x.com/compte_fictif/status/0{TWEET[:18]}", None),
+        ("https://x.com/compte_fictif/status/0", None),
         (f"https://x.com/un_compte_bien_trop_long/status/{TWEET}", None),
         ("https://t.co/AbCdEf1234", None),
         (f"https://publish.twitter.com/oembed?url=https://x.com/c/status/{TWEET}", None),
