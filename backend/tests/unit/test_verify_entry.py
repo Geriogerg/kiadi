@@ -542,6 +542,22 @@ def test_a_tweet_is_never_published_without_a_passed_speaker_check(
         assert finding.code in PUBLIC_CODES  # a contributor reads why
 
 
+# Principle 1 (review of part e): words a checked account puts between quotation marks are
+# another speaker's, or may be; they are never published alone as the person's own.
+def test_words_a_checked_account_quotes_in_its_tweet_wait_for_review() -> None:
+    quoting = PageText(
+        paragraphs=(Paragraph(f"Mon adversaire fictif a déclaré : « {PAGE_WORDS} » Inacceptable."),)
+    )
+
+    checks = check_tweet(tweet(), accounts=CHECKED, reader=FakeReader(tweet=quoting))
+
+    assert found(checks)[CheckKind.TEXT_MATCH] == (REVIEW, "quoted_in_tweet")
+    assert found(checks)[CheckKind.SPEAKER_IDENTITY] == (PASS, "checked_account")
+    for tier in ContributorTier:
+        assert decided(checks, tier)[0] is ContributionStatus.AWAITING_REVIEW
+    assert checks.entry.text == QUOTE  # the words as they were typed, until a moderator looks
+
+
 def test_a_busy_oembed_is_tried_again_later() -> None:
     result = verify_entry(
         tweet_entry(),

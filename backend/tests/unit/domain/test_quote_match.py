@@ -289,6 +289,47 @@ def test_a_short_tweet_passes_whole() -> None:
     ] == (CheckResult.PASS, "verbatim")
 
 
+# A tweet that quotes another speaker: the words between its quotation marks are not its
+# author's (found by the review of part e: they passed as the author's own).
+QUOTING_TWEET = PageText(
+    paragraphs=(
+        Paragraph(
+            "Mon adversaire fictif a déclaré ce matin : « Nous fermerons toutes les écoles "
+            "rurales du canton. » C’est exactement l’inverse de notre programme."
+        ),
+    )
+)
+
+
+@pytest.mark.parametrize(
+    "quote",
+    [
+        "Nous fermerons toutes les écoles rurales du canton.",
+        "Nous fermerons toutes les écoles rurales du canton",
+        # The whole tweet holds them too.
+        "Mon adversaire fictif a déclaré ce matin : « Nous fermerons toutes les écoles rurales "
+        "du canton. » C’est exactement l’inverse de notre programme.",
+        "Mon adversaire fictif a déclaré ce matin : Nous fermerons toutes les écoles rurales du "
+        "canton.",
+    ],
+)
+def test_words_a_tweet_puts_in_quotation_marks_go_to_review(quote: str) -> None:
+    found = check(quote, QUOTING_TWEET, publisher=None, context=Context.AUTHOR_TEXT)
+
+    assert found[:2] == (CheckResult.NEEDS_REVIEW, "quoted_in_tweet")
+
+
+def test_the_words_of_a_quoting_tweet_outside_its_quotation_marks_pass() -> None:
+    found = check(
+        "C’est exactement l’inverse de notre programme.",
+        QUOTING_TWEET,
+        publisher=None,
+        context=Context.AUTHOR_TEXT,
+    )
+
+    assert found[:2] == (CheckResult.PASS, "verbatim")
+
+
 # A number, its sign and its symbols are words of the quote (found by the ml-evaluator's review of
 # the first dev run: a sign or a symbol changed passed, and the stored text lost them).
 FIGURES = Paragraph(

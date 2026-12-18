@@ -171,8 +171,10 @@ le 2026-12-17), la confirmation par compte (option 2, même date).
     interrupteur du lecteur de pages. Un tweet dont l'auteur est un compte vérifié par le mainteneur
     (`persons.yaml`, champ `x_accounts`) a le niveau « identifié » et se publie seul si ses mots y sont ; un compte
     connu seulement par Wikidata (P2002), un autre compte, un retweet → relecture ; un tweet indisponible (404, 403,
-    protégé, supprimé) → relecture, quel que soit le compte. Le texte comparé est celui du tweet, sans règle de
-    guillemets ; le jour est celui qu'oEmbed écrit ; l'adresse gardée est `https://x.com/<compte>/status/<id>`.
+    protégé, supprimé) → relecture, quel que soit le compte. Le texte comparé est celui du tweet, sans guillemets
+    demandés ; mais des mots que le tweet met entre guillemets sont ceux d'un autre orateur : une proposition qui en
+    contient, même en partie, va en relecture (`quoted_in_tweet`, méthode `verbatim/3`, ajouté à la relecture de la
+    partie e) ; le jour est celui qu'oEmbed écrit ; l'adresse gardée est `https://x.com/<compte>/status/<id>`.
     **Modifie ADR-0030** : la confirmation du mainteneur porte sur chaque compte, plus sur chaque tweet.
     ⚠️ La forme des réponses pour un retweet et pour un tweet citant ne sont pas vérifiées en ligne.
 15. **Les comptes X** des personnes : `person.x_accounts` (vérifiés, depuis `persons.yaml`) et

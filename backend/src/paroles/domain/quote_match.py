@@ -21,7 +21,8 @@ differs from the page by a typo only (at most two words, each at most two letter
 negation or a number) goes to review.
 
 A tweet is its author's own text, read in full: no quotation marks needed, any whole sentence
-or the whole tweet passes, whatever its length.
+or the whole tweet passes, whatever its length; but words the tweet itself puts between
+quotation marks are another speaker's, or may be: a quote that holds any of them goes to review.
 
 The text stored for a quote that passes is the page's own: its characters from the first word to
 the last, and the sentence's final mark if it follows, never a quotation mark.
@@ -45,7 +46,7 @@ TYPO_WORDS = 2  # words with a typing mistake in one quote
 
 VERBATIM = "verbatim"
 # The version of the checks: stored with every outcome, raised whenever an outcome can change.
-METHOD_VERSION = "verbatim/2"
+METHOD_VERSION = "verbatim/3"
 
 
 class Context(StrEnum):
@@ -166,6 +167,7 @@ _CODES = (
     "elided",
     "across_quotations",
     "outside_quotation_marks",
+    "quoted_in_tweet",
     "too_short",
     "partial_sentence",
     "final_mark",
@@ -322,6 +324,9 @@ def _failures(
         words = sum(not token.symbol for token in tokens[start:end])
         if words < MIN_WORDS and not whole:
             found.append("too_short")
+    elif any(r[0] < span[1] and span[0] < r[1] for r in para.regions):
+        # The author quotes someone: those words are not the author's own (principle 1).
+        found.append("quoted_in_tweet")
     if start not in para.starts or end - 1 not in para.ends:
         found.append("partial_sentence")
     if asks is not None:

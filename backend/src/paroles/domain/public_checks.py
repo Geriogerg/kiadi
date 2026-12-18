@@ -82,6 +82,7 @@ PUBLIC_CODES: frozenset[str] = frozenset(
         "other_account",
         "retweet",
         "author_not_established",
+        "quoted_in_tweet",
     }
 )
 

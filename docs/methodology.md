@@ -185,8 +185,9 @@ Ce que vérifie le programme :
   nom de compte écrit dans l’adresse ne compte pas, seul compte l’auteur que donne X. Un compte indiqué seulement par
   Wikidata, un autre compte ou un retweet : une personne relira ;
 - **les mots** : les mots proposés doivent être ceux du tweet, dans le même ordre. Les guillemets ne sont pas
-  demandés, puisque tout le tweet est de la personne. C’est le texte du tweet qui est publié. Des mots absents du
-  tweet ne sont jamais publiés ;
+  demandés, puisque le tweet est écrit par la personne. Mais des mots que le tweet met lui-même entre guillemets
+  sont ceux de quelqu’un d’autre, ou peuvent l’être : une personne relira toute proposition qui en contient. C’est
+  le texte du tweet qui est publié. Des mots absents du tweet ne sont jamais publiés ;
 - **la date** : c’est le jour que X écrit sous le tweet. Il doit s’accorder avec l’heure que donne le numéro du tweet
   (la veille, le jour même ou le lendemain, car X ne dit pas dans quel fuseau horaire il l’écrit) ; sinon, une
   personne relira.

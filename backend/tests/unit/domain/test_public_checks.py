@@ -161,6 +161,7 @@ def test_a_code_that_is_not_public_is_shown_as_none(code: str) -> None:
         "other_account",
         "retweet",
         "author_not_established",
+        "quoted_in_tweet",
     ],
 )
 def test_the_codes_of_the_checks_are_public(code: str) -> None:

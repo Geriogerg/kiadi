@@ -349,8 +349,10 @@ de `docs/08-legal-checklist.md`). Les contrôles :
   mainteneur a vérifié (`persons.yaml`, champ `x_accounts`, comparé sans tenir compte des majuscules) → réussi
   (`checked_account`). Un compte connu seulement par Wikidata (`wikidata_account`), un autre compte
   (`other_account`), un retweet (`retweet`) → relecture ;
-- `text_match` : les mots sont cherchés dans le texte du tweet seul, sans règle de guillemets (le tweet est le texte de
-  la personne) ; ses liens et ses images sont des limites, ses hashtags et ses mentions des mots. Trouvés, ce sont
+- `text_match` : les mots sont cherchés dans le texte du tweet seul, sans guillemets demandés (le tweet est le texte de
+  la personne) ; mais des mots que le tweet met entre guillemets sont ceux d'un autre orateur, ou peuvent l'être : une
+  proposition qui en contient, même en partie, va en relecture (`quoted_in_tweet`). Ses liens et ses images sont des
+  limites, ses hashtags et ses mentions des mots. Trouvés, ce sont
   **les caractères du tweet** qui sont écrits. Absents : la contribution est contredite, jamais publique. Un tweet sans
   mots lisibles (une image seule) → relecture : un tweet n'est jamais publié non vérifiable avec les mots tapés ;
 - `publisher_allowlist` : x.com est dans le registre, comme plateforme, sans niveau de confiance ;

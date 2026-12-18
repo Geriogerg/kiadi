@@ -1036,6 +1036,27 @@ async def test_words_not_in_the_tweet_wait_for_review(
     )
 
 
+# S21-E8 (principle 1, review of part e): a tweet of the person's checked account that quotes
+# another speaker: the words between its quotation marks are not the person's, and wait for a
+# moderator even from a regular account; nothing is published.
+async def test_words_a_checked_tweet_puts_in_quotation_marks_wait_for_review(site: Site) -> None:
+    await make_regular(site)
+    await site.x_accounts(checked=(ACCOUNT,))
+    quoting = tweet(f"Mon adversaire fictif a déclaré : « {TWEETED} » C’est l’inverse du nôtre.")
+    contribution_id = await submit_tweet(site)
+
+    done = await site.worker(FakeFetcher(), tweets=FakeTweets({TWEET_ID: quoting})).run_once()
+
+    assert done == [Checked(contribution_id, "awaiting_review")]
+    checks = await site.checks(contribution_id)
+    assert ("text_match", "needs_review", "quoted_in_tweet") in checks
+    assert ("speaker_identity", "pass", "checked_account") in checks
+    assert (
+        await site.rows("SELECT * FROM statement WHERE contribution_id = :id", id=contribution_id)
+        == []
+    )
+
+
 # S21-E8 (ADR-0034 point 14): a tweet X does not show (unknown or deleted, protected, an answer
 # without its embed) or that oEmbed refuses to answer for waits for a moderator, whatever the
 # account that sends it and the person's accounts: no author was read. Nothing was received,
