@@ -101,7 +101,8 @@ dans cet ordre :
 **Règle des migrations** : une migration doit laisser fonctionner la release précédente (ajouter une colonne
 facultative, une table ; supprimer seulement dans une release suivante). Après l'échec d'un déploiement qui a migré,
 deux sorties : pousser un correctif (nouveau tag), ou restaurer la sauvegarde prise juste avant
-(`docs/ops/restore.md`) et redéployer l'ancien tag.
+(`docs/ops/restore.md`) et redéployer l'ancien tag. Jamais `alembic downgrade` en production : celui de 0035
+efface les preuves des contributions en relecture (`contribution_evidence`) et refuse une archive `expired`.
 
 Lire un échec : l'onglet *Actions* de GitHub montre la sortie du serveur ; sur le serveur,
 `docker compose --file docker-compose.prod.yml ps` et `... logs api`.
