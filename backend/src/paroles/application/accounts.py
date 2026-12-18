@@ -30,7 +30,7 @@ from paroles.domain.accounts import (
     new_handle,
     retired_handle_fingerprint,
 )
-from paroles.domain.entities import AppUser
+from paroles.domain.entities import AppUser, VerificationCheck
 from paroles.domain.enums import LinkPurpose, UserKind
 from paroles.domain.errors import (
     AccountGoneError,
@@ -44,8 +44,16 @@ from paroles.domain.errors import (
     PiiCipherError,
     StaleTermsError,
 )
-from paroles.domain.ids import LoginLinkId, SessionId, UserId, uuid7
-from paroles.ports.auth import AccountExport, AccountView, OpenedSession, PendingMail, SignedIn
+from paroles.domain.ids import ContributionId, LoginLinkId, SessionId, UserId, uuid7
+from paroles.domain.public_checks import public_checks
+from paroles.ports.auth import (
+    AccountExport,
+    AccountView,
+    ExportedContribution,
+    OpenedSession,
+    PendingMail,
+    SignedIn,
+)
 from paroles.ports.crypto import PiiCipher
 from paroles.ports.mail import Mail, Mailer
 from paroles.ports.repositories import UnitOfWork
@@ -160,6 +168,15 @@ class DeleteAccount:
         if target is None:
             raise NotFoundError("no account has this handle or id")
         return await self.run(target.id, by=asking.id)
+
+
+async def _contributions_of(uow: UnitOfWork, user: AppUser) -> list[ExportedContribution]:
+    """Every contribution of the account, oldest first, with the checks of its last decision."""
+    found = await uow.contributions.all_of_contributor(user.id)
+    checks: dict[ContributionId, list[VerificationCheck]] = {}
+    for check in await uow.checks.of_contributions([each.id for each in found]):
+        checks.setdefault(check.contribution_id, []).append(check)
+    return [ExportedContribution(each, public_checks(checks.get(each.id, ()))) for each in found]
 
 
 async def _by_id(uow: UnitOfWork, account: str) -> AppUser | None:
@@ -398,6 +415,7 @@ class Accounts:
                 sessions=await uow.sessions.of_user(user.id),
                 links=sorted(found.values(), key=lambda link: (link.created_at, link.id)),
                 events=await uow.audit.of_actor(user.id),
+                contributions=await _contributions_of(uow, user),
             )
             await uow.commit()
         return exported

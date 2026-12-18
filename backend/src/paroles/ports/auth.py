@@ -8,9 +8,10 @@ from datetime import datetime
 from typing import Protocol
 
 from paroles.domain.accounts import LoginLink, UserSession
-from paroles.domain.entities import AppUser
+from paroles.domain.entities import AppUser, Contribution
 from paroles.domain.enums import LinkPurpose
 from paroles.domain.ids import LoginLinkId, SessionId
+from paroles.domain.public_checks import PublicCheck
 from paroles.ports.repositories import AuditEntry
 
 
@@ -53,6 +54,16 @@ class AccountView:
 
 
 @dataclass(frozen=True, slots=True)
+class ExportedContribution:
+    """A contribution of the account, as its export holds it (S24): what it proposed, as it
+    was kept, where it stands, and the checks of its last decision as its contributor reads
+    them."""
+
+    contribution: Contribution
+    checks: Sequence[PublicCheck]
+
+
+@dataclass(frozen=True, slots=True)
 class AccountExport:
     """All an account holds (RGPD art. 15 and 20). The API chooses what of each it writes:
     never a token, nor a hash."""
@@ -63,6 +74,7 @@ class AccountExport:
     sessions: Sequence[UserSession]
     links: Sequence[LoginLink]
     events: Sequence[AuditEntry]
+    contributions: Sequence[ExportedContribution] = ()
 
 
 class AuthService(Protocol):

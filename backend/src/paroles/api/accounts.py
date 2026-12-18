@@ -30,6 +30,7 @@ from paroles.api.errors import FieldConflictError, RetryLaterError, problem_resp
 from paroles.api.intake import RAW
 from paroles.api.security import require_trusted_origin
 from paroles.domain.entities import AppUser
+from paroles.domain.enums import CheckKind, CheckResult, ContributionKind, ContributionStatus
 from paroles.domain.errors import (
     AccountGoneError,
     HandleTakenError,
@@ -39,6 +40,7 @@ from paroles.domain.errors import (
     StaleTermsError,
 )
 from paroles.domain.moderation import EMAIL_MAX_CHARS
+from paroles.domain.public_checks import PublicCheckCode
 from paroles.ports.auth import AuthService, PendingMail, SignedIn
 from paroles.settings import Settings
 
@@ -342,9 +344,29 @@ class ExportedEventOut(BaseModel):
     details: dict[str, Any]
 
 
+class ExportedCheckOut(BaseModel):
+    kind: CheckKind
+    result: CheckResult
+    code: PublicCheckCode | None
+
+
+class ExportedContributionOut(BaseModel):
+    """A contribution of the account (S24): what it proposed, as it was kept (an entry of the
+    format, or a person), where it stands, and the checks of its last decision."""
+
+    id: UUID
+    kind: ContributionKind
+    version: int
+    status: ContributionStatus
+    created_at: datetime
+    decided_at: datetime | None
+    payload: dict[str, Any]
+    checks: list[ExportedCheckOut]
+
+
 class AccountExportOut(BaseModel):
-    """All an account holds (RGPD art. 15 and 20): never a token, nor a hash. The contributions
-    will join it with S24."""
+    """All an account holds (RGPD art. 15 and 20): never a token, nor a hash; its
+    contributions, oldest first (S24)."""
 
     format: str
     account: ExportedAccountOut
@@ -352,6 +374,7 @@ class AccountExportOut(BaseModel):
     sessions: list[ExportedSessionOut]
     links: list[ExportedLinkOut]
     audit: list[ExportedEventOut]
+    contributions: list[ExportedContributionOut]
 
 
 class TermsIn(BaseModel):
@@ -464,6 +487,22 @@ async def export_account(
                 details=dict(event.details),
             )
             for event in exported.events
+        ],
+        contributions=[
+            ExportedContributionOut(
+                id=kept.contribution.id,
+                kind=kept.contribution.kind,
+                version=kept.contribution.payload_schema_version,
+                status=kept.contribution.status,
+                created_at=kept.contribution.created_at,
+                decided_at=kept.contribution.decided_at,
+                payload=dict(kept.contribution.payload),
+                checks=[
+                    ExportedCheckOut(kind=check.kind, result=check.result, code=check.code)
+                    for check in kept.checks
+                ],
+            )
+            for kept in exported.contributions
         ],
     )
 

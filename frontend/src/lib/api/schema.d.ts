@@ -560,8 +560,8 @@ export interface components {
         };
         /**
          * AccountExportOut
-         * @description All an account holds (RGPD art. 15 and 20): never a token, nor a hash. The contributions
-         *     will join it with S24.
+         * @description All an account holds (RGPD art. 15 and 20): never a token, nor a hash; its
+         *     contributions, oldest first (S24).
          */
         AccountExportOut: {
             /** Format */
@@ -575,6 +575,8 @@ export interface components {
             links: components["schemas"]["ExportedLinkOut"][];
             /** Audit */
             audit: components["schemas"]["ExportedEventOut"][];
+            /** Contributions */
+            contributions: components["schemas"]["ExportedContributionOut"][];
         };
         /**
          * AccountOut
@@ -820,6 +822,11 @@ export interface components {
             source: components["schemas"]["ProposedSourceIn"];
             timestamp?: components["schemas"]["MediaSpanIn"] | null;
         };
+        /**
+         * ContributionKind
+         * @enum {string}
+         */
+        ContributionKind: "add_person" | "add_source" | "add_statement" | "correct_statement" | "fix_attribution" | "add_context";
         /** ContributionPersonOut */
         ContributionPersonOut: {
             /**
@@ -926,6 +933,41 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+        };
+        /** ExportedCheckOut */
+        ExportedCheckOut: {
+            kind: components["schemas"]["CheckKind"];
+            result: components["schemas"]["CheckResult"];
+            code: components["schemas"]["PublicCheckCode"] | null;
+        };
+        /**
+         * ExportedContributionOut
+         * @description A contribution of the account (S24): what it proposed, as it was kept (an entry of the
+         *     format, or a person), where it stands, and the checks of its last decision.
+         */
+        ExportedContributionOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            kind: components["schemas"]["ContributionKind"];
+            /** Version */
+            version: number;
+            status: components["schemas"]["ContributionStatus"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Decided At */
+            decided_at: string | null;
+            /** Payload */
+            payload: {
+                [key: string]: unknown;
+            };
+            /** Checks */
+            checks: components["schemas"]["ExportedCheckOut"][];
         };
         /** ExportedEventOut */
         ExportedEventOut: {

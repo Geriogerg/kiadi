@@ -4,6 +4,7 @@ with their source; the proposal waits, stored as an entry of the format, for the
 S21. Nothing is published here. Fictional persons and invented words only."""
 
 import asyncio
+import json
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -980,3 +981,50 @@ async def test_the_contributor_sees_the_checks_and_the_published_statement(
         assert hidden not in said, hidden
     for field in ("score", "details", "engine", "method", "reader", "statements"):
         assert f'"{field}"' not in said, field
+
+
+# S24-A4 (ADR-0032 point 13): the export of an account holds its contributions, whatever became
+# of them: what each proposed, as it was kept, where it stands, and the checks of its last
+# decision. Never another account's.
+async def test_the_export_holds_the_accounts_contributions(
+    api: Api, mailer: RecordingMailer, persons: Persons
+) -> None:
+    page = "https://www.mairie-exemple.fr/la-maire"
+    async with api() as client:
+        await signed_up(client, mailer, email="dominique@example.org", handle="dominique")
+        await client.post(PATH, json=proposal(persons.active, text="Mots d'un autre compte."))
+        await client.post("/v1/auth/logout")
+        await signed_up(client, mailer)
+        statement = (await client.post(PATH, json=proposal(persons.active))).json()
+        person = (
+            await client.post(
+                "/v1/persons",
+                json={"name": "Paule Exemple", "public_role": "Maire.", "source": {"url": page}},
+            )
+        ).json()
+        await client.post(f"{PATH}/{person['id']}/withdrawal")
+        exported = (await client.post("/v1/account/export")).json()
+
+    assert [
+        (each["id"], each["kind"], each["version"], each["status"])
+        for each in exported["contributions"]
+    ] == [
+        (statement["id"], "add_statement", 1, "submitted"),
+        (person["id"], "add_person", 1, "withdrawn"),
+    ]
+    sent, proposed = exported["contributions"]
+    assert set(sent) == {
+        "id",
+        "kind",
+        "version",
+        "status",
+        "created_at",
+        "decided_at",
+        "payload",
+        "checks",
+    }
+    assert (sent["payload"]["text"], sent["payload"]["source"]["url"]) == (QUOTE, URL)
+    assert sent["checks"] == []
+    assert proposed["payload"]["name"] == "Paule Exemple"
+    assert proposed["decided_at"] is not None
+    assert "Mots d'un autre compte." not in json.dumps(exported)

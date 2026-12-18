@@ -312,6 +312,10 @@ class ContributionRepository(Protocol):
         """The contribution if this account made it: another's is not found."""
         ...
 
+    async def all_of_contributor(self, contributor_id: UserId) -> Sequence[Contribution]:
+        """Every contribution of an account, oldest first: its export (S24)."""
+        ...
+
     async def lock_submitted(self, contributor_id: UserId) -> Sequence[Contribution]:
         """The contributions of the account that wait for their checks, in the order of their
         IDs, locked until the end of the transaction."""

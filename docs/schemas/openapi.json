@@ -2096,6 +2096,13 @@
             },
             "type": "array",
             "title": "Audit"
+          },
+          "contributions": {
+            "items": {
+              "$ref": "#/components/schemas/ExportedContributionOut"
+            },
+            "type": "array",
+            "title": "Contributions"
           }
         },
         "type": "object",
@@ -2105,10 +2112,11 @@
           "terms",
           "sessions",
           "links",
-          "audit"
+          "audit",
+          "contributions"
         ],
         "title": "AccountExportOut",
-        "description": "All an account holds (RGPD art. 15 and 20): never a token, nor a hash. The contributions\nwill join it with S24."
+        "description": "All an account holds (RGPD art. 15 and 20): never a token, nor a hash; its\ncontributions, oldest first (S24)."
       },
       "AccountOut": {
         "properties": {
@@ -2796,6 +2804,18 @@
         "title": "ContributionIn",
         "description": "A proposed statement: the words of one person, verbatim, their language and their\nsource; when they were said, if the source says so; their moment, in an audio or a video."
       },
+      "ContributionKind": {
+        "type": "string",
+        "enum": [
+          "add_person",
+          "add_source",
+          "add_statement",
+          "correct_statement",
+          "fix_attribution",
+          "add_context"
+        ],
+        "title": "ContributionKind"
+      },
       "ContributionPersonOut": {
         "properties": {
           "id": {
@@ -3072,6 +3092,94 @@
           "created_at"
         ],
         "title": "ExportedAccountOut"
+      },
+      "ExportedCheckOut": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/CheckKind"
+          },
+          "result": {
+            "$ref": "#/components/schemas/CheckResult"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PublicCheckCode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "result",
+          "code"
+        ],
+        "title": "ExportedCheckOut"
+      },
+      "ExportedContributionOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ContributionKind"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ContributionStatus"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Payload"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/ExportedCheckOut"
+            },
+            "type": "array",
+            "title": "Checks"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "version",
+          "status",
+          "created_at",
+          "decided_at",
+          "payload",
+          "checks"
+        ],
+        "title": "ExportedContributionOut",
+        "description": "A contribution of the account (S24): what it proposed, as it was kept (an entry of the\nformat, or a person), where it stands, and the checks of its last decision."
       },
       "ExportedEventOut": {
         "properties": {

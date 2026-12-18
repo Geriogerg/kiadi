@@ -888,6 +888,15 @@ class SqlContributionRepository:
     ) -> Contribution | None:
         return await self._of_contributor(contribution_id, contributor_id, lock=False)
 
+    async def all_of_contributor(self, contributor_id: UserId) -> Sequence[Contribution]:
+        # Read on ix_contribution_contributor_id_created_at (migration 0033).
+        rows = await self._session.scalars(
+            select(ContributionRow)
+            .where(ContributionRow.contributor_id == contributor_id)
+            .order_by(ContributionRow.created_at, ContributionRow.id)
+        )
+        return [mappers.contribution_to_domain(row) for row in rows]
+
     async def lock_submitted(self, contributor_id: UserId) -> Sequence[Contribution]:
         rows = await self._session.scalars(
             select(ContributionRow)
