@@ -69,6 +69,19 @@ PUBLIC_CODES: frozenset[str] = frozenset(
         "active_person",
         "person_not_active",
         ALREADY_PRESENT,
+        # A tweet, read through oEmbed (ADR-0034 point 14): what X answered, its day, its words,
+        # who wrote it. ``tweet_reader_not_connected`` above stays: checks stored before keep it.
+        "tweet_not_found",
+        "tweet_forbidden",
+        "tweet_no_embed",
+        "tweet_day_unread",
+        "tweet_day_disagrees",
+        "tweet_unavailable",
+        "checked_account",
+        "wikidata_account",
+        "other_account",
+        "retweet",
+        "author_not_established",
     }
 )
 

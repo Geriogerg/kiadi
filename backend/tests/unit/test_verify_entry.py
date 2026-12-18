@@ -34,6 +34,7 @@ from paroles.domain.enums import (
     VerificationLevel,
 )
 from paroles.domain.ids import ContributionId, uuid7
+from paroles.domain.public_checks import PUBLIC_CODES
 from paroles.domain.publishers import RegisteredPublishers
 from paroles.domain.quote_match import METHOD_VERSION, PageText, Paragraph
 from paroles.domain.registry import RegistryPublisher
@@ -538,6 +539,7 @@ def test_a_tweet_is_never_published_without_a_passed_speaker_check(
         assert checks.entry.source.url == f"https://x.com/i/web/status/{TWEET_ID}"
     for finding in checks.findings:
         assert "compte" not in str(finding.details)
+        assert finding.code in PUBLIC_CODES  # a contributor reads why
 
 
 def test_a_busy_oembed_is_tried_again_later() -> None:

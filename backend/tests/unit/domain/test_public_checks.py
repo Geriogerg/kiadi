@@ -149,6 +149,18 @@ def test_a_code_that_is_not_public_is_shown_as_none(code: str) -> None:
         "active_person",
         "person_not_active",
         "already_present",
+        # a tweet, read through oEmbed (application/verify_entry.py, ADR-0034 point 14)
+        "tweet_not_found",
+        "tweet_forbidden",
+        "tweet_no_embed",
+        "tweet_day_unread",
+        "tweet_day_disagrees",
+        "tweet_unavailable",
+        "checked_account",
+        "wikidata_account",
+        "other_account",
+        "retweet",
+        "author_not_established",
     ],
 )
 def test_the_codes_of_the_checks_are_public(code: str) -> None:
