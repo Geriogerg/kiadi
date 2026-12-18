@@ -172,6 +172,13 @@ describe("StatementView", () => {
     expect(bot).toContain(fr.statement.contributor.bot("bot:exemple"));
     expect(human).toContain(fr.statement.layer.community);
     expect(human).toContain(fr.statement.contributor.human("alice"));
+    // A person's handle leads to their public profile (S24); a robot has none.
+    expect(screen.getByRole("link", { name: "@alice" }).getAttribute("href")).toBe(
+      "/contributeur/alice",
+    );
+    cleanup();
+    view();
+    expect(document.querySelector("a[href^='/contributeur']")).toBeNull();
   });
 
   it("shows what was said just before and just after, with who said it", () => {

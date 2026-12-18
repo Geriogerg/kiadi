@@ -4,6 +4,7 @@ import { fr } from "@/i18n/fr";
 import { cutEvidence } from "@/lib/evidence";
 import { formatPercent, formatSpoken, isTweet, sourceHost, sourceKindLabel } from "@/lib/format";
 import type { ClaimPassage } from "@/lib/paroles";
+import { ContributorName } from "@/components/contributor-profile";
 import { FeedbackForm } from "@/components/feedback-form";
 import { PassageContext } from "@/components/passage-context";
 import { link, muted, quietButton } from "@/components/styles";
@@ -81,7 +82,9 @@ export function PassageCard({ passage, queryId }: { passage: ClaimPassage; query
       <ul className="flex list-none flex-wrap gap-2" aria-label={fr.passage.verificationLabel}>
         <li className={badge}>{fr.passage.verification[passage.verification_level]}</li>
         {passage.layer === "community" && (
-          <li className={badge}>{fr.passage.community(passage.contributor)}</li>
+          <li className={badge}>
+            <ContributorName handle={passage.contributor} />
+          </li>
         )}
         {passage.confidence !== null && (
           <li className={badge}>

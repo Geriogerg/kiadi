@@ -85,12 +85,19 @@ describe("PassageCard", () => {
 
     expect(screen.getByText(fr.passage.community("zoe"))).toBeDefined();
     expect(screen.getByText(fr.passage.verification.quote_found_unrated_source)).toBeDefined();
+    // Their public profile (S24).
+    expect(
+      screen.getByRole("link", { name: fr.passage.community("zoe") }).getAttribute("href"),
+    ).toBe("/contributeur/zoe");
   });
 
   it("a curated passage does not name its import bot", () => {
-    render(<PassageCard passage={passage(1, "supports")} queryId={QUERY_ID} />);
+    const { container } = render(
+      <PassageCard passage={passage(1, "supports")} queryId={QUERY_ID} />,
+    );
 
     expect(screen.queryByText(/bot:exemple/)).toBeNull();
+    expect(container.querySelector("a[href^='/contributeur']")).toBeNull();
   });
 
   it("shows the flags of the label", () => {

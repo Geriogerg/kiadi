@@ -3,6 +3,7 @@ import { useId, type ReactNode } from "react";
 import { fr } from "@/i18n/fr";
 import { formatDay, formatSpoken, isTweet, sourceKindLabel } from "@/lib/format";
 import type { Statement } from "@/lib/paroles";
+import { contributorHref } from "@/components/contributor-profile";
 import { Turns } from "@/components/passage-context";
 import { link, muted, panel, quietButton } from "@/components/styles";
 import { passageAnchor } from "@/components/summary-block";
@@ -133,7 +134,17 @@ function Verification({ statement }: { statement: Statement }) {
       </p>
       <p className={muted}>
         {fr.statement.layer[statement.layer]}
-        {contributor !== null && kind !== null && ` ${fr.statement.contributor[kind](contributor)}`}
+        {contributor !== null && kind === "bot" && ` ${fr.statement.contributor.bot(contributor)}`}
+        {contributor !== null && kind === "human" && (
+          <>
+            {" "}
+            {fr.statement.contributor.humanBefore}
+            <Link href={contributorHref(contributor)} className={link}>
+              {fr.contributor.handle(contributor)}
+            </Link>
+            {fr.statement.contributor.humanAfter}
+          </>
+        )}
       </p>
     </Section>
   );

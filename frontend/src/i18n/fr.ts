@@ -337,6 +337,9 @@ export const fr = {
     contributor: {
       bot: (handle: string) => `Ajouté par le robot d’import ${handle}.`,
       human: (handle: string) => `Ajouté par @${handle}.`,
+      // The same sentence, around the link to the profile of the handle.
+      humanBefore: "Ajouté par ",
+      humanAfter: ".",
     },
     historyTitle: "Historique des versions",
     historyLoading: "Chargement de l’historique…",
@@ -681,6 +684,29 @@ export const fr = {
       },
       backHome: "Retour à l’accueil",
     },
+  },
+  // The public profile of a contributor (roadmap S24).
+  contributor: {
+    title: "Profil d’un contributeur",
+    handle: (handle: string) => `@${handle}`,
+    since: (month: string) => `Contribue depuis ${month}.`,
+    deleted:
+      "Ce compte a été supprimé : ses contributions publiées restent affichées sous ce pseudonyme anonyme.",
+    counts: "Contributions",
+    published: (count: number) =>
+      count === 1 ? "1 propos publié" : `${count} propos publiés`,
+    moderated: (count: number) =>
+      count === 1
+        ? "1 propos masqué ou retiré par la modération"
+        : `${count} propos masqués ou retirés par la modération`,
+    statements: "Propos publiés",
+    none: "Aucun propos publié pour le moment.",
+    open: "Voir le propos",
+    next: "Propos plus anciens",
+    first: "Retour aux plus récents",
+    notFound: "Ce contributeur n’existe pas, ou son profil n’est pas public.",
+    error: "Le profil n’a pas pu être chargé. Vérifiez votre connexion, puis rechargez la page.",
+    backHome: "Retour à l’accueil",
   },
   // A contribution (roadmap S24): the API says a refusal, a check and a status in a fixed word
   // (ProposalRefusal, PublicCheckCode, ContributionStatus); the site says each one here.

@@ -4,6 +4,7 @@ import { fr } from "@/i18n/fr";
 import { formatSpoken, sourceHost, sourceKindLabel } from "@/lib/format";
 import type { TimelineItem } from "@/lib/paroles";
 import { isFiltered, profileHref, type ProfileFilters } from "@/lib/profile";
+import { ContributorName } from "@/components/contributor-profile";
 import { link, muted, panel, quietButton } from "@/components/styles";
 
 const EXTERNAL = "noopener noreferrer external";
@@ -61,7 +62,7 @@ function Entry({ item }: { item: TimelineItem }) {
         {item.layer === "community" && (
           <>
             {fr.separator}
-            <span>{fr.passage.community(item.contributor)}</span>
+            <ContributorName handle={item.contributor} />
           </>
         )}
       </p>

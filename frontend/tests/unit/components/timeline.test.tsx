@@ -123,7 +123,15 @@ describe("Timeline", () => {
   it("names who brought a statement of the community", () => {
     show([timelineItem(1, { layer: "community", contributor: "camille" })]);
 
-    expect(screen.getByText(fr.passage.community("camille"))).toBeDefined();
+    expect(
+      screen.getByRole("link", { name: fr.passage.community("camille") }).getAttribute("href"),
+    ).toBe("/contributeur/camille");
+  });
+
+  it("links to no profile for a statement of an import", () => {
+    const { container } = show([timelineItem(1)]);
+
+    expect(container.querySelector("a[href^='/contributeur']")).toBeNull();
   });
 
   it("offers the next page with the same filters, and only when there is one", () => {
