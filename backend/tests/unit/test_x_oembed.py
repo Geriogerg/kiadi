@@ -285,6 +285,7 @@ async def test_the_endpoint_at_a_private_address_is_never_reached(
 @pytest.mark.parametrize(
     ("reply", "code"),
     [
+        (Reply(status=408, headers=(), body=b""), "http_408"),
         (Reply(status=429, headers=(), body=b""), "http_429"),
         (Reply(status=500, headers=(), body=b""), "http_500"),
         (Reply(status=503, headers=(), body=b""), "http_503"),
