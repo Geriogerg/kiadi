@@ -34,6 +34,9 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             <Link href="/recherche" className={link}>
               {fr.nav.search}
             </Link>
+            <Link href="/contribuer" className={link}>
+              {fr.nav.contribute}
+            </Link>
             <Link href="/methodologie" className={link}>
               {fr.nav.methodology}
             </Link>

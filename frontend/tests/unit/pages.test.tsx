@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as resultPage from "@/app/recherche/[id]/page";
 import SearchPage, * as searchPage from "@/app/recherche/page";
@@ -15,6 +16,8 @@ import SignUpPage, * as signUpPage from "@/app/inscription/page";
 import LoginPage, * as loginPage from "@/app/connexion/page";
 import LinkPage, * as linkPage from "@/app/connexion/lien/page";
 import AccountPage, * as accountPage from "@/app/compte/page";
+import ContributePage, * as contributePage from "@/app/contribuer/page";
+import { ContributionWizard } from "@/components/contribution-wizard";
 import { fr } from "@/i18n/fr";
 import {
   json,
@@ -180,6 +183,44 @@ describe("the account pages", () => {
 
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(fr.account.page.title);
     expect(await screen.findByText(fr.account.page.signedOut)).toBeDefined();
+  });
+});
+
+describe("the contribution pages", () => {
+  // Nothing typed (an address, words, a name) ever goes into a title.
+  it.each([["/contribuer", contributePage, fr.contribution.wizard.title]] as const)(
+    "%s has a fixed title",
+    (_, module, title) => {
+      expect(module.metadata.title).toBe(title);
+      expect("generateMetadata" in module).toBe(false);
+    },
+  );
+
+  it("the contribution page shows the wizard and links to its rules", async () => {
+    stubFetch(() => json({ account: null }));
+    render(<ContributePage />);
+
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
+      fr.contribution.wizard.title,
+    );
+    expect(screen.getByText(fr.contribution.wizard.intro)).toBeDefined();
+    expect(
+      screen.getByRole("link", { name: fr.contribution.wizard.rules }).getAttribute("href"),
+    ).toBe("/contribuer/regles");
+    expect(await screen.findByText(fr.contribution.wizard.signedOut)).toBeDefined();
+  });
+
+  it("the contribution page accepts again the version of the CGU the site shows", () => {
+    // The wizard, found in the tree the page returns (not rendered).
+    function wizardOf(node: ReactNode): ReactElement<{ termsVersion: string }> | null {
+      if (Array.isArray(node)) return node.map(wizardOf).find(Boolean) ?? null;
+      if (!isValidElement<{ children?: ReactNode; termsVersion: string }>(node)) return null;
+      if (node.type === ContributionWizard) return node;
+      return wizardOf(node.props.children);
+    }
+
+    // docs/legal/pages/cgu.md: "Version du 18 décembre 2026."
+    expect(wizardOf(ContributePage())?.props.termsVersion).toBe("2026-12-18");
   });
 });
 

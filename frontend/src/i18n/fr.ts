@@ -27,6 +27,7 @@ export const fr = {
   nav: {
     label: "Navigation principale",
     search: "Tester une hypothèse",
+    contribute: "Contribuer",
     methodology: "Méthodologie",
   },
   footer: {
@@ -684,6 +685,98 @@ export const fr = {
   // A contribution (roadmap S24): the API says a refusal, a check and a status in a fixed word
   // (ProposalRefusal, PublicCheckCode, ContributionStatus); the site says each one here.
   contribution: {
+    // The page "Contribuer": a statement proposed in three steps.
+    wizard: {
+      title: "Proposer un propos",
+      intro:
+        "Ajoutez au site les mots exacts d’une personne publique, avec la page où ils sont publiés. Votre proposition est vérifiée automatiquement, puis publiée ou relue par une personne.",
+      rules: "Lire les règles des contributions",
+      loading: "Chargement…",
+      signedOut:
+        "Connectez-vous pour proposer un propos. Un compte se crée en quelques instants, sans mot de passe.",
+      signUp: "Créer un compte",
+      stepCount: (step: number, total: number) => `Étape ${step} sur ${total}`,
+      steps: {
+        source: "La source",
+        words: "Les mots",
+        person: "La personne",
+      },
+      urlLabel: "Adresse de la source",
+      urlHint:
+        "L’adresse de la page où les mots sont publiés : un article, un compte rendu, une vidéo, un tweet…",
+      kindLabel: "Type de source",
+      kindChoose: "Choisissez un type",
+      tweet: "C’est un tweet : son auteur et sa date seront lus dans le tweet lui-même.",
+      textLabel: "Les mots exacts de la personne",
+      textHint:
+        "Copiez-les tels qu’ils sont dans la source, sans les mots du journaliste ni ceux d’autres personnes.",
+      languageLabel: "Langue des mots",
+      languages: {
+        fr: "Français",
+        en: "Anglais",
+        de: "Allemand",
+        es: "Espagnol",
+        it: "Italien",
+      },
+      dateLabel: "Date des propos (facultatif)",
+      dateHint:
+        "Telle que la source la donne : 2026, 2026-12 ou 2026-12-01. Laissez vide si elle n’en donne pas.",
+      momentHint:
+        "Où les mots sont prononcés, en minutes et secondes (12:05), ou avec les heures (1:02:03).",
+      startLabel: "Début du moment",
+      endLabel: "Fin du moment",
+      personLabel: "Personne qui a dit ces mots",
+      personHint: "Tapez au moins deux lettres de son nom.",
+      proposePerson: "Elle n’est pas sur le site ? Proposez-la",
+      summary: "Récapitulatif",
+      rows: {
+        source: "Source",
+        kind: "Type",
+        text: "Mots",
+        language: "Langue",
+        date: "Date",
+        moment: "Moment",
+        person: "Personne",
+      },
+      tweetKind: "Tweet",
+      noDate: "Non indiquée",
+      noPerson: "À choisir",
+      momentRange: (start: string, end: string) => `${start} – ${end}`,
+      previous: "Précédent",
+      next: "Suivant",
+      submit: "Envoyer la proposition",
+      sending: "Envoi…",
+      terms: {
+        title: "Les conditions d’utilisation ont changé",
+        explanation:
+          "Pour contribuer, acceptez d’abord la nouvelle version des conditions générales d’utilisation : elle dit comment vos contributions sont publiées, et sous quelle licence.",
+        read: "Lire les conditions générales d’utilisation",
+        accept: "J’ai lu et j’accepte les nouvelles conditions générales d’utilisation.",
+        required:
+          "Cochez l’acceptation des conditions générales d’utilisation pour envoyer votre proposition.",
+        stale:
+          "Les conditions générales d’utilisation ont encore changé depuis l’ouverture de cette page. Rechargez la page pour lire la nouvelle version.",
+      },
+      errors: {
+        url: "Indiquez l’adresse de la source.",
+        kind: "Choisissez le type de la source.",
+        text: "Copiez les mots exacts de la personne.",
+        moment:
+          "Indiquez le début et la fin du moment en minutes et secondes, par exemple 12:05.",
+        date: "Indiquez la date comme 2026, 2026-12 ou 2026-12-01, ou laissez-la vide.",
+        person: "Choisissez la personne dans la liste.",
+        limited: (minutes: number) =>
+          minutes <= 1
+            ? "Vous avez atteint la limite de propositions. Réessayez dans une minute."
+            : minutes < 60
+              ? `Vous avez atteint la limite de propositions. Réessayez dans ${minutes} minutes.`
+              : Math.ceil(minutes / 60) === 1
+                ? "Vous avez atteint la limite de propositions. Réessayez dans une heure."
+                : `Vous avez atteint la limite de propositions. Réessayez dans ${Math.ceil(minutes / 60)} heures.`,
+        unavailable: "Les contributions ne sont pas disponibles sur ce serveur pour le moment.",
+        other: "La proposition n’a pas pu être envoyée. Vérifiez votre connexion, puis réessayez.",
+      },
+    },
     // Why a proposal is refused, next to the field it is about: what to change.
     refusals: {
       empty: "Ce champ est vide. Remplissez-le.",

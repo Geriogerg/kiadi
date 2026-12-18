@@ -15,6 +15,14 @@ function holds(node: ReactNode, component: unknown): boolean {
   return node.type === component || holds(node.props.children, component);
 }
 
+/** The addresses of the links of a tree of elements, not rendered. */
+function hrefs(node: ReactNode): string[] {
+  if (Array.isArray(node)) return node.flatMap(hrefs);
+  if (!isValidElement<{ children?: ReactNode; href?: unknown }>(node)) return [];
+  const own = typeof node.props.href === "string" ? [node.props.href] : [];
+  return [...own, ...hrefs(node.props.children)];
+}
+
 describe("root metadata", () => {
   it("keeps every page out of search engines by default", () => {
     expect(metadata.robots).toEqual({ index: false, follow: false });
@@ -51,5 +59,12 @@ describe("the site header", () => {
     const page = RootLayout({ children: null });
 
     expect(holds(page, AccountNav)).toBe(true);
+  });
+
+  // S24: proposing a statement, from every page.
+  it("links to the contribution page", () => {
+    const page = RootLayout({ children: null });
+
+    expect(hrefs(page)).toContain("/contribuer");
   });
 });
