@@ -6,13 +6,17 @@
 # x_accounts: [...], x_accounts_excluded: [...]}.
 # - match_aliases: other names of the person that YOU have checked. They are the only aliases the
 #   automatic speaker attribution may use; Wikidata's aliases are imported for search only.
-# - x_accounts: the person's accounts on X that YOU have checked, written without the @ (1 to 15
-#   letters, digits or _). A tweet of one of them is published without review when its words are
-#   in it (ADR-0034 point 15); one account belongs to one person only.
-# - x_accounts_excluded: accounts Wikidata (P2002) gives the person that are not theirs; the sync
-#   leaves them out. Accounts known only from Wikidata are shown, never trusted.
+# - x_accounts: the person's accounts on X that YOU have checked (on their own site or their
+#   institution's, never from Wikidata alone), written without the @ (1 to 15 letters, digits or _).
+#   A tweet of one of them, read through oEmbed, is published without review when its words are in
+#   it (ADR-0034 points 14 and 15); a tweet of any other account waits for review. One account
+#   belongs to one person only. A renamed account: write its new name in place of the old one.
+# - x_accounts_excluded: accounts Wikidata (P2002) gives the person that are not theirs (a parody, a
+#   namesake); the sync leaves them out. Accounts known only from Wikidata are shown, never trusted.
 # - affiliations: what Wikidata lacks. Dates are written in full (2021-10-01); add
 #   start_precision / end_precision: year (or month) when only that much is known.
+# After a change: cd backend && uv run paroles registry validate, then uv run paroles registry sync
+# (writes the database; docs/ops/dev.md, "Les tweets et les comptes X des personnes").
 #
 # The list holds 29 persons, sorted by surname. François Bayrou was removed on 2026-12-04: Wikidata
 # gives him two National Assembly IDs, so no statement could be attributed to him. The party in
