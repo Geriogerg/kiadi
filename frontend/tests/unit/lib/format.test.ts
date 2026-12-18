@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { fr } from "@/i18n/fr";
-import { formatPercent, formatDay, formatSpoken, sourceHost } from "@/lib/format";
+import {
+  formatPercent,
+  formatDay,
+  formatSpoken,
+  isTweet,
+  sourceHost,
+  sourceKindLabel,
+} from "@/lib/format";
+import { TWEET_URL } from "../support/fixtures";
 
 describe("formatSpoken", () => {
   // Never a day or a month that the source did not state.
@@ -44,5 +52,45 @@ describe("formatDay", () => {
   it("writes the day of an instant, in UTC", () => {
     expect(formatDay("2026-12-01T09:30:00Z")).toBe("1er décembre 2026");
     expect(formatDay("2026-11-27T23:59:59.123456+00:00")).toBe("27 novembre 2026");
+  });
+});
+
+// A tweet is a social post at the address of a tweet on X (ADR-0034 point 14); invented handles
+// and ids.
+describe("isTweet", () => {
+  it("knows a tweet by its kind and the address of a tweet on X", () => {
+    for (const url of [
+      TWEET_URL,
+      "https://x.com/i/web/status/1890000000000000001",
+      "https://twitter.com/compte_fictif/status/1890000000000000001",
+      "https://www.x.com/compte_fictif/status/1890000000000000001/photo/1",
+    ]) {
+      expect(isTweet({ kind: "social_post", url }), url).toBe(true);
+    }
+  });
+
+  it("knows no tweet in another kind of source, another address or another site", () => {
+    expect(isTweet({ kind: "press_article", url: TWEET_URL })).toBe(false);
+    for (const url of [
+      "https://x.com/compte_fictif",
+      "https://x.com/search?q=compte_fictif",
+      "https://exemple.example/compte_fictif/status/1890000000000000001",
+      "https://x.com.exemple.example/compte_fictif/status/1890000000000000001",
+      "pas une adresse",
+    ]) {
+      expect(isTweet({ kind: "social_post", url }), url).toBe(false);
+    }
+  });
+});
+
+describe("sourceKindLabel", () => {
+  it("names a tweet as such, and any other source by its kind", () => {
+    expect(sourceKindLabel({ kind: "social_post", url: TWEET_URL })).toBe(fr.passage.tweet);
+    expect(sourceKindLabel({ kind: "social_post", url: "https://exemple.example/post/1" })).toBe(
+      fr.passage.sourceKinds.social_post,
+    );
+    expect(
+      sourceKindLabel({ kind: "parliament_record", url: "https://exemple.example/seance/1" }),
+    ).toBe(fr.passage.sourceKinds.parliament_record);
   });
 });

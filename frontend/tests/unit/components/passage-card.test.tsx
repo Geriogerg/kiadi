@@ -2,7 +2,7 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { PassageCard } from "@/components/passage-card";
 import { fr } from "@/i18n/fr";
-import { onPage, passage, passageId, QUERY_ID } from "../support/fixtures";
+import { onPage, passage, passageId, QUERY_ID, TWEET_SOURCE, TWEET_URL } from "../support/fixtures";
 
 afterEach(cleanup);
 
@@ -49,6 +49,30 @@ describe("PassageCard", () => {
     render(<PassageCard passage={item} queryId={QUERY_ID} />);
 
     expect(screen.getByRole("link", { name: /exemple\.example/ })).toBeDefined();
+  });
+
+  // ADR-0034 point 14: a published tweet has its day, to the day, and its address on x.com.
+  it("names a tweet and X, gives its day and links to the tweet", () => {
+    const item = passage(1, "supports", {
+      spoken: "2025-02-13",
+      layer: "community",
+      verification_level: "auto_verified",
+      contributor: "contributeur_fictif",
+      source: TWEET_SOURCE,
+    });
+    const { container } = render(<PassageCard passage={item} queryId={QUERY_ID} />);
+
+    const card = screen.getByRole("article", { name: fr.passage.heading(1) });
+    const tweet = within(card).getByRole("link", { name: fr.passage.tweet });
+    expect(tweet.getAttribute("href")).toBe(TWEET_URL);
+    expect(tweet.getAttribute("rel")).toBe("noopener noreferrer external");
+    expect(onPage(tweet.parentElement?.textContent ?? "")).toBe(
+      onPage(`${fr.passage.source}${fr.colon}${fr.passage.tweet}${fr.separator}X`),
+    );
+    const time = container.querySelector("time");
+    expect(time?.getAttribute("datetime")).toBe("2025-02-13");
+    expect(time?.textContent).toBe("13 février 2025");
+    expect(within(card).getByText(fr.passage.verification.auto_verified)).toBeDefined();
   });
 
   it("a community passage shows its verification label and its contributor", () => {

@@ -19,6 +19,7 @@ export type Summary = Schemas["SummaryOut"];
 export type Stats = Schemas["StatsOut"];
 export type StanceLabel = Schemas["StanceLabel"];
 export type Statement = Schemas["StatementOut"];
+export type SourceKind = Schemas["SourceKind"];
 export type StanceFeedback = Schemas["StanceFeedbackIn"];
 export type Revision = Schemas["RevisionOut"];
 export type Report = Schemas["ReportIn"];

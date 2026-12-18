@@ -163,6 +163,8 @@ export const fr = {
       press_article: "Article de presse",
       social_post: "Publication sur un réseau social",
     },
+    // A social post at the address of a tweet on X (ADR-0034 point 14).
+    tweet: "Tweet",
     verification: {
       official: "Source officielle",
       auto_verified: "Citation vérifiée automatiquement",

@@ -73,6 +73,18 @@ export function claim(changes: Partial<Schemas["ClaimOut"]> = {}): Schemas["Clai
   };
 }
 
+/** The address of a tweet, as the API keeps it: an invented account and an invented id. */
+export const TWEET_URL = "https://x.com/compte_fictif/status/1890000000000000001";
+
+/** The source of a published tweet, as a search result gives it. */
+export const TWEET_SOURCE: Schemas["PassageSourceOut"] = {
+  kind: "social_post",
+  url: TWEET_URL,
+  title: null,
+  publisher: "X",
+  license: null,
+};
+
 export const PERSON: Schemas["PersonDetailOut"] = {
   id: PERSON_ID,
   display_name: "Personne A",

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { useId } from "react";
 import { fr } from "@/i18n/fr";
 import { cutEvidence } from "@/lib/evidence";
-import { formatPercent, formatSpoken, sourceHost } from "@/lib/format";
+import { formatPercent, formatSpoken, isTweet, sourceHost, sourceKindLabel } from "@/lib/format";
 import type { ClaimPassage } from "@/lib/paroles";
 import { FeedbackForm } from "@/components/feedback-form";
 import { PassageContext } from "@/components/passage-context";
@@ -11,12 +11,18 @@ import { passageAnchor } from "@/components/summary-block";
 
 const badge = "rounded-full border border-border px-2 py-0.5 text-xs";
 
+/**
+ * Where the passage comes from: its title, else its publisher or its site; a tweet is named as
+ * one, beside its publisher (X), and links to the tweet.
+ */
 function Source({ passage }: { passage: ClaimPassage }) {
   const source = passage.source;
-  const name = source.title ?? source.publisher ?? sourceHost(source.url) ?? source.url;
+  const kind = sourceKindLabel(source);
+  const other = source.publisher ?? sourceHost(source.url) ?? source.url;
+  const name = source.title ?? (isTweet(source) ? kind : other);
   const details = [
-    fr.passage.sourceKinds[source.kind],
-    source.title !== null ? source.publisher : null,
+    name === kind ? null : kind,
+    name === source.publisher ? null : source.publisher,
     source.license !== null ? fr.passage.sourceLicense(source.license) : null,
   ].filter((item) => item !== null);
   return (
