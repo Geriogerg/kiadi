@@ -28,6 +28,8 @@ What the script decides, so that the pages have something of each kind to show:
   server starts, and lost when it stops (S15);
 - the first statement of the sitting has one published reply, asked for in the name of its
   fictional speaker, checked and published by a moderator account made for the test (S15);
+- "Personne A" has two accounts on X, with invented handles (S21): one the maintainer checked,
+  one only Wikidata gives, as ``registry sync`` writes them;
 - accounts work (S19): the key their addresses are found by is made when the server starts, and
   the sign-in link of the last mail sent to an address is at ``GET /__e2e/outbox?to=…``, as a
   person reads their mail. That route exists in this script only, never in ``create_app``.
@@ -68,7 +70,7 @@ from paroles.application.handle_reply import HandleReply
 from paroles.application.label_topics import LabelTopics
 from paroles.application.request_reply import RequestReply
 from paroles.domain.enums import ArchiveProvider, ArchiveStatus, ReplyCapacity, StanceLabel
-from paroles.domain.ids import ReplyId, StatementId
+from paroles.domain.ids import PersonId, ReplyId, StatementId
 from paroles.domain.segmentation import segment_statement
 from paroles.domain.topics import Taxonomy
 from paroles.ports.repositories import ChangeContext
@@ -99,6 +101,9 @@ MODERATOR = "moderation-e2e"
 REPLY_TEXT = "Ce propos portait sur le calendrier de la réforme, pas sur son principe."
 # Every test sends its forms and its searches from the same address.
 RATE_LIMIT = 1000
+# The accounts on X of "Personne A": invented handles, no real account.
+X_ACCOUNTS = ("compte_a_fictif",)
+X_ACCOUNTS_WIKIDATA = ("ancien_compte_a",)
 
 
 def spoken_at(position: int) -> datetime | None:
@@ -159,6 +164,23 @@ async def correct_and_archive(session_factory: async_sessionmaker[AsyncSession])
         )
 
 
+async def add_x_accounts(
+    session_factory: async_sessionmaker[AsyncSession], person_id: PersonId
+) -> None:
+    """Give the person their accounts on X, checked and from Wikidata, as ``registry sync``
+    does: through the repository, with a revision."""
+    async with SqlUnitOfWork(session_factory) as uow:
+        person = await uow.persons.get(person_id)
+        bot = await uow.users.get_by_handle("bot:exemple")
+        assert person is not None
+        assert bot is not None
+        await uow.persons.update(
+            replace(person, x_accounts=X_ACCOUNTS, x_accounts_wikidata=X_ACCOUNTS_WIKIDATA),
+            ChangeContext(author_id=bot.id, reason="registry sync (jeu de test)"),
+        )
+        await uow.commit()
+
+
 async def publish_reply(
     session_factory: async_sessionmaker[AsyncSession], settings: Settings, mailer: Any
 ) -> None:
@@ -211,6 +233,7 @@ async def prepare(app_url: str, settings: Settings, mailer: Any) -> ClaimModels:
     try:
         persons = await database.load_sitting(SqlUnitOfWork(session_factory), spoken_at)
         await correct_and_archive(session_factory)
+        await add_x_accounts(session_factory, persons["A"].id)
         await publish_reply(session_factory, settings, mailer)
         embedder = fakes.HashingEmbedder()
         await EmbedPassages(lambda: SqlUnitOfWork(session_factory), embedder).run()

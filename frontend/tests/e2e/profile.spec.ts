@@ -75,6 +75,21 @@ test("the profile shows who the person is, their themes and their timeline", asy
   await expect(page.getByText(/prises de parole indexées/)).toContainText(
     `${person.coverage.statements} prises de parole indexées`,
   );
+  // Its accounts on X (invented handles): the checked one, then the one only Wikidata gives,
+  // marked; each links to its page on x.com.
+  expect(person.x_accounts.map((account) => account.checked)).toEqual([true, false]);
+  const accounts = page.getByRole("list", { name: fr.profile.xAccounts.title });
+  await expect(accounts.getByRole("listitem")).toHaveText(
+    person.x_accounts.map(({ handle, checked }) => {
+      const mark = checked ? "" : fr.profile.xAccounts.unchecked;
+      return new RegExp(`^${onPage(`${fr.profile.xAccounts.handle(handle)}${mark}`).source}$`);
+    }),
+  );
+  for (const { handle } of person.x_accounts) {
+    await expect(
+      accounts.getByRole("link", { name: fr.profile.xAccounts.handle(handle), exact: true }),
+    ).toHaveAttribute("href", `https://x.com/${handle}`);
+  }
   // Every theme with its count, the most present first.
   expect(topics.length).toBeGreaterThanOrEqual(3);
   const items = topicsRegion(page).getByRole("listitem");
