@@ -1942,15 +1942,24 @@ class Talkative(FakeFetcher):
         return None
 
 
+class TalkativeTweets(FakeTweets):
+    """The reader of tweets of a run of the command: it answers as set up, and is closed at the
+    end."""
+
+    async def aclose(self) -> None:
+        return None
+
+
 async def says_everything(url: str) -> FetchedPage:
     raise RuntimeError(f"{url} camille-temoin {CLUE} {AUTH_SECRET}")
 
 
 # S21-D19 (ADR-0034 point 17; the scan of S19, T48): a run of `paroles contributions work`, as
-# production composes it (its logs at DEBUG, the pages read in a child process), over pages that
-# hold the contributor's handle and a secret-looking string, and a fetch that fails saying them:
-# neither the logs, nor what the child writes, nor the audit, the steps or the checks hold the
-# handle, the key, an address, or a word of a page or of the quote.
+# production composes it (its logs at DEBUG, the pages read in a child process), over pages and
+# a tweet that hold the contributor's handle and a secret-looking string, and a fetch that fails
+# saying them: neither the logs, nor what the child writes, nor the audit, the steps or the
+# checks hold the handle, the key, an address, an account on X, or a word of a page, of the
+# tweet, of the answer of oEmbed or of the quote.
 async def test_no_handle_text_or_key_reaches_the_logs_of_a_worker_run(
     site: Site,
     commands_use_test_database: pytest.MonkeyPatch,
@@ -1977,11 +1986,16 @@ async def test_no_handle_text_or_key_reaches_the_logs_of_a_worker_run(
     environment.setenv("PAROLES_SNAPSHOT_DIR", str(tmp_path / "snapshots"))
     environment.setenv("PAROLES_LOG_LEVEL", "DEBUG")
     environment.setattr("paroles.cli.contributions.guarded_fetcher", lambda *_a, **_k: fetcher)
+    posted = tweet(f"{TWEETED} {SAID_ON_THE_PAGE}")
+    tweets = TalkativeTweets({TWEET_ID: posted})
+    environment.setattr("paroles.cli.contributions.x_oembed_reader", lambda *_a, **_k: tweets)
+    await site.x_accounts(checked=(ACCOUNT,))
     contribution_ids = [
         await site.submit(),
         await site.submit(UNKNOWN),
         await site.submit(OTHER),
         await site.sent_before_s21("https://x.com/compte_fictif"),
+        await submit_tweet(site),
     ]
     capfd.readouterr()
 
@@ -1989,9 +2003,10 @@ async def test_no_handle_text_or_key_reaches_the_logs_of_a_worker_run(
     captured = capfd.readouterr()
 
     assert result.exit_code == 0, result.output
-    assert "4 contributions checked" in result.output
+    assert "5 contributions checked" in result.output
     statuses = [(await site.contribution(each)).status for each in contribution_ids]
-    assert statuses == ["published", "awaiting_review", "submitted", "auto_rejected"]
+    assert statuses == ["published", "awaiting_review", "submitted", "auto_rejected", "published"]
+    assert b"provider_name" in posted.answer
     said = result.output + captured.out + captured.err
     assert "contribution_checked" in said  # the logs were read
     assert "contribution_check_failed" in said
@@ -2006,6 +2021,10 @@ async def test_no_handle_text_or_key_reaches_the_logs_of_a_worker_run(
         "douze classes",
         "trois classes",
         "relu par",
+        ACCOUNT,  # the account on X, in the tweet's address and in the answer of oEmbed
+        TWEET_ID,
+        "pic.twitter",  # the embed of the tweet
+        "provider_name",  # the answer of oEmbed
     )
     assert await leaked(site, said, witnesses) == []
 
