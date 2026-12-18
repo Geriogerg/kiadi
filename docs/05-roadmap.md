@@ -1224,7 +1224,9 @@ Goal: production-grade observability and guards.
     son `request_id` ; projet Langfuse UE : vérifier l'authentification OTLP et les jetons ; premier tag `v0.1.0` ;
     rendre public le paquet `paroles-api` ; Mozilla Observatory ≥ B+ ; latence de la recherche sur le processeur du
     VPS (avec et sans clé Mistral) ; premier exercice de restauration ; premier dump de démo et chronométrage de
-    `make demo` ; vérifier les licences des poids de modèles redistribués dans l'image publique.
+    `make demo` ; vérifier les licences des poids de modèles redistribués dans l'image publique ; le service `worker`
+    de S21 dans `docker-compose.prod.yml` (registre en lecture seule, volume des copies de pages, monté aussi dans le
+    service `ops` pour la purge) ; l'archivage Wayback (ADR-0034 point 18, reporté de S21 le 2026-12-18).
   - **Suites** : une ligne de journal à la réception d'un signalement ou d'une demande de réponse (sa seule référence),
     pour savoir lesquels redemander après une restauration ; la tâche de CI qui restaure le dump de démo publié.
 

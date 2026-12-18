@@ -192,7 +192,8 @@ le 2026-12-17), la confirmation par compte (option 2, même date).
 18. **La Wayback Machine** (`PAROLES_ARCHIVE_ENGINE=none|wayback`, `none` par défaut ; clés en `SecretStr`) : à la
     publication, une archive `wayback` en attente ; la demande ne retarde jamais une décision ; un refus pour charge
     laisse l'archive en attente et réessaie plus tard ; les clés seules n'allument rien ; `wayback` sans clé empêche
-    la file de démarrer.
+    la file de démarrer. **Reporté à S17b** (décision du mainteneur du 2026-12-18) : éteinte par défaut et sans clé
+    en local, elle ne sert qu'une fois le site en ligne ; S21 garde la copie privée de chaque page (point 9).
 19. **Les vecteurs et les thèmes** restent calculés à la main après la file (`index embed`, `topics assign`), comme
     après un import.
 20. **L'évaluation** `verification_text_v1` (`docs/07-evaluation.md`) est écrite **avant** le code de comparaison,
@@ -230,7 +231,8 @@ le 2026-12-17), la confirmation par compte (option 2, même date).
   - beaucoup de cas en relecture (citation sans guillemets, page partielle, incise), sans modération avant S25 ;
   - oEmbed est appelé malgré son robots.txt, sur la foi de la documentation d'X (point 25 de la checklist) ;
   - des mots entre guillemets peuvent être ceux d'un autre orateur ; une traduction peut passer ;
-  - « archive en deux clics » (S13) reste sans archive réelle tant que la Wayback Machine n'a pas de clés ;
+  - « archive en deux clics » (S13) reste sans archive publique tant que la Wayback Machine n'est pas construite
+    (reportée à S17b) ;
   - la limite par client attend l'ouverture publique ;
   - une contribution prise par la file peut encore être retirée : le travail fait est jeté.
 - Suivi :

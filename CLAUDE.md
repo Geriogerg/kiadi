@@ -63,7 +63,7 @@ seed dataset), `data/cache/` (Wikidata responses).
 
 ## Stack (versions pinned by `backend/uv.lock` and `frontend/pnpm-lock.yaml`)
 
-- Python 3.13, uv, FastAPI, Pydantic v2, SQLAlchemy 2 (async) + Alembic, psycopg 3, Procrastinate (Postgres task queue; planned, ADR-0006, not installed yet), Typer CLI, structlog,
+- Python 3.13, uv, FastAPI, Pydantic v2, SQLAlchemy 2 (async) + Alembic, psycopg 3, a task queue in Postgres (`pipeline_step`, ADR-0034; Procrastinate, ADR-0006, not installed), Typer CLI, structlog,
   cryptography (Fernet: e-mail addresses encrypted at rest, ADR-0027); mail through stdlib smtplib behind a port;
   sentry-sdk (errors to GlitchTip, as a plain client that collects nothing) and prometheus-client (`/metrics`), ADR-0028
 - PostgreSQL 18 + pgvector (halfvec 1024, HNSW) + French FTS (`paroles_fr` config, unaccent)
@@ -87,10 +87,10 @@ seed dataset), `data/cache/` (Wikidata responses).
 
 ```
 backend/src/paroles/{domain,ports,application,adapters/{db,ml,sources,mail,observability,crypto.py},api,cli}
-  (planned, not created yet: adapters/{archive,queue}, pipelines, worker, community; docs/03-architecture.md §3.2)
+  (planned, not created yet: adapters/archive (Wayback, S17b), pipelines, community; docs/03-architecture.md §3.2)
 backend/tests/{unit,integration,contract,fixtures,live,ml}   backend/migrations/
 frontend/src/{app,components,lib/api (GENERATED),i18n/fr.ts}   frontend/tests/{unit,e2e}   backend/tests/e2e_server.py (test API for e2e)
-data/registry/{persons,publishers,topics}.yaml   data/{raw,seed,cache}/ (git-ignored)   scripts/ (setup, checks)
+data/registry/{persons,publishers,topics}.yaml   data/{raw,seed,cache,snapshots}/ (git-ignored)   scripts/ (setup, checks)
 notebooks/ (exploration only, never imported by src, committed without outputs)
 docs/ (architecture, roadmap, adr/, ops/, legal/, schemas/ …)   docs/prompts/phase-0.md (session prompts)
 docs/methodology.md (PUBLIC text of the site's /methodologie page, rendered at build; French, plain words)
@@ -125,7 +125,7 @@ entry of this format through `paroles import`; a source is an adapter that produ
 | Registry | `cd backend && uv run paroles registry validate` (checks `data/registry/*.yaml`) · `uv run paroles registry sync [--dry-run] [--refresh]` (persons.yaml + Wikidata → database; needs `make migrate` and `make seed`) |
 | Vectors, search | `uv sync --all-groups --extra ml` (torch, transformers; not in CI) · `uv run paroles index embed [--model] [--device auto] [--replace]` · GPU machine: `index export-texts` → `index embed-file` → `index import-vectors` (`docs/ops/gpu-batch.md`) · `uv run paroles search Q… "hypothesis"` · `uv run pytest -m ml` (real models, local) · `uv run python ../scripts/explain_search.py` · themes: `uv run paroles topics assign [--threshold] [--arbitrate --budget-eur N]` (after each import; labels the passages from their stored vectors; `--arbitrate` is paid) |
 | Accounts (S19) | sign up at `/inscription`, open the link `make api` prints · `uv run paroles admin delete-account HANDLE_OR_ID --as MODERATOR` (an anonymization; replays a deletion after a restore, `docs/ops/restore.md`) (`docs/ops/dev.md`, « Comptes ») |
-| Contributions (S20) | no page yet (S24): signed in, `POST /v1/contributions`, `GET /v1/contributions[/{id}]`, `POST /v1/contributions/{id}/withdrawal` with the session cookie and the site's `Origin` (curl recipe: `docs/ops/dev.md`, « Contributions »); a proposal waits in `submitted` until S21 |
+| Contributions (S20) | no page yet (S24): signed in, `POST /v1/contributions`, `GET /v1/contributions[/{id}]`, `POST /v1/contributions/{id}/withdrawal` with the session cookie and the site's `Origin` (curl recipe: `docs/ops/dev.md`, « Contributions ») · S21: `make worker` (= `uv run paroles contributions work [--once]`) reads each waiting proposal's source (a tweet through oEmbed), then publishes, refuses or holds it (`docs/ops/dev.md`, « Vérification des contributions ») · `uv run paroles eval verification --config ../evals/configs/verification/verbatim.yaml --dataset ../evals/datasets/verification_text_v1 --split dev` (`docs/ops/eval-verification.md`) |
 | Moderation (S15) | `uv run paroles admin add-moderator HANDLE` (once) · `uv run paroles moderation queue [--status] [--category]` · `moderation show REPORT --as HANDLE` · `moderation hide\|restore\|remove-legal STATEMENT --as HANDLE --facts "…" --ground "…" [--report ID]` (refused without both reasons) · `moderation reject REPORT --as … --facts … --ground …` · `moderation acknowledge-pending` · `moderation reply show\|verify --means "…"\|publish\|refuse --reason "…" REPLY --as HANDLE` (`docs/ops/dev.md`) |
 | Ops (S16, S17) | `uv run paroles ops costs [--month YYYY-MM]` (LLM spend from `llm_usage`) · `ops budget-alert` (one mail a month from 80 % of the budget; daily in production) · `ops rotate-pii-key [--dry-run]` (after moving the former key to `PAROLES_PII_OLD_KEYS`) · `ops purge [--dry-run]` (retention) · `make audit` (known vulnerabilities of both lock files) (`docs/ops/dev.md`) · S17: deploy = push a tag `vX.Y.Z` (`docs/ops/deploy.md`; a migration must keep the previous release working) · restore: `backup.sh restore latest` in the `backup` service (`docs/ops/restore.md`) |
 | Import | `uv run paroles import FILE --as bot:an [--dry-run]` (maintainer only; validates the whole file, then the persons) · `uv run paroles export --out FILE` · `uv run paroles data schema` (JSON Schema of the format) · from S04: `uv run paroles adapt an --zip PATH --out ../data/seed/an-17.jsonl` · `uv run paroles segment` (cuts into passages the statements that lack current ones; the import cuts those it writes) |
@@ -157,7 +157,8 @@ entry of this format through `paroles import`; a source is an adapter that produ
   `credentials: "include"`; every other call is `"same-origin"` (`"omit"` would strip the staging's Basic auth). A link or sign-in request answers the same whether
   the address has an account or not, also over its per-address limit (only the per-client limit answers 429).
 - Contributions (ADR-0033): a proposal is stored as a `paroles.statement/1` entry (`domain/contribution_entry.py`) in
-  status `submitted`, and nothing else is written before S21's checks. Every change to an account's contributions
+  status `submitted`; only the worker's checks (S21, ADR-0034) write a statement from it, through the `EntryWriter`, and
+  only what they publish. Every change to an account's contributions
   holds the account row first (`users.hold`, then re-check `deleted_at`), then locks what it changes; the deletion
   locks the account, then its waiting contributions. A contribution's payload never changes (`set_status` only).
 - Nothing sent to an outside service holds text or personal data (ADR-0028): an error report holds the error and the

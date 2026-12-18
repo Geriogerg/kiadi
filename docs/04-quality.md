@@ -99,7 +99,7 @@ dependencies = [
   "fastapi", "uvicorn[standard]", "pydantic>=2", "pydantic-settings",
   "sqlalchemy[asyncio]>=2", "alembic", "psycopg[binary,pool]>=3", "pgvector",
   "procrastinate", "httpx", "structlog", "typer", "tenacity",
-  "trafilatura", "rapidfuzz", "jiwer", "orjson",
+  "trafilatura", "jiwer", "orjson",
 ]
 
 [project.optional-dependencies]

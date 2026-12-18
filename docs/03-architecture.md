@@ -89,7 +89,7 @@ paroles/
 │   ├── observability/ # errors.py (erreurs vers GlitchTip, sans rien de la requête), langfuse.py (traces des appels au
 │   │              #   modèle par OTLP, sans texte), metrics.py (compteurs Prometheus) (S16, ADR-0028)
 │   ├── snapshot_files.py # FileSnapshotStore : copies privées des pages lues, dans un dossier (S21, ADR-0034 point 9)
-│   ├── archive/   #   wayback.py (S21, partie f ; pas encore créé)
+│   ├── archive/   #   wayback.py (reporté de S21 à S17b, ADR-0034 point 18 ; pas encore créé)
 │   └── queue/     #   procrastinate_queue.py (pas prévu : depuis S21, la file des contrôles est `pipeline_step`, ADR-0034 ;
 │                  #   Procrastinate reste possible plus tard, ADR-0006 ; pas encore créé)
 ├── pipelines/     # Étapes idempotentes : fetch → parse → segment → attribute → embed → index → classify_topics (pas encore créé)
