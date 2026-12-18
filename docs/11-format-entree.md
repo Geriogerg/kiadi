@@ -154,7 +154,7 @@ vérifier une contribution, le site télécharge la page de sa source, avec ces 
   « œ » et ses « € » restent ce qu'ils sont), une marque d'ordre des octets (BOM) passe avant tout ; un encodage
   qu'aucune page n'utilise est ignoré, et la page est lue en UTF-8 ;
 - **une adresse X** (x.com, twitter.com, t.co et les noms en dessous) n'est jamais lue comme une page, ni au départ
-  ni après une redirection : un tweet est lu par oEmbed (ADR-0030) ;
+  ni après une redirection : un tweet est lu par oEmbed (ADR-0034, point 14 ; voir « Un tweet » en 11.10) ;
 - **la page n'est jamais servie** : elle sert à vérifier les mots ; sa copie, quand elle est gardée, reste privée
   (ADR-0034, point 9).
 
@@ -292,9 +292,17 @@ ni nom réservé ou local), gardée sans fragment ni paramètres de partage (`ut
 citation fait au plus `PAROLES_CONTRIBUTION_MAX_QUOTE_CHARS` caractères (3 000). Une erreur du format ne répète jamais
 la valeur envoyée.
 
+**Une adresse de X** (S21, ADR-0030, ADR-0034 points 13 et 14). Seule l'adresse d'un tweet est acceptée :
+`https://x.com/<compte>/status/<numéro>`, ou la même sur twitter.com (avec ou sans `www.` ou `mobile.`),
+`/i/web/status/<numéro>`, ou la photo d'un tweet. Elle est gardée sans paramètres ni fragment. Un tweet est de nature
+`social_post` et n'a **pas de date** : son jour vient du tweet lui-même. Une autre adresse de X (un compte, une
+recherche, un lien t.co) est refusée, comme une copie de X (l'archive d'une adresse de X, un site qui montre les pages
+de X sous son nom, du genre Nitter) : le message demande l'adresse du tweet sur x.com. Le compte écrit dans l'adresse
+ne compte pas : X montre un tweet sous n'importe quel nom de compte.
+
 **Ce que devient l'entrée** (S21, ADR-0034 ; `docs/03-architecture.md` §3.3.10). Elle attend en `submitted` que le
 worker (`paroles contributions work`) la prenne. Il lit la page de la source (jamais un audio, une vidéo ni une page
-de X), en garde une copie privée, et fait les contrôles :
+de X ; un tweet est lu autrement, voir plus bas), en garde une copie privée, et fait les contrôles :
 
 - `schema_valid` : l'entrée est valide ; `public_figure` : la personne est encore active ; sinon, refus ;
 - `url_reachable` : la page répond ; une page disparue (404, 410) envoie en relecture, un refus du site (403,
@@ -319,3 +327,39 @@ régulier ; un nouveau compte attend une relecture). Publiée, l'entrée est éc
 seulement (couche `community`, contributeur = le compte, `source_record_id` = l'identifiant de la contribution) :
 l'entrée ne fixe jamais elle-même son niveau, sa couche ni sa visibilité. Les vecteurs et les thèmes se calculent
 ensuite à la main, comme après un import (`paroles index embed`, `paroles topics assign`).
+
+**Un tweet** (S21, ADR-0034 points 14 et 15 ; `adapters/web/x_oembed.py`). Le worker ne lit jamais une page de X : il
+demande le tweet au point oEmbed de X, `https://publish.x.com/oembed`, la seule adresse de X écrite dans le code,
+avec les paramètres `url` (l'adresse du tweet, sans ce que le contributeur a ajouté), `omit_script=1`, `dnt=true` et
+`lang=en`. La demande passe par le transport protégé des pages (adresses publiques seulement, aucun proxy, 256 Kio au
+plus, `PAROLES_WORKER_WORK_TIMEOUT_S` au plus), sous le nom `paroles-oembed/<version> (+<adresse de contact>)`. Le
+robots.txt de publish.x.com interdit `/oembed` : le mainteneur a choisi le 17 décembre 2026 de l'appeler malgré tout,
+sur la foi de la documentation de X ; c'est la seule exception, robots.txt reste respecté pour toute page (point 25
+de `docs/08-legal-checklist.md`). Les contrôles :
+
+- `url_reachable` : ce qu'oEmbed répond. Le tweet est là (`reachable`), sous le jour écrit dans la réponse, qui doit
+  tomber à un jour près de l'instant que donne le numéro du tweet (la réponse ne dit pas son fuseau horaire ; un
+  numéro d'avant novembre 2010 ne donne pas d'instant) : plus loin (`tweet_day_disagrees`) ou un jour écrit autrement
+  (`tweet_day_unread`) → relecture. Un tweet inconnu ou supprimé (`tweet_not_found`), protégé ou dont le compte est
+  suspendu (`tweet_forbidden`), une réponse sans tweet (`tweet_no_embed`), un refus du transport → relecture, **quel
+  que soit le compte** : aucun auteur n'a été lu (`text_match` `tweet_unavailable`, `speaker_identity`
+  `author_not_established`). Une panne passagère (429, 5xx, délai dépassé, une page d'erreur à la place de la
+  réponse) est retentée plus tard ;
+- `speaker_identity` : l'auteur est celui que donne oEmbed, jamais le compte écrit dans l'adresse. Un compte que le
+  mainteneur a vérifié (`persons.yaml`, champ `x_accounts`, comparé sans tenir compte des majuscules) → réussi
+  (`checked_account`). Un compte connu seulement par Wikidata (`wikidata_account`), un autre compte
+  (`other_account`), un retweet (`retweet`) → relecture ;
+- `text_match` : les mots sont cherchés dans le texte du tweet seul, sans règle de guillemets (le tweet est le texte de
+  la personne) ; ses liens et ses images sont des limites, ses hashtags et ses mentions des mots. Trouvés, ce sont
+  **les caractères du tweet** qui sont écrits. Absents : la contribution est contredite, jamais publique. Un tweet sans
+  mots lisibles (une image seule) → relecture : un tweet n'est jamais publié non vérifiable avec les mots tapés ;
+- `publisher_allowlist` : x.com est dans le registre, comme plateforme, sans niveau de confiance ;
+  `archive_created` : la réponse d'oEmbed, telle que reçue, est la copie gardée ;
+- `duplicate` : la même source est aussi le même tweet (`social_post` et son numéro), quelle que soit son adresse.
+
+Publié, un tweet est `auto_verified` : c'est le compte vérifié qui lui donne le niveau « identifié », jamais la
+plateforme (le calcul est fait par les contrôles ; `decide_publication` ne lit pas qui a parlé). Il est écrit avec
+`spoken_at` = le jour donné par oEmbed (précision au jour), une source `social_post` à l'adresse
+`https://x.com/<compte>/status/<numéro>` (le compte que donne oEmbed), `external_id` = le numéro, l'éditeur `x.com` ;
+la langue reste celle donnée par le contributeur. Retenu pour une relecture, il garde comme preuve la réponse d'oEmbed
+(`application/json`) et l'adresse sans compte, `https://x.com/i/web/status/<numéro>`.
