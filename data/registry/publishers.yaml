@@ -15,3 +15,10 @@ publishers:
     trust_tier: official
     allowlisted_for_av: true
     license: etalab-2.0
+  # X (formerly Twitter), the publisher of a tweet (ADR-0034, point 14): a platform where anyone posts, so it gives a
+  # tweet no trust. A tweet is read through oEmbed only, never as a page; it is identified when its author is an account
+  # the maintainer checked (persons.yaml, `x_accounts`). The address kept is https://x.com/<account>/status/<id>.
+  - domain: x.com
+    name: X
+    kind: social_platform
+    trust_tier: unverified
