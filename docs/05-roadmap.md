@@ -1697,6 +1697,64 @@ Goal: contribution submission API reusing the domain state machine and the bot p
 - **Tâches** : `Fetcher` (httpx, respect de robots.txt, limitation par domaine, User-Agent explicite) ; extraction trafilatura ; normalisation ; RapidFuzz avec seuils 95 / 85 ; contrôle de liste blanche des éditeurs ; détection de doublon (empreinte de la citation normalisée + trigrammes) ; archive Wayback (SPN2, file d'attente, ralentissement progressif) ; instantané interne privé (HTML gzip + SHA-256) ; jeu d'évaluation de vérification (100 cas : vrais, altérés, paraphrases, hors page) ; seuils calibrés et ADR.
 - **Critères d'acceptation** : sur le jeu de vérification, faux positifs (citation altérée vérifiée) ≤ 1 %, rappel des vraies citations ≥ 90 % ; une erreur 429 du Wayback ne bloque pas la vérification (archive `pending`, nouvelle tentative).
 - **Durée** : 10 h.
+- **Résultat (2026-12-18)** (ADR-0034, proposé ; migrations 0034 à 0037) :
+  - **construit**, en six parties :
+    - a : le jeu `verification_text_v1` (pages fictives, moitiés dev et test, test verrouillé), écrit **avant** le
+      code par des agents qui ne le voyaient pas ; `paroles eval verification` ; la comparaison mot pour mot
+      (`domain/quote_match.py`, méthode `verbatim/4`) : mots contigus, entre guillemets sauf chez un éditeur officiel
+      ou parlementaire, les nombres, leurs signes et les symboles comptés comme des mots ; ce qui manque va en
+      relecture avec son code ;
+    - b : les pseudonymes d'un compte supprimé retirés pour toujours (empreinte HMAC, `retired_handle`) ;
+      `verification_check` en ajout seul ; chaque transition d'une contribution dans l'audit ;
+    - c : la lecture des pages protégée (`adapters/web/fetch.py`) : adresses publiques seulement, robots.txt, un
+      seul site, 20 s, 5 Mo, l'extraction dans un processus fils sans réseau ;
+    - d : la file `paroles contributions work` (`make worker`, service `worker` de Compose) dans `pipeline_step`
+      (bail, pauses, 5 tentatives ; verrous : compte, contribution, éditeur, sources, mots) ; décision par
+      `decide_publication` et écriture par l'`EntryWriter` partagé avec l'import ; deux niveaux de compte (nouveau,
+      régulier ; quotas 20 et 100) ; doublons (refus si les mots sont déjà publiés pour la source, relecture s'ils
+      recouvrent un autre propos, jamais de retour de mots que la modération a retirés) ; copies privées des pages
+      (`data/snapshots`, purge à 365 jours) et preuves des contributions retenues ; le contributeur voit les
+      contrôles (`GET /v1/contributions/{id}`) ;
+    - e : les tweets lus par oEmbed (`adapters/web/x_oembed.py`, seule exception à robots.txt) ; les comptes X des
+      personnes (`x_accounts` vérifiés dans `persons.yaml`, P2002 de Wikidata à titre indicatif) ; profil et carte
+      d'un passage ; des mots qu'un tweet met entre guillemets vont en relecture ;
+    - f : run unique sur test, revues de schéma et d'évaluation, documents.
+  - **critères d'acceptation** :
+    - faux positifs ≤ 1 % : 0,000 sur dev [0–0,021] et sur test [0–0,019] (cas écrits à la main : borne haute
+      0,074 sur test) (`evals/results/2026-12-18_c54aa30_verification_text_v1-test_verbatim.json`, test CI
+      `test_verification_gate.py` sur dev) ;
+    - rappel ≥ 90 % : tenu sur les vraies citations sous une forme acceptée (`in_scope_recall`) : 1,000 sur dev,
+      0,960 [0,865–0,989] sur test ; sur **toutes** les vraies citations, 0,585 sur test : les autres vont en
+      relecture (incise retirée, phrase coupée, interview…), jamais en échec ;
+    - 429 du Wayback : la Wayback Machine est reportée à S17b (ci-dessous) ; une panne passagère d'une page (408,
+      429, 5xx, délai) attend et réessaie (`test_verify_contributions.py`, `test_x_oembed.py`) ;
+  - **revues** : parties c, d et e relues chacune sous trois angles par des agents, puis corrigées, chaque
+    correction précédée d'un test qui échouait. Trouvé et corrigé, entre autres : un jeu de caractères punycode qui
+    bloquait la boucle ; des mots courts retirés par la modération qui revenaient dans une phrase plus longue ; un
+    lien d'un autre site redirigé vers X qui contournait les règles des tweets ; une copie gardée de nouveau après
+    expiration que la purge effaçait ; les mots qu'un tweet cite entre guillemets (de toute forme) publiés comme
+    ceux de son auteur. Schéma (0035 à 0037) : rien de bloquant ;
+  - **écarts** :
+    - le jeu est `verification_text_v1` (pages fictives) au lieu de `verification_v1` sur de vraies pages ; ni
+      rapidfuzz, ni seuils 95 / 85, ni trigrammes : les mêmes mots, dans le même ordre ;
+    - la Wayback Machine est **reportée à S17b** (décision du mainteneur du 2026-12-18) ; S21 garde la copie
+      privée de chaque page ;
+    - pas de `verification_text_v2` (décision du mainteneur du 2026-12-18) : le jeu n'a ni signe ni symbole
+      changé, ni tweet qui cite entre guillemets ; ces cas sont dans les tests unitaires ;
+    - le correcteur de la partie e a affiché par une recherche le début de deux lignes de `test.jsonl` (pages
+      tw-05, tw-06) ; rien n'a été réglé dessus ;
+    - la limite par client attend l'ouverture publique ; le worker n'est pas encore dans `docker-compose.prod.yml`
+      (S17b) ;
+  - **suites** : S25 (relire les contributions retenues : relancer `verify_entry` sur la copie et son type de
+    contenu ; refuser d'approuver un recouvrement d'un propos retiré pour motif légal) ; S08b (mesurer sur de vraies
+    pages) ; la file relit et trie toutes les contributions qui attendent à chaque prise (à revoir avant les lots de
+    S37) ; une source de milliers de propos (une séance) est chargée entière par le contrôle des doublons ; un
+    compte X renommé puis repris par un autre reste vérifié jusqu'à ce que le mainteneur le retire ; la forme des
+    réponses oEmbed d'un retweet ou d'un tweet citant n'est pas vérifiée en ligne ; une adresse soumise et son
+    adresse finale peuvent faire deux sources ;
+  - **en local** : `make migrate` (migrations 0033 à 0037) et `make seed` (le compte `bot:registry`) ; remplir
+    `x_accounts` des personnes dans `persons.yaml`, puis `uv run paroles registry sync` ; `make worker` (recette :
+    `docs/ops/dev.md`, « Vérification des contributions ») ; ADR-0033 et ADR-0034 à accepter.
 
 **Prompt Claude Code :**
 ```
@@ -1854,7 +1912,7 @@ Goal: bridging-based validation of contributions.
 - Revue du backend, avant S08b : [x] R09 (base reconstruite le 2026-12-09 : 2 436 prises de parole, 5 083 passages, `docs/ops/dev.md`) · [x] R11 · [x] R12 (22 hypothèses sur 78 sans résultat plein texte au lieu de 60, inchangé après R09 ; le critère se compte sur les 64 attendues dans le corpus : 12, décision du mainteneur du 2026-12-09, ADR-0022) · [x] R13 (pool à 20 : 1 729 candidats au lieu de 936 sur la base reconstruite après R09 ; révision d'ADR-0016)
 - Revue du backend, sous condition : [ ] R08 (si les mesures de R06 montrent une cible de latence manquée) · [ ] R10 (si l'adaptateur change après l'annotation)
 - [x] S15 · [x] R07 · [x] R14 · [x] R15 (`docs/legal/retention.md` à jour le 2026-12-09 ; purge quotidienne en production depuis S17) · [x] S16 (code fait le 2026-12-10 ; restent à vérifier sur le serveur, S17b : l'erreur dans GlitchTip, le compte Langfuse, la note Observatory) · [x] S17a (code fait le 2026-12-15, ADR-0029)
-- Recentrage (ADR-0030, ADR-0031), dans cet ordre : [x] S32 (recherche sans LLM, NLI ; code fait le 2026-12-16) · [x] S19 (comptes par lien envoyé par courriel ; fait le 2026-12-16) · [x] S20 (API de contribution, rien publié avant S21 ; fait le 2026-12-17) · [ ] S21 (avec les tweets, ex-S34) · [ ] S24 (absorbe S33) · [ ] S25 · [ ] S37 (jeux de données de la communauté) · [ ] S22 (relecture humaine tant que la transcription n'est pas branchée) · [ ] S35 (autres législatures) · [ ] S36 (refonte, à définir)
+- Recentrage (ADR-0030, ADR-0031), dans cet ordre : [x] S32 (recherche sans LLM, NLI ; code fait le 2026-12-16) · [x] S19 (comptes par lien envoyé par courriel ; fait le 2026-12-16) · [x] S20 (API de contribution, rien publié avant S21 ; fait le 2026-12-17) · [x] S21 (vérification des textes et des tweets ; fait le 2026-12-18 ; Wayback reportée à S17b ; ADR-0034) · [ ] S24 (absorbe S33) · [ ] S25 · [ ] S37 (jeux de données de la communauté) · [ ] S22 (relecture humaine tant que la transcription n'est pas branchée) · [ ] S35 (autres législatures) · [ ] S36 (refonte, à définir)
 - Puis : [ ] S08b (annotation, puis mesures du NLI, de S09 et de S14) · [ ] S17b (le serveur, avec le mainteneur) · [ ] checklist juridique · [ ] S18 → **Démo MVP**
 - Couche LLM, après un produit qui marche : R06 et R08 (ci-dessus) · [ ] synthèse rallumée · [ ] Mistral comparé au NLI sur le même split · [ ] S23
 - **V2** : S19 à S25 et S37 sont dans la liste du recentrage ci-dessus (ADR-0031) ; S33 et S34 y sont absorbées

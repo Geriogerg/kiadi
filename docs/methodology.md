@@ -168,6 +168,11 @@ Limites connues, mesurées mais pas filtrées :
 - un compte rendu où parlent plusieurs personnes peut prêter à la même confusion ;
 - une traduction entre guillemets peut passer pour les mots de la personne.
 
+Mesuré sur 300 cas de pages fictives écrites pour cela et mises de côté pendant le réglage : aucune citation
+modifiée n’a été publiée (au plus 1,9 % avec une confiance de 95 %), et 96 % des vraies citations sous une forme
+acceptée (entre guillemets, dans un compte rendu officiel, dans un tweet) l’ont été sans relecture ; les autres
+attendent une personne. Sur de vraies pages, la mesure viendra plus tard.
+
 Un propos publié à tort peut être signalé (voir plus bas).
 
 ## Les tweets {#tweets}

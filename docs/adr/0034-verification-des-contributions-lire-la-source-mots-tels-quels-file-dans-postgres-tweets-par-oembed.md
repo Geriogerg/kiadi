@@ -215,6 +215,17 @@ le 2026-12-17), la confirmation par compte (option 2, même date).
     suite de mots de leur page et ne peuvent pas passer : le taux des **cas écrits à la main** est donné à part,
     0,000 [0,000–0,080] sur 44 cas, la borne haute qu'il faut lire. Un test de la CI tient les bornes sur dev ; test
     est lu une fois, à la fin de S21. ⚠️ Pages synthétiques : la mesure sur de vraies pages vient avec S08b.
+    **Run unique sur test** (18 décembre 2026, méthode `verbatim/4`, 300 cas,
+    `evals/results/2026-12-18_c54aa30_verification_text_v1-test_verbatim.json`) : faux positifs 0,000
+    [0,000–0,019] (cas écrits 0,000 [0,000–0,074]), rappel dans le périmètre 0,960 [0,865–0,989], rappel de toutes
+    les vraies citations 0,585, part en relecture 0,220, accord 0,967 ; les deux bornes tiennent. Écart avec dev :
+    deux vraies citations du périmètre vont en relecture (`outside_article`, `partial_sentence`) au lieu de passer,
+    aucune ne passe à tort ; 8 limites connues montrées (5 autres orateurs, 3 traductions). Ce que le jeu ne mesure
+    pas : un signe ou un symbole changé (tests unitaires seulement, pas de `verification_text_v2`, décision du
+    mainteneur du 18 décembre 2026) et un tweet qui cite entre guillemets (aucun tweet de dev n'en a). Un écart à
+    noter : le correcteur de la partie e a affiché par une recherche le début de deux lignes de `test.jsonl` (pages
+    tw-05 et tw-06) ; rien n'a été réglé dessus, la règle des guillemets d'un tweet suit des tests unitaires écrits
+    à la main.
 21. **Dépendances** : trafilatura (Apache-2.0, extraction de l'article ; il tire lxml, htmldate, courlan,
     dateparser, sous licences permissives), lu dans un processus fils sans réseau ; httpcore et anyio, déjà installés
     par httpx, déclarés directement parce que le transport les utilise. rapidfuzz, prévu d'abord, n'est pas pris : la
