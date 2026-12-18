@@ -1,4 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
+import itertools
+
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
@@ -284,6 +286,50 @@ def test_properties_hold_for_any_combination_of_checks(
         )
         == decision
     )
+
+
+# S21-E9 (ADR-0034 point 14; S21 plan, first review): who spoke never makes a source trusted
+# here. A tweet of an account the maintainer checked is identified by its checks
+# (application/verify_entry.py), which give it its tier; a passed speaker check on a page, an
+# audio or a video (S22) changes no decision.
+@given(
+    layer=st.sampled_from(list(DataLayer)),
+    trust_tier=st.sampled_from(list(TrustTier)),
+    contributor_tier=st.sampled_from(list(ContributorTier)),
+    checks=st.lists(outcomes, max_size=12),
+)
+def test_a_passed_speaker_check_changes_no_decision(
+    layer: DataLayer,
+    trust_tier: TrustTier,
+    contributor_tier: ContributorTier,
+    checks: list[CheckOutcome],
+) -> None:
+    speaker = CheckOutcome(K.SPEAKER_IDENTITY, R.PASS)
+    without = [check for check in checks if check != speaker]
+
+    assert decide_publication(
+        layer, trust_tier, [*without, speaker], contributor_tier=contributor_tier
+    ) == decide_publication(layer, trust_tier, without, contributor_tier=contributor_tier)
+
+
+# The same over every set of passed checks, where a lift would show (a quote found on an unknown
+# site with its copy kept, for instance).
+@pytest.mark.parametrize("contributor_tier", list(ContributorTier))
+@pytest.mark.parametrize("trust_tier", list(TrustTier))
+@pytest.mark.parametrize("layer", list(DataLayer))
+def test_a_passed_speaker_check_changes_no_decision_over_every_set_of_passed_checks(
+    layer: DataLayer, trust_tier: TrustTier, contributor_tier: ContributorTier
+) -> None:
+    others = [kind for kind in K if kind is not K.SPEAKER_IDENTITY]
+    speaker = CheckOutcome(K.SPEAKER_IDENTITY, R.PASS)
+    for size in range(len(others) + 1):
+        for kinds in itertools.combinations(others, size):
+            checks = [CheckOutcome(kind, R.PASS) for kind in kinds]
+            assert decide_publication(
+                layer, trust_tier, [*checks, speaker], contributor_tier=contributor_tier
+            ) == decide_publication(layer, trust_tier, checks, contributor_tier=contributor_tier), (
+                kinds
+            )
 
 
 CONTRADICTIONS = (K.TEXT_MATCH, K.ASR_MATCH, K.SPEAKER_IDENTITY)
