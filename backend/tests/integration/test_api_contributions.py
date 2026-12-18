@@ -337,11 +337,45 @@ async def test_a_person_that_cannot_be_chosen_is_refused_the_same_way(
         del body["request_id"]
         bodies.append(body)
     assert bodies[0]["errors"] == [
-        {"loc": ["body", "person_id"], "msg": "choose a person of the site", "type": "value_error"}
+        {
+            "loc": ["body", "person_id"],
+            "msg": "choose a person of the site",
+            "type": "unknown_person",
+        }
     ]
     assert bodies[1] == bodies[0]
     assert bodies[2] == bodies[0]
     assert await contributions_of_people(session_factory) == []
+
+
+# S24-A1 (criterion 2, with the site's texts): a refusal by a rule names it in a fixed word, the
+# ``type`` of its issue, on the field it is about; the site says it in plain French. Nothing sent
+# is echoed.
+async def test_a_refusal_names_a_fixed_reason(
+    api: Api, mailer: RecordingMailer, persons: Persons
+) -> None:
+    refused = {
+        "not_public": (_source(url="http://192.168.1.20/page"), ["body", "source", "url"]),
+        "not_a_tweet": (_source(url=f"https://x.com/{SECRET}"), ["body", "source", "url"]),
+        "empty": (lambda body: body | {"text": "   "}, ["body", "text"]),
+        "moment_missing": (_source(kind="video"), ["body", "timestamp"]),
+        "malformed": (lambda body: body | {"language": "FR"}, ["body", "language"]),
+    }
+    async with api() as client:
+        await signed_up(client, mailer)
+        answers = {
+            reason: await client.post(PATH, json=change(proposal(persons.active)))
+            for reason, (change, _) in refused.items()
+        }
+        unknown = await client.post(PATH, json=proposal(persons.proposed))
+
+    for reason, (_, location) in refused.items():
+        answer = answers[reason]
+        assert answer.status_code == 422, (reason, answer.text)
+        [issue] = answer.json()["errors"]
+        assert (issue["loc"], issue["type"]) == (location, reason)
+        assert SECRET not in answer.text
+    assert unknown.json()["errors"][0]["type"] == "unknown_person"
 
 
 VIDEO = "https://video-exemple.fr/emission/12"

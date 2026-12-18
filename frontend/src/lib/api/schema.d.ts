@@ -614,8 +614,7 @@ export interface components {
         CheckOut: {
             kind: components["schemas"]["CheckKind"];
             result: components["schemas"]["CheckResult"];
-            /** Code */
-            code: string | null;
+            code: components["schemas"]["PublicCheckCode"] | null;
         };
         /**
          * CheckResult
@@ -1230,6 +1229,14 @@ export interface components {
             url: string;
             kind: components["schemas"]["SourceKind"];
         };
+        /**
+         * PublicCheckCode
+         * @description The codes a contributor may read: why the words were found or not, what the page was,
+         *     what its fetch met, who the person is. Any other code is shown as none (a check added later
+         *     says its codes here when it is built). The site says each in plain French (roadmap S24).
+         * @enum {string}
+         */
+        PublicCheckCode: "verbatim" | "not_found" | "not_found_partial_page" | "near_match" | "accents" | "too_short" | "partial_sentence" | "outside_quotation_marks" | "across_quotations" | "incise" | "incise_removed" | "question_turn" | "elided" | "final_mark" | "outside_article" | "paywalled" | "unreadable" | "no_text" | "extraction_timeout" | "page_not_found" | "could_not_be_checked" | "transcription_not_connected" | "tweet_reader_not_connected" | "reachable" | "forbidden" | "http_status" | "robots_disallow" | "redirected_elsewhere" | "too_many_redirects" | "not_text" | "too_large" | "bad_encoding" | "private_address" | "unsupported_address" | "x_address" | "valid" | "x_address_not_a_tweet" | "registered" | "unknown_publisher" | "plain_http" | "staged" | "not_staged" | "active_person" | "person_not_active" | "already_present" | "tweet_not_found" | "tweet_forbidden" | "tweet_no_embed" | "tweet_day_unread" | "tweet_day_disagrees" | "tweet_unavailable" | "checked_account" | "wikidata_account" | "other_account" | "retweet" | "author_not_established" | "quoted_in_tweet";
         /** ReceiptOut */
         ReceiptOut: {
             /** Reference */
@@ -1694,6 +1701,13 @@ export interface components {
          *     ``error``, which ends the stream.
          */
         ClaimStreamEvent: components["schemas"]["PassageClassifiedEvent"] | components["schemas"]["ProgressEvent"] | components["schemas"]["ConclusionEvent"] | components["schemas"]["SummaryEvent"] | components["schemas"]["DoneEvent"] | components["schemas"]["ErrorEvent"];
+        /**
+         * ProposalRefusal
+         * @description Why a proposal is refused, in a fixed word (roadmap S24): the site says it in plain French
+         *     next to the field it names. Never what was sent.
+         * @enum {string}
+         */
+        ProposalRefusal: "empty" | "too_long" | "hidden_character" | "malformed" | "not_a_page" | "not_public" | "credentials" | "not_a_tweet" | "copy_of_x" | "tweet_kind" | "tweet_date" | "moment_not_allowed" | "moment_missing" | "moment_negative" | "moment_beyond_a_day" | "moment_reversed" | "unknown_person";
     };
     responses: never;
     parameters: never;

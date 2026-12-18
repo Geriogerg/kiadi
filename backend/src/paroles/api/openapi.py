@@ -11,13 +11,15 @@ named union, each event with its name and its data read as JSON. openapi-typescr
 ``itemSchema``; the client types its events with the union, ``components["schemas"][...]``.
 """
 
+from enum import StrEnum
 from typing import Any
 
 from fastapi import FastAPI
-from pydantic import BaseModel
+from pydantic import BaseModel, TypeAdapter
 
 from paroles.api import claims
 from paroles.api.errors import Problem
+from paroles.domain.errors import ProposalRefusal
 
 REF_TEMPLATE = "#/components/schemas/{model}"
 
@@ -36,6 +38,20 @@ def add_schemas(schemas: dict[str, Any], *models: type[BaseModel]) -> None:
                 raise ValueError(f"two schemas named {name} in the OpenAPI document")
 
 
+def add_enums(schemas: dict[str, Any], *enums: type[StrEnum]) -> None:
+    """Add each closed list, under its name: no route returns it as a value, but a client reads
+    it in a field typed as a string (the ``type`` of a refused field, roadmap S24)."""
+    for enum in enums:
+        if schemas.setdefault(enum.__name__, TypeAdapter(enum).json_schema()) != (
+            TypeAdapter(enum).json_schema()
+        ):
+            raise ValueError(f"two schemas named {enum.__name__} in the OpenAPI document")
+
+
+# The closed lists a client reads in a field the routes type as a string: why a proposal is
+# refused, in the ``type`` of the issue of its field.
+CLOSED_LISTS: tuple[type[StrEnum], ...] = (ProposalRefusal,)
+
 # The events of each stream, by path.
 STREAMS: dict[str, type[BaseModel]] = {
     claims.router.prefix + claims.STREAM_PATH: claims.ClaimStreamEvent,
@@ -52,6 +68,7 @@ class ContractApp(FastAPI):
         document = super().openapi()  # kept by FastAPI as ``openapi_schema``: changed in place
         schemas = document.setdefault("components", {}).setdefault("schemas", {})
         add_schemas(schemas, Problem, *STREAMS.values())
+        add_enums(schemas, *CLOSED_LISTS)
         for path, events in STREAMS.items():
             content = document["paths"][path]["get"]["responses"]["200"]["content"]
             content["text/event-stream"]["itemSchema"] = {

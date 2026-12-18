@@ -16,7 +16,7 @@ from paroles.domain.contribution_entry import (
 )
 from paroles.domain.entry_format import FORMAT_V1, EntryV1, Licence, PartialDate
 from paroles.domain.enums import AttributionMethod, DatePrecision, SourceKind
-from paroles.domain.errors import ProposalRefusedError
+from paroles.domain.errors import ProposalRefusal, ProposalRefusedError
 
 QID = "Q123456789"
 SUBMITTED = datetime(2026, 12, 17, 10, 30, tzinfo=UTC)
@@ -340,3 +340,77 @@ def test_a_tweet_is_proposed_by_its_address_alone(sent: str) -> None:
     assert entry.source.url == re.split(r"[?#]", sent, maxsplit=1)[0]
     assert entry.source.kind is SourceKind.SOCIAL_POST
     assert entry.spoken_at is None
+
+
+# S24-A1: every refusal names its reason in a fixed word, which the site shows in plain French
+# next to the field (frontend/src/i18n/fr.ts); never the value sent.
+_R = ProposalRefusal
+NITTER = f"https://nitter.net/compte_fictif/status/{TWEET_ID}"
+REFUSALS = [
+    pytest.param(
+        {"source_url": "ftp://journal-exemple.fr/article"}, _R.NOT_A_PAGE, id="not-a-page"
+    ),
+    pytest.param({"source_url": "http://127.0.0.1/page"}, _R.NOT_PUBLIC, id="not-public"),
+    pytest.param(
+        {"source_url": "https://camille@journal-exemple.fr/article"},
+        _R.CREDENTIALS,
+        id="credentials",
+    ),
+    pytest.param(
+        {"source_url": "https://x.com/compte_fictif", "spoken_at": None},
+        _R.NOT_A_TWEET,
+        id="not-a-tweet",
+    ),
+    pytest.param({"source_url": NITTER}, _R.COPY_OF_X, id="copy-of-x"),
+    pytest.param({"source_url": A_TWEET, "spoken_at": None}, _R.TWEET_KIND, id="tweet-kind"),
+    pytest.param(
+        {"source_url": A_TWEET, "source_kind": SourceKind.SOCIAL_POST},
+        _R.TWEET_DATE,
+        id="tweet-date",
+    ),
+    pytest.param(
+        {"timestamp": MediaSpan(start_ms=0, end_ms=5_000)},
+        _R.MOMENT_NOT_ALLOWED,
+        id="moment-not-allowed",
+    ),
+    pytest.param({"source_kind": SourceKind.VIDEO}, _R.MOMENT_MISSING, id="moment-missing"),
+    pytest.param(
+        {"source_kind": SourceKind.VIDEO, "timestamp": MediaSpan(start_ms=-1, end_ms=5_000)},
+        _R.MOMENT_NEGATIVE,
+        id="moment-negative",
+    ),
+    pytest.param(
+        {"source_kind": SourceKind.AUDIO, "timestamp": MediaSpan(start_ms=0, end_ms=DAY_MS + 1)},
+        _R.MOMENT_BEYOND_A_DAY,
+        id="moment-beyond-a-day",
+    ),
+    pytest.param(
+        {"source_kind": SourceKind.VIDEO, "timestamp": MediaSpan(start_ms=5_000, end_ms=5_000)},
+        _R.MOMENT_REVERSED,
+        id="moment-reversed",
+    ),
+    pytest.param({"text": ""}, _R.EMPTY, id="empty"),
+    pytest.param({"text": "   \n"}, _R.EMPTY, id="blank"),
+    pytest.param({"text": "Des mots" + chr(0) + " cachés"}, _R.HIDDEN_CHARACTER, id="hidden"),
+    pytest.param({"language": "FR"}, _R.MALFORMED, id="not-a-language-tag"),
+    pytest.param(
+        {"source_url": "https://www.journal-exemple.fr/" + "secret-" * 300},
+        _R.TOO_LONG,
+        id="too-long-url",
+    ),
+]
+
+
+@pytest.mark.parametrize(("changes", "reason"), REFUSALS)
+def test_every_refusal_names_its_reason(changes: dict[str, Any], reason: ProposalRefusal) -> None:
+    with pytest.raises(ProposalRefusedError) as refused:
+        entry_of(proposal(**changes))
+
+    assert refused.value.reason is reason
+
+
+def test_a_quote_longer_than_the_setting_is_refused_as_too_long() -> None:
+    with pytest.raises(ProposalRefusedError) as refused:
+        entry_of(proposal(text=TEXT), max_quote_chars=len(TEXT) - 1)
+
+    assert refused.value.reason is ProposalRefusal.TOO_LONG

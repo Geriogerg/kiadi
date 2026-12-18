@@ -20,7 +20,8 @@ from paroles.api.contract import openapi_document
 from paroles.api.deps import get_search_claim
 from paroles.api.errors import Problem
 from paroles.application.search_claim import Progress
-from paroles.domain.errors import RateLimitedError
+from paroles.domain.errors import ProposalRefusal, RateLimitedError
+from paroles.domain.public_checks import PUBLIC_CODES
 from paroles.settings import Settings
 
 ORIGIN = "http://localhost:3000"
@@ -335,6 +336,19 @@ def test_every_reason_code_is_a_closed_list(document: dict[str, Any]) -> None:
         "classifier_refused",
         "internal",
     }
+
+
+# S24-A1 (criterion 2): the site has a sentence in plain French for every reason a proposal is
+# refused and every check code a contributor reads. Both are closed lists of the contract: the
+# generated types make a missing sentence an error of the site's build (src/i18n/fr.ts).
+def test_the_refusals_and_the_check_codes_of_a_contribution_are_closed_lists(
+    document: dict[str, Any],
+) -> None:
+    schemas = document["components"]["schemas"]
+
+    assert set(schemas["ProposalRefusal"]["enum"]) == {reason.value for reason in ProposalRefusal}
+    assert ref("PublicCheckCode") in schemas["CheckOut"]["properties"]["code"]["anyOf"]
+    assert set(schemas["PublicCheckCode"]["enum"]) == PUBLIC_CODES
 
 
 CONTRACT = Path(__file__).parents[3] / "docs" / "schemas" / "openapi.json"

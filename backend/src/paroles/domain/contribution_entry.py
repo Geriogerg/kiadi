@@ -17,9 +17,16 @@ from urllib.parse import urlsplit, urlunsplit
 
 from pydantic import ValidationError
 
-from paroles.domain.entry_format import FORMAT_V1, EntryV1, Licence, PartialDate
+from paroles.domain.entry_format import (
+    FORMAT_V1,
+    HIDDEN_CHARACTER,
+    TEXT_TOO_LONG,
+    EntryV1,
+    Licence,
+    PartialDate,
+)
 from paroles.domain.enums import AttributionMethod, SourceKind
-from paroles.domain.errors import ProposalRefusedError
+from paroles.domain.errors import ProposalRefusal, ProposalRefusedError
 from paroles.domain.x_addresses import is_x_copy, is_x_host, parse_tweet
 
 CONTRIBUTION_ADAPTER = "contribution"  # provenance.adapter of every contributed entry
@@ -28,6 +35,7 @@ PAYLOAD_VERSION = 1  # the version of what a contributor proposes; stored with t
 
 # --- The source: the page of a public site --------------------------------------------------------
 
+R = ProposalRefusal
 _URL = ("source", "url")
 _LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 # The last label of a public name: letters, or an internationalized name in its ASCII form. An
@@ -68,7 +76,9 @@ _NO_ACCOUNT = "the address of a source carries no user name or password"
 
 def _public_host(host: str) -> str:
     if not host.isascii():
-        raise ProposalRefusedError(_URL, _NOT_PUBLIC)  # an internationalized name: its xn-- form
+        raise ProposalRefusedError(
+            _URL, _NOT_PUBLIC, R.NOT_PUBLIC
+        )  # an internationalized name: its xn-- form
     labels = host.split(".")
     if (
         len(labels) < 2  # noqa: PLR2004 (a name and its domain at least)
@@ -77,7 +87,7 @@ def _public_host(host: str) -> str:
         or labels[-1] in _PRIVATE_NAMES
         or len(host) > 253  # noqa: PLR2004 (the longest domain name)
     ):
-        raise ProposalRefusedError(_URL, _NOT_PUBLIC)
+        raise ProposalRefusedError(_URL, _NOT_PUBLIC, R.NOT_PUBLIC)
     return host
 
 
@@ -97,19 +107,19 @@ def public_page(url: str) -> str:
         ProposalRefusedError: If it is not the page of a public site.
     """
     if any(character.isspace() or character == "\\" for character in url):
-        raise ProposalRefusedError(_URL, _NOT_A_PAGE)
+        raise ProposalRefusedError(_URL, _NOT_A_PAGE, R.NOT_A_PAGE)
     try:
         parts = urlsplit(url)
     except ValueError:  # a bracket left open: an address of a machine, never a public name
-        raise ProposalRefusedError(_URL, _NOT_PUBLIC) from None
+        raise ProposalRefusedError(_URL, _NOT_PUBLIC, R.NOT_PUBLIC) from None
     scheme = parts.scheme.lower()
     if scheme not in {"http", "https"} or not parts.netloc:
-        raise ProposalRefusedError(_URL, _NOT_A_PAGE)
+        raise ProposalRefusedError(_URL, _NOT_A_PAGE, R.NOT_A_PAGE)
     if "@" in parts.netloc:
-        raise ProposalRefusedError(_URL, _NO_ACCOUNT)
+        raise ProposalRefusedError(_URL, _NO_ACCOUNT, R.CREDENTIALS)
     host = parts.netloc.lower()  # without user nor port, the authority is the host
     if ":" in host or "[" in host:
-        raise ProposalRefusedError(_URL, _NOT_PUBLIC)
+        raise ProposalRefusedError(_URL, _NOT_PUBLIC, R.NOT_PUBLIC)
     return urlunsplit(
         (scheme, _public_host(host), parts.path or "/", _without_tracking(parts.query), "")
     )
@@ -134,16 +144,16 @@ def _x_source(url: str, kind: SourceKind, spoken_at: PartialDate | None) -> str 
             a tweet proposed as another kind of source or with a date.
     """
     if is_x_copy(url):
-        raise ProposalRefusedError(_URL, _A_COPY_OF_X)
+        raise ProposalRefusedError(_URL, _A_COPY_OF_X, R.COPY_OF_X)
     host = urlsplit(url).hostname
     if host is None or not is_x_host(host):
         return None
     if parse_tweet(url) is None:
-        raise ProposalRefusedError(_URL, _NOT_A_TWEET)
+        raise ProposalRefusedError(_URL, _NOT_A_TWEET, R.NOT_A_TWEET)
     if kind is not SourceKind.SOCIAL_POST:
-        raise ProposalRefusedError(("source", "kind"), _TWEET_KIND)
+        raise ProposalRefusedError(("source", "kind"), _TWEET_KIND, R.TWEET_KIND)
     if spoken_at is not None:
-        raise ProposalRefusedError(("spoken_at",), _TWEET_DAY)
+        raise ProposalRefusedError(("spoken_at",), _TWEET_DAY, R.TWEET_DATE)
     parts = urlsplit(url)
     return urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
 
@@ -168,16 +178,24 @@ def _checked_span(kind: SourceKind, span: MediaSpan | None) -> MediaSpan | None:
     """Words in an audio or a video are found by their moment in it; a text has none to give."""
     if kind not in MEDIA_KINDS:
         if span is not None:
-            raise ProposalRefusedError(_TIMESTAMP, "only an audio or a video has a moment")
+            raise ProposalRefusedError(
+                _TIMESTAMP, "only an audio or a video has a moment", R.MOMENT_NOT_ALLOWED
+            )
         return None
     if span is None:
-        raise ProposalRefusedError(_TIMESTAMP, "words in an audio or a video need their moment")
+        raise ProposalRefusedError(
+            _TIMESTAMP, "words in an audio or a video need their moment", R.MOMENT_MISSING
+        )
     if span.start_ms < 0:
-        raise ProposalRefusedError((*_TIMESTAMP, "start_ms"), "a moment starts at 0 or later")
+        raise ProposalRefusedError(
+            (*_TIMESTAMP, "start_ms"), "a moment starts at 0 or later", R.MOMENT_NEGATIVE
+        )
     if span.end_ms > MAX_MEDIA_MS:
-        raise ProposalRefusedError((*_TIMESTAMP, "end_ms"), "a moment ends within a day")
+        raise ProposalRefusedError(
+            (*_TIMESTAMP, "end_ms"), "a moment ends within a day", R.MOMENT_BEYOND_A_DAY
+        )
     if span.start_ms >= span.end_ms:
-        raise ProposalRefusedError(_TIMESTAMP, "a moment ends after it starts")
+        raise ProposalRefusedError(_TIMESTAMP, "a moment ends after it starts", R.MOMENT_REVERSED)
     return span
 
 
@@ -232,8 +250,21 @@ def proposal_entry(
         return EntryV1.model_validate(present, context={"max_text_chars": max_quote_chars})
     except ValidationError as error:
         first = error.errors(include_input=False, include_url=False)[0]
-        raise ProposalRefusedError(_proposal_field(first["loc"]), first["msg"]) from None
+        raise ProposalRefusedError(
+            _proposal_field(first["loc"]),
+            first["msg"],
+            _FORMAT_REASONS.get(first["type"], R.MALFORMED),
+        ) from None
 
+
+# Why the format refused a field, by the type of its error: anything else is malformed.
+_FORMAT_REASONS = {
+    "missing": R.EMPTY,
+    "string_too_short": R.EMPTY,
+    "string_too_long": R.TOO_LONG,
+    TEXT_TOO_LONG: R.TOO_LONG,
+    HIDDEN_CHARACTER: R.HIDDEN_CHARACTER,
+}
 
 # Where a field of the entry comes from in what the contributor sent.
 _SENT_AS = {"locator": "timestamp"}

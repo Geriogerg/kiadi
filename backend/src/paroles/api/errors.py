@@ -79,11 +79,11 @@ class FieldConflictError(StarletteHTTPException):
 class FieldRefusedError(StarletteHTTPException):
     """422 about one field of the request, refused by a rule of the domain: answered as a
     refused validation, so that a form shows it where it was typed. ``rule`` names the rule,
-    never the value sent."""
+    never the value sent; ``reason`` is the rule in a fixed word, the ``type`` of the issue."""
 
-    def __init__(self, *, field: tuple[str, ...], rule: str) -> None:
+    def __init__(self, *, field: tuple[str, ...], rule: str, reason: str) -> None:
         super().__init__(HTTPStatus.UNPROCESSABLE_ENTITY, detail=_VALIDATION_FAILED)
-        self.issue = ValidationIssue(loc=["body", *field], msg=rule, type="value_error")
+        self.issue = ValidationIssue(loc=["body", *field], msg=rule, type=reason)
 
 
 _HEADERS: dict[int, dict[str, Any]] = {

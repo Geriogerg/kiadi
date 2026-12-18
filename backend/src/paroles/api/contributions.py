@@ -42,6 +42,7 @@ from paroles.domain.errors import (
     RateLimitedError,
 )
 from paroles.domain.ids import ContributionId, PersonId
+from paroles.domain.public_checks import PublicCheckCode
 from paroles.ports.auth import SignedIn
 
 # The longest values read before the domain checks them: the format bounds a URL at 2,048
@@ -129,7 +130,7 @@ class CheckOut(BaseModel):
 
     kind: CheckKind
     result: CheckResult
-    code: str | None
+    code: PublicCheckCode | None
 
 
 class ContributionOut(BaseModel):
@@ -228,7 +229,9 @@ async def submit_contribution(
         )
     except ProposalRefusedError as refused:
         # The domain's message names the rule, never what was sent.
-        raise FieldRefusedError(field=refused.field, rule=str(refused)) from None
+        raise FieldRefusedError(
+            field=refused.field, rule=str(refused), reason=refused.reason.value
+        ) from None
     except RateLimitedError as over:
         raise RetryLaterError(
             "Too many contributions were sent: try again later.", over.retry_after_s

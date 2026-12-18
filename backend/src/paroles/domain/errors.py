@@ -3,7 +3,7 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from enum import Enum
+from enum import Enum, StrEnum
 
 
 class DomainError(Exception):
@@ -14,13 +14,37 @@ class InvariantViolationError(DomainError):
     """An entity was built with data that breaks one of its invariants."""
 
 
+class ProposalRefusal(StrEnum):
+    """Why a proposal is refused, in a fixed word (roadmap S24): the site says it in plain French
+    next to the field it names. Never what was sent."""
+
+    EMPTY = "empty"
+    TOO_LONG = "too_long"
+    HIDDEN_CHARACTER = "hidden_character"
+    MALFORMED = "malformed"
+    NOT_A_PAGE = "not_a_page"
+    NOT_PUBLIC = "not_public"
+    CREDENTIALS = "credentials"
+    NOT_A_TWEET = "not_a_tweet"
+    COPY_OF_X = "copy_of_x"
+    TWEET_KIND = "tweet_kind"
+    TWEET_DATE = "tweet_date"
+    MOMENT_NOT_ALLOWED = "moment_not_allowed"
+    MOMENT_MISSING = "moment_missing"
+    MOMENT_NEGATIVE = "moment_negative"
+    MOMENT_BEYOND_A_DAY = "moment_beyond_a_day"
+    MOMENT_REVERSED = "moment_reversed"
+    UNKNOWN_PERSON = "unknown_person"
+
+
 class ProposalRefusedError(InvariantViolationError):
     """A contribution breaks a rule (roadmap S20). ``field`` is where, in what the contributor
     sent; the message names the rule, never what was sent."""
 
-    def __init__(self, field: tuple[str, ...], message: str) -> None:
+    def __init__(self, field: tuple[str, ...], message: str, reason: ProposalRefusal) -> None:
         super().__init__(message)
         self.field = field
+        self.reason = reason  # the rule in a fixed word, which the site says in plain French
 
 
 class InvalidTransition(DomainError):  # noqa: N818 (name used throughout the docs)

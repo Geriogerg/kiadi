@@ -17,8 +17,17 @@ from paroles.domain.contribution_entry import PAYLOAD_VERSION, StatementProposal
 from paroles.domain.contributor_tier import ContributorTier, TierRule, contributor_tier
 from paroles.domain.entities import AppUser, Contribution, Person, VerificationCheck
 from paroles.domain.entry_format import EntryV1
-from paroles.domain.enums import ContributionKind, ContributionStatus, PersonStatus
-from paroles.domain.errors import AccountGoneError, NotFoundError, ProposalRefusedError
+from paroles.domain.enums import (
+    ContributionKind,
+    ContributionStatus,
+    PersonStatus,
+)
+from paroles.domain.errors import (
+    AccountGoneError,
+    NotFoundError,
+    ProposalRefusal,
+    ProposalRefusedError,
+)
 from paroles.domain.ids import ContributionId, PersonId, StatementId, UserId, uuid7
 from paroles.domain.public_checks import PublicCheck, public_checks
 from paroles.domain.verification_queue import CONTRIBUTION_ENTITY, VERIFY_STEP
@@ -182,7 +191,9 @@ class Contributions:
                 or person.status is not PersonStatus.ACTIVE
                 or person.wikidata_qid is None
             ):
-                raise ProposalRefusedError(("person_id",), NO_SUCH_PERSON)
+                raise ProposalRefusedError(
+                    ("person_id",), NO_SUCH_PERSON, ProposalRefusal.UNKNOWN_PERSON
+                )
             entry = proposal_entry(
                 proposal,
                 wikidata_qid=person.wikidata_qid,

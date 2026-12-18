@@ -30,6 +30,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+from pydantic_core import PydanticCustomError
 
 from paroles.domain.dates import format_partial_date
 from paroles.domain.enums import AttributionMethod, DatePrecision, SourceKind
@@ -64,6 +65,11 @@ _ALLOWED_CONTROLS = frozenset({0x09, 0x0A})  # tab and line feed
 _CONTROLS = frozenset({*range(0x00, 0x20), *range(0x7F, 0xA0)})
 
 
+# The types of the errors a contribution names in a fixed word (domain/contribution_entry.py).
+HIDDEN_CHARACTER = "hidden_character"
+TEXT_TOO_LONG = "text_too_long"
+
+
 def _is_hidden(code_point: int) -> bool:
     if code_point in _ALLOWED_CONTROLS:
         return False
@@ -81,7 +87,11 @@ def _safe_text(value: str) -> str:
     value = unicodedata.normalize("NFC", value)
     for character in value:
         if _is_hidden(ord(character)):
-            raise ValueError(f"contains the hidden or control character U+{ord(character):04X}")
+            raise PydanticCustomError(
+                HIDDEN_CHARACTER,
+                "contains the hidden or control character U+{code}",
+                {"code": f"{ord(character):04X}"},
+            )
     return value
 
 
@@ -266,7 +276,9 @@ class EntryV1(_Part):
         context: dict[str, Any] = info.context or {}
         limit = int(context.get("max_text_chars", DEFAULT_MAX_TEXT_CHARS))
         if len(value) > limit:
-            raise ValueError(f"the text is longer than {limit} characters")
+            raise PydanticCustomError(
+                TEXT_TOO_LONG, "the text is longer than {limit} characters", {"limit": limit}
+            )
         return value
 
     def to_json_dict(self) -> dict[str, Any]:

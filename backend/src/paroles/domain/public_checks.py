@@ -11,80 +11,83 @@ contributor may not see (held, hidden or removed by moderation).
 
 from collections.abc import Iterable
 from dataclasses import dataclass
+from enum import StrEnum
 
 from paroles.domain.duplicates import ALREADY_PRESENT
 from paroles.domain.entities import VerificationCheck
 from paroles.domain.enums import CheckKind, CheckResult
 
-# The codes a contributor may read: why the words were found or not, what the page was, what its
-# fetch met, who the person is. Any other code is shown as none (a check added later says its
-# codes here when it is built).
-PUBLIC_CODES: frozenset[str] = frozenset(
-    {
-        # The words on the page (domain/quote_match.py) and how the page was read.
-        "verbatim",
-        "not_found",
-        "not_found_partial_page",
-        "near_match",
-        "accents",
-        "too_short",
-        "partial_sentence",
-        "outside_quotation_marks",
-        "across_quotations",
-        "incise",
-        "incise_removed",
-        "question_turn",
-        "elided",
-        "final_mark",
-        "outside_article",
-        "paywalled",
-        "unreadable",
-        "no_text",
-        "extraction_timeout",
-        "page_not_found",
-        "could_not_be_checked",
-        "transcription_not_connected",
-        "tweet_reader_not_connected",
-        # The fetch of the page (a refusal or a page that is gone; adapters/web/fetch.py).
-        "reachable",
-        "forbidden",
-        "http_status",
-        "robots_disallow",
-        "redirected_elsewhere",
-        "too_many_redirects",
-        "not_text",
-        "too_large",
-        "bad_encoding",
-        "private_address",
-        "unsupported_address",
-        "x_address",
-        # The entry, its publisher, the copy of the page, the person, the same words public.
-        "valid",
-        "x_address_not_a_tweet",
-        "registered",
-        "unknown_publisher",
-        "plain_http",
-        "staged",
-        "not_staged",
-        "active_person",
-        "person_not_active",
-        ALREADY_PRESENT,
-        # A tweet, read through oEmbed (ADR-0034 point 14): what X answered, its day, its words,
-        # who wrote it. ``tweet_reader_not_connected`` above stays: checks stored before keep it.
-        "tweet_not_found",
-        "tweet_forbidden",
-        "tweet_no_embed",
-        "tweet_day_unread",
-        "tweet_day_disagrees",
-        "tweet_unavailable",
-        "checked_account",
-        "wikidata_account",
-        "other_account",
-        "retweet",
-        "author_not_established",
-        "quoted_in_tweet",
-    }
-)
+
+class PublicCheckCode(StrEnum):
+    """The codes a contributor may read: why the words were found or not, what the page was,
+    what its fetch met, who the person is. Any other code is shown as none (a check added later
+    says its codes here when it is built). The site says each in plain French (roadmap S24)."""
+
+    # The words on the page (domain/quote_match.py) and how the page was read.
+    VERBATIM = "verbatim"
+    NOT_FOUND = "not_found"
+    NOT_FOUND_PARTIAL_PAGE = "not_found_partial_page"
+    NEAR_MATCH = "near_match"
+    ACCENTS = "accents"
+    TOO_SHORT = "too_short"
+    PARTIAL_SENTENCE = "partial_sentence"
+    OUTSIDE_QUOTATION_MARKS = "outside_quotation_marks"
+    ACROSS_QUOTATIONS = "across_quotations"
+    INCISE = "incise"
+    INCISE_REMOVED = "incise_removed"
+    QUESTION_TURN = "question_turn"
+    ELIDED = "elided"
+    FINAL_MARK = "final_mark"
+    OUTSIDE_ARTICLE = "outside_article"
+    PAYWALLED = "paywalled"
+    UNREADABLE = "unreadable"
+    NO_TEXT = "no_text"
+    EXTRACTION_TIMEOUT = "extraction_timeout"
+    PAGE_NOT_FOUND = "page_not_found"
+    COULD_NOT_BE_CHECKED = "could_not_be_checked"
+    TRANSCRIPTION_NOT_CONNECTED = "transcription_not_connected"
+    TWEET_READER_NOT_CONNECTED = "tweet_reader_not_connected"
+    # The fetch of the page (a refusal or a page that is gone; adapters/web/fetch.py).
+    REACHABLE = "reachable"
+    FORBIDDEN = "forbidden"
+    HTTP_STATUS = "http_status"
+    ROBOTS_DISALLOW = "robots_disallow"
+    REDIRECTED_ELSEWHERE = "redirected_elsewhere"
+    TOO_MANY_REDIRECTS = "too_many_redirects"
+    NOT_TEXT = "not_text"
+    TOO_LARGE = "too_large"
+    BAD_ENCODING = "bad_encoding"
+    PRIVATE_ADDRESS = "private_address"
+    UNSUPPORTED_ADDRESS = "unsupported_address"
+    X_ADDRESS = "x_address"
+    # The entry, its publisher, the copy of the page, the person, the same words public.
+    VALID = "valid"
+    X_ADDRESS_NOT_A_TWEET = "x_address_not_a_tweet"
+    REGISTERED = "registered"
+    UNKNOWN_PUBLISHER = "unknown_publisher"
+    PLAIN_HTTP = "plain_http"
+    STAGED = "staged"
+    NOT_STAGED = "not_staged"
+    ACTIVE_PERSON = "active_person"
+    PERSON_NOT_ACTIVE = "person_not_active"
+    ALREADY_PRESENT = "already_present"  # domain/duplicates.py, ALREADY_PRESENT
+    # A tweet, read through oEmbed (ADR-0034 point 14): what X answered, its day, its words,
+    # who wrote it. ``tweet_reader_not_connected`` above stays: checks stored before keep it.
+    TWEET_NOT_FOUND = "tweet_not_found"
+    TWEET_FORBIDDEN = "tweet_forbidden"
+    TWEET_NO_EMBED = "tweet_no_embed"
+    TWEET_DAY_UNREAD = "tweet_day_unread"
+    TWEET_DAY_DISAGREES = "tweet_day_disagrees"
+    TWEET_UNAVAILABLE = "tweet_unavailable"
+    CHECKED_ACCOUNT = "checked_account"
+    WIKIDATA_ACCOUNT = "wikidata_account"
+    OTHER_ACCOUNT = "other_account"
+    RETWEET = "retweet"
+    AUTHOR_NOT_ESTABLISHED = "author_not_established"
+    QUOTED_IN_TWEET = "quoted_in_tweet"
+
+
+PUBLIC_CODES: frozenset[str] = frozenset(code.value for code in PublicCheckCode)
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,7 +96,7 @@ class PublicCheck:
 
     kind: CheckKind
     result: CheckResult
-    code: str | None  # None: a code that is not on the list
+    code: PublicCheckCode | None  # None: a code that is not on the list
 
 
 _KIND_ORDER = {kind: rank for rank, kind in enumerate(CheckKind)}
@@ -105,9 +108,9 @@ def _shown(check: VerificationCheck) -> bool:
     return check.result is CheckResult.FAIL and check.details.get("code") == ALREADY_PRESENT
 
 
-def _public_code(check: VerificationCheck) -> str | None:
+def _public_code(check: VerificationCheck) -> PublicCheckCode | None:
     code = check.details.get("code")
-    return code if isinstance(code, str) and code in PUBLIC_CODES else None
+    return PublicCheckCode(code) if isinstance(code, str) and code in PUBLIC_CODES else None
 
 
 def public_checks(checks: Iterable[VerificationCheck]) -> tuple[PublicCheck, ...]:
