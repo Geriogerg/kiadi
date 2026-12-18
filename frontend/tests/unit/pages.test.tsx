@@ -19,7 +19,10 @@ import AccountPage, * as accountPage from "@/app/compte/page";
 import ContributePage, * as contributePage from "@/app/contribuer/page";
 import MyContributionsPage, * as myContributionsPage from "@/app/compte/contributions/page";
 import * as contributionPage from "@/app/compte/contributions/[id]/page";
+import RulesPage, * as rulesPage from "@/app/contribuer/regles/page";
+import PersonProposalPage, * as personProposalPage from "@/app/contribuer/personne/page";
 import { ContributionWizard } from "@/components/contribution-wizard";
+import { PersonProposalForm } from "@/components/person-proposal-form";
 import { fr } from "@/i18n/fr";
 import {
   json,
@@ -188,12 +191,27 @@ describe("the account pages", () => {
   });
 });
 
+/** The element of `component` in the tree a page returns (not rendered). */
+function wizardOf(
+  node: ReactNode,
+  component: unknown,
+): ReactElement<{ termsVersion: string }> | null {
+  if (Array.isArray(node)) {
+    return node.map((child: ReactNode) => wizardOf(child, component)).find(Boolean) ?? null;
+  }
+  if (!isValidElement<{ children?: ReactNode; termsVersion: string }>(node)) return null;
+  if (node.type === component) return node;
+  return wizardOf(node.props.children, component);
+}
+
 describe("the contribution pages", () => {
   // Nothing typed (an address, words, a name) ever goes into a title.
   it.each([
     ["/contribuer", contributePage, fr.contribution.wizard.title],
     ["/compte/contributions", myContributionsPage, fr.contribution.mine.title],
     ["/compte/contributions/[id]", contributionPage, fr.contribution.panel.title],
+    ["/contribuer/regles", rulesPage, fr.contribution.rules.title],
+    ["/contribuer/personne", personProposalPage, fr.contribution.personForm.title],
   ] as const)(
     "%s has a fixed title",
     (_, module, title) => {
@@ -227,6 +245,32 @@ describe("the contribution pages", () => {
     expect(sent.map((request) => request.url)).toEqual(["http://api.test/v1/contributions"]);
   });
 
+  it("the rules page shows the document of the rules, and leads back to the wizard", () => {
+    const { container } = render(<RulesPage />);
+
+    // docs/contribuer.md: its title is the title of the page.
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
+      fr.contribution.rules.title,
+    );
+    expect(container.querySelector("h2#verification")).not.toBeNull();
+    expect(
+      screen.getByRole("link", { name: fr.contribution.rules.start }).getAttribute("href"),
+    ).toBe("/contribuer");
+  });
+
+  it("the page to propose a person shows its form, with the CGU of this build", async () => {
+    stubFetch(() => json({ account: null }));
+    render(<PersonProposalPage />);
+
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
+      fr.contribution.personForm.title,
+    );
+    expect(screen.getByText(fr.contribution.personForm.intro)).toBeDefined();
+    expect(await screen.findByText(fr.contribution.personForm.signedOut)).toBeDefined();
+    const form = wizardOf(PersonProposalPage(), PersonProposalForm);
+    expect(form?.props.termsVersion).toBe("2026-12-18");
+  });
+
   it("the account page links to the account's contributions", () => {
     stubFetch(() => problem(401));
     render(<AccountPage />);
@@ -237,16 +281,8 @@ describe("the contribution pages", () => {
   });
 
   it("the contribution page accepts again the version of the CGU the site shows", () => {
-    // The wizard, found in the tree the page returns (not rendered).
-    function wizardOf(node: ReactNode): ReactElement<{ termsVersion: string }> | null {
-      if (Array.isArray(node)) return node.map(wizardOf).find(Boolean) ?? null;
-      if (!isValidElement<{ children?: ReactNode; termsVersion: string }>(node)) return null;
-      if (node.type === ContributionWizard) return node;
-      return wizardOf(node.props.children);
-    }
-
     // docs/legal/pages/cgu.md: "Version du 18 décembre 2026."
-    expect(wizardOf(ContributePage())?.props.termsVersion).toBe("2026-12-18");
+    expect(wizardOf(ContributePage(), ContributionWizard)?.props.termsVersion).toBe("2026-12-18");
   });
 });
 

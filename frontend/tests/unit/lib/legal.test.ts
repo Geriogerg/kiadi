@@ -24,6 +24,10 @@ const SITE_PAGES = [
   "/inscription",
   "/connexion",
   "/compte",
+  "/compte/contributions",
+  "/contribuer",
+  "/contribuer/regles",
+  "/contribuer/personne",
 ];
 
 /** The elements of the section under the heading `#id`, up to the next one. */

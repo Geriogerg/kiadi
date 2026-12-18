@@ -23,8 +23,9 @@ import {
   type SourceKind,
   type StatementProposal,
 } from "@/lib/paroles";
-import { refreshSession, setSession, useSession } from "@/lib/session";
-import { focusControl, NoScript, useInBrowser } from "@/components/intake";
+import { setSession } from "@/lib/session";
+import { asksForTerms, notTaken, SignedInOnly, TermsBox } from "@/components/contribution-common";
+import { focusControl } from "@/components/intake";
 import { PersonCombobox } from "@/components/person-combobox";
 import { button, control, link, muted, panel, quietButton } from "@/components/styles";
 
@@ -65,26 +66,6 @@ const FIELD_OF: Record<string, Field> = {
 
 function isLanguage(value: string): value is Language {
   return Object.hasOwn(LANGUAGES, value);
-}
-
-function limitedFor(error: ApiError): string {
-  return wizard.errors.limited(Math.ceil((error.retryAfterS ?? 60) / 60));
-}
-
-function SignedOut() {
-  return (
-    <div className="flex flex-col gap-4">
-      <p>{wizard.signedOut}</p>
-      <p className="flex flex-wrap gap-4">
-        <Link href="/connexion" className={link}>
-          {fr.account.nav.signIn}
-        </Link>
-        <Link href="/inscription" className={link}>
-          {wizard.signUp}
-        </Link>
-      </p>
-    </div>
-  );
 }
 
 /** The form, once the reader is known to be signed in. */
@@ -190,20 +171,14 @@ function Wizard({ termsVersion }: { termsVersion: string }) {
       refuse(FIELD_OF[refused.field] ?? null, refused.message);
       return;
     }
-    if (!(caught instanceof ApiError)) {
-      refuse(null, wizard.errors.other);
-    } else if (caught.status === 401) {
+    if (caught instanceof ApiError && caught.status === 401) {
       setSession(null);
-    } else if (caught.status === 409 && caught.conflictField === "terms_version") {
+    } else if (asksForTerms(caught)) {
       setNeedTerms(true);
       setError(null);
       focusNext.current = `${id}-terms-title`;
-    } else if (caught.status === 429) {
-      refuse(null, limitedFor(caught));
-    } else if (caught.status === 503) {
-      refuse(null, wizard.errors.unavailable);
     } else {
-      refuse(null, wizard.errors.other);
+      refuse(null, notTaken(caught));
     }
   }
 
@@ -257,8 +232,7 @@ function Wizard({ termsVersion }: { termsVersion: string }) {
 
   // A field's own error is read with it; another error is said under the step.
   const errorOn = (field: Field) => error?.field === field;
-  const withError = (field: Field, hint: string) =>
-    errorOn(field) ? `${hint} ${errorId}` : hint;
+  const withError = (field: Field, hint: string) => (errorOn(field) ? `${hint} ${errorId}` : hint);
   const describes = (field: Field, hint?: string) =>
     hint === undefined ? (errorOn(field) ? errorId : undefined) : withError(field, hint);
   const fieldError = (field: Field) =>
@@ -467,33 +441,15 @@ function Wizard({ termsVersion }: { termsVersion: string }) {
             person={person?.display_name ?? wizard.noPerson}
           />
           {needTerms && (
-            <section
-              aria-labelledby={`${id}-terms-title`}
-              className={`${panel} flex flex-col gap-3`}
-            >
-              <h3 id={`${id}-terms-title`} tabIndex={-1} className="font-semibold">
-                {wizard.terms.title}
-              </h3>
-              <p>{wizard.terms.explanation}</p>
-              <p>
-                <Link href="/cgu#contribuer" className={link} target="_blank">
-                  {wizard.terms.read}
-                </Link>
-              </p>
-              <label className="flex items-start gap-2">
-                <input
-                  id={controls.terms}
-                  type="checkbox"
-                  className="mt-1"
-                  aria-describedby={describes("terms")}
-                  aria-invalid={errorOn("terms") || undefined}
-                  checked={accepted}
-                  onChange={(event) => setAccepted(event.target.checked)}
-                />
-                {wizard.terms.accept}
-              </label>
-              {fieldError("terms")}
-            </section>
+            <TermsBox
+              titleId={`${id}-terms-title`}
+              checkboxId={controls.terms}
+              accepted={accepted}
+              onChange={setAccepted}
+              error={
+                errorOn("terms") && error !== null ? { id: errorId, message: error.message } : null
+              }
+            />
           )}
         </>
       )}
@@ -559,15 +515,9 @@ function Summary(props: {
  * when the API asks for it.
  */
 export function ContributionWizard({ termsVersion }: { termsVersion: string }) {
-  const inBrowser = useInBrowser();
-  const session = useSession();
-  const unknown = session.status === "unknown";
-  useEffect(() => {
-    if (unknown) void refreshSession();
-  }, [unknown]);
-
-  if (!inBrowser) return <NoScript />;
-  if (session.status === "unknown") return <p className={muted}>{wizard.loading}</p>;
-  if (session.status === "signed-out") return <SignedOut />;
-  return <Wizard termsVersion={termsVersion} />;
+  return (
+    <SignedInOnly signedOut={wizard.signedOut}>
+      <Wizard termsVersion={termsVersion} />
+    </SignedInOnly>
+  );
 }

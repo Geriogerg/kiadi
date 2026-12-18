@@ -750,7 +750,7 @@ export const fr = {
         title: "Les conditions d’utilisation ont changé",
         explanation:
           "Pour contribuer, acceptez d’abord la nouvelle version des conditions générales d’utilisation : elle dit comment vos contributions sont publiées, et sous quelle licence.",
-        read: "Lire les conditions générales d’utilisation",
+        read: "Lire les conditions générales d’utilisation (nouvel onglet)",
         accept: "J’ai lu et j’accepte les nouvelles conditions générales d’utilisation.",
         required:
           "Cochez l’acceptation des conditions générales d’utilisation pour envoyer votre proposition.",
@@ -829,6 +829,39 @@ export const fr = {
       more: "Voir les contributions plus anciennes",
       loadingMore: "Chargement…",
       moreError: "La suite de la liste n’a pas pu être chargée. Réessayez.",
+    },
+    // The rules of the contributions: their text is docs/contribuer.md.
+    rules: {
+      title: "Règles des contributions",
+      start: "Proposer un propos",
+    },
+    // "Proposer une personne": a public figure the site does not show yet.
+    personForm: {
+      title: "Proposer une personne",
+      intro:
+        "Une personne publique que le site ne présente pas encore. Un relecteur examine la proposition avant qu’elle apparaisse ; ses propos pourront ensuite être proposés.",
+      signedOut:
+        "Connectez-vous pour proposer une personne. Un compte se crée en quelques instants, sans mot de passe.",
+      required: "Les champs sans la mention « facultatif » sont obligatoires.",
+      nameLabel: "Nom de la personne",
+      roleLabel: "Pourquoi est-ce une personne publique ?",
+      roleHint:
+        "Sa fonction ou son rôle public, par exemple « Maire de … » ou « Députée de … ».",
+      urlLabel: "Page qui le montre",
+      urlHint:
+        "L’adresse d’une page publique qui présente cette fonction : site officiel, encyclopédie, article…",
+      qidLabel: "Identifiant Wikidata (facultatif)",
+      qidHint: "S’il existe : la lettre Q suivie de chiffres, par exemple Q42.",
+      submit: "Envoyer la proposition",
+      sending: "Envoi…",
+      known: "Cette personne est déjà présentée sur le site.",
+      knownLink: "Voir sa page",
+      errors: {
+        name: "Indiquez le nom de la personne.",
+        role: "Dites en quelques mots pourquoi c’est une personne publique.",
+        url: "Indiquez l’adresse d’une page qui le montre.",
+        qid: "Un identifiant Wikidata s’écrit Q suivi de chiffres, par exemple Q42. Laissez-le vide si vous ne le connaissez pas.",
+      },
     },
     // A person proposed: a moderator decides (S25).
     person: {

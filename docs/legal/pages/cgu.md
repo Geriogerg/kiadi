@@ -58,15 +58,15 @@ contribution.
 
 ## Contribuer {#contribuer}
 
-Vous pouvez proposer les propos d’une personnalité publique. Les règles pour contribuer
-les expliquent en détail ; en résumé :
+Vous pouvez [proposer les propos](/contribuer) d’une personnalité publique. Les
+[règles pour contribuer](/contribuer/regles) les expliquent en détail ; en résumé :
 
 - **les mots exacts**, dits ou écrits par la personne elle-même, recopiés sans rien changer. Un résumé, une
   traduction ou les mots d’un journaliste ne sont pas des propos de la personne ;
 - **l’adresse de la page** où ces mots se trouvent, sur un site public : un article, un compte rendu, un tweet
   donné par son adresse, une vidéo ou un enregistrement (avec le moment où les mots sont dits). Le site ne reçoit
   aucun fichier : ni document, ni image, ni son, ni vidéo ;
-- **une personnalité publique** déjà présente sur le site. Si elle n’y est pas, vous pouvez la proposer : une
+- **une personnalité publique** déjà présente sur le site. Si elle n’y est pas, vous pouvez [la proposer](/contribuer/personne) : une
   personne de l’équipe vérifie qu’il s’agit bien d’une personnalité publique avant de l’ajouter. Les propos d’une
   personne privée ne sont jamais acceptés.
 
@@ -77,7 +77,7 @@ Chaque proposition est vérifiée automatiquement : le site lit la page indiqué
 - si la vérification ne suffit pas à conclure, le propos attend la relecture d’une personne de l’équipe ;
 - si la page lue en entier ne contient pas ces mots, le propos n’est pas publié.
 
-Vous suivez chaque proposition sur la page Mes contributions. Vous pouvez la retirer
+Vous suivez chaque proposition sur la page [Mes contributions](/compte/contributions). Vous pouvez la retirer
 tant que sa vérification n’a pas commencé. Le nombre de propositions est limité chaque jour, plus bas pour un
 compte récent.
 
