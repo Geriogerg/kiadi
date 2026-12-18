@@ -200,7 +200,14 @@ async def test_an_unknown_or_hidden_tweet_is_unavailable(reply: Reply, code: str
 
     result = await read(network, f"https://x.com/compte_fictif/status/{TWEET}")
 
-    assert result == TweetUnavailable(code)
+    assert isinstance(result, TweetUnavailable)
+    assert result.code == code
+    # An answer without an embed is kept as received, the evidence of a review (ADR-0034
+    # point 8); a status without an answer keeps nothing.
+    if code == "no_embed":
+        assert (result.answer, result.read_at) == (reply.body, START)
+    else:
+        assert (result.answer, result.read_at) == (None, None)
 
 
 @pytest.mark.parametrize(

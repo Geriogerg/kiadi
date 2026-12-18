@@ -343,8 +343,8 @@ de `docs/08-legal-checklist.md`). Les contrôles :
   (`tweet_day_unread`) → relecture. Un tweet inconnu ou supprimé (`tweet_not_found`), protégé ou dont le compte est
   suspendu (`tweet_forbidden`), une réponse sans tweet (`tweet_no_embed`), un refus du transport → relecture, **quel
   que soit le compte** : aucun auteur n'a été lu (`text_match` `tweet_unavailable`, `speaker_identity`
-  `author_not_established`). Une panne passagère (429, 5xx, délai dépassé, une page d'erreur à la place de la
-  réponse) est retentée plus tard ;
+  `author_not_established`) ; une réponse sans tweet est gardée comme preuve, comme celle d'un tweet. Une panne
+  passagère (408, 429, 5xx, délai dépassé, une page d'erreur à la place de la réponse) est retentée plus tard ;
 - `speaker_identity` : l'auteur est celui que donne oEmbed, jamais le compte écrit dans l'adresse. Un compte que le
   mainteneur a vérifié (`persons.yaml`, champ `x_accounts`, comparé sans tenir compte des majuscules) → réussi
   (`checked_account`). Un compte connu seulement par Wikidata (`wikidata_account`), un autre compte

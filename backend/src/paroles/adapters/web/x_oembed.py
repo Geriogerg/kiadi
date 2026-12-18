@@ -114,19 +114,21 @@ def _tweet(status_id: str, answer: Answer) -> Tweet | TweetUnavailable | FetchFa
     media_type = (answer.content_type_header or "").split(";", 1)[0].strip().lower()
     if media_type != "application/json":
         return not_oembed
+    # An answer of X without the embed of a tweet: kept as received, for a moderator.
+    no_embed = TweetUnavailable("no_embed", answer=answer.body, read_at=answer.received_at)
     try:
         data = json.loads(answer.body)
     except ValueError:  # UnicodeDecodeError too
         return not_oembed
     except RecursionError:  # nested deeper than the parser goes: no answer of oEmbed's shape
-        return TweetUnavailable("no_embed")
+        return no_embed
     if not isinstance(data, dict):
-        return TweetUnavailable("no_embed")
+        return no_embed
     html, author_url = data.get("html"), data.get("author_url")
     author = _AUTHOR_URL.fullmatch(author_url) if isinstance(author_url, str) else None
     block = tweet_block(html) if isinstance(html, str) else None
     if author is None or block is None or not isinstance(html, str):
-        return TweetUnavailable("no_embed")
+        return no_embed
     paragraph = tweet_paragraph(block)
     links = block.findall("a")
     return Tweet(

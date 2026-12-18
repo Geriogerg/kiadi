@@ -36,9 +36,13 @@ class Tweet:
 class TweetUnavailable:
     """X shows no tweet at this address: ``code`` is ``not_found`` (404, 410: unknown or
     deleted), ``forbidden`` (401, 403: protected, or its account suspended) or ``no_embed`` (an
-    answer without the embed of a tweet and its author)."""
+    answer without the embed of a tweet and its author). For ``no_embed``, ``answer`` holds the
+    bytes received, the evidence a moderator reads, and ``read_at`` when (aware, UTC); None
+    otherwise."""
 
     code: str
+    answer: bytes | None = None
+    read_at: datetime | None = None
 
 
 class TweetReader(Protocol):

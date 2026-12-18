@@ -89,7 +89,7 @@ from paroles.ports.fetch import FetchedPage, PageFetcher
 from paroles.ports.page_reader import PageReader
 from paroles.ports.repositories import ChangeContext, UnitOfWork
 from paroles.ports.snapshots import SnapshotStore, StagedCopy
-from paroles.ports.tweets import Tweet, TweetReader
+from paroles.ports.tweets import Tweet, TweetReader, TweetUnavailable
 
 
 class WorkOutcome(StrEnum):
@@ -214,19 +214,20 @@ class _Work:
     page: FetchedPage | None = None
     tweet: Tweet | None = None
     accounts: XAccounts | None = None  # the person's accounts the checks of a tweet read
+    oembed_at: datetime | None = None  # when the answer of oEmbed set aside was received
     staged: StagedCopy | None = None
     result: EntryChecks | TryLater | None = None
 
     def copy(self, checked: EntryV1) -> _Copy | None:
-        """The copy set aside, if any: of the page, or of the answer of oEmbed, whose address
-        is the one the checks of the tweet keep."""
+        """The copy set aside, if any: of the page, or of the answer of oEmbed (a tweet's, or one
+        without its embed), whose address is the one the checks of the tweet keep."""
         if self.staged is None:
             return None
         if self.page is not None:
             page = self.page
             return _Copy(self.staged, page.final_url, page.fetched_at, declared_type(page))
-        if self.tweet is not None:
-            return _Copy(self.staged, checked.source.url, self.tweet.read_at, OEMBED_CONTENT_TYPE)
+        if self.oembed_at is not None:
+            return _Copy(self.staged, checked.source.url, self.oembed_at, OEMBED_CONTENT_TYPE)
         return None
 
 
@@ -378,7 +379,10 @@ class VerifyContributions:
             fetched = await self._tweets.read(entry.source.url)
             if isinstance(fetched, Tweet):
                 work.tweet = fetched
-                work.staged = self._snapshots.stage(fetched.answer, name=staging)
+            received = fetched if isinstance(fetched, Tweet | TweetUnavailable) else None
+            if received is not None and received.answer is not None and received.read_at:
+                work.oembed_at = received.read_at
+                work.staged = self._snapshots.stage(received.answer, name=staging)
         elif needs_page(entry):
             fetched = await self._fetcher.fetch(entry.source.url)
             if isinstance(fetched, FetchedPage):

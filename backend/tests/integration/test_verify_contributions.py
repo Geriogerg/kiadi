@@ -1111,10 +1111,9 @@ async def test_words_a_checked_tweet_puts_in_quotation_marks_wait_for_review(sit
     [
         (TweetUnavailable("not_found"), ("fail", "tweet_not_found")),
         (TweetUnavailable("forbidden"), ("error", "tweet_forbidden")),
-        (TweetUnavailable("no_embed"), ("error", "tweet_no_embed")),
         (FetchFailure(FetchOutcome.REFUSED, "too_large"), ("error", "too_large")),
     ],
-    ids=["gone", "protected", "no embed", "refused"],
+    ids=["gone", "protected", "refused"],
 )
 async def test_an_unavailable_tweet_waits_for_review(
     site: Site, answer: TweetAnswer, asked: tuple[str, str]
@@ -1140,6 +1139,26 @@ async def test_an_unavailable_tweet_waits_for_review(
         )
         == []
     )
+
+
+# ADR-0034 point 8 (review of part e): an answer of oEmbed without the embed of a tweet waits for
+# a moderator like any unavailable tweet, and keeps what X answered as its evidence (the shapes
+# of a retweet or a quote tweet, not checked online, may give one).
+async def test_an_answer_without_an_embed_waits_for_review_with_the_answer_as_evidence(
+    site: Site,
+) -> None:
+    await site.x_accounts(checked=(ACCOUNT,))
+    received = b'{"author_url": "https://twitter.com/compte_fictif", "html": "<p>x</p>"}'
+    contribution_id = await submit_tweet(site)
+    answer = TweetUnavailable("no_embed", answer=received, read_at=NOW)
+
+    done = await site.worker(FakeFetcher(), tweets=FakeTweets({TWEET_ID: answer})).run_once()
+
+    assert done == [Checked(contribution_id, "awaiting_review")]
+    checks = await site.checks(contribution_id)
+    assert ("url_reachable", "error", "tweet_no_embed") in checks
+    assert ("speaker_identity", "needs_review", "author_not_established") in checks
+    await held_answer(site, contribution_id, received)
 
 
 # S21 (ADR-0034 points 1 and 3): oEmbed busy (429, 5xx, a time limit, an error page) is a failed
