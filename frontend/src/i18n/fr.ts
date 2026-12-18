@@ -364,6 +364,13 @@ export const fr = {
             ? ` (depuis ${start})`
             : ` (${start} – ${end})`,
     wikidata: "Fiche Wikidata",
+    xAccounts: {
+      title: "Comptes sur X",
+      handle: (handle: string) => `@${handle}`,
+      unchecked: " (d’après Wikidata, non vérifié par nos soins)",
+      help: "Seuls les tweets d’un compte vérifié par nos soins peuvent être publiés sans relecture.",
+      method: "Comment les tweets sont vérifiés",
+    },
     identitySource: "Identité, partis et fonctions\u00a0: Wikidata.",
     coverage: (statements: number, passages: number, first: string | null, last: string | null) => {
       const count =

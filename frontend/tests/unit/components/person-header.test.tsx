@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { PersonHeader } from "@/components/person-header";
 import { fr } from "@/i18n/fr";
@@ -86,6 +86,47 @@ describe("PersonHeader", () => {
       screen.getByText(onPage(fr.profile.coverage(1, 1, "10 mars 2026", "10 mars 2026"))),
     ).toBeDefined();
     expect(fr.profile.coverage(1, 1, "10 mars 2026", "10 mars 2026")).not.toContain(" au ");
+  });
+
+  // ADR-0034 point 15: the accounts the team checked, then those only Wikidata gives, marked.
+  // Invented handles.
+  it("lists the person's accounts on X, marks those only Wikidata gives, or shows none", () => {
+    const { rerender } = render(
+      <PersonHeader
+        person={{
+          ...FULL,
+          x_accounts: [
+            { handle: "compte_fictif", checked: true },
+            { handle: "Autre_Fictif", checked: false },
+          ],
+        }}
+      />,
+    );
+
+    const list = screen.getByRole("list", { name: fr.profile.xAccounts.title });
+    const items = within(list).getAllByRole("listitem");
+    expect(items.map((item) => item.textContent)).toEqual([
+      "@compte_fictif",
+      onPage(`@Autre_Fictif${fr.profile.xAccounts.unchecked}`),
+    ]);
+    for (const [item, handle] of [
+      [items[0]!, "compte_fictif"],
+      [items[1]!, "Autre_Fictif"],
+    ] as const) {
+      const account = within(item).getByRole("link", { name: `@${handle}` });
+      expect(account.getAttribute("href")).toBe(`https://x.com/${handle}`);
+      expect(account.getAttribute("rel")?.split(" ")).toEqual(
+        expect.arrayContaining(["noopener", "noreferrer"]),
+      );
+    }
+    expect(
+      screen.getByRole("link", { name: fr.profile.xAccounts.method }).getAttribute("href"),
+    ).toBe("/methodologie#tweets");
+
+    rerender(<PersonHeader person={FULL} />);
+    expect(screen.queryByRole("list", { name: fr.profile.xAccounts.title })).toBeNull();
+    expect(screen.queryByText(fr.profile.xAccounts.title)).toBeNull();
+    expect(screen.queryByRole("link", { name: fr.profile.xAccounts.method })).toBeNull();
   });
 
   it("links to a search about this person", () => {

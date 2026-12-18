@@ -25,6 +25,14 @@ describe("the methodology document", () => {
     expect(section?.textContent).toContain("thèmes");
   });
 
+  // The accounts on X of a profile link here ("Comment les tweets sont vérifiés").
+  it("has the section about tweets that a profile links to", () => {
+    const section = page().querySelector("#tweets");
+
+    expect(section?.tagName).toBe("H2");
+    expect(section?.nextElementSibling?.textContent).toContain("x.com");
+  });
+
   it("links only to sections it holds, to pages of the site or to other sites", () => {
     const html = page();
     const pages = ["/recherche", "/signaler", "/droit-de-reponse", "/confidentialite"];
