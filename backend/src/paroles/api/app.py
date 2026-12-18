@@ -23,6 +23,7 @@ from paroles.api import (
     replies,
     reports,
     statements,
+    users,
 )
 from paroles.api.accounts import account_router, auth_router
 from paroles.api.claims import router as claims_router
@@ -139,6 +140,7 @@ def create_app(
     app.include_router(account_router)
     app.include_router(contributions_router)
     app.include_router(person_proposals_router)
+    app.include_router(users.router)
     app.include_router(methodology.router)
     app.include_router(metrics.router)
     return app

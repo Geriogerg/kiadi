@@ -515,6 +515,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/users/{handle}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Contributor
+         * @description The public profile of a contributor and a page of their published statements;
+         *     ``cursor`` is the ``next_cursor`` of the page before.
+         */
+        get: operations["get_contributor"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/methodology": {
         parameters: {
             query?: never;
@@ -793,6 +814,30 @@ export interface components {
             /** Start Ms */
             start_ms: number | null;
         };
+        /** ContributedPersonOut */
+        ContributedPersonOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /** ContributedStatementOut */
+        ContributedStatementOut: {
+            /**
+             * Statement Id
+             * Format: uuid
+             */
+            statement_id: string;
+            person: components["schemas"]["ContributedPersonOut"];
+            /** Spoken Date */
+            spoken_date: string | null;
+            excerpt: components["schemas"]["ExcerptOut"];
+            verification_level: components["schemas"]["VerificationLevel"];
+            source: components["schemas"]["TimelineSourceOut"];
+        };
         /**
          * ContributionIn
          * @description A proposed statement: the words of one person, verbatim, their language and their
@@ -849,6 +894,26 @@ export interface components {
         ContributionsOut: {
             /** Items */
             items: (components["schemas"]["StatementContributionOut"] | components["schemas"]["PersonContributionOut"])[];
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
+        /**
+         * ContributorProfileOut
+         * @description A contributor, as everyone may see them.
+         */
+        ContributorProfileOut: {
+            /** Handle */
+            handle: string;
+            /** Since */
+            since: string | null;
+            /** Deleted */
+            deleted: boolean;
+            /** Published */
+            published: number;
+            /** Moderated */
+            moderated: number;
+            /** Statements */
+            statements: components["schemas"]["ContributedStatementOut"][];
             /** Next Cursor */
             next_cursor: string | null;
         };
@@ -3312,6 +3377,49 @@ export interface operations {
             };
             /** @description Service Unavailable */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    get_contributor: {
+        parameters: {
+            query?: {
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                handle: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContributorProfileOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

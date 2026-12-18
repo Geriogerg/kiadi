@@ -7,7 +7,7 @@ from datetime import UTC, datetime, time, timedelta
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import Select, and_, exists, func, or_, select
+from sqlalchemy import ColumnElement, Select, and_, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from paroles.adapters.db import mappers
@@ -15,15 +15,18 @@ from paroles.adapters.db.models import (
     AppUserRow,
     PassageRow,
     PassageTopicRow,
+    PersonRow,
     PublisherRow,
     SourceRow,
     StatementRow,
     TopicRow,
 )
 from paroles.adapters.db.repositories import PUBLIC_STATEMENT
-from paroles.domain.enums import DatePrecision, VerificationLevel
-from paroles.domain.ids import PersonId
+from paroles.domain.enums import DatePrecision, PersonStatus, VerificationLevel, Visibility
+from paroles.domain.ids import PersonId, UserId
 from paroles.domain.profile import (
+    ContributedStatement,
+    ContributorCounts,
     Coverage,
     Excerpt,
     SpokenDate,
@@ -38,6 +41,8 @@ from paroles.domain.profile import (
 
 # What a default list shows of a person (principle 4): the same rule as `passage.is_searchable`.
 _LISTED = (*PUBLIC_STATEMENT, StatementRow.verification_level != VerificationLevel.UNVERIFIABLE)
+# What moderation hid or removed: counted on a contributor's profile, never shown (S24).
+_MODERATED = (Visibility.HIDDEN_MODERATED, Visibility.REMOVED_LEGAL)
 
 
 def _carries(slug: str) -> Any:
@@ -72,21 +77,25 @@ def timeline_query(
         query = query.where(StatementRow.spoken_at < day_after)
     if filters.source_kind is not None:
         query = query.where(SourceRow.kind == filters.source_kind)
-    if after is not None and after.spoken_at is None:
-        query = query.where(StatementRow.spoken_at.is_(None), StatementRow.id < after.statement_id)
-    elif after is not None:
-        query = query.where(
-            or_(
-                StatementRow.spoken_at < after.spoken_at,
-                and_(
-                    StatementRow.spoken_at == after.spoken_at,
-                    StatementRow.id < after.statement_id,
-                ),
-                StatementRow.spoken_at.is_(None),
-            )
-        )
+    if after is not None:
+        query = query.where(_after(after))
     return query.order_by(StatementRow.spoken_at.desc().nulls_last(), StatementRow.id.desc()).limit(
         limit
+    )
+
+
+def _after(after: TimelineCursor) -> ColumnElement[bool]:
+    """The statements after the cursor, in the order of a timeline: newest first, the undated
+    ones last."""
+    if after.spoken_at is None:
+        return and_(StatementRow.spoken_at.is_(None), StatementRow.id < after.statement_id)
+    return or_(
+        StatementRow.spoken_at < after.spoken_at,
+        and_(
+            StatementRow.spoken_at == after.spoken_at,
+            StatementRow.id < after.statement_id,
+        ),
+        StatementRow.spoken_at.is_(None),
     )
 
 
@@ -197,6 +206,48 @@ class SqlProfileReader:
                 topics=by_label(list(topics[statement.id].values())),
             )
             for statement, source, publisher, handle in rows
+        ]
+
+    async def contributor_counts(self, contributor_id: UserId) -> ContributorCounts:
+        brought = StatementRow.contributor_id == contributor_id
+        published = await self._session.scalar(select(func.count()).where(brought, *_LISTED))
+        moderated = await self._session.scalar(
+            select(func.count()).where(brought, StatementRow.visibility.in_(_MODERATED))
+        )
+        return ContributorCounts(published=published or 0, moderated=moderated or 0)
+
+    async def contributed(
+        self, contributor_id: UserId, *, after: TimelineCursor | None, limit: int
+    ) -> Sequence[ContributedStatement]:
+        query = (
+            select(StatementRow, SourceRow, PublisherRow.name, PersonRow.display_name)
+            .join(SourceRow, SourceRow.id == StatementRow.source_id)
+            .join(PersonRow, PersonRow.id == StatementRow.person_id)
+            .outerjoin(PublisherRow, PublisherRow.id == SourceRow.publisher_id)
+            # _LISTED, with the person joined: its EXISTS would find no table of its own.
+            .where(
+                StatementRow.contributor_id == contributor_id,
+                StatementRow.visibility == Visibility.PUBLIC,
+                PersonRow.status == PersonStatus.ACTIVE,
+                StatementRow.verification_level != VerificationLevel.UNVERIFIABLE,
+            )
+        )
+        if after is not None:
+            query = query.where(_after(after))
+        rows = await self._session.execute(
+            query.order_by(
+                StatementRow.spoken_at.desc().nulls_last(), StatementRow.id.desc()
+            ).limit(limit)
+        )
+        return [
+            ContributedStatement(
+                statement=mappers.statement_to_domain(statement),
+                source=mappers.source_to_domain(source),
+                excerpt=excerpt_of(statement.text),
+                person_name=person_name,
+                publisher=publisher,
+            )
+            for statement, source, publisher, person_name in rows
         ]
 
 

@@ -193,3 +193,27 @@ class TimelineEntry:
 
     def cursor(self) -> TimelineCursor:
         return TimelineCursor(self.statement.spoken_at, self.statement.id)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ContributedStatement:
+    """A statement a contributor brought, as their public profile lists it (S24): with the
+    person who said it."""
+
+    statement: Statement
+    source: Source
+    excerpt: Excerpt
+    person_name: str
+    publisher: str | None = None
+
+    def cursor(self) -> TimelineCursor:
+        return TimelineCursor(self.statement.spoken_at, self.statement.id)
+
+
+@dataclass(frozen=True, slots=True)
+class ContributorCounts:
+    """What a contributor brought (S24): the statements a default list shows, and those that
+    moderation hid or removed. Nothing that waits, was refused or withdrawn."""
+
+    published: int
+    moderated: int

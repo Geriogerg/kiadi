@@ -67,6 +67,7 @@ from .conftest import (
     AN_NOW,
     AN_PUBLISHERS,
     AN_SITTING,
+    HANDLE,
     SITE,
     an_account,
     load_an_sitting,
@@ -248,6 +249,8 @@ PUBLIC_READS: dict[tuple[str, str], View] = {
     ("GET", "/v1/claims/{query_id}/stream"): _streamed,
     ("GET", "/v1/claims/{query_id}"): _result,
     ("GET", "/v1/methodology"): lambda client, ids: _get(client, "/v1/methodology"),
+    # S24: the profile of the contributor whose contributions then wait.
+    ("GET", "/v1/users/{handle}"): lambda client, ids: _get(client, f"/v1/users/{HANDLE}"),
 }
 # The forms that name public content: they must answer for content that waits as they answer
 # for an unknown ID (test_content_that_waits_is_answered_as_unknown).
@@ -327,6 +330,8 @@ async def _sitting(session_factory: async_sessionmaker[AsyncSession], embedder: 
         await uow.topics.record_method(METHOD)
         await uow.commit()
     await _label_every_passage(session_factory)
+    # The contributor whose contributions will wait: their profile is read before and after.
+    await an_account(session_factory)
     return Ids(person=bruno.id, statement=ids["9000012"])
 
 
@@ -474,7 +479,9 @@ async def _checked_by_the_worker(
 async def _waiting(session_factory: async_sessionmaker[AsyncSession], folder: Path) -> Waiting:
     """Add everything that waits for a decision, after the first reading."""
     await _held_by_the_import(session_factory)
-    contributor = await an_account(session_factory)
+    async with SqlUnitOfWork(session_factory) as uow:
+        contributor = await uow.users.get_by_handle(HANDLE)
+    assert contributor is not None
     now = datetime(2026, 12, 17, 9, 0, tzinfo=UTC)
     context = ChangeContext(author_id=contributor.id, reason="test")
     async with SqlUnitOfWork(session_factory) as uow:

@@ -1983,6 +1983,88 @@
         }
       }
     },
+    "/v1/users/{handle}": {
+      "get": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Get Contributor",
+        "description": "The public profile of a contributor and a page of their published statements;\n``cursor`` is the ``next_cursor`` of the page before.",
+        "operationId": "get_contributor",
+        "parameters": [
+          {
+            "name": "handle",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Handle"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContributorProfileOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/methodology": {
       "get": {
         "tags": [
@@ -2738,6 +2820,67 @@
         ],
         "title": "ContextPassageOut"
       },
+      "ContributedPersonOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "ContributedPersonOut"
+      },
+      "ContributedStatementOut": {
+        "properties": {
+          "statement_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Statement Id"
+          },
+          "person": {
+            "$ref": "#/components/schemas/ContributedPersonOut"
+          },
+          "spoken_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spoken Date"
+          },
+          "excerpt": {
+            "$ref": "#/components/schemas/ExcerptOut"
+          },
+          "verification_level": {
+            "$ref": "#/components/schemas/VerificationLevel"
+          },
+          "source": {
+            "$ref": "#/components/schemas/TimelineSourceOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "statement_id",
+          "person",
+          "spoken_date",
+          "excerpt",
+          "verification_level",
+          "source"
+        ],
+        "title": "ContributedStatementOut"
+      },
       "ContributionIn": {
         "properties": {
           "kind": {
@@ -2892,6 +3035,67 @@
         ],
         "title": "ContributionsOut",
         "description": "A page of the account's contributions, newest first."
+      },
+      "ContributorProfileOut": {
+        "properties": {
+          "handle": {
+            "type": "string",
+            "title": "Handle"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since"
+          },
+          "deleted": {
+            "type": "boolean",
+            "title": "Deleted"
+          },
+          "published": {
+            "type": "integer",
+            "title": "Published"
+          },
+          "moderated": {
+            "type": "integer",
+            "title": "Moderated"
+          },
+          "statements": {
+            "items": {
+              "$ref": "#/components/schemas/ContributedStatementOut"
+            },
+            "type": "array",
+            "title": "Statements"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "type": "object",
+        "required": [
+          "handle",
+          "since",
+          "deleted",
+          "published",
+          "moderated",
+          "statements",
+          "next_cursor"
+        ],
+        "title": "ContributorProfileOut",
+        "description": "A contributor, as everyone may see them."
       },
       "CountsOut": {
         "properties": {

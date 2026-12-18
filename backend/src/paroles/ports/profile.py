@@ -1,12 +1,16 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""What the profile of a person reads (roadmap S14). Every answer holds only what the default
-search shows: public, not unverifiable. Whether the person is active is the caller's check."""
+"""What the profile of a person reads (roadmap S14), and the public profile of a contributor
+(S24). Every list holds only what the default search shows: public, not unverifiable. Whether
+the person is active is the caller's check; a contributor's lists hold the statements of active
+persons only."""
 
 from collections.abc import Sequence
 from typing import Protocol
 
-from paroles.domain.ids import PersonId
+from paroles.domain.ids import PersonId, UserId
 from paroles.domain.profile import (
+    ContributedStatement,
+    ContributorCounts,
     Coverage,
     TimelineCursor,
     TimelineEntry,
@@ -40,4 +44,16 @@ class ProfileReader(Protocol):
 
         With a theme filter, the excerpt of each is its first passage that carries the theme.
         """
+        ...
+
+    async def contributor_counts(self, contributor_id: UserId) -> ContributorCounts:
+        """How many statements of the contributor a default list shows, and how many
+        moderation hid or removed."""
+        ...
+
+    async def contributed(
+        self, contributor_id: UserId, *, after: TimelineCursor | None, limit: int
+    ) -> Sequence[ContributedStatement]:
+        """At most ``limit`` statements the contributor brought, after the cursor, as a
+        default list shows them: newest first, the undated ones last."""
         ...

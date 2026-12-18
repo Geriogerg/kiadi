@@ -18,6 +18,7 @@ from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.application.accounts import Accounts
 from paroles.application.classify_stance import ClassifyStance
 from paroles.application.contributions import Contributions
+from paroles.application.contributor_profile import GetContributorProfile
 from paroles.application.find_persons import FindPersons
 from paroles.application.passage_context import PassageContexts
 from paroles.application.person_profile import GetPersonProfile
@@ -74,6 +75,12 @@ def get_person_profile(request: Request) -> GetPersonProfile:
     """The profile of a person (card, themes, timeline), on the application role's engine."""
     session_factory = create_session_factory(get_engine(request))
     return GetPersonProfile(lambda: SqlUnitOfWork(session_factory))
+
+
+def get_contributor_profile(request: Request) -> GetContributorProfile:
+    """The public profile of a contributor (S24), on the application role's engine."""
+    session_factory = create_session_factory(get_engine(request))
+    return GetContributorProfile(lambda: SqlUnitOfWork(session_factory))
 
 
 class StatementPageQuery(Protocol):
