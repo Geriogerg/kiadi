@@ -194,6 +194,29 @@ async def test_a_person_is_read_by_id(api: Api, directory: None) -> None:
     }
 
 
+# S21-E11 (ADR-0034 point 15): the card lists the person's accounts on X, those the maintainer
+# checked first, then those only Wikidata gives, marked as such (a tweet of theirs waits for a
+# moderator); an account in both lists is shown once, as checked. Invented handles.
+async def test_the_profile_lists_the_x_accounts(api: Api, add_persons: AddPersons) -> None:
+    tweeting = person(
+        "Camille Fictive",
+        "Q900005",
+        x_accounts=("Compte_Fictif",),
+        x_accounts_wikidata=("compte_fictif", "ancien_compte"),
+    )
+    await add_persons(tweeting, ANNE)
+    async with api() as client:
+        found = await client.get(f"/v1/persons/{tweeting.id}")
+        without = await client.get(f"/v1/persons/{ANNE.id}")
+
+    assert found.status_code == 200, found.text
+    assert found.json()["x_accounts"] == [
+        {"handle": "Compte_Fictif", "checked": True},
+        {"handle": "ancien_compte", "checked": False},
+    ]
+    assert without.json()["x_accounts"] == []
+
+
 async def test_an_unknown_person_is_404(api: Api, directory: None, add_persons: AddPersons) -> None:
     await add_persons(PROPOSED, REJECTED)
     async with api() as client:

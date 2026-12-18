@@ -6,15 +6,18 @@ from datetime import UTC, datetime
 
 import pytest
 
-from paroles.domain.enums import DatePrecision
+from paroles.domain.entities import Person
+from paroles.domain.enums import DataLayer, DatePrecision, PersonKind
 from paroles.domain.errors import InvalidCursorError
-from paroles.domain.ids import StatementId, uuid7
+from paroles.domain.ids import PersonId, StatementId, uuid7
 from paroles.domain.profile import (
     SpokenDate,
     TimelineCursor,
     TopicCount,
+    XAccount,
     excerpt_of,
     most_present_first,
+    x_accounts_of,
 )
 
 TEXT = "La première phrase parle du budget. La seconde parle des écoles de la commune."
@@ -76,3 +79,24 @@ def test_themes_are_listed_by_count_then_by_label_whatever_the_accents() -> None
     ordered = most_present_first(counts)
 
     assert [item.slug for item in ordered] == ["retraites", "sante", "banques", "ecole", "energie"]
+
+
+# S21 (ADR-0034 point 15): a profile shows the person's accounts on X, the checked ones first,
+# then those only Wikidata gives, marked; one handle is shown once, as X compares them
+# (casefolded), checked when the maintainer checked it. Invented handles.
+def test_the_accounts_on_x_are_the_checked_ones_then_wikidatas_only() -> None:
+    person = Person(
+        id=PersonId(uuid7()),
+        display_name="Camille Fictive",
+        kind=PersonKind.POLITICIAN,
+        layer=DataLayer.CURATED,
+        wikidata_qid="Q999999901",
+        x_accounts=("Compte_Fictif", "second_compte"),
+        x_accounts_wikidata=("ancien_compte", "COMPTE_FICTIF"),
+    )
+
+    assert x_accounts_of(person) == (
+        XAccount("Compte_Fictif", checked=True),
+        XAccount("second_compte", checked=True),
+        XAccount("ancien_compte", checked=False),
+    )

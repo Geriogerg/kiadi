@@ -4,7 +4,8 @@ they talked about and the timeline of their statements.
 
 A card holds the display name only: a search alias helps find a person and is never shown as a
 name. Dates show only their known parts (``2016``, ``2016-04`` or ``2016-04-01``). A profile
-shows what the default search shows, and nothing else.
+shows what the default search shows, and nothing else. A person's card also lists their
+accounts on X (S21, ADR-0034 point 15), those Wikidata alone gives marked as such.
 """
 
 from datetime import date
@@ -28,7 +29,13 @@ from paroles.domain.enums import DataLayer, SourceKind, VerificationLevel
 from paroles.domain.errors import InvalidCursorError, UnknownTopicError
 from paroles.domain.hypothesis import has_hidden_characters
 from paroles.domain.ids import PersonId
-from paroles.domain.profile import Coverage, TimelineCursor, TimelineEntry, TimelineFilters
+from paroles.domain.profile import (
+    Coverage,
+    TimelineCursor,
+    TimelineEntry,
+    TimelineFilters,
+    x_accounts_of,
+)
 from paroles.domain.registry import TOPIC_SLUG_PATTERN
 from paroles.ports.person_directory import ROLE_PARTY_MEMBER
 
@@ -63,9 +70,19 @@ class CoverageOut(BaseModel):
     last_date: str | None
 
 
+class XAccountOut(BaseModel):
+    """An account of the person on X."""
+
+    handle: str  # without its @
+    # True: checked by the maintainer, a tweet of it is the person's. False: given by Wikidata
+    # only, never trusted (a tweet of it waits for a moderator).
+    checked: bool
+
+
 class PersonDetailOut(PersonCardOut):
     affiliations: list[AffiliationOut]  # parties and positions, past ones included
     coverage: CoverageOut
+    x_accounts: list[XAccountOut]  # the checked ones first
 
 
 class TopicRefOut(BaseModel):
@@ -180,6 +197,10 @@ async def get_person(
         **_card(profile.person).model_dump(),
         affiliations=[_affiliation(item) for item in profile.person.affiliations],
         coverage=_coverage(profile.coverage),
+        x_accounts=[
+            XAccountOut(handle=account.handle, checked=account.checked)
+            for account in x_accounts_of(profile.person)
+        ],
     )
 
 

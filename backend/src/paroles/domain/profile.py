@@ -4,7 +4,7 @@
 A profile shows what the default search shows: public statements, not unverifiable, of an
 active person. Its timeline lists statements, newest first, the undated ones last. Each one
 is shown by an excerpt, always an exact slice of its words that says whether words lie before
-or after it.
+or after it. Its card lists the person's accounts on X (S21), those Wikidata alone gives marked.
 """
 
 import base64
@@ -19,7 +19,7 @@ from typing import Self
 from uuid import UUID
 
 from paroles.domain.dates import format_partial_date
-from paroles.domain.entities import Source, Statement
+from paroles.domain.entities import Person, Source, Statement
 from paroles.domain.enums import DatePrecision, SourceKind
 from paroles.domain.errors import InvalidCursorError
 from paroles.domain.ids import StatementId
@@ -66,6 +66,27 @@ class SpokenDate:
     def display(self) -> str:
         """``2016``, ``2016-04`` or ``2016-04-01``: never a part nobody stated."""
         return format_partial_date(self.at.astimezone(UTC).date(), self.precision)
+
+
+@dataclass(frozen=True, slots=True)
+class XAccount:
+    """An account of the person on X: ``checked`` by the maintainer (a tweet of it is the
+    person's), or given by Wikidata only (shown, never trusted; ADR-0034 point 15)."""
+
+    handle: str
+    checked: bool
+
+
+def x_accounts_of(person: Person) -> tuple[XAccount, ...]:
+    """The person's accounts on X as a profile shows them: the checked ones, then those only
+    Wikidata gives; a handle once (X compares them casefolded), checked if it was."""
+    shown = [XAccount(handle, checked=True) for handle in person.x_accounts]
+    seen = {handle.casefold() for handle in person.x_accounts}
+    for handle in person.x_accounts_wikidata:
+        if handle.casefold() not in seen:
+            seen.add(handle.casefold())
+            shown.append(XAccount(handle, checked=False))
+    return tuple(shown)
 
 
 @dataclass(frozen=True, slots=True)

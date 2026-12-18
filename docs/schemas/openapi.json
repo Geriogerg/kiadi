@@ -3632,6 +3632,13 @@
           },
           "coverage": {
             "$ref": "#/components/schemas/CoverageOut"
+          },
+          "x_accounts": {
+            "items": {
+              "$ref": "#/components/schemas/XAccountOut"
+            },
+            "type": "array",
+            "title": "X Accounts"
           }
         },
         "type": "object",
@@ -3641,7 +3648,8 @@
           "wikidata_qid",
           "party",
           "affiliations",
-          "coverage"
+          "coverage",
+          "x_accounts"
         ],
         "title": "PersonDetailOut"
       },
@@ -4669,6 +4677,25 @@
         ],
         "title": "VerificationLevel",
         "description": "How a statement was checked against its source. Shown as a label, never as a verdict."
+      },
+      "XAccountOut": {
+        "properties": {
+          "handle": {
+            "type": "string",
+            "title": "Handle"
+          },
+          "checked": {
+            "type": "boolean",
+            "title": "Checked"
+          }
+        },
+        "type": "object",
+        "required": [
+          "handle",
+          "checked"
+        ],
+        "title": "XAccountOut",
+        "description": "An account of the person on X."
       },
       "ValidationIssue": {
         "additionalProperties": false,

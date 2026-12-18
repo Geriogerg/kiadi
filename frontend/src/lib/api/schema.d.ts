@@ -1181,6 +1181,8 @@ export interface components {
             /** Affiliations */
             affiliations: components["schemas"]["AffiliationOut"][];
             coverage: components["schemas"]["CoverageOut"];
+            /** X Accounts */
+            x_accounts: components["schemas"]["XAccountOut"][];
         };
         /** PersonListOut */
         PersonListOut: {
@@ -1546,6 +1548,16 @@ export interface components {
          * @enum {string}
          */
         VerificationLevel: "official" | "auto_verified" | "quote_found_unrated_source" | "unverifiable" | "human_verified" | "pending" | "rejected";
+        /**
+         * XAccountOut
+         * @description An account of the person on X.
+         */
+        XAccountOut: {
+            /** Handle */
+            handle: string;
+            /** Checked */
+            checked: boolean;
+        };
         /**
          * ValidationIssue
          * @description What failed in a request: where, and why. Never the value sent.
