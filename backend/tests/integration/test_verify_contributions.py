@@ -40,6 +40,7 @@ from paroles.application.search_passages import SearchPassages
 from paroles.application.seed import seed_bot_users
 from paroles.application.verify_contributions import Checked, VerifyContributions
 from paroles.cli.main import app as cli
+from paroles.domain.accounts import TERMS_VERSION
 from paroles.domain.contribution_entry import MediaSpan, StatementProposal
 from paroles.domain.contributor_tier import TierRule
 from paroles.domain.entities import AppUser, Contribution, Person, Source, Statement
@@ -220,6 +221,7 @@ class Site:
             assert registry is not None
             await uow.persons.add(self.person, ChangeContext(author_id=registry.id, reason="test"))
             await uow.users.add(self.account)
+            await uow.terms.accept(self.account.id, TERMS_VERSION, at=NOW)
             await uow.commit()
         return self
 
@@ -259,6 +261,7 @@ class Site:
         )
         async with self.uow() as uow:
             await uow.users.add(account)
+            await uow.terms.accept(account.id, TERMS_VERSION, at=self.clock())
             await uow.commit()
         return account
 
@@ -567,12 +570,7 @@ async def test_a_page_without_text_waits_for_review_from_a_new_account_and_is_pu
     site: Site,
 ) -> None:
     await make_regular(site)
-    newcomer = AppUser(
-        id=UserId(uuid7()), kind=UserKind.HUMAN, handle="dominique-temoin", created_at=site.clock()
-    )
-    async with site.uow() as uow:
-        await uow.users.add(newcomer)
-        await uow.commit()
+    newcomer = await site.add_account("dominique-temoin")
     fetcher = FakeFetcher({UNKNOWN: received(UNKNOWN, EMPTY_PAGE, at=site.clock())})
     from_regular = await site.submit(UNKNOWN)
     from_new = await site.submit(UNKNOWN, SECOND_SAID, account=newcomer)  # not the same words

@@ -33,7 +33,7 @@ from paroles.application.contributions import Contributions, ContributionView
 from paroles.application.entry_writer import EntryWriter
 from paroles.application.seed import seed_bot_users
 from paroles.application.verify_contributions import VerifyContributions
-from paroles.domain.accounts import UserSession
+from paroles.domain.accounts import TERMS_VERSION, UserSession
 from paroles.domain.contribution_entry import MediaSpan, StatementProposal, proposal_entry
 from paroles.domain.contributor_tier import TierRule
 from paroles.domain.entities import AppUser, Person
@@ -376,6 +376,36 @@ async def test_a_refusal_names_a_fixed_reason(
         assert (issue["loc"], issue["type"]) == (location, reason)
         assert SECRET not in answer.text
     assert unknown.json()["errors"][0]["type"] == "unknown_person"
+
+
+OLDER_TERMS = "2026-12-16"  # the CGU of S19, before contributions opened
+
+
+# S24-A2: the CGU that open contributions are accepted before a contribution; an account that
+# accepted an older version is answered 409 on the version, and nothing is written.
+async def test_an_account_on_older_terms_accepts_them_before_contributing(
+    api: Api,
+    mailer: RecordingMailer,
+    persons: Persons,
+    monkeypatch: pytest.MonkeyPatch,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    async with api() as client:
+        with monkeypatch.context() as patched:
+            patched.setattr("paroles.application.accounts.TERMS_VERSION", OLDER_TERMS)
+            await signed_up(client, mailer, terms_version=OLDER_TERMS)
+        refused = await client.post(PATH, json=proposal(persons.active))
+        nothing = await contributions_of_people(session_factory)
+        await client.post("/v1/account/terms", json={"terms_version": TERMS_VERSION})
+        accepted = await client.post(PATH, json=proposal(persons.active))
+
+    assert refused.status_code == 409, refused.text
+    assert refused.headers["cache-control"] == "no-store"
+    assert refused.json()["errors"] == [
+        {"loc": ["body", "terms_version"], "msg": "outdated", "type": "outdated"}
+    ]
+    assert nothing == []
+    assert accepted.status_code == 201, accepted.text
 
 
 VIDEO = "https://video-exemple.fr/emission/12"

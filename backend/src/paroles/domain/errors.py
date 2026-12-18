@@ -85,6 +85,10 @@ class StaleTermsError(ConflictError):
     """A sign-up accepted a version of the CGU that is no longer the current one (S19)."""
 
 
+class OutdatedTermsError(ConflictError):
+    """The account has not accepted the current CGU, which a contribution needs (S24)."""
+
+
 class AccountGoneError(DomainError):
     """The account was deleted while a change of it waited: it is signed out (S20)."""
 

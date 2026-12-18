@@ -12,6 +12,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 
 from paroles.application.intake import ClientLimit
+from paroles.domain.accounts import TERMS_VERSION
 from paroles.domain.contribution import ContributionCursor, ContributionEvent
 from paroles.domain.contribution_entry import PAYLOAD_VERSION, StatementProposal, proposal_entry
 from paroles.domain.contributor_tier import ContributorTier, TierRule, contributor_tier
@@ -25,6 +26,7 @@ from paroles.domain.enums import (
 from paroles.domain.errors import (
     AccountGoneError,
     NotFoundError,
+    OutdatedTermsError,
     ProposalRefusal,
     ProposalRefusedError,
 )
@@ -45,6 +47,16 @@ async def _held(uow: UnitOfWork, contributor: AppUser) -> AppUser:
     if account is None or account.deleted_at is not None:
         raise AccountGoneError("the account was deleted")
     return account
+
+
+async def _on_current_terms(uow: UnitOfWork, account: AppUser) -> None:
+    """A contribution is made under the CGU of today (S24), which the account accepted.
+
+    Raises:
+        OutdatedTermsError: If it accepted only older ones.
+    """
+    if TERMS_VERSION not in {version for version, _ in await uow.terms.of_user(account.id)}:
+        raise OutdatedTermsError("accept the CGU of today first")
 
 
 # One answer for a person that does not exist and for one a reader cannot see.
@@ -172,12 +184,14 @@ class Contributions:
                 message never holds what was sent.
             RateLimitedError: If the account already sent the limit of its tier in the window.
             AccountGoneError: If the account was deleted while the submission waited for it.
+            OutdatedTermsError: If the account has not accepted the current CGU.
         """
         now = self._clock()
         async with self._uow_factory() as uow:
             # The account first, then what is changed. Held, the account's contributions are
             # counted right: two at once cannot both pass.
             account = await _held(uow, contributor)
+            await _on_current_terms(uow, account)
             tier = contributor_tier(
                 await uow.contributions.record_of(account), now=now, rule=self._tier_rule
             )

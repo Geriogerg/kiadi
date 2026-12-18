@@ -19,7 +19,12 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from paroles.api.accounts import signed_in
 from paroles.api.deps import get_contributions, no_index, no_store
-from paroles.api.errors import FieldRefusedError, RetryLaterError, problem_responses
+from paroles.api.errors import (
+    FieldConflictError,
+    FieldRefusedError,
+    RetryLaterError,
+    problem_responses,
+)
 from paroles.api.intake import RAW
 from paroles.api.security import require_trusted_origin
 from paroles.application.contributions import Contributions, ContributionView
@@ -38,6 +43,7 @@ from paroles.domain.errors import (
     InvalidCursorError,
     InvalidTransition,
     NotFoundError,
+    OutdatedTermsError,
     ProposalRefusedError,
     RateLimitedError,
 )
@@ -57,6 +63,8 @@ CONTRIBUTIONS_PAGE_MAX = 50
 
 # An account deleted while its change waited: as a session that ended (api/accounts.py).
 SIGNED_OUT = "Sign in first."
+# The CGU of today are accepted before a contribution (S24): POST /v1/account/terms.
+OUTDATED_TERMS = "Accept the CGU of today first."
 # One answer for a contribution that does not exist and for another account's.
 NO_SUCH_CONTRIBUTION = "No such contribution."
 
@@ -200,6 +208,7 @@ def _out(view: ContributionView) -> ContributionOut:
         **problem_responses(
             HTTPStatus.UNAUTHORIZED,
             HTTPStatus.FORBIDDEN,
+            HTTPStatus.CONFLICT,
             HTTPStatus.UNPROCESSABLE_ENTITY,
             HTTPStatus.TOO_MANY_REQUESTS,
             HTTPStatus.SERVICE_UNAVAILABLE,
@@ -238,6 +247,8 @@ async def submit_contribution(
         ) from None
     except AccountGoneError:
         raise HTTPException(HTTPStatus.UNAUTHORIZED, detail=SIGNED_OUT) from None
+    except OutdatedTermsError:
+        raise FieldConflictError(OUTDATED_TERMS, field="terms_version", reason="outdated") from None
     response.headers["Location"] = f"{router.prefix}/{view.contribution.id}"
     return _out(view)
 

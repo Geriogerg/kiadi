@@ -126,6 +126,15 @@ class AuthService(Protocol):
         """The account as its page shows it, its address read back."""
         ...
 
+    async def accept_terms(self, user: AppUser, *, version: str) -> None:
+        """Record that the account accepts the current CGU; once is enough.
+
+        Raises:
+            StaleTermsError: If ``version`` is not the current version of the CGU.
+            AccountGoneError: If the account was deleted meanwhile.
+        """
+        ...
+
     async def export(self, user: AppUser) -> AccountExport:
         """All the account holds; recorded in the audit as the account's own action."""
         ...

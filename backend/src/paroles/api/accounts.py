@@ -31,6 +31,7 @@ from paroles.api.intake import RAW
 from paroles.api.security import require_trusted_origin
 from paroles.domain.entities import AppUser
 from paroles.domain.errors import (
+    AccountGoneError,
     HandleTakenError,
     InvariantViolationError,
     LinkUnusableError,
@@ -353,6 +354,14 @@ class AccountExportOut(BaseModel):
     audit: list[ExportedEventOut]
 
 
+class TermsIn(BaseModel):
+    """The version of the CGU the page showed and the person accepted."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    terms_version: str = Field(max_length=_TERMS_VERSION_MAX_CHARS)
+
+
 class DeletionIn(BaseModel):
     """The handle of the account, typed again to confirm its deletion."""
 
@@ -378,6 +387,31 @@ async def get_account(
         roles=list(view.user.roles),
         terms_version=view.terms_version,
     )
+
+
+@account_router.post(
+    "/terms",
+    status_code=HTTPStatus.NO_CONTENT,
+    dependencies=[Depends(require_trusted_origin)],
+    responses=problem_responses(
+        HTTPStatus.FORBIDDEN, HTTPStatus.CONFLICT, HTTPStatus.UNPROCESSABLE_ENTITY, *_ACCOUNT_ERRORS
+    ),
+)
+async def accept_terms(
+    body: TermsIn,
+    accounts: Annotated[AuthService, Depends(get_accounts)],
+    session: Annotated[SignedIn, Depends(signed_in)],
+) -> None:
+    """Accept the CGU of today (S24): an account accepts them before it contributes, once they
+    changed. The versions it accepted before stay, as the proof of what it agreed to then."""
+    try:
+        await accounts.accept_terms(session.user, version=body.terms_version)
+    except StaleTermsError:
+        raise FieldConflictError(
+            "The CGU changed: read them again.", field="terms_version", reason="stale"
+        ) from None
+    except AccountGoneError:
+        raise HTTPException(HTTPStatus.UNAUTHORIZED, detail="Sign in first.") from None
 
 
 @account_router.post(

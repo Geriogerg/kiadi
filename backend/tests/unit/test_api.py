@@ -426,6 +426,7 @@ def test_only_the_session_routes_read_the_session(app: FastAPI) -> None:
         ("GET", "/v1/auth/session"),
         ("POST", "/v1/auth/logout"),
         ("GET", "/v1/account"),
+        ("POST", "/v1/account/terms"),
         ("POST", "/v1/account/export"),
         ("POST", "/v1/account/deletion"),
         ("POST", "/v1/contributions"),

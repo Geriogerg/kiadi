@@ -515,6 +515,7 @@ async def an_account(
             email_hash=email_lookup_hash(email, key=AUTH_SECRET),
             email_encrypted=FernetCipher(PII_KEY).encrypt(email),
         )
+        await uow.terms.accept(user.id, TERMS_VERSION, at=user.created_at)
         await uow.commit()
     return user
 

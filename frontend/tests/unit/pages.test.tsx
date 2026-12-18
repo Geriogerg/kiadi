@@ -152,8 +152,8 @@ describe("the account pages", () => {
     fireEvent.click(screen.getByRole("button", { name: fr.account.signUp.submit }));
 
     await screen.findByRole("status");
-    // docs/legal/pages/cgu.md: "Version du 16 décembre 2026."
-    expect(sent[0]?.body).toMatchObject({ terms_version: "2026-12-16" });
+    // docs/legal/pages/cgu.md: "Version du 18 décembre 2026."
+    expect(sent[0]?.body).toMatchObject({ terms_version: "2026-12-18" });
   });
 
   it("the sign-in page shows the form under one heading", () => {

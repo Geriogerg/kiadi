@@ -33,6 +33,7 @@ from paroles.domain.accounts import (
 from paroles.domain.entities import AppUser
 from paroles.domain.enums import LinkPurpose, UserKind
 from paroles.domain.errors import (
+    AccountGoneError,
     ConflictError,
     HandleTakenError,
     InvariantViolationError,
@@ -366,6 +367,17 @@ class Accounts:
             email=None if stored is None else self._cipher.decrypt(stored),
             terms_version=terms[-1][0] if terms else None,
         )
+
+    async def accept_terms(self, user: AppUser, *, version: str) -> None:
+        if version != TERMS_VERSION:
+            raise StaleTermsError("The CGU changed since they were shown.")
+        async with self._uow_factory() as uow:
+            # As a change of its contributions, which the CGU it accepted allow (ADR-0033).
+            account = await uow.users.hold(user.id)
+            if account is None or account.deleted_at is not None:
+                raise AccountGoneError("the account was deleted")
+            await uow.terms.accept(user.id, TERMS_VERSION, at=self._clock())
+            await uow.commit()
 
     async def export(self, user: AppUser) -> AccountExport:
         async with self._uow_factory() as uow:

@@ -27,6 +27,7 @@ from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.application.contributions import Contributions
 from paroles.application.seed import seed_bot_users
 from paroles.cli.main import app as cli
+from paroles.domain.accounts import TERMS_VERSION
 from paroles.domain.contribution_entry import MediaSpan, StatementProposal
 from paroles.domain.entities import AppUser, Person
 from paroles.domain.enums import DataLayer, PersonKind, SourceKind, UserKind
@@ -120,6 +121,7 @@ async def waiting(session_factory: async_sessionmaker[AsyncSession]) -> dict[str
         assert registry is not None
         await uow.persons.add(person, ChangeContext(author_id=registry.id, reason="test"))
         await uow.users.add(account)
+        await uow.terms.accept(account.id, TERMS_VERSION, at=NOW)
         await uow.commit()
     contributions = Contributions(lambda: SqlUnitOfWork(session_factory), max_quote_chars=3000)
     said = "Ces mots sont inventés pour le test de la commande."

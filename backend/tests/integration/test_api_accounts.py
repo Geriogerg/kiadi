@@ -1764,3 +1764,61 @@ async def test_a_deleted_accounts_handle_is_stored_nowhere_in_clear(
 
     assert found == []
     assert [row.fingerprint for row in retired_rows] == [retired(HANDLE)]
+
+
+# --- The CGU that open contributions (S24) -------------------------------------------------------
+
+OLDER_TERMS = "2026-12-16"  # the CGU of S19, before contributions opened
+
+
+# S24-A2: an account accepts the CGU of today once they changed; the version it accepted before
+# stays, as the proof of what it agreed to then. Only the current version is accepted, from the
+# site, by the account of the session.
+async def test_an_account_accepts_the_current_terms(
+    api: Api,
+    mailer: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    terms = "/v1/account/terms"
+    async with api() as client:
+        with monkeypatch.context() as patched:
+            patched.setattr("paroles.application.accounts.TERMS_VERSION", OLDER_TERMS)
+            await signed_up(client, mailer, terms_version=OLDER_TERMS)
+        before = (await client.get("/v1/account")).json()["terms_version"]
+        stale = await client.post(terms, json={"terms_version": OLDER_TERMS})
+        del client.headers["Origin"]
+        no_origin = await client.post(terms, json={"terms_version": TERMS_VERSION})
+        client.headers["Origin"] = SITE
+        accepted = await client.post(terms, json={"terms_version": TERMS_VERSION})
+        again = await client.post(terms, json={"terms_version": TERMS_VERSION})
+        after = (await client.get("/v1/account")).json()["terms_version"]
+        await client.post("/v1/auth/logout")
+        signed_out = await client.post(terms, json={"terms_version": TERMS_VERSION})
+
+    assert before == OLDER_TERMS
+    assert stale.status_code == 409, stale.text
+    assert stale.json()["errors"] == [
+        {"loc": ["body", "terms_version"], "msg": "stale", "type": "stale"}
+    ]
+    assert no_origin.status_code == 403, no_origin.text
+    assert (accepted.status_code, again.status_code) == (204, 204), accepted.text
+    assert accepted.headers["cache-control"] == "no-store"
+    assert after == TERMS_VERSION
+    assert signed_out.status_code == 401, signed_out.text
+    [user] = await humans(session_factory)
+    async with session_factory() as session:
+        versions = (
+            (
+                await session.execute(
+                    text(
+                        "SELECT version FROM terms_acceptance"
+                        " WHERE user_id = :id ORDER BY accepted_at"
+                    ),
+                    {"id": user.id},
+                )
+            )
+            .scalars()
+            .all()
+        )
+    assert versions == [OLDER_TERMS, TERMS_VERSION]
