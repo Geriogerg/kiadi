@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { useId } from "react";
 import { fr } from "@/i18n/fr";
-import { formatSpoken, sourceHost } from "@/lib/format";
+import { formatSpoken, sourceHost, sourceKindLabel } from "@/lib/format";
 import type { TimelineItem } from "@/lib/paroles";
 import { isFiltered, profileHref, type ProfileFilters } from "@/lib/profile";
 import { link, muted, panel, quietButton } from "@/components/styles";
@@ -23,7 +23,7 @@ function byYear(items: TimelineItem[]): { year: string | null; items: TimelineIt
 function SourceLine({ item }: { item: TimelineItem }) {
   const { source } = item;
   const host = sourceHost(source.url);
-  const name = source.title ?? fr.passage.sourceKinds[source.kind];
+  const name = source.title ?? sourceKindLabel(source);
   const origin = source.publisher ?? host;
   return (
     <p className={muted}>

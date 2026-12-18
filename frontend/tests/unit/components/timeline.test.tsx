@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { Timeline } from "@/components/timeline";
 import { fr } from "@/i18n/fr";
 import { NO_FILTERS } from "@/lib/profile";
-import { onPage, PERSON_ID, timelineItem } from "../support/fixtures";
+import { onPage, PERSON_ID, timelineItem, TWEET_URL } from "../support/fixtures";
 
 afterEach(cleanup);
 
@@ -89,6 +89,26 @@ describe("Timeline", () => {
     expect(within(third!).getByText(/discours\.example/).textContent).toContain(
       fr.passage.sourceKinds.speech_text,
     );
+  });
+
+  // ADR-0034 point 14: a published tweet, named as one beside X, links to the tweet.
+  it("names a tweet and X, and links to the tweet", () => {
+    show([
+      timelineItem(1, {
+        spoken_date: "2025-02-13",
+        layer: "community",
+        verification_level: "auto_verified",
+        contributor: "contributeur_fictif",
+        source: { kind: "social_post", url: TWEET_URL, title: null, publisher: "X" },
+      }),
+    ]);
+
+    const tweet = within(screen.getByRole("article")).getByRole("link", {
+      name: `${fr.passage.tweet}${fr.separator}X`,
+    });
+    expect(tweet.getAttribute("href")).toBe(TWEET_URL);
+    expect(tweet.getAttribute("rel")).toBe("noopener noreferrer external");
+    expect(screen.getByRole("article").querySelector("time")?.textContent).toBe("13 février 2025");
   });
 
   it("links each excerpt to its whole statement", () => {
