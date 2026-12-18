@@ -53,6 +53,7 @@ export function SearchForm() {
   const id = useId();
   const [person, setPerson] = useState<PersonCard | null>(null);
   const [hypothesis, setHypothesis] = useState("");
+  const [includeUnverifiable, setIncludeUnverifiable] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<{ field: Field; message: string } | null>(null);
   // The person a profile sent here (`?personne=<id>`), once the API has confirmed them.
@@ -96,7 +97,7 @@ export function SearchForm() {
     setSubmitting(true);
     setError(null);
     try {
-      const search = await searchClaim(person.id, text);
+      const search = await searchClaim(person.id, text, { includeUnverifiable });
       router.push(`/recherche/${search.query_id}`);
     } catch (caught) {
       setError({ field: null, message: refusal(caught) });
@@ -147,6 +148,21 @@ export function SearchForm() {
           />
           <p className={muted}>
             {fr.search.hypothesisCount(hypothesis.length, HYPOTHESIS_MAX_CHARS)}
+          </p>
+        </div>
+        <div className="flex flex-col gap-1">
+          <label className="flex items-start gap-2">
+            <input
+              type="checkbox"
+              className="mt-1"
+              aria-describedby={`${id}-unverifiable-hint`}
+              checked={includeUnverifiable}
+              onChange={(event) => setIncludeUnverifiable(event.target.checked)}
+            />
+            {fr.search.includeUnverifiable}
+          </label>
+          <p id={`${id}-unverifiable-hint`} className={muted}>
+            {fr.search.includeUnverifiableHint}
           </p>
         </div>
         {error !== null && (

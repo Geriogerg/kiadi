@@ -1,7 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  acceptTerms,
   ApiError,
   deleteAccount,
+  getContribution,
+  getContributor,
+  listContributions,
+  proposePerson,
+  submitContribution,
+  withdrawContribution,
   exportAccount,
   getAccount,
   getSession,
@@ -26,7 +33,12 @@ import {
 } from "@/lib/paroles";
 import {
   claim,
+  CONTRIBUTION_ID,
+  contributorProfile,
   eventStream,
+  PAGE_URL,
+  personContribution,
+  statementContribution,
   HYPOTHESIS,
   json,
   METHODOLOGY,
@@ -457,5 +469,136 @@ describe("the session cookie", () => {
 
     expect(refused.status).toBe(409);
     expect(refused.conflictField).toBe("handle");
+  });
+});
+
+// S24: the contributions are the account's, so their calls ask for the session cookie too; a
+// contributor's profile is public, and its call does not.
+describe("the calls of the contributions", () => {
+  function sentBy(mock: ReturnType<typeof fetchAnswers>) {
+    return mock.mock.calls.map(([url, init]) => ({
+      request: `${init?.method ?? "GET"} ${String(url)}`,
+      credentials: init?.credentials,
+      body: typeof init?.body === "string" ? (JSON.parse(init.body) as unknown) : null,
+    }));
+  }
+
+  it("carry the session cookie, and send what the contract types", async () => {
+    const mock = fetchAnswers(
+      json(statementContribution(), 201),
+      json({ items: [personContribution(), statementContribution()], next_cursor: "c2" }),
+      json(statementContribution()),
+      json(statementContribution({ status: "withdrawn" })),
+      json(personContribution(), 201),
+      new Response(null, { status: 204 }),
+    );
+    const proposal = {
+      kind: "add_statement",
+      version: 1,
+      person_id: PERSON_ID,
+      text: "Les petites pensions doivent suivre les prix, chaque année.",
+      language: "fr",
+      spoken_at: "2026-12-01",
+      source: { url: PAGE_URL, kind: "press_article" },
+      timestamp: null,
+    } as const;
+    const person = {
+      name: "Personne B",
+      public_role: "Maire d’une commune fictive.",
+      source: { url: "https://commune.example/maire" },
+      wikidata_qid: null,
+    };
+
+    expect((await submitContribution(proposal)).id).toBe(CONTRIBUTION_ID);
+    expect((await listContributions("c/1")).next_cursor).toBe("c2");
+    expect((await getContribution(CONTRIBUTION_ID)).status).toBe("submitted");
+    expect((await withdrawContribution(CONTRIBUTION_ID)).status).toBe("withdrawn");
+    expect((await proposePerson(person)).kind).toBe("add_person");
+    await acceptTerms("2026-12-18");
+
+    expect(sentBy(mock)).toEqual([
+      {
+        request: "POST http://api.test/v1/contributions",
+        credentials: "include",
+        body: proposal,
+      },
+      {
+        request: "GET http://api.test/v1/contributions?cursor=c%2F1",
+        credentials: "include",
+        body: null,
+      },
+      {
+        request: `GET http://api.test/v1/contributions/${CONTRIBUTION_ID}`,
+        credentials: "include",
+        body: null,
+      },
+      {
+        request: `POST http://api.test/v1/contributions/${CONTRIBUTION_ID}/withdrawal`,
+        credentials: "include",
+        body: null,
+      },
+      { request: "POST http://api.test/v1/persons", credentials: "include", body: person },
+      {
+        request: "POST http://api.test/v1/account/terms",
+        credentials: "include",
+        body: { terms_version: "2026-12-18" },
+      },
+    ]);
+  });
+
+  it("list the first page without a cursor", async () => {
+    const mock = fetchAnswers(json({ items: [], next_cursor: null }));
+
+    await listContributions();
+
+    expect(sentBy(mock)[0]?.request).toBe("GET http://api.test/v1/contributions");
+  });
+
+  it("read a contributor's profile without the cookie, its handle and cursor encoded", async () => {
+    const mock = fetchAnswers(json(contributorProfile()), json(contributorProfile()));
+
+    expect((await getContributor("camille-temoin")).handle).toBe("camille-temoin");
+    await getContributor("a b", "c/2");
+
+    expect(sentBy(mock).map(({ request, credentials }) => [request, credentials])).toEqual([
+      ["GET http://api.test/v1/users/camille-temoin", "same-origin"],
+      ["GET http://api.test/v1/users/a%20b?cursor=c%2F2", "same-origin"],
+    ]);
+  });
+
+  it("a search includes the unverifiable contributions only when asked", async () => {
+    const mock = fetchAnswers(
+      json({ query_id: QUERY_ID }, 202),
+      json({ query_id: QUERY_ID }, 202),
+    );
+
+    await searchClaim(PERSON_ID, HYPOTHESIS);
+    await searchClaim(PERSON_ID, HYPOTHESIS, { includeUnverifiable: true });
+
+    const filters = sentBy(mock).map(
+      ({ body }) => (body as { filters: { include_unverifiable: boolean } }).filters,
+    );
+    expect(filters.map((sent) => sent.include_unverifiable)).toEqual([false, true]);
+  });
+
+  it("a known person is refused with its id", async () => {
+    fetchAnswers(
+      problem(409, {
+        errors: [{ loc: ["body", "wikidata_qid"], msg: "known", type: "known" }],
+        existing_id: PERSON_ID,
+      }),
+    );
+
+    const refused = await refusal(
+      proposePerson({
+        name: "Personne A",
+        public_role: "Députée fictive.",
+        source: { url: PAGE_URL },
+        wikidata_qid: "Q100000001",
+      }),
+    );
+
+    expect(refused.conflictField).toBe("wikidata_qid");
+    expect(refused.existingId).toBe(PERSON_ID);
   });
 });

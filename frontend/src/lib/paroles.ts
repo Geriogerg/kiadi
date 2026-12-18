@@ -36,6 +36,20 @@ export type LinkSent = Schemas["LinkSentOut"];
 export type Session = Schemas["SessionOut"];
 export type SignedInAccount = Schemas["AccountOut"];
 export type AccountDetails = Schemas["AccountDetailsOut"];
+export type StatementProposal = Schemas["ContributionIn"];
+export type PersonProposal = Schemas["PersonProposalIn"];
+export type StatementContribution = Schemas["StatementContributionOut"];
+export type PersonContribution = Schemas["PersonContributionOut"];
+export type Contribution = StatementContribution | PersonContribution;
+export type Contributions = Schemas["ContributionsOut"];
+export type ContributionStatus = Schemas["ContributionStatus"];
+export type ContributionCheck = Schemas["CheckOut"];
+export type CheckKind = Schemas["CheckKind"];
+export type CheckResult = Schemas["CheckResult"];
+export type PublicCheckCode = Schemas["PublicCheckCode"];
+export type ProposalRefusal = Schemas["ProposalRefusal"];
+export type ContributorProfile = Schemas["ContributorProfileOut"];
+export type ContributedStatement = Schemas["ContributedStatementOut"];
 
 /**
  * A request the API refused, or that never reached it (`status` 0). `problem` is the body of
@@ -55,6 +69,11 @@ export class ApiError extends Error {
   /** Seconds to wait before trying again (429), when the API said so. */
   get retryAfterS(): number | null {
     return this.problem?.retry_after_s ?? null;
+  }
+
+  /** The person a proposal names again (409), when the API said which one it is. */
+  get existingId(): string | null {
+    return this.status === 409 ? (this.problem?.existing_id ?? null) : null;
   }
 
   /** The field a 409 is about (`handle`, `terms_version`), when the API named it. */
@@ -172,12 +191,25 @@ export function getPersonTimeline(
   return read(`/v1/persons/${encodeURIComponent(personId)}/timeline${suffix}`, signal);
 }
 
+/** What widens a search: the contributions that could not be checked (S24), off by default. */
+export interface ClaimOptions {
+  includeUnverifiable?: boolean;
+}
+
 /** Record a search; its passages are then classified by its stream. */
-export async function searchClaim(personId: string, hypothesis: string): Promise<ClaimSearch> {
+export async function searchClaim(
+  personId: string,
+  hypothesis: string,
+  options: ClaimOptions = {},
+): Promise<ClaimSearch> {
   const body: Schemas["ClaimSearchIn"] = {
     person_id: personId,
     hypothesis,
-    filters: { include_unverifiable: false, source_kinds: [], topic_ids: [] },
+    filters: {
+      include_unverifiable: options.includeUnverifiable === true,
+      source_kinds: [],
+      topic_ids: [],
+    },
   };
   return (await (await post("/v1/claims/search", body)).json()) as ClaimSearch;
 }
@@ -316,4 +348,57 @@ export async function exportAccount(): Promise<Blob> {
 /** Delete the account, its handle typed again to confirm. */
 export async function deleteAccount(handle: string): Promise<void> {
   await post("/v1/account/deletion", { handle }, "include");
+}
+
+/** Accept the CGU the page showed: the version the API asks for before a contribution. */
+export async function acceptTerms(termsVersion: string): Promise<void> {
+  await post("/v1/account/terms", { terms_version: termsVersion }, "include");
+}
+
+// --- The contributions of the account (S24, ADR-0033): they carry the session cookie too. ---
+
+/** Propose a statement: it waits for its checks. */
+export async function submitContribution(proposal: StatementProposal): Promise<Contribution> {
+  return (await (await post("/v1/contributions", proposal, "include")).json()) as Contribution;
+}
+
+/** Propose a person the site does not show: it waits for a moderator. */
+export async function proposePerson(proposal: PersonProposal): Promise<Contribution> {
+  return (await (await post("/v1/persons", proposal, "include")).json()) as Contribution;
+}
+
+/** A page of the account's contributions, newest first. */
+export async function listContributions(cursor?: string | null): Promise<Contributions> {
+  const suffix = cursor ? `?${new URLSearchParams({ cursor })}` : "";
+  const response = await request(`/v1/contributions${suffix}`, {}, "include");
+  return (await response.json()) as Contributions;
+}
+
+/** One contribution of the account, with the checks of its last decision. */
+export async function getContribution(
+  contributionId: string,
+  signal?: AbortSignal,
+): Promise<Contribution> {
+  const response = await request(
+    `/v1/contributions/${encodeURIComponent(contributionId)}`,
+    signal ? { signal } : {},
+    "include",
+  );
+  return (await response.json()) as Contribution;
+}
+
+/** Withdraw a contribution that still waits. */
+export async function withdrawContribution(contributionId: string): Promise<Contribution> {
+  const path = `/v1/contributions/${encodeURIComponent(contributionId)}/withdrawal`;
+  return (await (await post(path, null, "include")).json()) as Contribution;
+}
+
+/** A contributor's public profile and a page of their published statements. */
+export function getContributor(
+  handle: string,
+  cursor?: string | null,
+  signal?: AbortSignal,
+): Promise<ContributorProfile> {
+  const suffix = cursor ? `?${new URLSearchParams({ cursor })}` : "";
+  return read(`/v1/users/${encodeURIComponent(handle)}${suffix}`, signal);
 }

@@ -1,0 +1,58 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { fr } from "@/i18n/fr";
+
+// The closed lists of the contract (docs/schemas/openapi.json, `make gen-api`): the API says a
+// refusal, a check or a status in a fixed word, and the site says each one in French. The types
+// already refuse a missing word (`tsc`); this test also refuses a word the API no longer has.
+const OPENAPI = path.join(process.cwd(), "..", "docs", "schemas", "openapi.json");
+const schemas = (
+  JSON.parse(readFileSync(OPENAPI, "utf-8")) as {
+    components: { schemas: Record<string, { enum?: string[] }> };
+  }
+).components.schemas;
+
+function wordsOf(name: string): string[] {
+  const words = schemas[name]?.enum;
+  if (words === undefined) throw new Error(`${name} is no closed list of the contract.`);
+  return [...words].sort();
+}
+
+const { contribution } = fr;
+// A sentence a reader understands: it starts with a capital, ends with a period, and holds no
+// word of the code (`not_public`).
+const SENTENCE = /^\p{Lu}[^_]*\.$/u;
+const LABEL = /^\p{Lu}[^_.]*$/u;
+
+describe("the texts of a contribution", () => {
+  it.each([
+    ["ProposalRefusal", contribution.refusals],
+    ["PublicCheckCode", contribution.checks.codes],
+    ["ContributionStatus", contribution.statuses],
+    ["ContributionStatus", contribution.statusHelp],
+    ["CheckKind", contribution.checks.kinds],
+    ["CheckResult", contribution.checks.results],
+  ])("say every word of %s, and no other", (name, texts) => {
+    expect(Object.keys(texts).sort()).toEqual(wordsOf(name));
+  });
+
+  it("say what to do after each refusal, in a sentence of its own", () => {
+    const texts = Object.values(contribution.refusals);
+    for (const text of texts) expect(text).toMatch(SENTENCE);
+    // Two refusals never read the same: the reader could not tell what to change.
+    expect(new Set(texts).size).toBe(texts.length);
+  });
+
+  it("say what each check found in a sentence, and name its kind, result and status", () => {
+    for (const text of Object.values(contribution.checks.codes)) expect(text).toMatch(SENTENCE);
+    for (const text of Object.values(contribution.statusHelp)) expect(text).toMatch(SENTENCE);
+    for (const text of [
+      ...Object.values(contribution.checks.kinds),
+      ...Object.values(contribution.checks.results),
+      ...Object.values(contribution.statuses),
+    ]) {
+      expect(text).toMatch(LABEL);
+    }
+  });
+});

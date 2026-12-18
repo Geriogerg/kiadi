@@ -1,5 +1,6 @@
 // How dates, shares and sources are written in French (roadmap S12).
 import { fr } from "@/i18n/fr";
+import { isTweetAddress } from "@/lib/contributions";
 import type { SourceKind } from "@/lib/paroles";
 
 const SPOKEN = /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/;
@@ -42,24 +43,9 @@ export function sourceHost(url: string): string | null {
   }
 }
 
-// The hosts a tweet is shown at, and the path of one: /<account>/status/<id>, or
-// /i/web/status/<id>, an id without a leading zero; a photo or a video of the tweet is the tweet
-// (as the API reads them, backend domain/x_addresses.py).
-const TWEET_HOSTS = new Set(
-  ["x.com", "twitter.com"].flatMap((site) => ["", "www.", "mobile."].map((at) => `${at}${site}`)),
-);
-const TWEET_PATH =
-  /^\/(?:[A-Za-z0-9_]{1,15}|i\/web)\/status(?:es)?\/[1-9][0-9]{0,18}(?:\/(?:photo|video)\/[0-9]+)?\/?$/;
-
 /** Whether a source is a tweet: a social post at the address of a tweet on X (ADR-0034). */
 export function isTweet(source: { kind: SourceKind; url: string }): boolean {
-  if (source.kind !== "social_post") return false;
-  try {
-    const url = new URL(source.url);
-    return TWEET_HOSTS.has(url.hostname) && TWEET_PATH.test(url.pathname);
-  } catch {
-    return false;
-  }
+  return source.kind === "social_post" && isTweetAddress(source.url);
 }
 
 /** The kind of a source in words; a tweet is named as such. */

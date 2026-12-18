@@ -278,3 +278,89 @@ export function timeline(
 ): Schemas["TimelineOut"] {
   return { items, next_cursor };
 }
+
+// --- Contributions (S24): a fictional contributor's proposals. ---
+
+export const CONTRIBUTION_ID = "44444444-4444-4444-8444-444444444444";
+export const CONTRIBUTOR = "camille-temoin";
+/** A page of a fictional site: the domain .example is reserved for examples (RFC 2606). */
+export const PAGE_URL = "https://journal.example/entretien";
+
+/** A proposed statement, as its contributor reads it: invented words of a fictional person. */
+export function statementContribution(
+  changes: Partial<Schemas["StatementContributionOut"]> = {},
+): Schemas["StatementContributionOut"] {
+  return {
+    id: CONTRIBUTION_ID,
+    kind: "add_statement",
+    version: 1,
+    status: "submitted",
+    created_at: "2026-12-18T10:00:00Z",
+    decided_at: null,
+    person: { id: PERSON_ID, name: "Personne A" },
+    text: "Les petites pensions doivent suivre les prix, chaque année.",
+    language: "fr",
+    spoken_at: "2026-12-01",
+    source: { url: PAGE_URL, kind: "press_article" },
+    timestamp: null,
+    attempts: 0,
+    checks: [],
+    statement_id: null,
+    ...changes,
+  };
+}
+
+/** A proposed person, as its contributor reads it: fictional, with an invented Wikidata id. */
+export function personContribution(
+  changes: Partial<Schemas["PersonContributionOut"]> = {},
+): Schemas["PersonContributionOut"] {
+  return {
+    id: "55555555-5555-4555-8555-555555555555",
+    kind: "add_person",
+    version: 1,
+    status: "submitted",
+    created_at: "2026-12-18T11:00:00Z",
+    decided_at: null,
+    proposed_person: {
+      name: "Personne B",
+      public_role: "Maire d’une commune fictive.",
+      source_url: "https://commune.example/maire",
+      wikidata_qid: "Q100000002",
+    },
+    ...changes,
+  };
+}
+
+/** A contributor's public profile: one published statement of a fictional person. */
+export function contributorProfile(
+  changes: Partial<Schemas["ContributorProfileOut"]> = {},
+): Schemas["ContributorProfileOut"] {
+  return {
+    handle: CONTRIBUTOR,
+    since: "2026-12",
+    deleted: false,
+    published: 1,
+    moderated: 0,
+    statements: [
+      {
+        statement_id: STATEMENT_ID,
+        person: { id: PERSON_ID, name: "Personne A" },
+        spoken_date: "2026-12-01",
+        excerpt: {
+          text: "Les petites pensions doivent suivre les prix, chaque année.",
+          cut_before: false,
+          cut_after: false,
+        },
+        verification_level: "auto_verified",
+        source: {
+          kind: "press_article",
+          url: PAGE_URL,
+          title: "Entretien fictif",
+          publisher: "Journal fictif",
+        },
+      },
+    ],
+    next_cursor: null,
+    ...changes,
+  };
+}

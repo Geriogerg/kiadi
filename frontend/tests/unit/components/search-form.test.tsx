@@ -131,6 +131,29 @@ describe("SearchForm", () => {
 
   // Next keeps the page of the form, hidden, while the result is read (cacheComponents), and
   // shows the same one again when the reader comes back to it.
+  it.each([
+    [false, false],
+    [true, true],
+  ])(
+    "leaves out the contributions that could not be checked, unless asked (asked: %s)",
+    async (asked, included) => {
+      const sent = api();
+      render(<SearchForm />);
+      const include = screen.getByRole("checkbox", { name: fr.search.includeUnverifiable });
+
+      expect((include as HTMLInputElement).checked).toBe(false);
+      if (asked) fireEvent.click(include);
+      await choosePerson();
+      typeHypothesis(HYPOTHESIS);
+      submit();
+
+      await waitFor(() => expect(push).toHaveBeenCalledTimes(1));
+      expect(searches(sent)[0]?.body).toMatchObject({
+        filters: { include_unverifiable: included },
+      });
+    },
+  );
+
   it("is ready for another search when the reader comes back to it", async () => {
     const sent = api();
     const page = (mode: "visible" | "hidden") => (

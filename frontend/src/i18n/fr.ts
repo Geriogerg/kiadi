@@ -88,6 +88,9 @@ export const fr = {
     hypothesisHint: (min: number, max: number) =>
       `Une phrase affirmative, de ${min} à ${max} caractères. Par exemple : « Il faut repousser l’âge de départ à la retraite. »`,
     hypothesisCount: (count: number, max: number) => `${count} / ${max} caractères`,
+    includeUnverifiable: "Inclure les contributions non vérifiées",
+    includeUnverifiableHint:
+      "Des propos ajoutés par des contributeurs dont la source n’a pas pu être vérifiée automatiquement. Chacun est signalé comme non vérifiable.",
     submit: "Chercher les passages",
     submitting: "Recherche en cours…",
     errors: {
@@ -676,6 +679,162 @@ export const fr = {
         other: "La demande n’a pas abouti. Vérifiez votre connexion, puis réessayez.",
       },
       backHome: "Retour à l’accueil",
+    },
+  },
+  // A contribution (roadmap S24): the API says a refusal, a check and a status in a fixed word
+  // (ProposalRefusal, PublicCheckCode, ContributionStatus); the site says each one here.
+  contribution: {
+    // Why a proposal is refused, next to the field it is about: what to change.
+    refusals: {
+      empty: "Ce champ est vide. Remplissez-le.",
+      too_long: "Ce texte est trop long. Raccourcissez-le : gardez seulement le passage utile.",
+      hidden_character:
+        "Ce texte contient un caractère invisible, souvent ajouté par un copier-coller. Retapez le passage concerné.",
+      malformed: "Cette valeur n’a pas pu être lue. Vérifiez-la, puis réessayez.",
+      not_a_page:
+        "Indiquez l’adresse complète d’une page web, qui commence par https:// ou http://.",
+      not_public:
+        "Indiquez l’adresse d’une page d’un site public, avec son nom de domaine : pas d’adresse de machine, pas de port, pas de réseau privé.",
+      credentials: "Retirez de l’adresse le nom d’utilisateur ou le mot de passe qu’elle contient.",
+      not_a_tweet:
+        "Une adresse de X doit être celle d’un tweet, de la forme https://x.com/compte/status/numéro. Copiez le lien du tweet lui-même.",
+      copy_of_x:
+        "Cette page est une copie d’une page de X. Indiquez plutôt l’adresse du tweet sur x.com.",
+      tweet_kind: "Un tweet est une publication sur un réseau social : choisissez ce type de source.",
+      tweet_date: "La date d’un tweet est lue dans le tweet lui-même : laissez la date vide.",
+      moment_not_allowed:
+        "Seuls un audio ou une vidéo ont un moment : retirez-le, ou choisissez le type audio ou vidéo.",
+      moment_missing:
+        "Indiquez le moment où les mots sont prononcés dans l’audio ou la vidéo : son début et sa fin.",
+      moment_negative: "Le début du moment ne peut pas être avant 0:00. Corrigez-le.",
+      moment_beyond_a_day:
+        "Le moment doit se trouver dans les 24 premières heures de l’enregistrement. Corrigez-le.",
+      moment_reversed: "La fin du moment doit venir après son début. Corrigez l’un des deux.",
+      unknown_person:
+        "Cette personne n’est pas présentée sur le site. Choisissez-en une dans la liste, ou proposez-la.",
+    },
+    // Where a proposal is in its life, as a short label and in a sentence.
+    statuses: {
+      submitted: "Vérification en cours",
+      auto_checking: "Vérification en cours",
+      auto_rejected: "Refusée par la vérification",
+      awaiting_review: "En attente de relecture",
+      published: "Publiée",
+      rejected: "Refusée par un relecteur",
+      under_dispute: "Contestée",
+      hidden_moderated: "Masquée par la modération",
+      withdrawn: "Retirée",
+    },
+    statusHelp: {
+      submitted:
+        "Votre proposition attend le vérificateur automatique. Cette page se met à jour seule.",
+      auto_checking: "Le vérificateur automatique lit la source. Cette page se met à jour seule.",
+      auto_rejected:
+        "La vérification automatique a refusé la proposition, pour la raison donnée plus bas. Vous pouvez en envoyer une nouvelle, corrigée.",
+      awaiting_review:
+        "La vérification automatique n’a pas pu tout confirmer : un relecteur regardera la proposition. Elle n’est pas publique en attendant.",
+      published: "La proposition est publiée sur le site.",
+      rejected: "Un relecteur a refusé la proposition.",
+      under_dispute: "Ce propos publié est contesté ; la contestation est en cours d’examen.",
+      hidden_moderated: "La modération a masqué ce propos : il n’est plus public.",
+      withdrawn: "Vous avez retiré cette proposition : elle ne sera pas vérifiée.",
+    },
+    checks: {
+      // What a check looked at.
+      kinds: {
+        schema_valid: "Forme de la proposition",
+        url_reachable: "Accès à la page",
+        text_match: "Mots retrouvés dans la source",
+        asr_match: "Mots retrouvés dans l’enregistrement",
+        archive_created: "Copie de la page",
+        duplicate: "Déjà sur le site",
+        publisher_allowlist: "Éditeur de la source",
+        speaker_identity: "Auteur des mots",
+        public_figure: "Personne publique",
+      },
+      results: {
+        pass: "Réussie",
+        fail: "Échouée",
+        needs_review: "À relire",
+        error: "Erreur",
+      },
+      // What it found, in plain words.
+      codes: {
+        verbatim: "Les mots ont été retrouvés à l’identique dans la source.",
+        not_found: "Les mots n’ont pas été retrouvés dans la page, lue en entier.",
+        not_found_partial_page:
+          "Les mots n’ont pas été retrouvés, mais la page n’a été lue qu’en partie : un relecteur regardera.",
+        near_match:
+          "Des mots très proches ont été trouvés, mais pas exactement les mêmes : un relecteur comparera.",
+        accents:
+          "Les mots ont été trouvés, mais avec d’autres accents : un relecteur comparera.",
+        too_short: "Le passage est trop court pour être reconnu seul : un relecteur regardera.",
+        partial_sentence: "Le passage commence ou s’arrête au milieu d’une phrase.",
+        outside_quotation_marks:
+          "Les mots sont dans la page, mais hors des guillemets : ils pourraient être ceux du journaliste.",
+        across_quotations: "Le passage réunit deux citations distinctes de la page.",
+        incise: "Le passage contient une incise du journaliste, comme « a-t-il dit ».",
+        incise_removed:
+          "Le passage a été trouvé une fois retirée une incise du journaliste : un relecteur vérifiera.",
+        question_turn:
+          "Dans la page, ces mots sont une question posée à la personne, pas sa réponse.",
+        elided:
+          "Des mots ont été coupés dans le passage (« … ») : un relecteur vérifiera que le sens est gardé.",
+        final_mark:
+          "Le passage finit par une question là où la source affirme, ou l’inverse.",
+        outside_article:
+          "Les mots sont sur la page, mais hors de l’article : dans un encadré, un menu ou un commentaire.",
+        paywalled: "La page est réservée aux abonnés : elle n’a pas pu être lue en entier.",
+        unreadable: "La page n’a pas pu être lue.",
+        no_text: "La page ne contient pas de texte lisible.",
+        extraction_timeout: "La lecture de la page a pris trop de temps.",
+        page_not_found: "Aucune page n’a été trouvée à cette adresse.",
+        could_not_be_checked:
+          "La source n’a pas pu être vérifiée après plusieurs essais : un relecteur regardera.",
+        transcription_not_connected:
+          "La transcription des audios et des vidéos n’est pas encore en service : un relecteur écoutera le moment indiqué.",
+        tweet_reader_not_connected:
+          "La lecture des tweets n’était pas encore en service : un relecteur regardera.",
+        reachable: "La page a pu être ouverte.",
+        forbidden: "Le site a refusé l’accès à la page.",
+        http_status: "Le site a répondu par une erreur.",
+        robots_disallow:
+          "Le site demande aux robots de ne pas lire cette page : elle n’a pas été lue.",
+        redirected_elsewhere: "La page renvoie vers un autre site.",
+        too_many_redirects: "La page renvoie vers trop d’adresses successives.",
+        not_text: "L’adresse ne mène pas à une page de texte, mais à un fichier ou à une image.",
+        too_large: "La page est trop lourde pour être lue.",
+        bad_encoding: "Le texte de la page n’a pas pu être décodé.",
+        private_address: "L’adresse mène à un réseau privé : elle n’a pas été ouverte.",
+        unsupported_address: "Le site ne sait pas ouvrir ce type d’adresse.",
+        x_address:
+          "Une page de X n’est jamais lue comme une page web : seul un tweet l’est, par son adresse.",
+        valid: "La proposition est bien formée.",
+        x_address_not_a_tweet: "L’adresse de X n’est pas celle d’un tweet.",
+        registered: "La source est publiée par un éditeur connu du site.",
+        unknown_publisher: "L’éditeur de la source n’est pas encore connu du site.",
+        plain_http: "La page n’est pas servie en https.",
+        staged: "Une copie de la page a été gardée pour la relecture.",
+        not_staged: "Aucune copie de la page n’a pu être gardée.",
+        active_person: "La personne est présentée sur le site.",
+        person_not_active: "La personne n’est plus présentée sur le site.",
+        already_present: "Ces mots sont déjà publiés sur le site, avec cette source.",
+        tweet_not_found: "Ce tweet n’existe pas, ou plus.",
+        tweet_forbidden: "Ce tweet n’est pas public : son compte est protégé.",
+        tweet_no_embed: "X ne permet pas d’afficher ce tweet ailleurs que sur X.",
+        tweet_day_unread: "Le jour du tweet n’a pas pu être lu.",
+        tweet_day_disagrees: "Le jour affiché par le tweet ne correspond pas à son numéro.",
+        tweet_unavailable: "X n’a pas pu fournir le tweet : un relecteur regardera.",
+        checked_account:
+          "Le tweet vient d’un compte que l’équipe a vérifié pour cette personne.",
+        wikidata_account:
+          "Le tweet vient du compte que Wikidata donne pour cette personne, que l’équipe n’a pas encore vérifié : un relecteur regardera.",
+        other_account: "Le tweet vient d’un autre compte que ceux connus pour cette personne.",
+        retweet: "C’est un retweet : les mots ne sont pas ceux de la personne.",
+        author_not_established: "L’auteur du tweet n’a pas pu être établi.",
+        quoted_in_tweet:
+          "Ces mots sont cités dans le tweet : ce ne sont pas ceux de son auteur.",
+      },
     },
   },
 } as const;
