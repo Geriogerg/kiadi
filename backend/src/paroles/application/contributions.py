@@ -25,12 +25,18 @@ from paroles.domain.enums import (
 )
 from paroles.domain.errors import (
     AccountGoneError,
+    KnownPersonError,
     NotFoundError,
     OutdatedTermsError,
     ProposalRefusal,
     ProposalRefusedError,
 )
 from paroles.domain.ids import ContributionId, PersonId, StatementId, UserId, uuid7
+from paroles.domain.person_proposal import (
+    PERSON_PROPOSAL_VERSION,
+    PersonProposal,
+    checked_person_proposal,
+)
 from paroles.domain.public_checks import PublicCheck, public_checks
 from paroles.domain.verification_queue import CONTRIBUTION_ENTITY, VERIFY_STEP
 from paroles.ports.repositories import UnitOfWork
@@ -104,14 +110,35 @@ async def withdraw_waiting(
 @dataclass(frozen=True, slots=True)
 class ContributionView:
     """A contribution as its contributor sees it: what it proposes, who it names, and where its
-    checks stand (ADR-0034 point 12)."""
+    checks stand (ADR-0034 point 12). It proposes the words of a person (``entry``) or a person
+    the site does not know (``proposed_person``, S24)."""
 
     contribution: Contribution
-    entry: EntryV1
+    entry: EntryV1 | None  # the words proposed; None for a person proposal
     person: Person | None  # None if no person holds the Wikidata ID of the entry anymore
     attempts: int | None  # while it waits for its checks: how many times they were tried
     checks: tuple[PublicCheck, ...] = ()  # those of its last decision
     statement_id: StatementId | None = None  # the statement it published
+    proposed_person: PersonProposal | None = None  # the person proposed (S24)
+
+
+def _entry(contribution: Contribution) -> EntryV1 | None:
+    """The entry a statement proposal keeps; None for a person proposal."""
+    if contribution.kind is ContributionKind.ADD_PERSON:
+        return None
+    return EntryV1.model_validate(contribution.payload)
+
+
+def _proposed_person(contribution: Contribution) -> PersonProposal | None:
+    if contribution.kind is not ContributionKind.ADD_PERSON:
+        return None
+    return PersonProposal.from_payload(contribution.payload)
+
+
+async def _persons_of(uow: UnitOfWork, found: Sequence[Contribution]) -> dict[str, Person]:
+    """The persons the statement proposals of ``found`` name, by Wikidata ID."""
+    qids = {entry.person.wikidata_qid for entry in map(_entry, found) if entry is not None}
+    return dict(await uow.persons.by_wikidata_qids(qids)) if qids else {}
 
 
 async def _views(
@@ -126,18 +153,20 @@ async def _views(
     written = await uow.statements.written_by(ids)
     views = []
     for each in found:
-        entry = EntryV1.model_validate(each.payload)
-        waiting = each.status is ContributionStatus.SUBMITTED
+        entry = _entry(each)
+        # A person proposal waits for a moderator, not for checks: no attempt to count.
+        waiting = each.status is ContributionStatus.SUBMITTED and entry is not None
         views.append(
             ContributionView(
                 each,
                 entry,
-                persons.get(entry.person.wikidata_qid),
+                None if entry is None else persons.get(entry.person.wikidata_qid),
                 attempts=attempts.get(each.id, 0) if waiting else None,
                 checks=public_checks(checks.get(each.id, ())),
                 statement_id=(
                     written.get(each.id) if each.status is ContributionStatus.PUBLISHED else None
                 ),
+                proposed_person=_proposed_person(each),
             )
         )
     return views
@@ -192,12 +221,7 @@ class Contributions:
             # counted right: two at once cannot both pass.
             account = await _held(uow, contributor)
             await _on_current_terms(uow, account)
-            tier = contributor_tier(
-                await uow.contributions.record_of(account), now=now, rule=self._tier_rule
-            )
-            limit = self._limits[tier]
-            count, oldest = await uow.contributions.recent(contributor.id, since=limit.since(now))
-            limit.check(count, oldest, now=now)
+            await self._within_limit(uow, account, now=now)
             person = await uow.persons.get(person_id)
             # A person a reader can see: one proposed or refused is answered as unknown.
             if (
@@ -226,6 +250,56 @@ class Contributions:
             await uow.commit()
         return ContributionView(contribution, entry, person, attempts=0)
 
+    async def _within_limit(self, uow: UnitOfWork, account: AppUser, *, now: datetime) -> None:
+        """Per account and per window, whatever became of its contributions: withdrawing one
+        frees no room.
+
+        Raises:
+            RateLimitedError: If the account already sent the limit of its tier.
+        """
+        tier = contributor_tier(
+            await uow.contributions.record_of(account), now=now, rule=self._tier_rule
+        )
+        limit = self._limits[tier]
+        count, oldest = await uow.contributions.recent(account.id, since=limit.since(now))
+        limit.check(count, oldest, now=now)
+
+    async def propose_person(
+        self, contributor: AppUser, proposal: PersonProposal
+    ) -> ContributionView:
+        """Store a person proposed by ``contributor``, waiting for a moderator (S25). Nothing
+        about the person is written before.
+
+        Raises:
+            ProposalRefusedError: If the proposal breaks a rule; its field says where.
+            KnownPersonError: If its Wikidata ID is a person the site shows.
+            RateLimitedError: If the account already sent the limit of its tier in the window.
+            AccountGoneError: If the account was deleted while the proposal waited for it.
+            OutdatedTermsError: If the account has not accepted the current CGU.
+        """
+        now = self._clock()
+        async with self._uow_factory() as uow:
+            account = await _held(uow, contributor)
+            await _on_current_terms(uow, account)
+            await self._within_limit(uow, account, now=now)
+            checked = checked_person_proposal(proposal)
+            if checked.wikidata_qid is not None:
+                known = await uow.persons.get_by_wikidata_qid(checked.wikidata_qid)
+                # Only a person a reader sees: one proposed or refused is answered as unknown.
+                if known is not None and known.status is PersonStatus.ACTIVE:
+                    raise KnownPersonError(known.id)
+            contribution = Contribution(
+                id=ContributionId(uuid7()),
+                contributor_id=contributor.id,
+                kind=ContributionKind.ADD_PERSON,
+                payload=checked.payload(),
+                created_at=now,
+                payload_schema_version=PERSON_PROPOSAL_VERSION,
+            )
+            await uow.contributions.add(contribution)
+            await uow.commit()
+        return ContributionView(contribution, None, None, attempts=None, proposed_person=checked)
+
     async def list(
         self, contributor: AppUser, *, after: ContributionCursor | None, limit: int
     ) -> ContributionPage:
@@ -235,10 +309,7 @@ class Contributions:
                 contributor.id, after=after, limit=limit + 1
             )
             page = found[:limit]
-            persons = await uow.persons.by_wikidata_qids(
-                {EntryV1.model_validate(each.payload).person.wikidata_qid for each in page}
-            )
-            views = await _views(uow, page, persons)
+            views = await _views(uow, page, await _persons_of(uow, page))
         last = page[-1] if len(found) > limit else None
         return ContributionPage(
             views, None if last is None else ContributionCursor(last.created_at, last.id)
@@ -255,9 +326,7 @@ class Contributions:
             found = await uow.contributions.get_for_contributor(contribution_id, contributor.id)
             if found is None:
                 raise NotFoundError("no such contribution of this account")
-            qid = EntryV1.model_validate(found.payload).person.wikidata_qid
-            person = await uow.persons.get_by_wikidata_qid(qid)
-            [view] = await _views(uow, [found], {} if person is None else {qid: person})
+            [view] = await _views(uow, [found], await _persons_of(uow, [found]))
         return view
 
     async def withdraw(
@@ -283,7 +352,17 @@ class Contributions:
             )
             await uow.contributions.set_status(withdrawn)
             await audit_transition(uow, found, withdrawn, by=contributor.id)
-            entry = EntryV1.model_validate(withdrawn.payload)
-            person = await uow.persons.get_by_wikidata_qid(entry.person.wikidata_qid)
+            entry = _entry(withdrawn)
+            person = (
+                None
+                if entry is None
+                else await uow.persons.get_by_wikidata_qid(entry.person.wikidata_qid)
+            )
             await uow.commit()
-        return ContributionView(withdrawn, entry, person, attempts=None)
+        return ContributionView(
+            withdrawn,
+            entry,
+            person,
+            attempts=None,
+            proposed_person=_proposed_person(withdrawn),
+        )

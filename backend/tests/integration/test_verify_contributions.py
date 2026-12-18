@@ -59,6 +59,7 @@ from paroles.domain.enums import (
     Visibility,
 )
 from paroles.domain.ids import ContributionId, PersonId, SourceId, StatementId, UserId, uuid7
+from paroles.domain.person_proposal import PersonProposal
 from paroles.domain.publishers import RegisteredPublishers
 from paroles.domain.registry import RegistryPublisher
 from paroles.domain.search import SearchFilters
@@ -2232,3 +2233,24 @@ async def test_an_idle_worker_stops_at_once_when_asked(site: Site) -> None:
     stop.set()
 
     await asyncio.wait_for(running, timeout=5)
+
+
+# S24-A3 (ADR-0035): a person proposed by a contributor waits for a moderator (S25); the worker
+# has nothing to read for it and leaves it as it is.
+async def test_the_worker_leaves_person_proposals_alone(site: Site) -> None:
+    contributions = Contributions(site.uow, max_quote_chars=3000, clock=site.clock)
+    proposed = await contributions.propose_person(
+        site.account,
+        PersonProposal(
+            name="Paule Exemple",
+            public_role="Maire de Village-Exemple depuis 2020.",
+            source_url=KNOWN,
+        ),
+    )
+
+    done = await site.worker(FakeFetcher({})).run_once()
+
+    assert done == []
+    view = await contributions.get(site.account, proposed.contribution.id)
+    assert view.contribution.status.value == "submitted"
+    assert view.attempts is None

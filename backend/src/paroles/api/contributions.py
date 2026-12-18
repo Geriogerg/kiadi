@@ -34,7 +34,6 @@ from paroles.domain.entry_format import DEFAULT_MAX_TEXT_CHARS, PartialDateText
 from paroles.domain.enums import (
     CheckKind,
     CheckResult,
-    ContributionKind,
     ContributionStatus,
     SourceKind,
 )
@@ -42,12 +41,14 @@ from paroles.domain.errors import (
     AccountGoneError,
     InvalidCursorError,
     InvalidTransition,
+    KnownPersonError,
     NotFoundError,
     OutdatedTermsError,
     ProposalRefusedError,
     RateLimitedError,
 )
 from paroles.domain.ids import ContributionId, PersonId
+from paroles.domain.person_proposal import NAME_MAX_CHARS, ROLE_MAX_CHARS, PersonProposal
 from paroles.domain.public_checks import PublicCheckCode
 from paroles.ports.auth import SignedIn
 
@@ -77,6 +78,13 @@ _LOCATION = {
 
 router = APIRouter(
     prefix="/v1/contributions",
+    tags=["contributions"],
+    dependencies=[Depends(no_index), Depends(no_store)],
+)
+# A person proposed (S24): a route of the session on the path of the persons, whose reads are
+# public; its answers are no more stored than the contributions'.
+persons_router = APIRouter(
+    prefix="/v1/persons",
     tags=["contributions"],
     dependencies=[Depends(no_index), Depends(no_store)],
 )
@@ -117,6 +125,26 @@ class ContributionIn(BaseModel):
     timestamp: MediaSpanIn | None = None
 
 
+class ProposedPageIn(BaseModel):
+    """A page that shows who a proposed person is."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    url: str = Field(max_length=_RAW_URL_CHARS)
+
+
+class PersonProposalIn(BaseModel):
+    """A person the site does not show: who they are, why they are a public figure, a public
+    page that shows it, and their Wikidata ID if it is known."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(max_length=RAW * NAME_MAX_CHARS)
+    public_role: str = Field(max_length=RAW * ROLE_MAX_CHARS)
+    source: ProposedPageIn
+    wikidata_qid: str | None = Field(default=None, max_length=RAW * 16)
+
+
 class ContributionPersonOut(BaseModel):
     id: UUID
     name: str
@@ -141,11 +169,12 @@ class CheckOut(BaseModel):
     code: PublicCheckCode | None
 
 
-class ContributionOut(BaseModel):
-    """A contribution, as its contributor sees it: what it proposes, and where it stands."""
+class StatementContributionOut(BaseModel):
+    """A proposed statement, as its contributor sees it: what it proposes, and where it
+    stands."""
 
     id: UUID
-    kind: ContributionKind
+    kind: Literal["add_statement"]
     version: int
     status: ContributionStatus
     created_at: datetime
@@ -161,6 +190,31 @@ class ContributionOut(BaseModel):
     statement_id: UUID | None  # the statement it published
 
 
+class ProposedPersonOut(BaseModel):
+    name: str
+    public_role: str  # why they are a public figure
+    source_url: str  # a public page that shows it
+    wikidata_qid: str | None
+
+
+class PersonContributionOut(BaseModel):
+    """A proposed person, as its contributor sees it (S24): it waits for a moderator (S25)."""
+
+    id: UUID
+    kind: Literal["add_person"]
+    version: int
+    status: ContributionStatus
+    created_at: datetime
+    decided_at: datetime | None
+    proposed_person: ProposedPersonOut
+
+
+# A contribution of the account: proposed words, or a proposed person; ``kind`` tells which.
+ContributionOut = Annotated[
+    StatementContributionOut | PersonContributionOut, Field(discriminator="kind")
+]
+
+
 class ContributionsOut(BaseModel):
     """A page of the account's contributions, newest first."""
 
@@ -168,17 +222,41 @@ class ContributionsOut(BaseModel):
     next_cursor: str | None  # the cursor of the next page; null on the last one
 
 
-def _out(view: ContributionView) -> ContributionOut:
+def _out(view: ContributionView) -> StatementContributionOut | PersonContributionOut:
+    """A contribution of the account: proposed words, or a proposed person."""
+    proposed = view.proposed_person
+    if proposed is None:
+        return _statement_out(view)
+    contribution = view.contribution
+    return PersonContributionOut(
+        id=contribution.id,
+        kind="add_person",
+        version=contribution.payload_schema_version,
+        status=contribution.status,
+        created_at=contribution.created_at,
+        decided_at=contribution.decided_at,
+        proposed_person=ProposedPersonOut(
+            name=proposed.name,
+            public_role=proposed.public_role,
+            source_url=proposed.source_url,
+            wikidata_qid=proposed.wikidata_qid,
+        ),
+    )
+
+
+def _statement_out(view: ContributionView) -> StatementContributionOut:
     contribution, entry, person = view.contribution, view.entry, view.person
+    if entry is None:  # an account proposes words or a person, nothing else
+        raise TypeError(contribution.kind)
     locator = entry.locator
     moment = (
         None
         if locator is None or locator.start_ms is None or locator.end_ms is None
         else MediaSpanOut(start_ms=locator.start_ms, end_ms=locator.end_ms)
     )
-    return ContributionOut(
+    return StatementContributionOut(
         id=contribution.id,
-        kind=contribution.kind,
+        kind="add_statement",
         version=contribution.payload_schema_version,
         status=contribution.status,
         created_at=contribution.created_at,
@@ -220,7 +298,7 @@ async def submit_contribution(
     session: Annotated[SignedIn, Depends(signed_in)],
     contributions: Annotated[Contributions, Depends(get_contributions)],
     response: Response,
-) -> ContributionOut:
+) -> StatementContributionOut:
     """Propose the words of a person, with the address of their source: they wait for their
     checks, and are published only once checked."""
     span = body.timestamp
@@ -250,7 +328,7 @@ async def submit_contribution(
     except OutdatedTermsError:
         raise FieldConflictError(OUTDATED_TERMS, field="terms_version", reason="outdated") from None
     response.headers["Location"] = f"{router.prefix}/{view.contribution.id}"
-    return _out(view)
+    return _statement_out(view)
 
 
 @router.get(
@@ -333,3 +411,62 @@ async def withdraw_contribution(
     except AccountGoneError:
         raise HTTPException(HTTPStatus.UNAUTHORIZED, detail=SIGNED_OUT) from None
     return _out(view)
+
+
+@persons_router.post(
+    "",
+    status_code=HTTPStatus.CREATED,
+    dependencies=[Depends(require_trusted_origin)],
+    responses={
+        HTTPStatus.CREATED: {"headers": _LOCATION},
+        **problem_responses(
+            HTTPStatus.UNAUTHORIZED,
+            HTTPStatus.FORBIDDEN,
+            HTTPStatus.CONFLICT,
+            HTTPStatus.UNPROCESSABLE_ENTITY,
+            HTTPStatus.TOO_MANY_REQUESTS,
+            HTTPStatus.SERVICE_UNAVAILABLE,
+        ),
+    },
+)
+async def propose_person(
+    body: PersonProposalIn,
+    session: Annotated[SignedIn, Depends(signed_in)],
+    contributions: Annotated[Contributions, Depends(get_contributions)],
+    response: Response,
+) -> PersonContributionOut:
+    """Propose a person the site does not show: a moderator checks that they are a public
+    figure before anything about them is written (S25). A person the site shows is answered
+    409, with their ID (``existing_id``)."""
+    proposal = PersonProposal(
+        name=body.name,
+        public_role=body.public_role,
+        source_url=body.source.url,
+        wikidata_qid=body.wikidata_qid,
+    )
+    try:
+        view = await contributions.propose_person(session.user, proposal)
+    except ProposalRefusedError as refused:
+        raise FieldRefusedError(
+            field=refused.field, rule=str(refused), reason=refused.reason.value
+        ) from None
+    except KnownPersonError as known:
+        raise FieldConflictError(
+            "This person is on the site.",
+            field="wikidata_qid",
+            reason="known",
+            existing_id=known.person_id,
+        ) from None
+    except RateLimitedError as over:
+        raise RetryLaterError(
+            "Too many contributions were sent: try again later.", over.retry_after_s
+        ) from None
+    except AccountGoneError:
+        raise HTTPException(HTTPStatus.UNAUTHORIZED, detail=SIGNED_OUT) from None
+    except OutdatedTermsError:
+        raise FieldConflictError(OUTDATED_TERMS, field="terms_version", reason="outdated") from None
+    response.headers["Location"] = f"{router.prefix}/{view.contribution.id}"
+    out = _out(view)
+    if not isinstance(out, PersonContributionOut):  # what a person proposal makes
+        raise TypeError(view.contribution.kind)
+    return out

@@ -54,6 +54,7 @@ from paroles.domain.enums import (
     Visibility,
 )
 from paroles.domain.ids import ContributionId, PassageId, PersonId, SourceId, StatementId, uuid7
+from paroles.domain.person_proposal import PersonProposal
 from paroles.domain.publishers import RegisteredPublishers
 from paroles.domain.segmentation import segment_statement
 from paroles.domain.topics import Taxonomy, TopicLabel, TopicMethod
@@ -95,7 +96,16 @@ CHECKED_TITLE = "Titre-retenu-par-le-verificateur"
 RETRY_TEXT = "Marqueur-a-reessayer : Bruno Exemple répond sur une page injoignable."
 RETRY_URL = "https://injoignable.example.org/marqueur"
 PROPOSED_NAME = "Claire Exemple"  # found by the same search as the sitting's persons
+# A person a contributor proposed (S24): an add_person contribution, no person is written.
+PERSON_PROPOSAL_NAME = "Dorine Exemple"  # found by the same search, if it leaked
+PERSON_PROPOSAL_ROLE = "Marqueur-personne-proposee : maire d'un village fictif."
+PERSON_PROPOSAL_URL = "https://personne-proposee.example.org/marqueur"
+PERSON_PROPOSAL_QID = "Q987654398"
 MARKERS = (
+    PERSON_PROPOSAL_NAME,
+    PERSON_PROPOSAL_ROLE,
+    PERSON_PROPOSAL_URL,
+    PERSON_PROPOSAL_QID,
     HELD_TEXT,
     HELD_TITLE,
     HELD_DATE,
@@ -261,6 +271,7 @@ SESSION_ROUTES = frozenset(
         ("GET", "/v1/contributions"),
         ("GET", "/v1/contributions/{contribution_id}"),
         ("POST", "/v1/contributions/{contribution_id}/withdrawal"),
+        ("POST", "/v1/persons"),
     }
 )
 # No content: the API's own documentation, and the metrics (refused without their token).
@@ -528,6 +539,18 @@ async def _waiting(session_factory: async_sessionmaker[AsyncSession], folder: Pa
             source_kind=SourceKind.PRESS_ARTICLE,
         ),
     )
+    # A person proposed by a contributor (S24): it waits for a moderator.
+    await Contributions(
+        lambda: SqlUnitOfWork(session_factory), max_quote_chars=3000
+    ).propose_person(
+        contributor,
+        PersonProposal(
+            name=PERSON_PROPOSAL_NAME,
+            public_role=PERSON_PROPOSAL_ROLE,
+            source_url=PERSON_PROPOSAL_URL,
+            wikidata_qid=PERSON_PROPOSAL_QID,
+        ),
+    )
     await _label_every_passage(session_factory)
     async with session_factory() as session:
         hidden = list(
@@ -604,13 +627,15 @@ async def test_content_that_waits_never_reaches_a_public_read(
     async with session_factory() as session:
         submitted = await session.execute(
             text(
-                "SELECT payload->>'text', payload->'source'->>'url' FROM contribution"
+                "SELECT kind, coalesce(payload->>'text', payload->>'name'),"
+                " payload->'source'->>'url' FROM contribution"
                 " WHERE status = 'submitted' ORDER BY id"
             )
         )
         assert [tuple(row) for row in submitted] == [
-            (RETRY_TEXT, RETRY_URL),
-            (SUBMITTED_TEXT, SUBMITTED_URL),
+            ("add_statement", RETRY_TEXT, RETRY_URL),
+            ("add_statement", SUBMITTED_TEXT, SUBMITTED_URL),
+            ("add_person", PERSON_PROPOSAL_NAME, PERSON_PROPOSAL_URL),
         ]
     # Nothing changed for a reader.
     for route in PUBLIC_READS:

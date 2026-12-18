@@ -7,6 +7,7 @@ Every error body is a ``Problem``, built from the model the OpenAPI document dec
 
 from http import HTTPStatus
 from typing import Any
+from uuid import UUID
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -49,6 +50,7 @@ class Problem(BaseModel):
     request_id: str | None = None
     errors: list[ValidationIssue] | None = None  # 422: what failed; 409: the field in conflict
     retry_after_s: int | None = None  # 429: when to try again, as the Retry-After header
+    existing_id: UUID | None = None  # 409: what already exists (a person of the site, S24)
 
 
 _VALIDATION_FAILED = "Request validation failed."
@@ -71,9 +73,12 @@ class FieldConflictError(StarletteHTTPException):
     """409 about one field of the request: the body names it (``errors``), so that a form can
     show it where it was typed. ``reason`` is a fixed word, never the value sent."""
 
-    def __init__(self, detail: str, *, field: str, reason: str) -> None:
+    def __init__(
+        self, detail: str, *, field: str, reason: str, existing_id: UUID | None = None
+    ) -> None:
         super().__init__(HTTPStatus.CONFLICT, detail=detail)
         self.issue = ValidationIssue(loc=["body", field], msg=reason, type=reason)
+        self.existing_id = existing_id  # what already exists, that the form may lead to
 
 
 class FieldRefusedError(StarletteHTTPException):
@@ -117,6 +122,8 @@ def problem_responses(
 # The routes of a session: an account (S19, api/accounts.py) and its contributions (S20,
 # api/contributions.py). No cache keeps their answers.
 _SESSION_PATHS = ("/v1/auth/", "/v1/account", "/v1/contributions")
+# A route of a session on a path whose reads are public: a person proposed (S24).
+_SESSION_ROUTES = frozenset({("POST", "/v1/persons")})
 
 
 def problem_response(
@@ -127,6 +134,7 @@ def problem_response(
     *,
     errors: list[ValidationIssue] | None = None,
     retry_after_s: int | None = None,
+    existing_id: UUID | None = None,
 ) -> JSONResponse:
     """Build a problem details response."""
     problem = Problem(
@@ -138,12 +146,16 @@ def problem_response(
         request_id=getattr(request.state, "request_id", None),
         errors=errors,
         retry_after_s=retry_after_s,
+        existing_id=existing_id,
     )
     # An error is never worth indexing, wherever it comes from (roadmap R05). It carries the
     # security headers of every answer itself: the one of an unhandled error is built outside
     # the middleware that adds them (roadmap S16). A refusal on a route of a session is no
     # more stored than its answers (S19, S20).
-    private = request.url.path.startswith(_SESSION_PATHS)
+    private = (
+        request.url.path.startswith(_SESSION_PATHS)
+        or (request.method, request.url.path) in _SESSION_ROUTES
+    )
     return JSONResponse(
         problem.model_dump(mode="json", exclude_none=True),
         status_code=status,
@@ -164,6 +176,7 @@ async def _http_exception_handler(request: Request, exc: Exception) -> JSONRespo
     headers = dict(exc.headers) if exc.headers else None
     retry_after_s = exc.retry_after_s if isinstance(exc, RetryLaterError) else None
     errors = [exc.issue] if isinstance(exc, FieldConflictError | FieldRefusedError) else None
+    existing_id = exc.existing_id if isinstance(exc, FieldConflictError) else None
     return problem_response(
         request,
         exc.status_code,
@@ -171,6 +184,7 @@ async def _http_exception_handler(request: Request, exc: Exception) -> JSONRespo
         headers=headers,
         errors=errors,
         retry_after_s=retry_after_s,
+        existing_id=existing_id,
     )
 
 

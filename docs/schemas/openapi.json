@@ -79,6 +79,112 @@
             }
           }
         }
+      },
+      "post": {
+        "tags": [
+          "contributions"
+        ],
+        "summary": "Propose Person",
+        "description": "Propose a person the site does not show: a moderator checks that they are a public\nfigure before anything about them is written (S25). A person the site shows is answered\n409, with their ID (``existing_id``).",
+        "operationId": "propose_person",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PersonProposalIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonContributionOut"
+                }
+              }
+            },
+            "headers": {
+              "Location": {
+                "description": "Where the contribution lives.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/v1/persons/{person_id}": {
@@ -1514,7 +1620,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ContributionOut"
+                  "$ref": "#/components/schemas/StatementContributionOut"
                 }
               }
             },
@@ -1705,7 +1811,22 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ContributionOut"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/StatementContributionOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PersonContributionOut"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "kind",
+                    "mapping": {
+                      "add_statement": "#/components/schemas/StatementContributionOut",
+                      "add_person": "#/components/schemas/PersonContributionOut"
+                    }
+                  },
+                  "title": "Response Get Contribution"
                 }
               }
             }
@@ -1779,7 +1900,22 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ContributionOut"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/StatementContributionOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PersonContributionOut"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "kind",
+                    "mapping": {
+                      "add_statement": "#/components/schemas/StatementContributionOut",
+                      "add_person": "#/components/schemas/PersonContributionOut"
+                    }
+                  },
+                  "title": "Response Withdraw Contribution"
                 }
               }
             }
@@ -2660,146 +2796,6 @@
         "title": "ContributionIn",
         "description": "A proposed statement: the words of one person, verbatim, their language and their\nsource; when they were said, if the source says so; their moment, in an audio or a video."
       },
-      "ContributionKind": {
-        "type": "string",
-        "enum": [
-          "add_person",
-          "add_source",
-          "add_statement",
-          "correct_statement",
-          "fix_attribution",
-          "add_context"
-        ],
-        "title": "ContributionKind"
-      },
-      "ContributionOut": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Id"
-          },
-          "kind": {
-            "$ref": "#/components/schemas/ContributionKind"
-          },
-          "version": {
-            "type": "integer",
-            "title": "Version"
-          },
-          "status": {
-            "$ref": "#/components/schemas/ContributionStatus"
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Created At"
-          },
-          "decided_at": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Decided At"
-          },
-          "person": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ContributionPersonOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "text": {
-            "type": "string",
-            "title": "Text"
-          },
-          "language": {
-            "type": "string",
-            "title": "Language"
-          },
-          "spoken_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Spoken At"
-          },
-          "source": {
-            "$ref": "#/components/schemas/ProposedSourceOut"
-          },
-          "timestamp": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/MediaSpanOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "attempts": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Attempts"
-          },
-          "checks": {
-            "items": {
-              "$ref": "#/components/schemas/CheckOut"
-            },
-            "type": "array",
-            "title": "Checks"
-          },
-          "statement_id": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "uuid"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Statement Id"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "kind",
-          "version",
-          "status",
-          "created_at",
-          "decided_at",
-          "person",
-          "text",
-          "language",
-          "spoken_at",
-          "source",
-          "timestamp",
-          "attempts",
-          "checks",
-          "statement_id"
-        ],
-        "title": "ContributionOut",
-        "description": "A contribution, as its contributor sees it: what it proposes, and where it stands."
-      },
       "ContributionPersonOut": {
         "properties": {
           "id": {
@@ -2838,7 +2834,21 @@
         "properties": {
           "items": {
             "items": {
-              "$ref": "#/components/schemas/ContributionOut"
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/StatementContributionOut"
+                },
+                {
+                  "$ref": "#/components/schemas/PersonContributionOut"
+                }
+              ],
+              "discriminator": {
+                "propertyName": "kind",
+                "mapping": {
+                  "add_person": "#/components/schemas/PersonContributionOut",
+                  "add_statement": "#/components/schemas/StatementContributionOut"
+                }
+              }
             },
             "type": "array",
             "title": "Items"
@@ -3675,6 +3685,59 @@
         ],
         "title": "PersonCardOut"
       },
+      "PersonContributionOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "const": "add_person",
+            "title": "Kind"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ContributionStatus"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "proposed_person": {
+            "$ref": "#/components/schemas/ProposedPersonOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "version",
+          "status",
+          "created_at",
+          "decided_at",
+          "proposed_person"
+        ],
+        "title": "PersonContributionOut",
+        "description": "A proposed person, as its contributor sees it (S24): it waits for a moderator (S25)."
+      },
       "PersonDetailOut": {
         "properties": {
           "id": {
@@ -3772,6 +3835,44 @@
         ],
         "title": "PersonOut"
       },
+      "PersonProposalIn": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 800,
+            "title": "Name"
+          },
+          "public_role": {
+            "type": "string",
+            "maxLength": 2000,
+            "title": "Public Role"
+          },
+          "source": {
+            "$ref": "#/components/schemas/ProposedPageIn"
+          },
+          "wikidata_qid": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wikidata Qid"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "public_role",
+          "source"
+        ],
+        "title": "PersonProposalIn",
+        "description": "A person the site does not show: who they are, why they are a public figure, a public\npage that shows it, and their Wikidata ID if it is known."
+      },
       "PersonTopicOut": {
         "properties": {
           "slug": {
@@ -3822,6 +3923,57 @@
           "topics"
         ],
         "title": "PersonTopicsOut"
+      },
+      "ProposedPageIn": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "maxLength": 8192,
+            "title": "Url"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "url"
+        ],
+        "title": "ProposedPageIn",
+        "description": "A page that shows who a proposed person is."
+      },
+      "ProposedPersonOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "public_role": {
+            "type": "string",
+            "title": "Public Role"
+          },
+          "source_url": {
+            "type": "string",
+            "title": "Source Url"
+          },
+          "wikidata_qid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wikidata Qid"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "public_role",
+          "source_url",
+          "wikidata_qid"
+        ],
+        "title": "ProposedPersonOut"
       },
       "ProposedSourceIn": {
         "properties": {
@@ -4393,6 +4545,136 @@
         ],
         "title": "StanceLabel",
         "description": "Relation between one passage and the user's hypothesis; never a claim about the person."
+      },
+      "StatementContributionOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "const": "add_statement",
+            "title": "Kind"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ContributionStatus"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "person": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ContributionPersonOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "language": {
+            "type": "string",
+            "title": "Language"
+          },
+          "spoken_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spoken At"
+          },
+          "source": {
+            "$ref": "#/components/schemas/ProposedSourceOut"
+          },
+          "timestamp": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MediaSpanOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "attempts": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempts"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/CheckOut"
+            },
+            "type": "array",
+            "title": "Checks"
+          },
+          "statement_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Statement Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "version",
+          "status",
+          "created_at",
+          "decided_at",
+          "person",
+          "text",
+          "language",
+          "spoken_at",
+          "source",
+          "timestamp",
+          "attempts",
+          "checks",
+          "statement_id"
+        ],
+        "title": "StatementContributionOut",
+        "description": "A proposed statement, as its contributor sees it: what it proposes, and where it\nstands."
       },
       "StatementHistoryOut": {
         "properties": {
@@ -4966,6 +5248,19 @@
             ],
             "default": null,
             "title": "Retry After S"
+          },
+          "existing_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Existing Id"
           }
         },
         "required": [

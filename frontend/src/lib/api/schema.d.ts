@@ -37,7 +37,13 @@ export interface paths {
          */
         get: operations["search_persons"];
         put?: never;
-        post?: never;
+        /**
+         * Propose Person
+         * @description Propose a person the site does not show: a moderator checks that they are a public
+         *     figure before anything about them is written (S25). A person the site shows is answered
+         *     409, with their ID (``existing_id``).
+         */
+        post: operations["propose_person"];
         delete?: never;
         options?: never;
         head?: never;
@@ -814,48 +820,6 @@ export interface components {
             source: components["schemas"]["ProposedSourceIn"];
             timestamp?: components["schemas"]["MediaSpanIn"] | null;
         };
-        /**
-         * ContributionKind
-         * @enum {string}
-         */
-        ContributionKind: "add_person" | "add_source" | "add_statement" | "correct_statement" | "fix_attribution" | "add_context";
-        /**
-         * ContributionOut
-         * @description A contribution, as its contributor sees it: what it proposes, and where it stands.
-         */
-        ContributionOut: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            kind: components["schemas"]["ContributionKind"];
-            /** Version */
-            version: number;
-            status: components["schemas"]["ContributionStatus"];
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /** Decided At */
-            decided_at: string | null;
-            person: components["schemas"]["ContributionPersonOut"] | null;
-            /** Text */
-            text: string;
-            /** Language */
-            language: string;
-            /** Spoken At */
-            spoken_at: string | null;
-            source: components["schemas"]["ProposedSourceOut"];
-            timestamp: components["schemas"]["MediaSpanOut"] | null;
-            /** Attempts */
-            attempts: number | null;
-            /** Checks */
-            checks: components["schemas"]["CheckOut"][];
-            /** Statement Id */
-            statement_id: string | null;
-        };
         /** ContributionPersonOut */
         ContributionPersonOut: {
             /**
@@ -877,7 +841,7 @@ export interface components {
          */
         ContributionsOut: {
             /** Items */
-            items: components["schemas"]["ContributionOut"][];
+            items: (components["schemas"]["StatementContributionOut"] | components["schemas"]["PersonContributionOut"])[];
             /** Next Cursor */
             next_cursor: string | null;
         };
@@ -1186,6 +1150,33 @@ export interface components {
             wikidata_qid: string | null;
             party: components["schemas"]["AffiliationOut"] | null;
         };
+        /**
+         * PersonContributionOut
+         * @description A proposed person, as its contributor sees it (S24): it waits for a moderator (S25).
+         */
+        PersonContributionOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "add_person";
+            /** Version */
+            version: number;
+            status: components["schemas"]["ContributionStatus"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Decided At */
+            decided_at: string | null;
+            proposed_person: components["schemas"]["ProposedPersonOut"];
+        };
         /** PersonDetailOut */
         PersonDetailOut: {
             /**
@@ -1219,6 +1210,20 @@ export interface components {
             /** Display Name */
             display_name: string;
         };
+        /**
+         * PersonProposalIn
+         * @description A person the site does not show: who they are, why they are a public figure, a public
+         *     page that shows it, and their Wikidata ID if it is known.
+         */
+        PersonProposalIn: {
+            /** Name */
+            name: string;
+            /** Public Role */
+            public_role: string;
+            source: components["schemas"]["ProposedPageIn"];
+            /** Wikidata Qid */
+            wikidata_qid?: string | null;
+        };
         /** PersonTopicOut */
         PersonTopicOut: {
             /** Slug */
@@ -1234,6 +1239,25 @@ export interface components {
         PersonTopicsOut: {
             /** Topics */
             topics: components["schemas"]["PersonTopicOut"][];
+        };
+        /**
+         * ProposedPageIn
+         * @description A page that shows who a proposed person is.
+         */
+        ProposedPageIn: {
+            /** Url */
+            url: string;
+        };
+        /** ProposedPersonOut */
+        ProposedPersonOut: {
+            /** Name */
+            name: string;
+            /** Public Role */
+            public_role: string;
+            /** Source Url */
+            source_url: string;
+            /** Wikidata Qid */
+            wikidata_qid: string | null;
         };
         /**
          * ProposedSourceIn
@@ -1451,6 +1475,48 @@ export interface components {
          * @enum {string}
          */
         StanceLabel: "supports" | "contradicts" | "nuanced" | "off_topic";
+        /**
+         * StatementContributionOut
+         * @description A proposed statement, as its contributor sees it: what it proposes, and where it
+         *     stands.
+         */
+        StatementContributionOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "add_statement";
+            /** Version */
+            version: number;
+            status: components["schemas"]["ContributionStatus"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Decided At */
+            decided_at: string | null;
+            person: components["schemas"]["ContributionPersonOut"] | null;
+            /** Text */
+            text: string;
+            /** Language */
+            language: string;
+            /** Spoken At */
+            spoken_at: string | null;
+            source: components["schemas"]["ProposedSourceOut"];
+            timestamp: components["schemas"]["MediaSpanOut"] | null;
+            /** Attempts */
+            attempts: number | null;
+            /** Checks */
+            checks: components["schemas"]["CheckOut"][];
+            /** Statement Id */
+            statement_id: string | null;
+        };
         /** StatementHistoryOut */
         StatementHistoryOut: {
             /** Revisions */
@@ -1639,6 +1705,11 @@ export interface components {
              * @default null
              */
             retry_after_s: number | null;
+            /**
+             * Existing Id
+             * @default null
+             */
+            existing_id: string | null;
         };
         /** ConclusionEvent */
         ConclusionEvent: {
@@ -1797,6 +1868,88 @@ export interface operations {
             };
             /** @description Unprocessable Content */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    propose_person: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PersonProposalIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    /** @description Where the contribution lives. */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonContributionOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before trying again. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2931,7 +3084,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ContributionOut"];
+                    "application/json": components["schemas"]["StatementContributionOut"];
                 };
             };
             /** @description Unauthorized */
@@ -3009,7 +3162,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ContributionOut"];
+                    "application/json": components["schemas"]["StatementContributionOut"] | components["schemas"]["PersonContributionOut"];
                 };
             };
             /** @description Unauthorized */
@@ -3067,7 +3220,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ContributionOut"];
+                    "application/json": components["schemas"]["StatementContributionOut"] | components["schemas"]["PersonContributionOut"];
                 };
             };
             /** @description Unauthorized */

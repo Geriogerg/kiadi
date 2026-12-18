@@ -4,6 +4,7 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import Enum, StrEnum
+from uuid import UUID
 
 
 class DomainError(Exception):
@@ -87,6 +88,14 @@ class StaleTermsError(ConflictError):
 
 class OutdatedTermsError(ConflictError):
     """The account has not accepted the current CGU, which a contribution needs (S24)."""
+
+
+class KnownPersonError(ConflictError):
+    """A person is proposed whom the site already shows (S24): ``person_id`` is theirs."""
+
+    def __init__(self, person_id: UUID) -> None:
+        super().__init__("this person is on the site")
+        self.person_id = person_id
 
 
 class AccountGoneError(DomainError):

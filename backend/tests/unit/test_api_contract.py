@@ -184,6 +184,7 @@ def test_every_operation_has_a_short_id(document: dict[str, Any]) -> None:
         "list_contributions",
         "get_contribution",
         "withdraw_contribution",
+        "propose_person",
     }
 
 
@@ -216,6 +217,8 @@ ERRORS = {
     "list_contributions": {"401", "422", "503"},
     "get_contribution": {"401", "404", "422", "503"},
     "withdraw_contribution": {"401", "403", "404", "409", "422", "503"},
+    # S24: a person proposed by the account of the session.
+    "propose_person": {"401", "403", "409", "422", "429", "503"},
 }
 
 
@@ -253,6 +256,7 @@ def test_the_problem_and_the_headers_are_declared(document: dict[str, Any]) -> N
         "request_id",
         "errors",
         "retry_after_s",
+        "existing_id",
     }
     assert "HTTPValidationError" not in schemas  # FastAPI's, a body the API never sends
     search = found["search_claim"]["responses"]
@@ -264,6 +268,7 @@ def test_the_problem_and_the_headers_are_declared(document: dict[str, Any]) -> N
         "request_sign_up",
         "request_login_link",
         "submit_contribution",
+        "propose_person",
     ):
         assert set(found[operation_id]["responses"]["429"]["headers"]) == {"Retry-After"}
     assert set(search["202"]["headers"]) == {"Location", "X-Method-Version"}
