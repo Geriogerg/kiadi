@@ -8,6 +8,10 @@ connects to a checked address. TLS is then started for the site's name, never fo
 The client takes nothing from the environment (``trust_env=False``): a proxy from it would route
 around the backend. httpx 0.29 already ignores such proxies when it is given a transport; this
 keeps it so if httpx changes. Nothing here logs: a failure is a fixed code.
+
+``GuardedFetcher`` reads pages, never one of X. ``GuardedClient`` is the same transport for an
+address written in the code (oEmbed's, ADR-0034 point 14): one GET, no redirection followed, no
+robots.txt; it never reads a page.
 """
 
 import codecs
@@ -421,6 +425,68 @@ def _failure_of_status(status: int) -> _StopFetchError:
     return _refused("http_status")
 
 
+def user_agent(product: str, contact_url: str) -> str:
+    """What a request of ``product`` says it is: ``<product>/<version> (+<contact_url>)``."""
+    return f"{product}/{importlib.metadata.version('paroles')} (+{contact_url})"
+
+
+def _client(
+    backend: httpcore.AsyncNetworkBackend, resolver: Resolver, *, timeout_s: float, agent: str
+) -> httpx.AsyncClient:
+    return httpx.AsyncClient(
+        transport=_GuardedTransport(CheckedBackend(backend, resolver)),
+        trust_env=False,
+        follow_redirects=False,
+        # No step gets less than the whole deadline (httpx would give each one 5 s): the
+        # deadline of the request is the limit.
+        timeout=httpx.Timeout(timeout_s),
+        headers={
+            "User-Agent": agent,
+            # Only what _Inflater undoes, within the cap.
+            "Accept-Encoding": "gzip, deflate",
+        },
+    )
+
+
+async def _within[T](timeout_s: float, work: Callable[[], Awaitable[T]]) -> T | FetchFailure:
+    """``work`` within one deadline for everything, also against a body sent a byte at a time;
+    a failure is a fixed code, never what an exception says."""
+    try:
+        with anyio.fail_after(timeout_s):
+            return await work()
+    except _StopFetchError as stop:
+        return stop.failure
+    except (TimeoutError, httpcore.TimeoutException):  # TimeoutError is an OSError: first
+        return FetchFailure(FetchOutcome.TRANSIENT, "timeout")
+    except (httpcore.NetworkError, httpcore.ProtocolError, OSError):
+        # OSError: what httpcore does not translate, such as an ssl.SSLError for a TLS record
+        # that does not decrypt, once the handshake is done.
+        return FetchFailure(FetchOutcome.TRANSIENT, "unreachable")
+
+
+async def _read_capped(
+    response: httpx.Response, max_bytes: int, *, head: int | None = None
+) -> bytes:
+    """The body once decoded; the cap holds for the bytes received and for the bytes they
+    decode to. A declared length over it is refused before the body is read. With ``head``,
+    only the first bytes are wanted: reading stops there, and the rest is ignored rather than
+    refused."""
+    declared = response.headers.get("content-length", "")
+    if head is None and declared.isdigit() and int(declared) > max_bytes:
+        raise _refused("too_large")
+    inflater = _Inflater(
+        response.headers.get("content-encoding", ""), min(head or max_bytes, max_bytes), max_bytes
+    )
+    try:
+        async for chunk in response.aiter_raw():
+            inflater.feed(chunk)
+        return inflater.finish()
+    except _FullError:
+        if head is None:
+            raise _refused("too_large") from None
+        return inflater.head()
+
+
 @dataclass(frozen=True, slots=True)
 class _Robots:
     rules: RobotFileParser | None  # None: everything is allowed
@@ -455,19 +521,11 @@ class GuardedFetcher:
         self._sleep = sleep
         self._robots: dict[tuple[str, str], _Robots] = {}
         self._next_turn: dict[str, float] = {}  # monotonic, by host
-        self._client = httpx.AsyncClient(
-            transport=_GuardedTransport(CheckedBackend(network_backend, resolver)),
-            trust_env=False,
-            follow_redirects=False,
-            # No step gets less than the whole deadline (httpx would give each one 5 s): the
-            # deadline of fetch() is the limit.
-            timeout=httpx.Timeout(timeout_s),
-            headers={
-                "User-Agent": f"{ROBOTS_AGENT}/{importlib.metadata.version('paroles')} "
-                f"(+{contact_url})",
-                # Only what _Inflater undoes, within the cap.
-                "Accept-Encoding": "gzip, deflate",
-            },
+        self._client = _client(
+            network_backend,
+            resolver,
+            timeout_s=timeout_s,
+            agent=user_agent(ROBOTS_AGENT, contact_url),
         )
 
     async def __aenter__(self) -> Self:
@@ -487,17 +545,7 @@ class GuardedFetcher:
     async def fetch(self, url: str) -> FetchedPage | FetchFailure:
         """One deadline for everything (robots.txt, redirects, the body), also against a body
         sent a byte at a time; a failure is a fixed code, never what an exception says."""
-        try:
-            with anyio.fail_after(self._timeout_s):
-                return await self._fetch(_checked_url(url))
-        except _StopFetchError as stop:
-            return stop.failure
-        except (TimeoutError, httpcore.TimeoutException):  # TimeoutError is an OSError: first
-            return FetchFailure(FetchOutcome.TRANSIENT, "timeout")
-        except (httpcore.NetworkError, httpcore.ProtocolError, OSError):
-            # OSError: what httpcore does not translate, such as an ssl.SSLError for a TLS
-            # record that does not decrypt, once the handshake is done.
-            return FetchFailure(FetchOutcome.TRANSIENT, "unreachable")
+        return await _within(self._timeout_s, lambda: self._fetch(_checked_url(url)))
 
     async def _fetch(self, url: httpx.URL) -> FetchedPage:
         for _hop in range(self._max_redirects + 1):
@@ -549,26 +597,7 @@ class GuardedFetcher:
         )
 
     async def _read_body(self, response: httpx.Response, *, head: int | None = None) -> bytes:
-        """The body once decoded; the cap holds for the bytes received and for the bytes they
-        decode to. A declared length over it is refused before the body is read. With
-        ``head``, only the first bytes are wanted: reading stops there, and the rest is
-        ignored rather than refused."""
-        declared = response.headers.get("content-length", "")
-        if head is None and declared.isdigit() and int(declared) > self._max_bytes:
-            raise _refused("too_large")
-        inflater = _Inflater(
-            response.headers.get("content-encoding", ""),
-            min(head or self._max_bytes, self._max_bytes),
-            self._max_bytes,
-        )
-        try:
-            async for chunk in response.aiter_raw():
-                inflater.feed(chunk)
-            return inflater.finish()
-        except _FullError:
-            if head is None:
-                raise _refused("too_large") from None
-            return inflater.head()
+        return await _read_capped(response, self._max_bytes, head=head)
 
     async def _obey_robots(self, url: httpx.URL) -> None:
         """Refuses a page robots.txt disallows to us, before it is requested; the rules of an
@@ -609,6 +638,59 @@ class GuardedFetcher:
                 rules.parse(text.decode("utf-8", "replace").splitlines())
                 return rules
         raise _refused("too_many_redirects")
+
+
+@dataclass(frozen=True, slots=True)
+class Answer:
+    """A response as ``GuardedClient`` received it: its status, its Content-Type header as
+    received (None without one), the body of a success once its content encoding is undone
+    (empty for any other status), and when (aware, UTC)."""
+
+    status: int
+    content_type_header: str | None
+    body: bytes
+    received_at: datetime
+
+
+class GuardedClient:
+    """One GET of an address written in the code (oEmbed's, ADR-0034 point 14), through the
+    transport of ``GuardedFetcher``: public addresses only, no proxy, the same caps of time and
+    size. It follows no redirection and reads no robots.txt, so it never reads a page: pages
+    are ``GuardedFetcher``'s, which refuses every address of X."""
+
+    def __init__(
+        self,
+        *,
+        agent: str,
+        timeout_s: float,
+        max_bytes: int,
+        resolver: Resolver,
+        network_backend: httpcore.AsyncNetworkBackend,
+        clock: Callable[[], datetime],
+    ) -> None:
+        self._timeout_s = timeout_s
+        self._max_bytes = max_bytes
+        self._clock = clock
+        self._http = _client(network_backend, resolver, timeout_s=timeout_s, agent=agent)
+
+    async def aclose(self) -> None:
+        await self._http.aclose()
+
+    async def get(self, url: str, params: dict[str, str]) -> Answer | FetchFailure:
+        """GET ``url`` with ``params`` within the deadline; never raises for what the network
+        or the server does."""
+        return await _within(self._timeout_s, lambda: self._get(url, params))
+
+    async def _get(self, url: str, params: dict[str, str]) -> Answer:
+        async with self._http.stream("GET", url, params=params) as response:
+            success = response.status_code in _SUCCESS
+            body = await _read_capped(response, self._max_bytes) if success else b""
+            return Answer(
+                status=response.status_code,
+                content_type_header=response.headers.get("content-type"),
+                body=body,
+                received_at=self._clock(),
+            )
 
 
 async def system_resolver(host: str) -> list[str]:
