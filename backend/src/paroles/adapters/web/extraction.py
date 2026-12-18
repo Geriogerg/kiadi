@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING, Any, cast
 from lxml import etree
 from lxml import html as lxml_html
 
+from paroles.adapters.web.tweet_embed import tweet_block, tweet_paragraph
 from paroles.domain.entry_format import remove_hidden
 from paroles.domain.quote_match import PageText, Paragraph
 
@@ -202,10 +203,11 @@ def _tweet_text(element: Any) -> str:
 
 
 def read_tweet(html: str) -> PageText:
-    """The text of a tweet, from oEmbed's HTML: the paragraph of the blockquote, its hashtags
-    and mentions kept as words, its links and pictures left out, without the signature."""
-    root = lxml_html.fragment_fromstring(html, create_parent="div")
-    paragraph = root.find(".//blockquote//p")
+    """The text of a tweet, from oEmbed's HTML: the paragraph of the tweet's blockquote (the one
+    the oEmbed reader checks, ``tweet_embed``), its hashtags and mentions kept as words, its links
+    and pictures left out, without the signature."""
+    block = tweet_block(html)
+    paragraph = None if block is None else tweet_paragraph(block)
     if paragraph is None:
         return PageText(paragraphs=())
     text = _tweet_text(paragraph).strip()

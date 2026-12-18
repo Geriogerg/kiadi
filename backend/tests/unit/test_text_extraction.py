@@ -187,6 +187,31 @@ def test_a_tweet_reads_as_its_own_text_without_links_or_signature() -> None:
     assert "March" not in paragraph.text
 
 
+_SIGNED = (
+    '&mdash; Compte Fictif (@compte_fictif) <a href="https://twitter.com/compte_fictif/status/'
+    '1890000000000000001">February 13, 2025</a>'
+)
+
+
+# Review of part e: the words read are those of the paragraph the oEmbed reader checks (the
+# first direct paragraph of the first blockquote.twitter-tweet), never another one before it.
+@pytest.mark.parametrize(
+    "html",
+    [
+        '<blockquote class="twitter-tweet"><div><p>Mots d’un autre compte fictif.</p></div>'
+        f'<p lang="fr">Mes propres mots fictifs.</p>{_SIGNED}</blockquote>',
+        '<blockquote class="autre"><p>Mots d’un autre compte fictif.</p></blockquote>'
+        f'<blockquote class="twitter-tweet"><p lang="fr">Mes propres mots fictifs.</p>{_SIGNED}'
+        "</blockquote>",
+    ],
+    ids=["nested-paragraph-first", "another-blockquote-first"],
+)
+def test_a_tweet_reads_the_paragraph_of_its_own_embed_only(html: str) -> None:
+    assert [paragraph.text for paragraph in read_tweet(html).paragraphs] == [
+        "Mes propres mots fictifs."
+    ]
+
+
 def test_trafilatura_is_imported_by_the_page_reader_only_and_never_downloads() -> None:
     """The page fetcher (ADR-0034 point 16) is the only way to the network: trafilatura's own
     downloader would skip its checks."""

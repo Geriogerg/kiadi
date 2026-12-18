@@ -28,7 +28,6 @@ from types import TracebackType
 from typing import Any, Self
 
 import httpcore
-from lxml import html as lxml_html
 
 from paroles.adapters.web.fetch import (
     Answer,
@@ -36,6 +35,7 @@ from paroles.adapters.web.fetch import (
     system_resolver,
     user_agent,
 )
+from paroles.adapters.web.tweet_embed import tweet_block, tweet_paragraph
 from paroles.domain.x_addresses import X_HANDLE_PATTERN, parse_tweet
 from paroles.ports.fetch import FetchFailure, FetchOutcome
 from paroles.ports.tweets import Tweet, TweetUnavailable
@@ -56,9 +56,6 @@ _AUTHOR_URL = re.compile(
 )
 _SIGNED = re.compile(rf"\(@(?P<handle>{X_HANDLE_PATTERN})\)")
 _RETWEET_BY_HAND = re.compile(rf"\s*RT @{X_HANDLE_PATTERN}:")
-_TWEET_BLOCK = (
-    ".//blockquote[contains(concat(' ', normalize-space(@class), ' '), ' twitter-tweet ')]"
-)
 _MONTHS = {
     name: number
     for number, name in enumerate(
@@ -93,17 +90,11 @@ def _day(text: str) -> date | None:
         return None
 
 
-def _embed(html: str) -> Any:
-    """The blockquote of a tweet in ``html``; None when there is none."""
-    found = lxml_html.fragment_fromstring(html, create_parent="div").xpath(_TWEET_BLOCK)
-    return found[0] if found else None
-
-
 def _shows_another(block: Any, status_id: str, author: str) -> bool:
     """Whether the embed shows another tweet than ``status_id``, or signs it with another
     account than ``author``, or its words are a retweet written by hand: the words are not the
     author's own (a retweet, ADR-0034 point 14)."""
-    paragraph = block.find("p")
+    paragraph = tweet_paragraph(block)
     if paragraph is None or _RETWEET_BY_HAND.match(paragraph.text_content()):
         return True
     signed = _SIGNED.findall(paragraph.tail or "")
@@ -133,10 +124,10 @@ def _tweet(status_id: str, answer: Answer) -> Tweet | TweetUnavailable | FetchFa
         return TweetUnavailable("no_embed")
     html, author_url = data.get("html"), data.get("author_url")
     author = _AUTHOR_URL.fullmatch(author_url) if isinstance(author_url, str) else None
-    block = _embed(html) if isinstance(html, str) else None
+    block = tweet_block(html) if isinstance(html, str) else None
     if author is None or block is None or not isinstance(html, str):
         return TweetUnavailable("no_embed")
-    paragraph = block.find("p")
+    paragraph = tweet_paragraph(block)
     links = block.findall("a")
     return Tweet(
         status_id=status_id,
