@@ -2071,6 +2071,37 @@ async def test_a_published_quote_is_found_by_the_search_both_ways(
     assert (hit.lexical_rank, hit.semantic_rank) == (1, 1)
 
 
+# S21-E10 (ADR-0034 points 14 and 19): a tweet published by the worker, given its vectors as
+# after an import, is found by the person's search; its card names X, links to the tweet on
+# x.com and shows its day, to the day.
+async def test_a_tweet_is_found_by_the_search_with_x_its_day_and_its_link(
+    site: Site, hashing_embedder: Any
+) -> None:
+    await site.x_accounts(checked=(ACCOUNT,))
+    contribution_id = await submit_tweet(site)
+    done = await site.worker(FakeFetcher(), tweets=FakeTweets({TWEET_ID: tweet()})).run_once()
+
+    embedder = hashing_embedder()
+    await EmbedPassages(site.uow, embedder).run()
+    hits = await SearchPassages(site.uow, embedder).run(
+        site.person.id, "ouvrir douze classes dans le canton", SearchFilters(), limit=5
+    )
+    async with site.uow() as uow:
+        cards = await uow.passages.cards([hit.passage.id for hit in hits])
+
+    assert done == [Checked(contribution_id, "published")]
+    [hit] = hits
+    assert hit.passage.text == TWEETED
+    card = cards[hit.passage.id]
+    assert (card.source_kind, card.source_url, card.publisher, card.spoken) == (
+        SourceKind.SOCIAL_POST,
+        f"https://x.com/{ACCOUNT}/status/{TWEET_ID}",
+        "X",
+        "2025-02-13",
+    )
+    assert card.contributor == site.account.handle
+
+
 # --- How the worker runs -------------------------------------------------------------------------
 
 
