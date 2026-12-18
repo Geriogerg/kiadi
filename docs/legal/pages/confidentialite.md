@@ -106,9 +106,10 @@ chaque proposition, les vérifications faites et leur résultat, jamais le conte
 ## Les personnalités dont le site montre les propos {#personnalites}
 
 Le site enregistre des propos tenus en public par des personnalités publiques, avec leur source, et des
-informations publiques sur ces personnes (nom, partis, fonctions) reprises de Wikidata. Le classement d’un passage
-est enregistré avec la recherche qui l’a demandé : il vaut pour une hypothèse et pour ce passage. Le site ne tient
-pas de fiche des positions d’une personne.
+informations publiques sur ces personnes : nom, partis et fonctions repris de Wikidata, et leurs comptes X. Les
+comptes X que nous avons vérifiés nous-mêmes viennent de notre registre ; ceux que donne seulement Wikidata sont
+montrés comme non vérifiés. Le classement d’un passage est enregistré avec la recherche qui l’a demandé : il vaut
+pour une hypothèse et pour ce passage. Le site ne tient pas de fiche des positions d’une personne.
 
 Une personne concernée peut [signaler un contenu](/signaler), demander un [droit de réponse](/droit-de-reponse) ou
 écrire à l’adresse de contact.

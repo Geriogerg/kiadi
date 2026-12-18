@@ -89,6 +89,12 @@ fonctions, identifiant de député) concernent des personnalités publiques et p
 licence CC0. Elles sont mises à jour à chaque synchronisation ; l'historique des changements est conservé dans
 `revision`. Les alias de Wikidata (`person.search_aliases`) ne sont pas filtrés : ils servent uniquement à la recherche.
 
+Les comptes X d'une personne (S21, ADR-0034 point 15) : `person.x_accounts`, ceux que le mainteneur a vérifiés et
+écrits dans `persons.yaml`, et `person.x_accounts_wikidata`, ceux de Wikidata (P2002) moins ceux que `persons.yaml`
+écarte (`x_accounts_excluded`). Les deux listes sont remplacées à chaque synchronisation, leur historique gardé dans
+`revision`, aussi longtemps que la personne est dans la base. Ils sont publics sur la fiche de la personne ; ceux de
+Wikidata y sont montrés, jamais crus pour publier un tweet.
+
 ## À faire avant la mise en ligne
 
 - Faire valider chaque ligne du premier tableau, en priorité celles marquées ⚠️.
