@@ -661,7 +661,7 @@ export const fr = {
       termsVersion: (date: string) => `version du ${date}`,
       export: "Télécharger mes données",
       exportHint:
-        "Un fichier JSON avec tout ce que le site garde de votre compte : adresse, sessions, liens demandés, conditions acceptées, actions.",
+        "Un fichier JSON avec tout ce que le site garde de votre compte : adresse, sessions, liens demandés, conditions acceptées, contributions et leurs vérifications, actions.",
       exporting: "Préparation du fichier…",
       exportFile: "compte-paroles.json",
       logout: "Se déconnecter",
@@ -775,6 +775,71 @@ export const fr = {
                 : `Vous avez atteint la limite de propositions. Réessayez dans ${Math.ceil(minutes / 60)} heures.`,
         unavailable: "Les contributions ne sont pas disponibles sur ce serveur pour le moment.",
         other: "La proposition n’a pas pu être envoyée. Vérifiez votre connexion, puis réessayez.",
+      },
+    },
+    // One contribution of the account, its status followed live.
+    panel: {
+      title: "Ma contribution",
+      loading: "Chargement de la contribution…",
+      signedOut: "Vous n’êtes pas connecté. Connectez-vous pour voir vos contributions.",
+      notFound: "Cette contribution n’existe pas, ou elle n’est pas la vôtre.",
+      unavailable: "Les contributions ne sont pas disponibles sur ce serveur pour le moment.",
+      error:
+        "La contribution n’a pas pu être chargée. Vérifiez votre connexion, puis rechargez la page.",
+      proposedOn: (day: string) => `Proposée le ${day}.`,
+      decidedOn: (day: string) => `Décidée le ${day}.`,
+      proposal: "Ce que vous avez proposé",
+      rows: {
+        person: "Personne",
+        text: "Mots",
+        source: "Source",
+        kind: "Type",
+        date: "Date des propos",
+        moment: "Moment",
+      },
+      noDate: "Non indiquée",
+      checks: "Vérifications",
+      check: (kind: string, result: string) => `${kind} : ${result}.`,
+      published: "Voir le propos publié",
+      withdraw: "Retirer ma proposition",
+      withdrawing: "Retrait…",
+      withdrawHint:
+        "Tant que la vérification n’a pas commencé, vous pouvez retirer la proposition : elle ne sera ni vérifiée ni publiée.",
+      tooLate: "La vérification a déjà commencé : la proposition ne peut plus être retirée.",
+      withdrawFailed:
+        "La proposition n’a pas pu être retirée. Vérifiez votre connexion, puis réessayez.",
+      all: "Toutes mes contributions",
+      another: "Proposer un autre propos",
+    },
+    // "Mes contributions": the account's proposals, newest first.
+    mine: {
+      title: "Mes contributions",
+      loading: "Chargement de vos contributions…",
+      signedOut: "Vous n’êtes pas connecté. Connectez-vous pour voir vos contributions.",
+      unavailable: "Les contributions ne sont pas disponibles sur ce serveur pour le moment.",
+      error:
+        "Vos contributions n’ont pas pu être chargées. Vérifiez votre connexion, puis rechargez la page.",
+      empty: "Vous n’avez encore rien proposé.",
+      start: "Proposer un propos",
+      proposePerson: "Proposer une personne",
+      statement: (person: string) => `Propos de ${person}`,
+      statementNoPerson: "Propos d’une personne retirée du site",
+      person: (name: string) => `Personne proposée : ${name}`,
+      proposedOn: (day: string) => `proposée le ${day}`,
+      more: "Voir les contributions plus anciennes",
+      loadingMore: "Chargement…",
+      moreError: "La suite de la liste n’a pas pu être chargée. Réessayez.",
+    },
+    // A person proposed: a moderator decides (S25).
+    person: {
+      waiting: "En attente de relecture",
+      waitingHelp:
+        "Un relecteur examinera la personne proposée. Elle n’est pas présentée sur le site en attendant.",
+      rows: {
+        name: "Nom",
+        role: "Rôle public",
+        page: "Page qui le montre",
+        qid: "Identifiant Wikidata",
       },
     },
     // Why a proposal is refused, next to the field it is about: what to change.

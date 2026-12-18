@@ -17,6 +17,8 @@ import LoginPage, * as loginPage from "@/app/connexion/page";
 import LinkPage, * as linkPage from "@/app/connexion/lien/page";
 import AccountPage, * as accountPage from "@/app/compte/page";
 import ContributePage, * as contributePage from "@/app/contribuer/page";
+import MyContributionsPage, * as myContributionsPage from "@/app/compte/contributions/page";
+import * as contributionPage from "@/app/compte/contributions/[id]/page";
 import { ContributionWizard } from "@/components/contribution-wizard";
 import { fr } from "@/i18n/fr";
 import {
@@ -188,7 +190,11 @@ describe("the account pages", () => {
 
 describe("the contribution pages", () => {
   // Nothing typed (an address, words, a name) ever goes into a title.
-  it.each([["/contribuer", contributePage, fr.contribution.wizard.title]] as const)(
+  it.each([
+    ["/contribuer", contributePage, fr.contribution.wizard.title],
+    ["/compte/contributions", myContributionsPage, fr.contribution.mine.title],
+    ["/compte/contributions/[id]", contributionPage, fr.contribution.panel.title],
+  ] as const)(
     "%s has a fixed title",
     (_, module, title) => {
       expect(module.metadata.title).toBe(title);
@@ -208,6 +214,26 @@ describe("the contribution pages", () => {
       screen.getByRole("link", { name: fr.contribution.wizard.rules }).getAttribute("href"),
     ).toBe("/contribuer/regles");
     expect(await screen.findByText(fr.contribution.wizard.signedOut)).toBeDefined();
+  });
+
+  it("the page of the account's contributions asks for them", async () => {
+    const sent = stubFetch(() => json({ items: [], next_cursor: null }));
+    render(<MyContributionsPage />);
+
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
+      fr.contribution.mine.title,
+    );
+    expect(await screen.findByText(fr.contribution.mine.empty)).toBeDefined();
+    expect(sent.map((request) => request.url)).toEqual(["http://api.test/v1/contributions"]);
+  });
+
+  it("the account page links to the account's contributions", () => {
+    stubFetch(() => problem(401));
+    render(<AccountPage />);
+
+    expect(
+      screen.getByRole("link", { name: fr.contribution.mine.title }).getAttribute("href"),
+    ).toBe("/compte/contributions");
   });
 
   it("the contribution page accepts again the version of the CGU the site shows", () => {

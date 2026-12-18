@@ -1,0 +1,320 @@
+"use client";
+
+// One contribution of the account (roadmap S24): what was proposed, where it is in its life,
+// and what the checks of its last decision found, in words. While the checks run, the browser
+// asks the API again every 2 s; it stops at the decision. Read with the session cookie: the
+// page itself is static.
+import Link from "next/link";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { fr } from "@/i18n/fr";
+import { formatMoment } from "@/lib/contributions";
+import { formatDay, formatSpoken, sourceKindLabel } from "@/lib/format";
+import {
+  ApiError,
+  getContribution,
+  withdrawContribution,
+  type CheckKind,
+  type CheckResult,
+  type Contribution,
+  type ContributionCheck,
+  type ContributionStatus,
+  type PersonContribution,
+  type PublicCheckCode,
+  type StatementContribution,
+} from "@/lib/paroles";
+import { setSession } from "@/lib/session";
+import { NoScript, useInBrowser } from "@/components/intake";
+import { link, muted, panel, quietButton } from "@/components/styles";
+
+/** How often a contribution whose checks run is read again. */
+export const POLL_MS = 2000;
+
+const { contribution: texts } = fr;
+const STATUSES: Record<ContributionStatus, string> = texts.statuses;
+const HELP: Record<ContributionStatus, string> = texts.statusHelp;
+const KINDS: Record<CheckKind, string> = texts.checks.kinds;
+const RESULTS: Record<CheckResult, string> = texts.checks.results;
+const CODES: Record<PublicCheckCode, string> = texts.checks.codes;
+
+type State =
+  | { kind: "loading" }
+  | { kind: "signed-out" }
+  | { kind: "missing" }
+  | { kind: "failed"; message: string }
+  | { kind: "ready"; contribution: Contribution };
+
+/** Whether the checks of a contribution may still change it: the worker has it, or will. */
+function running(contribution: Contribution): boolean {
+  return (
+    contribution.kind === "add_statement" &&
+    (contribution.status === "submitted" || contribution.status === "auto_checking")
+  );
+}
+
+function failure(error: unknown): State {
+  if (!(error instanceof ApiError)) return { kind: "failed", message: texts.panel.error };
+  if (error.status === 401) return { kind: "signed-out" };
+  if (error.status === 404 || error.status === 422) return { kind: "missing" };
+  if (error.status === 503) return { kind: "failed", message: texts.panel.unavailable };
+  return { kind: "failed", message: texts.panel.error };
+}
+
+/** Where the contribution is in its life, in a short label and a sentence. */
+function Status({ contribution }: { contribution: Contribution }) {
+  const waitingPerson = contribution.kind === "add_person" && contribution.status === "submitted";
+  const label = waitingPerson ? texts.person.waiting : STATUSES[contribution.status];
+  const help = waitingPerson ? texts.person.waitingHelp : HELP[contribution.status];
+  return (
+    <div className="flex flex-col gap-1">
+      {/* Read when it changes: the checks decide while the page is open. */}
+      <p role="status">
+        <strong className="text-lg font-semibold">{label}</strong>
+        {fr.separator}
+        <span>{help}</span>
+      </p>
+      <p className={muted}>
+        {texts.panel.proposedOn(formatDay(contribution.created_at))}
+        {contribution.decided_at !== null &&
+          ` ${texts.panel.decidedOn(formatDay(contribution.decided_at))}`}
+      </p>
+    </div>
+  );
+}
+
+function Rows({ rows }: { rows: [string, ReactNode][] }) {
+  return (
+    <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2">
+      {rows.map(([term, value]) => (
+        <div key={term} className="contents">
+          <dt className="font-medium">{term}</dt>
+          <dd className="[overflow-wrap:anywhere]">{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function SourceLink({ url }: { url: string }) {
+  return (
+    <a href={url} className={link} rel="noopener noreferrer nofollow">
+      {url}
+    </a>
+  );
+}
+
+function ProposedStatement({ proposal }: { proposal: StatementContribution }) {
+  const { rows } = texts.panel;
+  const shown: [string, ReactNode][] = [];
+  if (proposal.person !== null) {
+    shown.push([
+      rows.person,
+      <Link key="person" href={`/personne/${proposal.person.id}`} className={link}>
+        {proposal.person.name}
+      </Link>,
+    ]);
+  }
+  shown.push(
+    [
+      rows.text,
+      <blockquote
+        key="text"
+        lang={proposal.language}
+        className="border-l-4 border-border pl-3 whitespace-pre-line"
+      >
+        {proposal.text}
+      </blockquote>,
+    ],
+    [rows.source, <SourceLink key="source" url={proposal.source.url} />],
+    [rows.kind, sourceKindLabel(proposal.source)],
+    [
+      rows.date,
+      proposal.spoken_at === null ? texts.panel.noDate : formatSpoken(proposal.spoken_at),
+    ],
+  );
+  if (proposal.timestamp !== null) {
+    shown.push([
+      rows.moment,
+      texts.wizard.momentRange(
+        formatMoment(proposal.timestamp.start_ms),
+        formatMoment(proposal.timestamp.end_ms),
+      ),
+    ]);
+  }
+  return <Rows rows={shown} />;
+}
+
+function ProposedPerson({ proposal }: { proposal: PersonContribution }) {
+  const person = proposal.proposed_person;
+  const { rows } = texts.person;
+  const shown: [string, ReactNode][] = [
+    [rows.name, person.name],
+    [rows.role, person.public_role],
+    [rows.page, <SourceLink key="page" url={person.source_url} />],
+  ];
+  if (person.wikidata_qid !== null) shown.push([rows.qid, person.wikidata_qid]);
+  return <Rows rows={shown} />;
+}
+
+function Checks({ checks }: { checks: ContributionCheck[] }) {
+  const id = useId();
+  if (checks.length === 0) return null;
+  return (
+    <section aria-labelledby={`${id}-title`} className="flex flex-col gap-2">
+      <h2 id={`${id}-title`} className="text-xl font-semibold">
+        {texts.panel.checks}
+      </h2>
+      <ul aria-labelledby={`${id}-title`} className="flex list-disc flex-col gap-2 pl-6">
+        {checks.map((check) => (
+          <li key={check.kind}>
+            <span className="font-medium">
+              {texts.panel.check(KINDS[check.kind], RESULTS[check.result])}
+            </span>
+            {check.code !== null && ` ${CODES[check.code]}`}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** One contribution of the signed-in account, by its id. */
+export function ContributionPanel({
+  contributionId,
+  pollMs = POLL_MS,
+}: {
+  contributionId: string;
+  pollMs?: number;
+}) {
+  const inBrowser = useInBrowser();
+  const [state, setState] = useState<State>({ kind: "loading" });
+  const [round, setRound] = useState(0);
+  const [withdrawing, setWithdrawing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // Counts every read and every change: an answer is kept only if nothing happened since it was
+  // asked (a withdrawal made meanwhile is newer than it).
+  const latest = useRef(0);
+  const shown = useRef(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    async function load(): Promise<void> {
+      const asked = ++latest.current;
+      try {
+        const found = await getContribution(contributionId, controller.signal);
+        if (asked !== latest.current) return;
+        shown.current = true;
+        setState({ kind: "ready", contribution: found });
+        if (running(found)) timer = setTimeout(() => void load(), pollMs);
+      } catch (caught) {
+        if (controller.signal.aborted || asked !== latest.current) return;
+        const next = failure(caught);
+        if (next.kind === "signed-out") setSession(null);
+        // A read that fails while the contribution is shown is tried again: it stays shown.
+        if (shown.current && next.kind === "failed") {
+          timer = setTimeout(() => void load(), pollMs);
+        } else {
+          setState(next);
+        }
+      }
+    }
+    void load();
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [contributionId, pollMs, round]);
+
+  async function withdraw(): Promise<void> {
+    if (withdrawing) return;
+    setWithdrawing(true);
+    setError(null);
+    try {
+      const withdrawn = await withdrawContribution(contributionId);
+      latest.current += 1;
+      setState({ kind: "ready", contribution: withdrawn });
+    } catch (caught) {
+      if (caught instanceof ApiError && caught.status === 409) {
+        setError(texts.panel.tooLate);
+        setRound((current) => current + 1); // the checks took it: read where it is now
+      } else if (caught instanceof ApiError && caught.status === 401) {
+        setSession(null);
+        setState({ kind: "signed-out" });
+      } else {
+        setError(texts.panel.withdrawFailed);
+      }
+    } finally {
+      setWithdrawing(false);
+    }
+  }
+
+  if (!inBrowser) return <NoScript />;
+  if (state.kind === "loading") return <p className={muted}>{texts.panel.loading}</p>;
+  if (state.kind === "signed-out") {
+    return (
+      <div className="flex flex-col gap-4">
+        <p>{texts.panel.signedOut}</p>
+        <p>
+          <Link href="/connexion" className={link}>
+            {fr.account.nav.signIn}
+          </Link>
+        </p>
+      </div>
+    );
+  }
+  if (state.kind === "missing") return <p role="alert">{texts.panel.notFound}</p>;
+  if (state.kind === "failed") return <p role="alert">{state.message}</p>;
+
+  const { contribution } = state;
+  return (
+    <div className="flex flex-col gap-8">
+      <Status contribution={contribution} />
+      {contribution.kind === "add_statement" &&
+        contribution.status === "published" &&
+        contribution.statement_id !== null && (
+          <p>
+            <Link href={`/parole/${contribution.statement_id}`} className={link}>
+              {texts.panel.published}
+            </Link>
+          </p>
+        )}
+      <section className={`${panel} flex flex-col gap-3`}>
+        <h2 className="text-xl font-semibold">{texts.panel.proposal}</h2>
+        {contribution.kind === "add_statement" ? (
+          <ProposedStatement proposal={contribution} />
+        ) : (
+          <ProposedPerson proposal={contribution} />
+        )}
+      </section>
+      {contribution.kind === "add_statement" && <Checks checks={contribution.checks} />}
+      {error !== null && (
+        <p role="alert" className="font-medium">
+          {error}
+        </p>
+      )}
+      {contribution.status === "submitted" && (
+        <div className="flex flex-col gap-2">
+          <p className={muted}>{texts.panel.withdrawHint}</p>
+          <div>
+            <button
+              type="button"
+              className={quietButton}
+              aria-disabled={withdrawing}
+              onClick={() => void withdraw()}
+            >
+              {withdrawing ? texts.panel.withdrawing : texts.panel.withdraw}
+            </button>
+          </div>
+        </div>
+      )}
+      <p className="flex flex-wrap gap-4">
+        <Link href="/compte/contributions" className={link}>
+          {texts.panel.all}
+        </Link>
+        <Link href="/contribuer" className={link}>
+          {texts.panel.another}
+        </Link>
+      </p>
+    </div>
+  );
+}

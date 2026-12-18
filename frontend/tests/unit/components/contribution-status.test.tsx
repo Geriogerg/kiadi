@@ -1,0 +1,173 @@
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ContributionPanel, POLL_MS } from "@/components/contribution-panel";
+import { fr } from "@/i18n/fr";
+import type { Contribution } from "@/lib/paroles";
+import { forgetSession } from "@/lib/session";
+import {
+  CONTRIBUTION_ID,
+  json,
+  PAGE_URL,
+  personContribution,
+  problem,
+  STATEMENT_ID,
+  statementContribution,
+} from "../support/fixtures";
+import { stubFetch, type Sent } from "../support/fetch";
+
+const { contribution } = fr;
+const reads = (sent: Sent[]) => sent.filter((request) => request.method === "GET");
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+  forgetSession();
+});
+
+/** Each read gets the next answer, the last one again once they are used up. */
+function api(...answers: (Contribution | Response)[]): Sent[] {
+  let last: Contribution | Response | undefined;
+  return stubFetch((request) => {
+    if (request.method === "POST") return json(statementContribution({ status: "withdrawn" }));
+    const answer = answers.shift() ?? last;
+    last = answer;
+    if (answer === undefined) throw new Error("unexpected request");
+    return answer instanceof Response ? answer.clone() : json(answer);
+  });
+}
+
+/** Let the timers run `ms` and the answers they asked for arrive. */
+async function wait(ms: number): Promise<void> {
+  await act(() => vi.advanceTimersByTimeAsync(ms));
+}
+
+describe("ContributionPanel", () => {
+  it("reads the contribution again every 2 s while its checks run, then stops", async () => {
+    vi.useFakeTimers();
+    const sent = api(
+      statementContribution({ status: "submitted" }),
+      statementContribution({ status: "auto_checking" }),
+      statementContribution({
+        status: "awaiting_review",
+        checks: [{ kind: "text_match", result: "needs_review", code: "outside_quotation_marks" }],
+      }),
+    );
+    render(<ContributionPanel contributionId={CONTRIBUTION_ID} />);
+
+    await wait(0);
+    expect(POLL_MS).toBe(2000);
+    expect(screen.getByRole("status").textContent).toContain(contribution.statuses.submitted);
+    await wait(POLL_MS - 1);
+    expect(reads(sent)).toHaveLength(1);
+    await wait(1);
+    expect(reads(sent)).toHaveLength(2);
+    await wait(POLL_MS);
+    expect(screen.getByRole("status").textContent).toContain(contribution.statuses.awaiting_review);
+    expect(screen.getByText(contribution.checks.codes.outside_quotation_marks)).toBeTruthy();
+    await wait(POLL_MS * 3);
+
+    expect(reads(sent).map((request) => request.url)).toEqual(
+      Array(3).fill(`http://api.test/v1/contributions/${CONTRIBUTION_ID}`),
+    );
+  });
+
+  it("says each check in words: what it looked at, what it found, and why", async () => {
+    api(
+      statementContribution({
+        status: "auto_rejected",
+        decided_at: "2026-12-18T10:05:00Z",
+        checks: [
+          { kind: "url_reachable", result: "pass", code: "reachable" },
+          { kind: "text_match", result: "fail", code: "not_found" },
+          { kind: "publisher_allowlist", result: "pass", code: null },
+        ],
+      }),
+    );
+    render(<ContributionPanel contributionId={CONTRIBUTION_ID} />);
+
+    const checks = await screen.findByRole("list", { name: contribution.panel.checks });
+    const items = [...checks.querySelectorAll("li")].map((item) => item.textContent);
+    expect(items).toEqual([
+      expect.stringContaining(contribution.checks.kinds.url_reachable),
+      expect.stringContaining(contribution.checks.codes.not_found),
+      expect.stringContaining(contribution.checks.kinds.publisher_allowlist),
+    ]);
+    expect(items[0]).toContain(contribution.checks.results.pass);
+    expect(items[1]).toContain(contribution.checks.results.fail);
+    expect(screen.getByText(contribution.statusHelp.auto_rejected)).toBeTruthy();
+  });
+
+  it("shows what was proposed, and links a published proposal to its statement", async () => {
+    api(
+      statementContribution({
+        status: "published",
+        statement_id: STATEMENT_ID,
+        checks: [{ kind: "text_match", result: "pass", code: "verbatim" }],
+      }),
+    );
+    render(<ContributionPanel contributionId={CONTRIBUTION_ID} />);
+
+    const link = await screen.findByRole("link", { name: contribution.panel.published });
+    expect(link.getAttribute("href")).toBe(`/parole/${STATEMENT_ID}`);
+    expect(screen.getByText(statementContribution().text).getAttribute("lang")).toBe("fr");
+    expect(screen.getByRole("link", { name: PAGE_URL }).getAttribute("href")).toBe(PAGE_URL);
+    expect(screen.getByRole("link", { name: "Personne A" }).getAttribute("href")).toBe(
+      `/personne/${statementContribution().person?.id}`,
+    );
+    expect(screen.queryByRole("button", { name: contribution.panel.withdraw })).toBeNull();
+  });
+
+  it("offers to withdraw a proposal only while it waits for its checks", async () => {
+    const sent = api(statementContribution({ status: "submitted" }));
+    render(<ContributionPanel contributionId={CONTRIBUTION_ID} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: contribution.panel.withdraw }));
+
+    expect(await screen.findByText(contribution.statusHelp.withdrawn)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: contribution.panel.withdraw })).toBeNull();
+    expect(sent.filter((request) => request.method === "POST").map((r) => r.url)).toEqual([
+      `http://api.test/v1/contributions/${CONTRIBUTION_ID}/withdrawal`,
+    ]);
+  });
+
+  it("says when the checks took the proposal before it was withdrawn", async () => {
+    stubFetch((request) =>
+      request.method === "POST"
+        ? problem(409)
+        : json(statementContribution({ status: "submitted" })),
+    );
+    render(<ContributionPanel contributionId={CONTRIBUTION_ID} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: contribution.panel.withdraw }));
+
+    expect((await screen.findByRole("alert")).textContent).toBe(contribution.panel.tooLate);
+  });
+
+  it("shows a proposed person waiting for a moderator, and reads it once", async () => {
+    vi.useFakeTimers();
+    const sent = api(personContribution());
+    render(<ContributionPanel contributionId={CONTRIBUTION_ID} />);
+
+    await wait(0);
+    const proposed = personContribution().proposed_person;
+    expect(screen.getByRole("status").textContent).toContain(contribution.person.waiting);
+    expect(screen.getByText(proposed.name)).toBeTruthy();
+    expect(screen.getByText(proposed.public_role)).toBeTruthy();
+    expect(screen.getByRole("link", { name: proposed.source_url })).toBeTruthy();
+    await wait(POLL_MS * 2);
+
+    expect(reads(sent)).toHaveLength(1);
+  });
+
+  it.each([
+    [problem(401), contribution.panel.signedOut],
+    [problem(404), contribution.panel.notFound],
+    [problem(503), contribution.panel.unavailable],
+  ])("says why a contribution cannot be shown (%#)", async (answer, message) => {
+    api(answer);
+    render(<ContributionPanel contributionId={CONTRIBUTION_ID} />);
+
+    expect(await screen.findByText(message)).toBeTruthy();
+  });
+});
