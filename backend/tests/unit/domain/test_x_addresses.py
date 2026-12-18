@@ -127,8 +127,9 @@ def test_the_instant_of_a_tweet_comes_from_its_id() -> None:
     status_id = str((milliseconds << 22) | 0b1011)  # the low bits: a machine and a sequence
 
     assert tweet_instant(status_id) == posted
-    assert tweet_instant("20") is None  # the first tweets, counted one by one
-    assert tweet_instant("29700859247") is None
+    # The first tweets, counted one by one (invented ids, below and at the boundary).
+    assert tweet_instant("7") is None
+    assert tweet_instant("29999999999") is None
 
 
 def test_the_address_kept_for_a_tweet_names_its_author_once_known() -> None:

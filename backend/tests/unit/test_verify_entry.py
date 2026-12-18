@@ -572,10 +572,11 @@ def test_a_busy_oembed_is_tried_again_later() -> None:
     assert result == TryLater("http_429")
 
 
-# An id from before 2010 tells no instant: the day oEmbed writes is the only one there is.
+# An id from before 2010 tells no instant: the day oEmbed writes is the only one there is. An
+# invented id and day (no public tweet has an id below 20): never a real tweet.
 def test_an_old_tweet_keeps_the_day_oembed_writes() -> None:
-    old = tweet(status_id="20", day=date(2006, 3, 21))
-    proposed = entry(source={"url": "https://x.com/compte_fictif/status/20", "kind": "social_post"})
+    old = tweet(status_id="7", day=date(2006, 3, 9))
+    proposed = entry(source={"url": "https://x.com/compte_fictif/status/7", "kind": "social_post"})
 
     checks = verify_entry(
         proposed,
@@ -590,7 +591,7 @@ def test_an_old_tweet_keeps_the_day_oembed_writes() -> None:
     assert isinstance(checks, EntryChecks)
     assert found(checks)[CheckKind.URL_REACHABLE] == (PASS, "reachable")
     assert checks.entry.spoken_at is not None
-    assert checks.entry.spoken_at.day == date(2006, 3, 21)
+    assert checks.entry.spoken_at.day == date(2006, 3, 9)
 
 
 def test_a_web_page_needs_its_page() -> None:
