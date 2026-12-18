@@ -433,6 +433,29 @@ async def test_a_qid_missing_from_the_directory_is_reported_and_not_written() ->
     assert len(store.contributions) == 1
 
 
+# ADR-0034 point 15 (review of part e): the checked accounts and aliases come from persons.yaml
+# only: taking one out is written even when Wikidata no longer gives the person's item, with a
+# revision, and the line says it; the rest of the person is left as it was.
+async def test_an_account_taken_out_of_the_registry_is_removed_when_wikidata_has_no_item() -> None:
+    store = Store()
+    checked = {"x_accounts": ["compte_fictif"], "match_aliases": ["P. Exemple"]}
+    await sync(store, [entry(overrides=checked)], FakeDirectory(found()))
+    before = store.persons[A]
+
+    report = await sync(store, [entry(overrides={"x_accounts": []})], FakeDirectory())
+
+    (result,) = report.results
+    assert result.action is SyncAction.NOT_FOUND
+    assert result.changed_fields == ("match_aliases", "x_accounts")
+    assert (result.x_accounts.added, result.x_accounts.removed) == ((), ("compte_fictif",))
+    after = store.persons[A]
+    assert (after.x_accounts, after.match_aliases) == ((), ())
+    assert replace(after, x_accounts=(), match_aliases=()) == replace(
+        before, x_accounts=(), match_aliases=()
+    )
+    assert len(store.contributions) == 2  # the update is traced like any other
+
+
 async def test_dry_run_reports_the_changes_and_writes_nothing() -> None:
     store = Store()
 

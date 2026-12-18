@@ -121,7 +121,7 @@ def sync_line(result: PersonSync) -> str:
     text = f"{result.action.value:<10} {result.qid:<10} {result.display_name}"
     if result.action is SyncAction.CREATED:
         return f"{text} ({result.affiliations} affiliations){_accounts(result)}"
-    if result.action is SyncAction.UPDATED:
+    if result.action is SyncAction.UPDATED or result.changed_fields:
         text = f"{text}: {', '.join(result.changed_fields)}"
         if "affiliations" in result.changed_fields:
             text += f" (+{result.affiliations_added} -{result.affiliations_removed})"

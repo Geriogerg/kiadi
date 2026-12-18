@@ -35,7 +35,9 @@ class SyncAction(StrEnum):
     CREATED = "created"
     UPDATED = "updated"
     UNCHANGED = "unchanged"
-    NOT_FOUND = "not_found"  # the directory has no item for this QID: nothing is written
+    # The directory has no item for this QID: nothing is written but, for a person already
+    # there, what persons.yaml alone decides (checked aliases and accounts on X).
+    NOT_FOUND = "not_found"
 
 
 @dataclass(frozen=True, slots=True)
@@ -217,9 +219,9 @@ async def _sync_one(
     bot: AppUser,
     now: Callable[[], datetime],
 ) -> PersonSync:
-    if found is None:
-        return PersonSync(entry.qid, entry.display_name, SyncAction.NOT_FOUND)
     existing = await uow.persons.get_by_wikidata_qid(entry.qid)
+    if found is None:
+        return await _sync_registry_fields(entry, existing, uow, bot, now)
     person = _desired(entry, found, existing, bot)
     before = set(existing.affiliations) if existing else set()
     after = set(person.affiliations)
@@ -252,6 +254,38 @@ async def _sync_one(
         x_accounts_wikidata=AccountChanges.between(
             existing.x_accounts_wikidata if existing else (), person.x_accounts_wikidata
         ),
+    )
+
+
+async def _sync_registry_fields(
+    entry: RegistryPerson,
+    existing: Person | None,
+    uow: UnitOfWork,
+    bot: AppUser,
+    now: Callable[[], datetime],
+) -> PersonSync:
+    """A person the directory no longer gives: the fields persons.yaml alone decides are written
+    all the same (an account taken out stops publishing alone, ADR-0034 point 15); the rest
+    waits for the item."""
+    not_found = PersonSync(entry.qid, entry.display_name, SyncAction.NOT_FOUND)
+    if existing is None:
+        return not_found
+    person = replace(
+        existing,
+        match_aliases=_match_aliases(entry),
+        x_accounts=_accounts(set(entry.overrides.x_accounts)),
+    )
+    if person == existing:
+        return not_found
+    changed = _changed_fields(existing, person)
+    context = await _record_contribution(
+        uow, bot, person=person, existing=existing, changed=changed, now=now
+    )
+    await uow.persons.update(person, context)
+    return replace(
+        not_found,
+        changed_fields=changed,
+        x_accounts=AccountChanges.between(existing.x_accounts, person.x_accounts),
     )
 
 

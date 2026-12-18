@@ -464,8 +464,16 @@ comptes d'une personne :
    et retirés, par exemple `(X: +@compte_fictif; X by Wikidata: -@parodie_fictive)`. La fiche de la personne
    (`GET /v1/persons/{id}`, champ `x_accounts`) les montre, ceux de Wikidata seuls avec `checked: false`.
 
-Un compte qui change de nom sur X : écrire le nouveau nom à la place de l'ancien, puis `registry sync` ; d'ici là,
-ses tweets partent en relecture (`other_account`).
+Un compte qui change de nom sur X : **retirer l'ancien nom tout de suite** et écrire le nouveau, puis `registry
+sync`. Les comptes sont reconnus par leur nom (oEmbed ne donne pas de numéro de compte) : l'ancien nom, libéré, peut
+être pris par n'importe qui, et ses tweets seraient publiés sans relecture comme ceux de la personne tant qu'il reste
+dans `x_accounts`. D'ici la synchronisation, les tweets de la personne sous son nouveau nom partent en relecture
+(`other_account`).
+
+Retirer un compte de `persons.yaml` le retire même si Wikidata ne donne plus la fiche de la personne : la ligne
+`not_found` de `registry sync` dit alors ce qui a été écrit (`x_accounts`, `match_aliases`), le reste attend la
+fiche. Une personne retirée tout entière de `persons.yaml` garde en base ses comptes vérifiés : vider d'abord son
+`x_accounts`, synchroniser, puis la retirer.
 
 Pour essayer : une contribution dont la source est `{"url": "https://x.com/<compte>/status/<numéro>", "kind":
 "social_post"}`, **sans** `spoken_at` (le jour vient du tweet ; une autre adresse de X est refusée avec un message),

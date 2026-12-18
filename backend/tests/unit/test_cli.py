@@ -129,6 +129,17 @@ def test_a_sync_line_says_the_x_accounts_added_and_removed() -> None:
         "updated    Q1000001   Personne Exemple: x_accounts, x_accounts_wikidata"
         " (X: +@compte_bis -@compte_fictif; X by Wikidata: -@ancien_compte)"
     )
+    # Without a Wikidata item, what persons.yaml alone decides is written all the same.
+    not_found = PersonSync(
+        "Q1000001",
+        "Personne Exemple",
+        SyncAction.NOT_FOUND,
+        changed_fields=("x_accounts",),
+        x_accounts=AccountChanges(removed=("compte_fictif",)),
+    )
+    assert sync_line(not_found) == (
+        "not_found  Q1000001   Personne Exemple: x_accounts (X: -@compte_fictif)"
+    )
 
 
 def test_registry_validate_reports_a_missing_folder(tmp_path: Path) -> None:
