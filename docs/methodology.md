@@ -196,6 +196,9 @@ au jour près et un lien vers le tweet sur x.com. Un tweet introuvable, supprim�
 sans relecture, quel que soit le contributeur. La réponse du service de X est gardée comme copie privée, comme une
 page.
 
+La page d’une personne donne ses comptes sur X : d’abord ceux que nous avons vérifiés, puis ceux qu’indique
+seulement Wikidata, signalés comme non vérifiés par nos soins.
+
 Limites connues :
 
 - un compte vérifié peut écrire les mots d’une autre personne sans les présenter comme un retweet (une phrase
