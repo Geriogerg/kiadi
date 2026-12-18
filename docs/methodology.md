@@ -32,8 +32,9 @@ Une personne qui ne siège pas à l’Assemblée, ou qui s’exprime surtout ail
 aura donc peu de passages, ou aucun. « Aucun passage trouvé » veut dire « rien dans les sources couvertes », pas
 « elle n’a rien dit ».
 
-Des contributeurs inscrits peuvent aussi proposer un propos tiré d’une autre page publique. Il n’est publié
-qu’après les vérifications décrites plus bas ([Les propos proposés par les contributeurs](#contributions)).
+Des contributeurs inscrits peuvent aussi proposer un propos tiré d’une autre page publique, ou un tweet. Il n’est
+publié qu’après les vérifications décrites plus bas ([Les propos proposés par les contributeurs](#contributions),
+[Les tweets](#tweets)).
 
 ## Comment les passages sont trouvés {#recherche}
 
@@ -114,7 +115,7 @@ sur le propos.
 - **Source officielle** : le propos vient du document officiel d’une institution (compte rendu d’une assemblée,
   texte publié par une administration).
 - **Citation vérifiée automatiquement** : la citation a été retrouvée dans la source, la source est archivée et son
-  éditeur est connu.
+  éditeur est connu (pour un tweet : son auteur est un compte de la personne que nous avons vérifié).
 - **Citation retrouvée, source non évaluée** : la citation a été retrouvée dans la source, mais son éditeur n’est pas
   évalué.
 - **Vérifiée par un relecteur** : une personne a comparé le propos à sa source.
@@ -132,7 +133,8 @@ connaît, et l’adresse de la page où ils se trouvent. Aucun fichier n’est a
 programme vérifie la proposition :
 
 - il lit la page de la source, en respectant les règles d’accès du site (robots.txt). Une vidéo ou un
-  enregistrement sonore n’est jamais téléchargé : une personne l’écoutera ;
+  enregistrement sonore n’est jamais téléchargé : une personne l’écoutera. Un tweet est lu autrement (voir
+  [Les tweets](#tweets)) ;
 - il cherche les mots proposés dans l’article : les mêmes mots, dans le même ordre, dans un seul passage entre
   guillemets (dans un texte officiel, où tout est de la personne, les guillemets ne sont pas demandés). Une
   négation, un nombre ou un signe changé suffit : les mots ne sont pas retrouvés. Aucun score de ressemblance ne
@@ -167,6 +169,41 @@ Limites connues, mesurées mais pas filtrées :
 - une traduction entre guillemets peut passer pour les mots de la personne.
 
 Un propos publié à tort peut être signalé (voir plus bas).
+
+## Les tweets {#tweets}
+
+Un contributeur peut aussi proposer un tweet d’une personnalité suivie, par son adresse sur x.com, sans date : le
+jour vient du tweet. Le site ne parcourt jamais X et n’utilise pas son interface payante. Il demande seulement ce
+tweet au service d’intégration de X (oEmbed), celui qui permet d’afficher un tweet sur un autre site. Le fichier
+robots.txt de ce service demande aux robots de ne pas l’appeler ; nous l’appelons malgré tout, pour ce seul usage,
+sur la foi de la documentation de X qui le présente comme ouvert aux sites. C’est la seule exception à cette règle :
+elle sera revue avec un juriste avant l’ouverture du site.
+
+Ce que vérifie le programme :
+
+- **le compte** : le tweet doit avoir été écrit par un compte de la personne que nous avons vérifié nous-mêmes. Le
+  nom de compte écrit dans l’adresse ne compte pas, seul compte l’auteur que donne X. Un compte indiqué seulement par
+  Wikidata, un autre compte ou un retweet : une personne relira ;
+- **les mots** : les mots proposés doivent être ceux du tweet, dans le même ordre. Les guillemets ne sont pas
+  demandés, puisque tout le tweet est de la personne. C’est le texte du tweet qui est publié. Des mots absents du
+  tweet ne sont jamais publiés ;
+- **la date** : c’est le jour que X écrit sous le tweet. Il doit s’accorder avec l’heure que donne le numéro du tweet
+  (la veille, le jour même ou le lendemain, car X ne dit pas dans quel fuseau horaire il l’écrit) ; sinon, une
+  personne relira.
+
+Un tweet qui remplit ces trois conditions est publié avec le niveau « Citation vérifiée automatiquement », sa date
+au jour près et un lien vers le tweet sur x.com. Un tweet introuvable, supprimé ou protégé n’est jamais publié
+sans relecture, quel que soit le contributeur. La réponse du service de X est gardée comme copie privée, comme une
+page.
+
+Limites connues :
+
+- un compte vérifié peut écrire les mots d’une autre personne sans les présenter comme un retweet (une phrase
+  recopiée) ;
+- la façon dont X présente un retweet, ou un tweet qui en cite un autre, n’a pas encore été vérifiée sur de vrais
+  tweets ;
+- un tweet supprimé sur X après sa publication ici reste publié tant que personne ne le signale ;
+- un compte qui change de nom doit être vérifié de nouveau.
 
 ## L’historique d’une prise de parole {#historique}
 
