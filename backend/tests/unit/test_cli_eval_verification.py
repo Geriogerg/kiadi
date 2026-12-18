@@ -131,7 +131,7 @@ def test_eval_verification_writes_a_result_and_the_leaderboard(tmp_path: Path) -
     stored = json.loads(written.read_text("utf-8"))
     assert stored["task"] == "verification"
     assert stored["report"]["metrics"]["false_positive_rate"]["value"] == 0.0
-    assert stored["systems"]["method_version"] == "verbatim/3"
+    assert stored["systems"]["method_version"] == "verbatim/4"
     assert stored["systems"]["extractor"].startswith("trafilatura/")
     # The short pages cannot contradict an absent sentence: the misses say so, with their code.
     assert {miss["code"] for miss in stored["misses"]} == {"not_found_partial_page"}

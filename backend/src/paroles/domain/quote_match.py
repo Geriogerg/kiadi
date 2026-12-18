@@ -22,7 +22,8 @@ negation or a number) goes to review.
 
 A tweet is its author's own text, read in full: no quotation marks needed, any whole sentence
 or the whole tweet passes, whatever its length; but words the tweet itself puts between
-quotation marks are another speaker's, or may be: a quote that holds any of them goes to review.
+quotation marks are another speaker's, or may be: a quote that holds any of them, or that a
+quotation mark of any kind faces right before or right after it, goes to review.
 
 The text stored for a quote that passes is the page's own: its characters from the first word to
 the last, and the sentence's final mark if it follows, never a quotation mark.
@@ -46,7 +47,7 @@ TYPO_WORDS = 2  # words with a typing mistake in one quote
 
 VERBATIM = "verbatim"
 # The version of the checks: stored with every outcome, raised whenever an outcome can change.
-METHOD_VERSION = "verbatim/3"
+METHOD_VERSION = "verbatim/4"
 
 
 class Context(StrEnum):
@@ -134,6 +135,31 @@ _QUOTE_END = re.compile(r"([.!?\u2026]+)[\s\u00bb\u201d\u203a\"]*$")
 _SPACES = re.compile(r"\s+")
 _KEPT_SPACES = frozenset({"\u00a0", "\u202f"})  # the no-break spaces of French typography
 _QUOTATION_MARKS = '\u00ab\u00bb\u201c\u201d\u201e"\u2039\u203a'
+# The marks a tweet may quote another speaker with (ADR-0034 point 14): wider than those an
+# article's quote must stand within (point 2), since in a tweet a mark only sends to review.
+# Each pair is an opening mark and a closing one; a symmetric mark opens and closes alike.
+_TWEET_PAIRS = tuple(
+    (chr(opening), chr(closing))
+    for opening, closing in (
+        (0xAB, 0xBB),  # guillemets
+        (0x201C, 0x201D),  # double quotes, high
+        (0x201E, 0x201C),  # double quotes, low then high
+        (0x201E, 0x201D),
+        (0x201F, 0x201D),
+        (0x2018, 0x2019),  # single quotes, high
+        (0x201A, 0x2018),  # single quotes, low then high
+        (0x201A, 0x2019),
+        (0x201B, 0x2019),
+        (0x2039, 0x203A),  # single chevrons
+        (0x300C, 0x300D),  # corner brackets
+        (0x300E, 0x300F),
+        (0x60, 0xB4),  # backtick, acute accent
+    )
+)
+_SYMMETRIC_MARKS = frozenset(map(chr, (0x22, 0x27, 0xFF02, 0xFF07)))
+_TWEET_MARKS = frozenset(mark for pair in _TWEET_PAIRS for mark in pair) | _SYMMETRIC_MARKS
+_APOSTROPHES = frozenset(map(chr, (0x27, 0x2019)))
+_AFTER_A_QUOTE = frozenset(".!?,;:" + chr(0x2026))
 
 
 def _word_list(words: str) -> frozenset[str]:
@@ -241,6 +267,58 @@ def _regions(text: str, *, whole: bool) -> list[tuple[int, int]]:
     return regions
 
 
+def _with_doubled_marks(text: str) -> str:
+    """``text`` with ``<<`` and ``>>`` written as guillemets, each position kept."""
+    return text.replace("<<", chr(0xAB) + " ").replace(">>", " " + chr(0xBB))
+
+
+def _is_tweet_mark(text: str, index: int) -> bool:
+    """Whether the character at ``index`` of a tweet is a quotation mark; never an apostrophe
+    between two letters (l'école, aujourd'hui)."""
+    character = text[index]
+    if character not in _TWEET_MARKS:
+        return False
+    if character in _APOSTROPHES:
+        before = text[index - 1] if index > 0 else ""
+        return not (before.isalpha() and text[index + 1 : index + 2].isalpha())
+    return True
+
+
+def _turned_away(text: str, index: int, *, before: bool) -> bool:
+    """Whether the mark at ``index``, found right before a quote, closes a quotation begun
+    earlier (or, found right after it, opens one ended later): it then marks other words."""
+    character = text[index]
+    if character in _SYMMETRIC_MARKS:
+        return False
+    if before:
+        return any(c == character and o in text[:index] for o, c in _TWEET_PAIRS)
+    return any(o == character and c in text[index + 1 :] for o, c in _TWEET_PAIRS)
+
+
+def _quoted_in_tweet(para: _Prepared, span: tuple[int, int]) -> bool:
+    """Whether a tweet quotes someone in or around ``span``: a quotation overlaps it, a mark
+    stands inside it, or a mark faces it right before it or right after it (past its final
+    mark). Marks need not pair: one left alone sends to review rather than pass."""
+    if any(r[0] < span[1] and span[0] < r[1] for r in para.regions):
+        return True
+    text = _with_doubled_marks(para.text)
+    if any(_is_tweet_mark(text, index) for index in range(*span)):
+        return True
+    before = span[0] - 1
+    while before >= 0 and text[before].isspace():
+        before -= 1
+    after = span[1]
+    while after < len(text) and (text[after].isspace() or text[after] in _AFTER_A_QUOTE):
+        after += 1
+    return (
+        before >= 0 and _is_tweet_mark(text, before) and not _turned_away(text, before, before=True)
+    ) or (
+        after < len(text)
+        and _is_tweet_mark(text, after)
+        and not _turned_away(text, after, before=False)
+    )
+
+
 def _inside(tokens: Sequence[_Token], span: tuple[int, int]) -> list[int]:
     return [i for i, token in enumerate(tokens) if span[0] <= token.start and token.end <= span[1]]
 
@@ -324,7 +402,7 @@ def _failures(
         words = sum(not token.symbol for token in tokens[start:end])
         if words < MIN_WORDS and not whole:
             found.append("too_short")
-    elif any(r[0] < span[1] and span[0] < r[1] for r in para.regions):
+    elif _quoted_in_tweet(para, span):
         # The author quotes someone: those words are not the author's own (principle 1).
         found.append("quoted_in_tweet")
     if start not in para.starts or end - 1 not in para.ends:

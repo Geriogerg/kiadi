@@ -98,6 +98,7 @@ mesure demande une nouvelle version du jeu.
   de 0,02 ; parmi eux, 44 seulement sont écrits à la main (borne haute autour de 0,08). La borne de 0,01 porte sur la
   valeur, pas sur l'intervalle : un faux positif la tient, deux la dépassent. Un test refuse en plus tout faux
   positif sur dev.
-- Un tweet qui cite quelqu'un d'autre entre guillemets ne passe plus : des mots pris dans ses guillemets vont en
-  relecture (`quoted_in_tweet`, méthode `verbatim/3`, trouvé par la relecture de la partie e de S21). Des mots
-  recopiés sans guillemets passent toujours.
+- Un tweet qui cite quelqu'un d'autre entre guillemets ne passe plus : des mots pris dans ses guillemets, de toute
+  forme, vont en relecture (`quoted_in_tweet`, méthode `verbatim/3` puis `verbatim/4`, trouvé par les relectures des
+  parties e et f de S21). Des mots recopiés sans guillemets (après un tiret de dialogue, après « X : ») passent
+  toujours. Aucun tweet de dev n'a de guillemets : dev ne mesure pas cette règle (le jeu suivant devrait en avoir).

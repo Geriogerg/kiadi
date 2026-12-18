@@ -330,6 +330,85 @@ def test_the_words_of_a_quoting_tweet_outside_its_quotation_marks_pass() -> None
     assert found[:2] == (CheckResult.PASS, "verbatim")
 
 
+# Any other quotation mark a tweet may use (found by the ml-evaluator's review of verbatim/3:
+# only guillemets, curly double quotes and paired straight double quotes were seen, so words in
+# single quotes, low quotes, chevrons or reversed guillemets passed as the author's own).
+SAID = "Nous fermerons toutes les écoles rurales du canton."
+
+
+@pytest.mark.parametrize(
+    ("opening", "closing"),
+    [
+        ("\u2018", "\u2019"),  # curly single quotes
+        ("'", "'"),
+        ("\u201e", "\u201c"),  # low then high double quotes
+        ("\u201a", "\u2018"),  # low then high single quotes
+        ("\u2039\u00a0", "\u00a0\u203a"),  # single chevrons
+        ("\u203a", "\u2039"),  # single chevrons, reversed
+        ("\u00bb", "\u00ab"),  # guillemets, reversed
+        ("<<", ">>"),
+        ("\uff02", "\uff02"),  # full-width double quotes
+        ("''", "''"),
+        ("``", "''"),
+    ],
+)
+@pytest.mark.parametrize("where", ["the whole tweet", "a sentence of it"])
+def test_words_between_any_quotation_marks_of_a_tweet_go_to_review(
+    opening: str, closing: str, where: str
+) -> None:
+    quoted = f"{opening}{SAID}{closing}"
+    text = quoted if where == "the whole tweet" else f"Il a dit ceci. {quoted} Je réponds non."
+    tweet = PageText(paragraphs=(Paragraph(text),))
+
+    found = check(SAID, tweet, publisher=None, context=Context.AUTHOR_TEXT)
+
+    assert found[:2] == (CheckResult.NEEDS_REVIEW, "quoted_in_tweet")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # A lone straight double quote before (an inch mark) shifts the pairing of the others.
+        f'Le panneau fait 5" de haut. "{SAID}" Je réponds non.',
+        # A word set off by single quotes inside the sentence, as guillemets already send it.
+        "Ce budget est \u2018historique\u2019 pour nos collèges.",
+    ],
+)
+def test_a_tweet_whose_marks_do_not_pair_still_sends_quoted_words_to_review(text: str) -> None:
+    tweet = PageText(paragraphs=(Paragraph(text),))
+    quote = SAID if SAID in text else text
+
+    found = check(quote, tweet, publisher=None, context=Context.AUTHOR_TEXT)
+
+    assert found[:2] == (CheckResult.NEEDS_REVIEW, "quoted_in_tweet")
+
+
+def test_a_mark_that_opens_a_later_quotation_leaves_the_sentence_before_it_alone() -> None:
+    said = "Nous tiendrons nos promesses."
+    text = said + " " + chr(0xAB) + " Pas question " + chr(0xBB) + ", a dit mon adversaire fictif."
+    tweet = PageText(paragraphs=(Paragraph(text),))
+
+    found = check(said, tweet, publisher=None, context=Context.AUTHOR_TEXT)
+
+    assert found[:2] == (CheckResult.PASS, "verbatim")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "L\u2019école du village restera ouverte, c\u2019est promis.",
+        "L'école du village restera ouverte, c'est promis.",
+        "Aujourd\u2019hui, jusqu\u2019à la rentrée, l\u2019école reste ouverte.",
+    ],
+)
+def test_an_apostrophe_in_a_tweet_is_no_quotation_mark(text: str) -> None:
+    tweet = PageText(paragraphs=(Paragraph(text),))
+
+    found = check(text, tweet, publisher=None, context=Context.AUTHOR_TEXT)
+
+    assert found[:2] == (CheckResult.PASS, "verbatim")
+
+
 # A number, its sign and its symbols are words of the quote (found by the ml-evaluator's review of
 # the first dev run: a sign or a symbol changed passed, and the stored text lost them).
 FIGURES = Paragraph(
