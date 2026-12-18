@@ -20,6 +20,7 @@ from tests.integration.test_verify_contributions import (
     MEDIA,
     TITLE,
     FakeFetcher,
+    FakeTweets,
     article,
     received,
 )
@@ -821,6 +822,7 @@ def a_worker(
     return VerifyContributions(
         lambda: SqlUnitOfWork(session_factory),
         fetcher=fetcher,
+        tweets=FakeTweets(),
         reader=InProcessReader(),
         snapshots=FileSnapshotStore(folder),
         publishers=RegisteredPublishers((MEDIA,)),

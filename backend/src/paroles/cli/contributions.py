@@ -3,7 +3,8 @@
 
 `work` reads the source of each contribution that waits, then publishes, refuses or holds it for
 review (``application.verify_contributions``). It runs as the application role, like the API,
-with the page fetcher and the reader of production; it is the composition root of the worker.
+with the page fetcher, the reader of tweets (oEmbed) and the page reader of production; it is
+the composition root of the worker.
 """
 
 import asyncio
@@ -22,6 +23,7 @@ from paroles.adapters.snapshot_files import FileSnapshotStore
 from paroles.adapters.sources.registry_files import PUBLISHERS_FILE, load_publishers
 from paroles.adapters.web.extraction import page_reader
 from paroles.adapters.web.fetch import guarded_fetcher
+from paroles.adapters.web.x_oembed import x_oembed_reader
 from paroles.application.entry_writer import EntryWriter
 from paroles.application.verify_contributions import Checked, VerifyContributions
 from paroles.domain.errors import ConfigurationError, RegistryError
@@ -41,13 +43,14 @@ def _log(event: str, /, **fields: str | int) -> None:
     logger.info(event, **fields)
 
 
-def _worker(settings: Settings, uow_factory: Any, fetcher: Any) -> VerifyContributions:
+def _worker(settings: Settings, uow_factory: Any, fetcher: Any, tweets: Any) -> VerifyContributions:
     """The worker the settings describe."""
     publishers = load_publishers(settings.registry_dir / PUBLISHERS_FILE)
     reader = page_reader(settings)
     return VerifyContributions(
         uow_factory,
         fetcher=fetcher,
+        tweets=tweets,
         reader=reader,
         snapshots=FileSnapshotStore(settings.snapshot_dir),
         publishers=RegisteredPublishers(publishers),
@@ -56,7 +59,8 @@ def _worker(settings: Settings, uow_factory: Any, fetcher: Any) -> VerifyContrib
             lease_s=settings.worker_lease_s, max_attempts=settings.worker_max_attempts
         ),
         tier_rule=settings.tier_rule,
-        # The reading of a page has its own limit, in its child process.
+        # The reading of a page has its own limit, in its child process; a tweet's words are
+        # read in this one, and its oEmbed answer within worker_work_timeout_s.
         work_timeout_s=settings.worker_work_timeout_s + settings.extraction_timeout_s,
         engine_version=package_version("paroles"),
         clock=lambda: datetime.now(UTC),
@@ -68,8 +72,9 @@ async def _work(settings: Settings, *, once: bool, interval_s: float) -> list[Ch
     engine = create_engine(settings)
     sessions = create_session_factory(engine)
     fetcher = guarded_fetcher(settings)
+    tweets = x_oembed_reader(settings)
     try:
-        worker = _worker(settings, lambda: SqlUnitOfWork(sessions), fetcher)
+        worker = _worker(settings, lambda: SqlUnitOfWork(sessions), fetcher, tweets)
         if once:
             return await worker.run_once()
         stop = asyncio.Event()
@@ -81,6 +86,7 @@ async def _work(settings: Settings, *, once: bool, interval_s: float) -> list[Ch
         _log("worker_stopped")
         return []
     finally:
+        await tweets.aclose()
         await fetcher.aclose()
         await engine.dispose()
 

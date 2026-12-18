@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """The checks of a contribution that read its source, without the database (roadmap S21,
-ADR-0034 points 2 to 6 and 13). Fictional persons, sites and pages; no network."""
+ADR-0034 points 2 to 6, 13 and 14). Fictional persons, sites, pages, tweets and handles; no
+network."""
 
 import re
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
 import pytest
@@ -14,7 +15,10 @@ from paroles.application.verify_entry import (
     EntryChecks,
     Finding,
     TryLater,
+    TweetRead,
+    XAccounts,
     needs_page,
+    needs_tweet,
     verify_entry,
 )
 from paroles.domain.contribution import decide_publication
@@ -35,6 +39,7 @@ from paroles.domain.quote_match import METHOD_VERSION, PageText, Paragraph
 from paroles.domain.registry import RegistryPublisher
 from paroles.ports.fetch import FetchedPage, FetchFailure, FetchOutcome
 from paroles.ports.snapshots import StagedCopy
+from paroles.ports.tweets import Tweet, TweetUnavailable
 
 NOW = datetime(2026, 12, 17, 12, 0, tzinfo=UTC)
 NAMES = ("Camille Fictive", "C. Fictive")
@@ -74,11 +79,16 @@ ARTICLE_URL = "https://www.journal-fictif.example/politique/lycees-douze-classes
 STAGED = StagedCopy(storage_key="staging/contribution-1.gz", sha256="0" * 64)
 
 
+# The words of a tweet as the reader of tweets gives them, without a quotation mark.
+TWEET_WORDS = PageText(paragraphs=(Paragraph(PAGE_WORDS),))
+
+
 @dataclass
 class FakeReader:
-    """Gives the page it was set up with; remembers what it was asked to read."""
+    """Gives the page or the tweet it was set up with; remembers what it was asked to read."""
 
     page: PageText | None = ARTICLE
+    tweet: PageText = TWEET_WORDS
     read: list[str] = field(default_factory=list)
 
     @property
@@ -90,7 +100,8 @@ class FakeReader:
         return self.page
 
     def read_tweet(self, html: str) -> PageText:
-        raise AssertionError("no tweet is read before part e")
+        self.read.append(html)
+        return self.tweet
 
 
 def entry(**overrides: Any) -> EntryV1:
@@ -402,23 +413,166 @@ def test_an_x_address_that_is_not_a_tweet_is_refused_without_a_request(url: str,
     assert decided(checks, ContributorTier.REGULAR)[0] is ContributionStatus.AUTO_REJECTED
 
 
-def test_a_tweet_waits_for_its_reader_without_a_request() -> None:
-    proposed = entry(
-        source={
-            "url": "https://x.com/compte_fictif/status/1890000000000000001",
-            "kind": "social_post",
-        }
-    )
+TWEET_ID = "1890000000000000001"  # an invented id: its instant is 2025-02-13 (UTC)
+TWEET_URL = f"https://x.com/compte_fictif/status/{TWEET_ID}"
+EMBED = "<blockquote class='twitter-tweet'><p>les mots</p></blockquote>"
 
+
+def tweet(*, author: str = "compte_fictif", **fields: Any) -> Tweet:
+    """A fictional tweet as the oEmbed reader gives it."""
+    values: dict[str, Any] = {
+        "status_id": TWEET_ID,
+        "author": author,
+        "html": EMBED,
+        "day": date(2025, 2, 13),
+        "language": "fr",
+        "is_retweet": False,
+        "answer": b'{"html": "..."}',
+        "read_at": NOW,
+    }
+    return Tweet(**(values | fields))
+
+
+def tweet_entry() -> EntryV1:
+    return entry(source={"url": TWEET_URL, "kind": "social_post"})
+
+
+def check_tweet(
+    read: TweetRead, *, accounts: XAccounts, reader: FakeReader | None = None
+) -> EntryChecks:
+    result = verify_entry(
+        tweet_entry(),
+        read,
+        staged=STAGED,
+        reader=reader or FakeReader(),
+        publishers=PUBLISHERS,
+        names=NAMES,
+        accounts=accounts,
+    )
+    assert isinstance(result, EntryChecks)
+    return result
+
+
+CHECKED = XAccounts(checked=("Compte_Fictif",), wikidata=("ancien_compte",))
+
+
+# ADR-0034 point 14: a tweet is read through oEmbed, never as a page: its checks need what
+# oEmbed answered, never a page, never nothing.
+def test_a_tweet_is_read_through_oembed_and_never_as_a_page() -> None:
+    proposed = tweet_entry()
+
+    assert needs_tweet(proposed) is True
     assert needs_page(proposed) is False
-    checks = check(proposed, None, staged=None)
+    assert needs_tweet(entry()) is False
+    for wrong in (None, fetched()):
+        with pytest.raises(ValueError, match="oEmbed"):
+            verify_entry(
+                proposed,
+                wrong,
+                staged=None,
+                reader=FakeReader(),
+                publishers=PUBLISHERS,
+                names=NAMES,
+            )
+    with pytest.raises(ValueError, match="page"):
+        verify_entry(
+            entry(), tweet(), staged=None, reader=FakeReader(), publishers=PUBLISHERS, names=NAMES
+        )
+
+
+# ADR-0034 point 14: the words of a tweet of a checked account are compared with the tweet's own
+# text, without a rule of quotation marks; its day is the one oEmbed writes, its address names
+# its author, its id is the source's; the account makes it identified.
+def test_a_tweet_of_a_checked_account_keeps_its_words_day_address_and_id() -> None:
+    reader = FakeReader()
+    checks = check_tweet(tweet(), accounts=CHECKED, reader=reader)
 
     assert found(checks) == {
         CheckKind.SCHEMA_VALID: (PASS, "valid"),
-        CheckKind.SPEAKER_IDENTITY: (REVIEW, "tweet_reader_not_connected"),
+        CheckKind.URL_REACHABLE: (PASS, "reachable"),
+        CheckKind.TEXT_MATCH: (PASS, "verbatim"),
+        CheckKind.SPEAKER_IDENTITY: (PASS, "checked_account"),
+        CheckKind.PUBLISHER_ALLOWLIST: (FAIL, "unknown_publisher"),  # no x.com here
+        CheckKind.ARCHIVE_CREATED: (PASS, "staged"),
     }
+    assert reader.read == [EMBED]
+    assert checks.trust_tier is TrustTier.IDENTIFIED_MEDIA
+    written = checks.entry
+    assert written.text == PAGE_WORDS
+    assert written.spoken_at is not None
+    assert (written.spoken_at.day, written.spoken_at.precision.value) == (date(2025, 2, 13), "day")
+    assert (written.source.url, written.source.external_id) == (TWEET_URL, TWEET_ID)
+    assert written.provenance.retrieved_at == NOW
+
+
+# ADR-0034 point 14 (S21 plan, second review): a social post at an address of X is never
+# published without a passed speaker check, whatever oEmbed answered, the person's accounts and
+# the contributor's tier; a tweet held for review keeps no author in its address.
+@pytest.mark.parametrize(
+    "read",
+    [
+        tweet(),
+        tweet(author="autre_compte"),
+        tweet(author="ancien_compte"),
+        tweet(is_retweet=True),
+        tweet(day=None),
+        tweet(day=date(2025, 3, 1)),
+        TweetUnavailable("not_found"),
+        TweetUnavailable("forbidden"),
+        TweetUnavailable("no_embed"),
+        FetchFailure(FetchOutcome.REFUSED, "too_large"),
+    ],
+)
+@pytest.mark.parametrize("accounts", [CHECKED, XAccounts(wikidata=("compte_fictif",)), XAccounts()])
+@pytest.mark.parametrize("words", [TWEET_WORDS, PageText(paragraphs=())], ids=["words", "none"])
+def test_a_tweet_is_never_published_without_a_passed_speaker_check(
+    read: TweetRead, accounts: XAccounts, words: PageText
+) -> None:
+    checks = check_tweet(read, accounts=accounts, reader=FakeReader(tweet=words))
+
+    speaker = found(checks)[CheckKind.SPEAKER_IDENTITY]
     for tier in ContributorTier:
-        assert decided(checks, tier)[0] is ContributionStatus.AWAITING_REVIEW
+        if decided(checks, tier)[0] is ContributionStatus.PUBLISHED:
+            assert speaker == (PASS, "checked_account")
+    if speaker[0] is not PASS:
+        assert checks.entry.source.url == f"https://x.com/i/web/status/{TWEET_ID}"
+    for finding in checks.findings:
+        assert "compte" not in str(finding.details)
+
+
+def test_a_busy_oembed_is_tried_again_later() -> None:
+    result = verify_entry(
+        tweet_entry(),
+        FetchFailure(FetchOutcome.TRANSIENT, "http_429"),
+        staged=None,
+        reader=FakeReader(),
+        publishers=PUBLISHERS,
+        names=NAMES,
+        accounts=CHECKED,
+    )
+
+    assert result == TryLater("http_429")
+
+
+# An id from before 2010 tells no instant: the day oEmbed writes is the only one there is.
+def test_an_old_tweet_keeps_the_day_oembed_writes() -> None:
+    old = tweet(status_id="20", day=date(2006, 3, 21))
+    proposed = entry(source={"url": "https://x.com/compte_fictif/status/20", "kind": "social_post"})
+
+    checks = verify_entry(
+        proposed,
+        old,
+        staged=STAGED,
+        reader=FakeReader(),
+        publishers=PUBLISHERS,
+        names=NAMES,
+        accounts=CHECKED,
+    )
+
+    assert isinstance(checks, EntryChecks)
+    assert found(checks)[CheckKind.URL_REACHABLE] == (PASS, "reachable")
+    assert checks.entry.spoken_at is not None
+    assert checks.entry.spoken_at.day == date(2006, 3, 21)
 
 
 def test_a_web_page_needs_its_page() -> None:

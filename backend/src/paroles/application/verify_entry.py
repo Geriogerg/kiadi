@@ -1,13 +1,15 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """The checks of a contribution that read its source, without the database (roadmap S21,
-ADR-0034 points 2 to 6 and 13). Shared by the worker, the evaluation, and later S25 and S37.
+ADR-0034 points 2 to 6, 13 and 14). Shared by the worker, the evaluation, and later S25 and S37.
 
-The worker asks ``needs_page`` first: an audio or a video is never downloaded (point 4), an
-address of X is never read as a page (point 13). It fetches the page, sets the body it received
-aside (``ports.snapshots``), then calls ``verify_entry`` with what came back. Nothing is decided
-here: ``verify_entry`` gives the findings ``decide_publication`` reads, the trust tier of the
-page's publisher, and the entry as the checks leave it, which a publication writes. A transient
-failure is no finding at all: the worker tries again later (point 3).
+The worker asks ``needs_tweet`` and ``needs_page`` first: an audio or a video is never
+downloaded (point 4), an address of X is never read as a page (point 13), a tweet is read
+through oEmbed only (point 14). It reads the tweet or fetches the page, sets the body it
+received aside (``ports.snapshots``), then calls ``verify_entry`` with what came back. Nothing
+is decided here: ``verify_entry`` gives the findings ``decide_publication`` reads, the trust
+tier of the source (its publisher's for a page; for a tweet, identified when an account the
+maintainer checked wrote it), and the entry as the checks leave it, which a publication writes.
+A transient failure is no finding at all: the worker tries again later (point 3).
 
 Every finding holds a fixed code, never a text of the page, an address or what an exception
 said (point 17).
@@ -15,8 +17,9 @@ said (point 17).
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from types import MappingProxyType
+from typing import Any
 from urllib.parse import urlsplit
 
 from pydantic import TypeAdapter, ValidationError
@@ -29,10 +32,17 @@ from paroles.domain.enums import CheckKind, CheckResult, PublisherKind, SourceKi
 from paroles.domain.ids import ContributionId, VerificationCheckId, uuid7
 from paroles.domain.publishers import PublisherMatch, RegisteredPublishers
 from paroles.domain.quote_match import METHOD_VERSION, Context, PageText, TextMatch, verify_text
-from paroles.domain.x_addresses import is_x_copy, is_x_host, tweet_status_id
+from paroles.domain.x_addresses import (
+    is_x_copy,
+    is_x_host,
+    tweet_address,
+    tweet_instant,
+    tweet_status_id,
+)
 from paroles.ports.fetch import X_ADDRESS, FetchedPage, FetchFailure, FetchOutcome
 from paroles.ports.page_reader import PageReader
 from paroles.ports.snapshots import StagedCopy
+from paroles.ports.tweets import Tweet, TweetUnavailable
 
 VERIFIER_ENGINE = "paroles-verifier"
 
@@ -118,6 +128,20 @@ class TryLater:
     code: str
 
 
+@dataclass(frozen=True, slots=True)
+class XAccounts:
+    """A person's accounts on X (ADR-0034 point 15): those the maintainer checked, which alone
+    make a tweet the person's, and those Wikidata gives, shown and never trusted."""
+
+    checked: tuple[str, ...] = ()
+    wikidata: tuple[str, ...] = ()
+
+
+NO_X_ACCOUNTS = XAccounts()
+# What the worker reads for a tweet: what oEmbed answered, or why it could not be asked.
+TweetRead = Tweet | TweetUnavailable | FetchFailure
+
+
 _VALID = Finding(CheckKind.SCHEMA_VALID, CheckResult.PASS, "valid", {"format": FORMAT_V1})
 _NOT_A_TWEET = Finding(CheckKind.SCHEMA_VALID, CheckResult.FAIL, "x_address_not_a_tweet")
 
@@ -134,27 +158,50 @@ def needs_page(entry: EntryV1) -> bool:
     return not _is_x_address(entry) and entry.source.kind not in MEDIA_KINDS
 
 
+def needs_tweet(entry: EntryV1) -> bool:
+    """Whether the checks of ``entry`` read a tweet, through oEmbed: the address of a tweet,
+    sent as a social post (ADR-0034 points 13 and 14)."""
+    return (
+        entry.source.kind is SourceKind.SOCIAL_POST
+        and tweet_status_id(entry.source.url) is not None
+    )
+
+
 def verify_entry(
     entry: EntryV1,
-    fetched: FetchedPage | FetchFailure | None,
+    fetched: FetchedPage | TweetRead | None,
     *,
     staged: StagedCopy | None,
     reader: PageReader,
     publishers: RegisteredPublishers,
     names: Sequence[str],
+    accounts: XAccounts = NO_X_ACCOUNTS,
 ) -> EntryChecks | TryLater:
-    """The checks of ``entry`` on what the fetch of its page gave (None when ``needs_page`` is
-    false: nothing was fetched). ``staged`` is the received body once set aside, ``names`` the
-    person's attribution names.
+    """The checks of ``entry`` on what was read of its source: the page fetched when
+    ``needs_page``, what oEmbed answered for the tweet when ``needs_tweet``, else None (nothing
+    was read). ``staged`` is the received body once set aside, ``names`` the person's
+    attribution names, ``accounts`` the person's accounts on X.
 
     Raises:
-        ValueError: If a page is given where none is read, or none where one is.
+        ValueError: If what was read is not what the checks of this entry read.
     """
+    if needs_tweet(entry):
+        if fetched is None or isinstance(fetched, FetchedPage):
+            raise ValueError("the checks of a tweet read what oEmbed answered")
+        return _tweet(
+            entry,
+            fetched,
+            staged=staged,
+            reader=reader,
+            publishers=publishers,
+            names=names,
+            accounts=accounts,
+        )
     if not needs_page(entry):
         if fetched is not None:
             raise ValueError("no page is read for this entry")
-        return _x_address(entry) if _is_x_address(entry) else _media(entry)
-    if fetched is None:
+        return _not_a_tweet(entry) if _is_x_address(entry) else _media(entry)
+    if fetched is None or isinstance(fetched, Tweet | TweetUnavailable):
         raise ValueError("the checks of this entry need its page")
     if isinstance(fetched, FetchFailure):
         return _not_fetched(entry, fetched)
@@ -168,16 +215,138 @@ def _media(entry: EntryV1) -> EntryChecks:
     return EntryChecks((_VALID, media), TrustTier.UNVERIFIED, entry)
 
 
-def _x_address(entry: EntryV1) -> EntryChecks:
-    """X is never read as a page; only a tweet's address is accepted, as a social post. Its
-    reader (oEmbed) comes in part e: until then a moderator checks who wrote it."""
-    is_tweet = tweet_status_id(entry.source.url) is not None
-    if not is_tweet or entry.source.kind is not SourceKind.SOCIAL_POST:
-        return EntryChecks((_NOT_A_TWEET,), TrustTier.UNVERIFIED, entry)
-    author = Finding(
-        CheckKind.SPEAKER_IDENTITY, CheckResult.NEEDS_REVIEW, "tweet_reader_not_connected"
+def _not_a_tweet(entry: EntryV1) -> EntryChecks:
+    """X is never read as a page; only a tweet's address is accepted, as a social post."""
+    return EntryChecks((_NOT_A_TWEET,), TrustTier.UNVERIFIED, entry)
+
+
+# --- A tweet (ADR-0034 point 14) ----------------------------------------------------------------
+
+# The day oEmbed writes is in a time zone it does not say: within a day of the instant of the id.
+_DAY_SLACK = timedelta(days=1)
+_UNAVAILABLE = (
+    # No author was read: the tweet is nobody's until a moderator looks, whatever the account.
+    Finding(CheckKind.TEXT_MATCH, CheckResult.NEEDS_REVIEW, "tweet_unavailable"),
+    Finding(CheckKind.SPEAKER_IDENTITY, CheckResult.NEEDS_REVIEW, "author_not_established"),
+)
+
+
+def _tweet(
+    entry: EntryV1,
+    read: TweetRead,
+    *,
+    staged: StagedCopy | None,
+    reader: PageReader,
+    publishers: RegisteredPublishers,
+    names: Sequence[str],
+    accounts: XAccounts,
+) -> EntryChecks | TryLater:
+    status_id = tweet_status_id(entry.source.url)
+    if status_id is None:  # needs_tweet said it is one
+        raise ValueError("not the address of a tweet")
+    if isinstance(read, FetchFailure):
+        if read.outcome is FetchOutcome.TRANSIENT:
+            return TryLater(read.code)
+        asked = Finding(CheckKind.URL_REACHABLE, CheckResult.ERROR, read.code)
+        return _unavailable(entry, status_id, asked)
+    if isinstance(read, TweetUnavailable):
+        result = CheckResult.FAIL if read.code == "not_found" else CheckResult.ERROR
+        return _unavailable(
+            entry, status_id, Finding(CheckKind.URL_REACHABLE, result, f"tweet_{read.code}")
+        )
+    if read.status_id != status_id:
+        raise ValueError("oEmbed answered for another tweet")
+    speaker = _speaker(read, accounts)
+    text = match_quote(
+        entry.text,
+        reader.read_tweet(read.html),
+        context=Context.AUTHOR_TEXT,
+        publisher_kind=None,
+        names=names,
     )
-    return EntryChecks((_VALID, author), TrustTier.UNVERIFIED, entry)
+    # A tweet always shows its words: none read (a picture, a video) is for a moderator, never
+    # published unverifiable with the words as they were typed.
+    result = CheckResult.NEEDS_REVIEW if text.result is CheckResult.ERROR else text.result
+    # The address names the author only once the tweet is the person's: a held tweet keeps none.
+    url = tweet_address(
+        status_id, author=read.author if speaker.result is CheckResult.PASS else None
+    )
+    match = publishers.for_url(url)
+    findings = (
+        _VALID,
+        _day_finding(read),
+        Finding(
+            CheckKind.TEXT_MATCH,
+            result,
+            text.code,
+            {"method": METHOD_VERSION, "reader": reader.version},
+        ),
+        speaker,
+        _publisher_finding(match),
+        (
+            Finding(CheckKind.ARCHIVE_CREATED, CheckResult.PASS, "staged")
+            if staged is not None
+            else Finding(CheckKind.ARCHIVE_CREATED, CheckResult.ERROR, "not_staged")
+        ),
+    )
+    data = _as_tweet(entry, status_id, url)
+    if text.result is CheckResult.PASS and text.text:
+        data["text"] = text.text  # the tweet's own characters, never the contributor's typing
+    if read.day is not None:
+        data["spoken_at"] = read.day.isoformat()
+    if match is not None and match.over_https:
+        data["source"]["publisher_domain"] = match.publisher.domain
+    data["provenance"]["retrieved_at"] = read.read_at.isoformat()
+    # Identified by the account the maintainer checked, never by the platform (point 14).
+    tier = (
+        TrustTier.IDENTIFIED_MEDIA if speaker.result is CheckResult.PASS else TrustTier.UNVERIFIED
+    )
+    return EntryChecks(findings, tier, EntryV1.model_validate(data))
+
+
+def _as_tweet(entry: EntryV1, status_id: str, url: str) -> dict[str, Any]:
+    """The entry as a tweet's: its address and its id, no day nor title but the tweet's."""
+    data = entry.to_json_dict()
+    data.pop("spoken_at", None)
+    source = data["source"]
+    source["url"] = url
+    source["external_id"] = status_id
+    for read_from_the_tweet in ("title", "published_at", "publisher_domain"):
+        source.pop(read_from_the_tweet, None)
+    return data
+
+
+def _unavailable(entry: EntryV1, status_id: str, asked: Finding) -> EntryChecks:
+    """X shows no tweet, or could not be asked: a moderator looks, whatever the account; the
+    entry keeps the address without an author (https://x.com/i/web/status/<id>)."""
+    data = _as_tweet(entry, status_id, tweet_address(status_id))
+    return EntryChecks(
+        (_VALID, asked, *_UNAVAILABLE), TrustTier.UNVERIFIED, EntryV1.model_validate(data)
+    )
+
+
+def _speaker(tweet: Tweet, accounts: XAccounts) -> Finding:
+    """Who wrote the tweet: only an account the maintainer checked makes it the person's; a
+    retweet, an account only Wikidata gives, another account: a moderator looks."""
+    author = tweet.author.casefold()
+    if tweet.is_retweet:
+        return Finding(CheckKind.SPEAKER_IDENTITY, CheckResult.NEEDS_REVIEW, "retweet")
+    if author in {handle.casefold() for handle in accounts.checked}:
+        return Finding(CheckKind.SPEAKER_IDENTITY, CheckResult.PASS, "checked_account")
+    if author in {handle.casefold() for handle in accounts.wikidata}:
+        return Finding(CheckKind.SPEAKER_IDENTITY, CheckResult.NEEDS_REVIEW, "wikidata_account")
+    return Finding(CheckKind.SPEAKER_IDENTITY, CheckResult.NEEDS_REVIEW, "other_account")
+
+
+def _day_finding(tweet: Tweet) -> Finding:
+    """What oEmbed answered: the tweet, under the day it writes, within a day of the instant its
+    id tells (an id from before 2010 tells none)."""
+    if tweet.day is None:
+        return Finding(CheckKind.URL_REACHABLE, CheckResult.NEEDS_REVIEW, "tweet_day_unread")
+    made = tweet_instant(tweet.status_id)
+    if made is not None and abs(tweet.day - made.date()) > _DAY_SLACK:
+        return Finding(CheckKind.URL_REACHABLE, CheckResult.NEEDS_REVIEW, "tweet_day_disagrees")
+    return Finding(CheckKind.URL_REACHABLE, CheckResult.PASS, "reachable")
 
 
 def _not_fetched(entry: EntryV1, failure: FetchFailure) -> EntryChecks | TryLater:

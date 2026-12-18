@@ -2,10 +2,11 @@
 """`paroles contributions work` (roadmap S21, ADR-0034 point 1): the worker that checks the
 contributions S20 leaves waiting, as `make worker` and the compose service run it.
 
-No network: the contributions here are never read as pages (a video, an address of X), and the
-page fetcher is replaced by one that fails the test if it is ever asked. Fictional persons,
-accounts and addresses; invented words only. The command runs in a thread (it starts its own
-event loop), or as a process for its signals.
+No network: the contributions here are never read as pages (a video, an address of X), the page
+fetcher is replaced by one that fails the test if it is ever asked, and the reader of tweets
+(oEmbed) by one that answers as set up. Fictional persons, accounts, addresses and tweets;
+invented words only. The command runs in a thread (it starts its own event loop), or as a
+process for its signals.
 """
 
 import asyncio
@@ -31,6 +32,8 @@ from paroles.domain.entities import AppUser, Person
 from paroles.domain.enums import DataLayer, PersonKind, SourceKind, UserKind
 from paroles.domain.ids import PersonId, UserId, uuid7
 from paroles.ports.repositories import ChangeContext
+from paroles.ports.tweets import Tweet, TweetUnavailable
+from paroles.settings import Settings
 
 from .conftest import sent_before_s21
 
@@ -53,12 +56,38 @@ class NoNetwork:
         return None
 
 
+class Oembed:
+    """Stands for the oEmbed reader of the command: X shows no tweet; remembers the settings it
+    was built from, every address it was asked for, and that it was closed."""
+
+    def __init__(self) -> None:
+        self.settings: list[Settings] = []
+        self.calls: list[str] = []
+        self.closed = False
+
+    def __call__(self, settings: Settings, **_kw: Any) -> "Oembed":
+        self.settings.append(settings)
+        return self
+
+    async def read(self, tweet_url: str) -> Tweet | TweetUnavailable:
+        self.calls.append(tweet_url)
+        return TweetUnavailable("not_found")
+
+    async def aclose(self) -> None:
+        self.closed = True
+
+
 async def invoke(*args: str) -> Result:
     return await asyncio.to_thread(CliRunner().invoke, cli, list(args))
 
 
 @pytest.fixture
-def folders(commands_use_test_database: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+def oembed() -> Oembed:
+    return Oembed()
+
+
+@pytest.fixture
+def folders(commands_use_test_database: pytest.MonkeyPatch, tmp_path: Path, oembed: Oembed) -> Path:
     """The registry the command reads and the folder of its copies, both of the test."""
     registry = tmp_path / "registry"
     registry.mkdir()
@@ -68,6 +97,7 @@ def folders(commands_use_test_database: pytest.MonkeyPatch, tmp_path: Path) -> P
     commands_use_test_database.setattr(
         "paroles.cli.contributions.guarded_fetcher", lambda *_args, **_kw: NoNetwork()
     )
+    commands_use_test_database.setattr("paroles.cli.contributions.x_oembed_reader", oembed)
     return tmp_path
 
 
@@ -135,6 +165,42 @@ async def test_work_once_decides_the_waiting_contributions(
     assert again.exit_code == 0, again.output
     assert "No contribution to check." in again.stdout
     assert "camille" not in result.output
+
+
+# S21 (ADR-0034 points 1 and 14): the command reads a tweet through the oEmbed reader of its
+# settings, never as a page, and closes it at the end; a tweet X does not show waits for a
+# moderator.
+async def test_work_once_reads_a_tweet_through_oembed(
+    folders: Path, oembed: Oembed, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    sent = await waiting(session_factory)
+    tweet_url = "https://x.com/compte_fictif/status/1890000000000000001"
+    async with SqlUnitOfWork(session_factory) as uow:
+        account = await uow.users.get_by_handle("camille-temoin")
+        person = await uow.persons.get_by_wikidata_qid("Q999999901")
+    assert account is not None
+    assert person is not None
+    contributions = Contributions(lambda: SqlUnitOfWork(session_factory), max_quote_chars=3000)
+    posted = await contributions.submit(
+        account,
+        person_id=person.id,
+        proposal=StatementProposal(
+            text="Ces mots sont inventés pour un tweet fictif du test.",
+            language="fr",
+            source_url=tweet_url,
+            source_kind=SourceKind.SOCIAL_POST,
+        ),
+    )
+
+    result = await invoke("contributions", "work", "--once")
+
+    assert result.exit_code == 0, result.output
+    assert "3 contributions checked: 1 auto_rejected, 2 awaiting_review." in result.stdout
+    assert (await statuses(session_factory))[posted.contribution.id] == "awaiting_review"
+    assert sent["video"] != posted.contribution.id
+    assert oembed.calls == [tweet_url]
+    assert len(oembed.settings) == 1
+    assert oembed.closed
 
 
 async def line_with(process: asyncio.subprocess.Process, word: bytes) -> bytes:

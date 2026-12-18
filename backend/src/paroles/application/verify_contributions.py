@@ -9,17 +9,18 @@ One contribution at a time, in three moves:
    The step counts one attempt more and runs. At the last attempt the contribution goes to
    review there, without reading anything again (``could_not_be_checked``).
 2. **The outside work**, under one time limit and in no transaction: the page fetched (never
-   an audio or a video, never an address of X), its body set aside (``ports.snapshots``), then
-   ``verify_entry``. A page that could not be fetched this time, a time limit, any exception:
-   a failed attempt, which keeps a fixed code only, and the step is due again after a pause.
+   an audio or a video, never a page of X) or the tweet read through oEmbed, the body received
+   set aside (``ports.snapshots``), then ``verify_entry``. A source that could not be read this
+   time, a time limit, any exception: a failed attempt, which keeps a fixed code only, and the
+   step is due again after a pause.
 3. **The decision**, a second transaction in the same order. A contribution withdrawn or whose
    account was deleted meanwhile, or a step another worker took since (its lease ended), and
    the work is thrown away. Then advisory locks on the source and on the words, the checks that
    read the database, the publication decision with the contributor's tier, the checks stored
    (written once), the two moves of the contribution (audited), and what the decision writes:
-   the statement through the ``EntryWriter`` with a reference to the kept copy, or the evidence
-   of a contribution held for review. The copy set aside is removed once committed or thrown
-   away.
+   the statement through the ``EntryWriter`` with a reference to the kept copy (the page, or the
+   answer of oEmbed), or the evidence of a contribution held for review. The copy set aside is
+   removed once committed or thrown away.
 
 Logs, ``pipeline_step.last_error`` and the audit carry fixed codes and ids only: never what an
 exception said, an address, a text of the page, a handle (point 17).
@@ -42,7 +43,10 @@ from paroles.application.verify_entry import (
     EntryChecks,
     Finding,
     TryLater,
+    TweetRead,
+    XAccounts,
     needs_page,
+    needs_tweet,
     verify_entry,
 )
 from paroles.domain.contribution import (
@@ -85,6 +89,7 @@ from paroles.ports.fetch import FetchedPage, PageFetcher
 from paroles.ports.page_reader import PageReader
 from paroles.ports.repositories import ChangeContext, UnitOfWork
 from paroles.ports.snapshots import SnapshotStore, StagedCopy
+from paroles.ports.tweets import Tweet, TweetReader
 
 
 class WorkOutcome(StrEnum):
@@ -173,10 +178,25 @@ def declared_type(page: FetchedPage) -> str:
     return header if 0 < len(header) <= CONTENT_TYPE_MAX else page.content_type
 
 
+# The content type of a kept answer of oEmbed: JSON, in UTF-8 (ADR-0034 point 8).
+OEMBED_CONTENT_TYPE = "application/json"
+
+
 @dataclass(frozen=True, slots=True)
 class _Claim:
     contribution: Contribution
     step: PipelineStep
+
+
+@dataclass(frozen=True, slots=True)
+class _Copy:
+    """A copy set aside, as a decision keeps it: where its source ended, when it was received,
+    and its content type as received."""
+
+    staged: StagedCopy
+    final_url: str
+    captured_at: datetime
+    content_type: str
 
 
 @dataclass(slots=True)
@@ -185,8 +205,21 @@ class _Work:
 
     entry: EntryV1 | None = None
     page: FetchedPage | None = None
+    tweet: Tweet | None = None
     staged: StagedCopy | None = None
     result: EntryChecks | TryLater | None = None
+
+    def copy(self, checked: EntryV1) -> _Copy | None:
+        """The copy set aside, if any: of the page, or of the answer of oEmbed, whose address
+        is the one the checks of the tweet keep."""
+        if self.staged is None:
+            return None
+        if self.page is not None:
+            page = self.page
+            return _Copy(self.staged, page.final_url, page.fetched_at, declared_type(page))
+        if self.tweet is not None:
+            return _Copy(self.staged, checked.source.url, self.tweet.read_at, OEMBED_CONTENT_TYPE)
+        return None
 
 
 class VerifyContributions:
@@ -195,6 +228,7 @@ class VerifyContributions:
         uow_factory: Callable[[], UnitOfWork],
         *,
         fetcher: PageFetcher,
+        tweets: TweetReader,
         reader: PageReader,
         snapshots: SnapshotStore,
         publishers: RegisteredPublishers,
@@ -208,6 +242,7 @@ class VerifyContributions:
     ) -> None:
         self._uow_factory = uow_factory
         self._fetcher = fetcher
+        self._tweets = tweets
         self._reader = reader
         self._snapshots = snapshots
         self._publishers = publishers
@@ -327,15 +362,19 @@ class VerifyContributions:
     async def _outside(self, claim: _Claim, work: _Work) -> None:
         entry = EntryV1.model_validate(claim.contribution.payload)
         work.entry = entry
-        names = await self._names(entry)
-        fetched = None
-        if needs_page(entry):
+        names, accounts = await self._known(entry)
+        staging = f"{claim.contribution.id}-{claim.step.attempts}"
+        fetched: FetchedPage | TweetRead | None = None
+        if needs_tweet(entry):
+            fetched = await self._tweets.read(entry.source.url)
+            if isinstance(fetched, Tweet):
+                work.tweet = fetched
+                work.staged = self._snapshots.stage(fetched.answer, name=staging)
+        elif needs_page(entry):
             fetched = await self._fetcher.fetch(entry.source.url)
             if isinstance(fetched, FetchedPage):
                 work.page = fetched
-                work.staged = self._snapshots.stage(
-                    fetched.body, name=f"{claim.contribution.id}-{claim.step.attempts}"
-                )
+                work.staged = self._snapshots.stage(fetched.body, name=staging)
         # Reading a page takes its time (a child process in production): not in the loop.
         work.result = await asyncio.to_thread(
             verify_entry,
@@ -345,12 +384,18 @@ class VerifyContributions:
             reader=self._reader,
             publishers=self._publishers,
             names=names,
+            accounts=accounts,
         )
 
-    async def _names(self, entry: EntryV1) -> tuple[str, ...]:
+    async def _known(self, entry: EntryV1) -> tuple[tuple[str, ...], XAccounts]:
+        """The person's attribution names and accounts on X, as the checks read them."""
         async with self._uow_factory() as uow:
             person = await uow.persons.get_by_wikidata_qid(entry.person.wikidata_qid)
-        return () if person is None else person.attribution_names()
+        if person is None:
+            return (), XAccounts()
+        return person.attribution_names(), XAccounts(
+            checked=person.x_accounts, wikidata=person.x_accounts_wikidata
+        )
 
     async def _failed(self, claim: _Claim, code: str, **logged: str) -> Checked:
         now = self._clock()
@@ -413,24 +458,25 @@ class VerifyContributions:
                 contributor_tier=tier,
             )
             final = await self._record(uow, contribution, findings, decision, now=now)
+            copy = work.copy(checked)
             kept = (
-                self._snapshots.keep(work.staged)
-                if work.staged is not None and decision.status in _KEPT
+                self._snapshots.keep(copy.staged)
+                if copy is not None and decision.status in _KEPT
                 else None
             )
             if decision.status is ContributionStatus.PUBLISHED and person is not None:
                 statement = await self._publish(uow, checked, person, final, decision)
-                if kept is not None and work.staged is not None and work.page is not None:
-                    await self._archive(uow, statement, kept, work.staged, work.page)
-            elif kept is not None and work.staged is not None and work.page is not None:
+                if kept is not None and copy is not None:
+                    await self._archive(uow, statement, kept, copy)
+            elif kept is not None and copy is not None:
                 await uow.evidence.add(
                     ContributionEvidence(
                         contribution_id=contribution.id,
                         storage_key=kept,
-                        sha256=work.staged.sha256,
-                        final_url=work.page.final_url,
-                        captured_at=work.page.fetched_at,
-                        content_type=declared_type(work.page),
+                        sha256=copy.staged.sha256,
+                        final_url=copy.final_url,
+                        captured_at=copy.captured_at,
+                        content_type=copy.content_type,
                     )
                 )
             await uow.steps.save(done(step, now=now))
@@ -489,9 +535,7 @@ class VerifyContributions:
         )
 
     @staticmethod
-    async def _archive(
-        uow: UnitOfWork, statement: Statement, kept: str, staged: StagedCopy, page: FetchedPage
-    ) -> None:
+    async def _archive(uow: UnitOfWork, statement: Statement, kept: str, copy: _Copy) -> None:
         """The kept copy, referenced by the source once per content while that copy lives: an
         archive the purge marked expired refers to a file it removed, so a copy kept again gets
         a live archive of its own."""
@@ -499,7 +543,7 @@ class VerifyContributions:
             if (
                 archive.provider is ArchiveProvider.INTERNAL_SNAPSHOT
                 and archive.status is ArchiveStatus.OK
-                and archive.sha256 == staged.sha256
+                and archive.sha256 == copy.staged.sha256
             ):
                 return
         await uow.sources.add_archive(
@@ -509,8 +553,8 @@ class VerifyContributions:
                 provider=ArchiveProvider.INTERNAL_SNAPSHOT,
                 status=ArchiveStatus.OK,
                 storage_key=kept,
-                sha256=staged.sha256,
-                captured_at=page.fetched_at,
+                sha256=copy.staged.sha256,
+                captured_at=copy.captured_at,
             )
         )
 

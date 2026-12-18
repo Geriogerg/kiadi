@@ -3,18 +3,20 @@
 8, 9 and 17): the worker reads the source, finds the words or not, keeps a copy of the page,
 and publishes, refuses or holds the contribution for review.
 
-No network: a fake fetcher answers per address and counts its calls; pages are read in this
-process (one test reads through the production reader, in a child process). A fake clock.
-Fictional persons, accounts, sites and pages; invented words only.
+No network: a fake fetcher answers per address and counts its calls, a fake reader of tweets
+answers per tweet as oEmbed would; pages are read in this process (one test reads through the
+production reader, in a child process). A fake clock. Fictional persons, accounts, sites, pages
+and tweets; invented words and handles only.
 """
 
 import asyncio
 import gzip
 import hashlib
 import itertools
+import json
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -61,9 +63,11 @@ from paroles.domain.registry import RegistryPublisher
 from paroles.domain.search import SearchFilters
 from paroles.domain.segmentation import segment_statement
 from paroles.domain.verification_queue import RetryPolicy
+from paroles.domain.x_addresses import tweet_status_id
 from paroles.ports.fetch import FetchedPage, FetchFailure, FetchOutcome
 from paroles.ports.page_reader import PageReader
 from paroles.ports.repositories import ChangeContext
+from paroles.ports.tweets import Tweet, TweetUnavailable
 
 from .conftest import (
     AUTH_SECRET,
@@ -95,6 +99,13 @@ MEDIA = RegistryPublisher(
     name="Journal fictif",
     kind=PublisherKind.MEDIA,
     trust_tier=TrustTier.IDENTIFIED_MEDIA,
+)
+# X, as the registry lists it (data/registry/publishers.yaml): a platform where anyone posts.
+X_PLATFORM = RegistryPublisher(
+    domain="x.com",
+    name="X",
+    kind=PublisherKind.SOCIAL_PLATFORM,
+    trust_tier=TrustTier.UNVERIFIED,
 )
 FILLER = "".join(
     f"<p>Le conseil régional a examiné le budget des lycées pendant toute la matinée, "
@@ -133,6 +144,24 @@ class FakeFetcher:
         self.calls.append(url)
         answer = self.answers[url]
         return await answer() if callable(answer) else answer
+
+
+TweetAnswer = Tweet | TweetUnavailable | FetchFailure
+
+
+class FakeTweets:
+    """Stands for the oEmbed reader: answers each tweet (by its id) as it was set up; remembers
+    every address it was asked for."""
+
+    def __init__(self, answers: dict[str, TweetAnswer] | None = None) -> None:
+        self.answers = dict(answers or {})
+        self.calls: list[str] = []
+
+    async def read(self, tweet_url: str) -> TweetAnswer:
+        self.calls.append(tweet_url)
+        status_id = tweet_status_id(tweet_url)
+        assert status_id is not None, "only the address of a tweet is read"
+        return self.answers[status_id]
 
 
 class Clock:
@@ -248,10 +277,24 @@ class Site:
             await uow.commit()
         return person
 
+    async def x_accounts(
+        self, *, checked: tuple[str, ...] = (), wikidata: tuple[str, ...] = ()
+    ) -> None:
+        """Give the site's person these accounts on X, as `paroles registry sync` would."""
+        self.person = replace(self.person, x_accounts=checked, x_accounts_wikidata=wikidata)
+        async with self.uow() as uow:
+            registry = await uow.users.get_by_handle("bot:registry")
+            assert registry is not None
+            await uow.persons.update(
+                self.person, ChangeContext(author_id=registry.id, reason="test")
+            )
+            await uow.commit()
+
     def worker(
         self,
         fetcher: FakeFetcher,
         *,
+        tweets: FakeTweets | None = None,
         reader: PageReader | None = None,
         uow_factory: Callable[[], SqlUnitOfWork] | None = None,
         **options: Any,
@@ -264,10 +307,13 @@ class Site:
         return VerifyContributions(
             uow_factory or self.uow,
             fetcher=fetcher,
+            tweets=tweets or FakeTweets(),
             reader=reader or InProcessReader(),
             snapshots=FileSnapshotStore(self.folder),
-            publishers=RegisteredPublishers((MEDIA,)),
-            writer=EntryWriter(publishers={MEDIA.domain: MEDIA}),
+            publishers=RegisteredPublishers((MEDIA, X_PLATFORM)),
+            writer=EntryWriter(
+                publishers={publisher.domain: publisher for publisher in (MEDIA, X_PLATFORM)}
+            ),
             engine_version=ENGINE_VERSION,
             clock=self.clock,
             log=self.log,
@@ -771,6 +817,311 @@ async def test_a_link_that_leads_to_x_is_refused_even_from_a_regular_account(sit
         await site.rows("SELECT * FROM statement WHERE contribution_id = :id", id=contribution_id)
         == []
     )
+
+
+# --- Tweets (ADR-0030, ADR-0034 points 13 to 15) ------------------------------------------------
+
+# The person's account on X, as the maintainer checked it, and another account. Invented handles.
+ACCOUNT = "compte_fictif"
+ANOTHER_ACCOUNT = "autre_compte_fictif"
+TWEET_ID = "1890000000000000001"  # an invented id: X made it on 2025-02-13 (UTC)
+TWEET_DAY = date(2025, 2, 13)
+# The tweet's words as X writes them (its apostrophe), and as a contributor types them.
+TWEETED = (
+    "Nous ouvrirons douze classes l\N{RIGHT SINGLE QUOTATION MARK}été prochain dans le canton."
+)
+TWEET_TYPED = "Nous ouvrirons douze classes l'été prochain dans le canton."
+
+
+def tweet(
+    words: str = TWEETED,
+    *,
+    author: str = ACCOUNT,
+    status_id: str = TWEET_ID,
+    day: date | None = TWEET_DAY,
+    is_retweet: bool = False,
+) -> Tweet:
+    """A fictional tweet as the oEmbed reader gives it: the embed X documents (the words, a
+    picture's link, the signature and the day), and the answer as received."""
+    written = "an unreadable day" if day is None else f"{day:%B} {day.day}, {day.year}"
+    html = (
+        '<blockquote class="twitter-tweet" data-dnt="true"><p lang="fr" dir="ltr">'
+        f'{words} <a href="https://t.co/AbCdEf1234">pic.twitter.com/AbCdEf1234</a></p>'
+        f"&mdash; Compte Fictif (@{author}) "
+        f'<a href="https://twitter.com/{author}/status/{status_id}">{written}</a></blockquote>\n'
+    )
+    answer = {
+        "url": f"https://twitter.com/{author}/status/{status_id}",
+        "author_name": "Compte Fictif",
+        "author_url": f"https://twitter.com/{author}",
+        "html": html,
+        "type": "rich",
+        "provider_name": "Twitter",
+        "version": "1.0",
+    }
+    return Tweet(
+        status_id=status_id,
+        author=author,
+        html=html,
+        day=day,
+        language="fr",
+        is_retweet=is_retweet,
+        answer=json.dumps(answer).encode(),
+        read_at=NOW,
+    )
+
+
+async def submit_tweet(
+    site: Site,
+    url: str = f"https://x.com/{ACCOUNT}/status/{TWEET_ID}",
+    said: str = TWEET_TYPED,
+    *,
+    account: AppUser | None = None,
+) -> ContributionId:
+    return await site.submit(url, said, kind=SourceKind.SOCIAL_POST, account=account)
+
+
+# S21-E7 (ADR-0034 point 14): a tweet of an account the maintainer checked, whose words are the
+# contributor's, is published auto-verified without a page of X ever read: its words as X writes
+# them, its day as oEmbed writes it (to the day), its address https://x.com/<author>/status/<id>
+# whatever the address sent, its id as the source's, X as its publisher, the answer of oEmbed as
+# the copy of the check.
+async def test_a_tweet_of_a_checked_account_is_published_with_its_day(site: Site) -> None:
+    await site.x_accounts(checked=("Compte_Fictif",))  # compared casefolded
+    fetcher, tweets = FakeFetcher(), FakeTweets({TWEET_ID: tweet()})
+    sent = f"https://twitter.com/i/web/status/{TWEET_ID}"
+    contribution_id = await submit_tweet(site, f"{sent}?s=20")
+
+    done = await site.worker(fetcher, tweets=tweets).run_once()
+
+    assert done == [Checked(contribution_id, "published")]
+    assert fetcher.calls == []  # X is never read as a page
+    assert tweets.calls == [sent]
+    [statement] = await site.statements()
+    assert statement.text == TWEETED  # the tweet's apostrophe, never the typed one
+    assert (statement.layer, statement.verification_level, statement.visibility) == (
+        "community",
+        "auto_verified",
+        "public",
+    )
+    assert (statement.spoken_at, statement.spoken_at_precision) == (
+        datetime(2025, 2, 13, tzinfo=UTC),
+        "day",
+    )
+    source = await site.one("SELECT * FROM source WHERE id = :id", id=statement.source_id)
+    assert (source.kind, source.canonical_url, source.external_id, source.title) == (
+        "social_post",
+        f"https://x.com/{ACCOUNT}/status/{TWEET_ID}",
+        TWEET_ID,
+        None,
+    )
+    publisher = await site.one("SELECT * FROM publisher WHERE id = :id", id=source.publisher_id)
+    assert (publisher.domain, publisher.kind, publisher.trust_tier) == (
+        "x.com",
+        "social_platform",
+        "unverified",  # the account makes the tweet identified, never the platform
+    )
+    assert await site.checks(contribution_id) == [
+        ("archive_created", "pass", "staged"),
+        ("duplicate", "pass", "no_duplicate"),
+        ("public_figure", "pass", "active_person"),
+        ("publisher_allowlist", "pass", "registered"),
+        ("schema_valid", "pass", "valid"),
+        ("speaker_identity", "pass", "checked_account"),
+        ("text_match", "pass", "verbatim"),
+        ("url_reachable", "pass", "reachable"),
+    ]
+    answer = tweet().answer
+    digest = hashlib.sha256(answer).hexdigest()
+    archive = await site.one("SELECT * FROM source_archive WHERE source_id = :id", id=source.id)
+    assert (archive.provider, archive.status, archive.storage_key, archive.captured_at) == (
+        "internal_snapshot",
+        "ok",
+        f"kept/{digest}.gz",
+        NOW,
+    )
+    assert gzip.decompress((site.folder / archive.storage_key).read_bytes()) == answer
+    assert site.files("staging") == []
+
+
+HELD_TWEET = f"https://x.com/i/web/status/{TWEET_ID}"  # the address of a tweet nobody's yet
+
+
+async def held_answer(site: Site, contribution_id: ContributionId, answer: bytes) -> None:
+    """The contribution waits for a moderator with the answer of oEmbed as its evidence, kept
+    under the address of the tweet without an author; nothing is published."""
+    assert (await site.contribution(contribution_id)).status == "awaiting_review"
+    assert await site.statements() == []
+    digest = hashlib.sha256(answer).hexdigest()
+    kept = await evidence(site, contribution_id)
+    assert (kept.storage_key, kept.sha256, kept.final_url, kept.captured_at) == (
+        f"kept/{digest}.gz",
+        digest,
+        HELD_TWEET,
+        NOW,
+    )
+    assert kept.content_type == "application/json"
+    assert gzip.decompress((site.folder / kept.storage_key).read_bytes()) == answer
+    assert site.files("staging") == []
+
+
+# S21-E8 (ADR-0034 points 14 and 15): an account Wikidata gives (P2002) and the maintainer did
+# not check: the tweet waits for a moderator, with the answer of oEmbed as evidence.
+async def test_a_tweet_of_an_account_known_only_from_wikidata_waits_for_review(
+    site: Site,
+) -> None:
+    await site.x_accounts(wikidata=(ACCOUNT,))
+    contribution_id = await submit_tweet(site)
+
+    done = await site.worker(FakeFetcher(), tweets=FakeTweets({TWEET_ID: tweet()})).run_once()
+
+    assert done == [Checked(contribution_id, "awaiting_review")]
+    checks = await site.checks(contribution_id)
+    assert ("speaker_identity", "needs_review", "wikidata_account") in checks
+    assert ("text_match", "pass", "verbatim") in checks
+    await held_answer(site, contribution_id, tweet().answer)
+
+
+# S21-E8 (ADR-0034 point 14): words another account posted, or that the person's account only
+# repeated, wait for a moderator: they are not the person's until someone looks.
+@pytest.mark.parametrize(
+    ("posted", "code"),
+    [
+        (tweet(author=ANOTHER_ACCOUNT), "other_account"),
+        (tweet(is_retweet=True), "retweet"),
+    ],
+    ids=["another account", "a retweet"],
+)
+async def test_a_retweet_or_another_account_waits_for_review(
+    site: Site, posted: Tweet, code: str
+) -> None:
+    await site.x_accounts(checked=(ACCOUNT,))
+    contribution_id = await submit_tweet(site)
+
+    done = await site.worker(FakeFetcher(), tweets=FakeTweets({TWEET_ID: posted})).run_once()
+
+    assert done == [Checked(contribution_id, "awaiting_review")]
+    assert ("speaker_identity", "needs_review", code) in await site.checks(contribution_id)
+    await held_answer(site, contribution_id, posted.answer)
+
+
+# S21-E8 (principle 4, ADR-0034 points 2 and 14): words absent from a tweet of the person
+# contradict the contribution: never public. A tweet whose words cannot be read (a picture
+# only) waits for a moderator, even from a regular account: a tweet is never published
+# unverifiable with the words as they were typed.
+@pytest.mark.parametrize(
+    ("posted", "outcome"),
+    [
+        (tweet("Les familles auront une réponse avant les vacances."), ("fail", "not_found")),
+        (tweet(""), ("needs_review", "no_text")),
+    ],
+    ids=["other words", "no words"],
+)
+async def test_words_not_in_the_tweet_wait_for_review(
+    site: Site, posted: Tweet, outcome: tuple[str, str]
+) -> None:
+    await make_regular(site)
+    await site.x_accounts(checked=(ACCOUNT,))
+    contribution_id = await submit_tweet(site)
+
+    done = await site.worker(FakeFetcher(), tweets=FakeTweets({TWEET_ID: posted})).run_once()
+
+    assert done == [Checked(contribution_id, "awaiting_review")]
+    checks = await site.checks(contribution_id)
+    assert ("text_match", *outcome) in checks
+    assert ("speaker_identity", "pass", "checked_account") in checks
+    assert (
+        await site.rows("SELECT * FROM statement WHERE contribution_id = :id", id=contribution_id)
+        == []
+    )
+
+
+# S21-E8 (ADR-0034 point 14): a tweet X does not show (unknown or deleted, protected, an answer
+# without its embed) or that oEmbed refuses to answer for waits for a moderator, whatever the
+# account that sends it and the person's accounts: no author was read. Nothing was received,
+# nothing is kept.
+@pytest.mark.parametrize(
+    ("answer", "asked"),
+    [
+        (TweetUnavailable("not_found"), ("fail", "tweet_not_found")),
+        (TweetUnavailable("forbidden"), ("error", "tweet_forbidden")),
+        (TweetUnavailable("no_embed"), ("error", "tweet_no_embed")),
+        (FetchFailure(FetchOutcome.REFUSED, "too_large"), ("error", "too_large")),
+    ],
+    ids=["gone", "protected", "no embed", "refused"],
+)
+async def test_an_unavailable_tweet_waits_for_review(
+    site: Site, answer: TweetAnswer, asked: tuple[str, str]
+) -> None:
+    await make_regular(site)
+    await site.x_accounts(checked=(ACCOUNT,))
+    contribution_id = await submit_tweet(site)
+
+    done = await site.worker(FakeFetcher(), tweets=FakeTweets({TWEET_ID: answer})).run_once()
+
+    assert done == [Checked(contribution_id, "awaiting_review")]
+    checks = await site.checks(contribution_id)
+    assert ("url_reachable", *asked) in checks
+    assert ("text_match", "needs_review", "tweet_unavailable") in checks
+    assert ("speaker_identity", "needs_review", "author_not_established") in checks
+    assert (
+        await site.rows("SELECT * FROM statement WHERE contribution_id = :id", id=contribution_id)
+        == []
+    )
+    assert (
+        await site.rows(
+            "SELECT * FROM contribution_evidence WHERE contribution_id = :id", id=contribution_id
+        )
+        == []
+    )
+
+
+# S21 (ADR-0034 points 1 and 3): oEmbed busy (429, 5xx, a time limit, an error page) is a failed
+# attempt, tried again after a pause like a page.
+async def test_a_busy_oembed_is_tried_again_later(site: Site) -> None:
+    await site.x_accounts(checked=(ACCOUNT,))
+    tweets = FakeTweets({TWEET_ID: FetchFailure(FetchOutcome.TRANSIENT, "http_429")})
+    contribution_id = await submit_tweet(site)
+    worker = site.worker(FakeFetcher(), tweets=tweets)
+
+    tried = await worker.run_once()
+    site.clock.advance(minutes=1)
+    tweets.answers[TWEET_ID] = tweet()
+    later = await worker.run_once()
+
+    assert tried == [Checked(contribution_id, "retry")]
+    assert later == [Checked(contribution_id, "published")]
+
+
+# S21-E8 (ADR-0034 point 14; never a day the source did not state): oEmbed writes the day in a
+# time zone it does not say, so it is within a day of the instant the id tells (2025-02-13,
+# UTC); further apart, or a day it does not write in its known form, and a moderator looks.
+@pytest.mark.parametrize(
+    ("day", "outcome", "code"),
+    [
+        (date(2025, 2, 12), "published", "reachable"),
+        (date(2025, 2, 14), "published", "reachable"),
+        (date(2025, 2, 15), "awaiting_review", "tweet_day_disagrees"),
+        (date(2024, 2, 13), "awaiting_review", "tweet_day_disagrees"),
+        (None, "awaiting_review", "tweet_day_unread"),
+    ],
+)
+async def test_a_tweet_whose_day_disagrees_with_its_id_waits_for_review(
+    site: Site, day: date | None, outcome: str, code: str
+) -> None:
+    await site.x_accounts(checked=(ACCOUNT,))
+    contribution_id = await submit_tweet(site)
+
+    done = await site.worker(
+        FakeFetcher(), tweets=FakeTweets({TWEET_ID: tweet(day=day)})
+    ).run_once()
+
+    assert done == [Checked(contribution_id, outcome)]
+    result = "pass" if outcome == "published" else "needs_review"
+    assert ("url_reachable", result, code) in await site.checks(contribution_id)
+    if outcome == "published":
+        [statement] = await site.statements()
+        assert statement.spoken_at == datetime(day.year, day.month, day.day, tzinfo=UTC)
 
 
 # --- The same words already there (ADR-0034 point 7) ----------------------------------------------

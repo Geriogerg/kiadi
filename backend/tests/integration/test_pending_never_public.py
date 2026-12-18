@@ -23,6 +23,7 @@ import pytest
 from fastapi.routing import iter_route_contexts
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from tests.integration.test_verify_contributions import FakeTweets
 
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.adapters.snapshot_files import FileSnapshotStore
@@ -435,6 +436,7 @@ async def _checked_by_the_worker(
     worker = VerifyContributions(
         lambda: SqlUnitOfWork(session_factory),
         fetcher=pages,
+        tweets=FakeTweets(),
         reader=InProcessReader(),
         snapshots=FileSnapshotStore(folder),
         publishers=RegisteredPublishers(()),
