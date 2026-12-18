@@ -11,6 +11,7 @@ from starlette.middleware.base import RequestResponseEndpoint
 from starlette.requests import Request
 from starlette.responses import Response
 
+from paroles.adapters.observability.metrics import UNMATCHED
 from paroles.api.security import protect
 
 REQUEST_ID_HEADER = "X-Request-ID"
@@ -28,19 +29,27 @@ def _elapsed_ms(start: float) -> float:
     return round((time.perf_counter() - start) * 1000, 1)
 
 
+def _route_of(request: Request) -> str | None:
+    """The template of the route that answered (``/v1/users/{handle}``), never the values in its
+    path: one holds a handle, which is never logged (ADR-0032). ``None`` if no route did."""
+    route = request.scope.get("route")
+    template = getattr(route, "path", None)
+    return template if isinstance(template, str) else None
+
+
 def _count(request: Request, status: int, start: float) -> None:
     """One more request in the metrics, under the template of its route (never its path)."""
-    route = request.scope.get("route")
     request.app.state.metrics.observe(
         method=request.method,
-        route=getattr(route, "path", None),
+        route=_route_of(request),
         status=status,
         seconds=time.perf_counter() - start,
     )
 
 
 async def log_requests(request: Request, call_next: RequestResponseEndpoint) -> Response:
-    """Log one line per request (method, path, status, duration); the query string is not logged."""
+    """Log one line per request (method, route template, status, duration); neither the values in
+    the path nor the query string are logged."""
     request_id = _request_id(request)
     request.state.request_id = request_id
     structlog.contextvars.clear_contextvars()
@@ -50,7 +59,12 @@ async def log_requests(request: Request, call_next: RequestResponseEndpoint) -> 
     try:
         response = await call_next(request)
     except Exception as error:
-        logger.exception("request_failed", method=method, path=path, duration_ms=_elapsed_ms(start))
+        logger.exception(
+            "request_failed",
+            method=method,
+            route=_route_of(request) or UNMATCHED,
+            duration_ms=_elapsed_ms(start),
+        )
         request.app.state.errors.report(error, request_id=request_id)
         _count(request, HTTPStatus.INTERNAL_SERVER_ERROR, start)
         raise
@@ -60,7 +74,7 @@ async def log_requests(request: Request, call_next: RequestResponseEndpoint) -> 
     logger.info(
         "request",
         method=method,
-        path=path,
+        route=_route_of(request) or UNMATCHED,
         status=response.status_code,
         duration_ms=_elapsed_ms(start),
     )
