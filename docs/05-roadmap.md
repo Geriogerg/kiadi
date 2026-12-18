@@ -1825,6 +1825,14 @@ Goal: automatic verification of text contributions + archiving.
       e2e `a refused proposal says why in plain words, at its field`) ;
     - rien de ce qui attend sur une page publique : `test_pending_never_public.py` couvre le profil et les
       personnes proposées ;
+  - **revues** (schéma ; fuites et sécurité ; pages et accessibilité ; chaque constat vérifié dans le code, puis
+    corrigé après un test qui échouait) : le journal de l'API écrivait le chemin de chaque requête, donc le
+    pseudonyme de `GET /v1/users/{handle}` (et l'ancien pseudonyme d'un compte supprimé, par un vieux lien) : il
+    écrit maintenant le modèle de la route, comme les métriques ; un formulaire de contribution disparaissait, avec
+    ce qui était saisi, si la session n'était plus reconnue (401, ou réseau coupé au retour sur l'onglet) : il
+    reste et dit de se reconnecter dans un nouvel onglet ; un second clic pendant l'ouverture de la page suivante
+    envoyait la proposition deux fois ; un titre h3 sous le h1 ; un curseur périmé disait « ce contributeur
+    n'existe pas » ; l'aide d'un refus invitait à renvoyer des mots déjà publiés. Schéma : rien de bloquant ;
   - **écarts** : une personne proposée attend S25 (pas de statut `proposed` dans `person`) ; le profil public ne
     montre ni ce qui attend ni ce qui a été refusé (le §3.7.4 d'origine les montrait) ; le suivi en direct relit
     la contribution toutes les 2 s (pas de flux d'événements) ; la case `public_profile` ne se règle pas encore (ni
