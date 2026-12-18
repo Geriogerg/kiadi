@@ -154,6 +154,10 @@ PUBLISHER_REASON = "publisher of a checked page, from the registry"
 NOT_CHECKED = Finding(CheckKind.TEXT_MATCH, CheckResult.NEEDS_REVIEW, "could_not_be_checked")
 
 
+def _x_accounts(person: Person) -> XAccounts:
+    return XAccounts(checked=person.x_accounts, wikidata=person.x_accounts_wikidata)
+
+
 def _person_finding(person: Person | None) -> Finding:
     """A contribution names a person of the site, active now: else it is refused."""
     if person is None or person.status is not PersonStatus.ACTIVE:
@@ -209,6 +213,7 @@ class _Work:
     entry: EntryV1 | None = None
     page: FetchedPage | None = None
     tweet: Tweet | None = None
+    accounts: XAccounts | None = None  # the person's accounts the checks of a tweet read
     staged: StagedCopy | None = None
     result: EntryChecks | TryLater | None = None
 
@@ -366,6 +371,7 @@ class VerifyContributions:
         entry = EntryV1.model_validate(claim.contribution.payload)
         work.entry = entry
         names, accounts = await self._known(entry)
+        work.accounts = accounts
         staging = f"{claim.contribution.id}-{claim.step.attempts}"
         fetched: FetchedPage | TweetRead | None = None
         if needs_tweet(entry):
@@ -396,9 +402,29 @@ class VerifyContributions:
             person = await uow.persons.get_by_wikidata_qid(entry.person.wikidata_qid)
         if person is None:
             return (), XAccounts()
-        return person.attribution_names(), XAccounts(
-            checked=person.x_accounts, wikidata=person.x_accounts_wikidata
+        return person.attribution_names(), _x_accounts(person)
+
+    def _rechecked(
+        self, proposed: EntryV1, checks: EntryChecks, work: _Work, person: Person | None
+    ) -> EntryChecks:
+        """The checks of a tweet again when the person's accounts changed during the outside
+        work (``registry sync``): an account taken out of persons.yaml stops publishing alone,
+        one checked meanwhile publishes (ADR-0034 point 15). The tweet's words are read again,
+        in this process: a few lines of HTML."""
+        if work.tweet is None or person is None or _x_accounts(person) == work.accounts:
+            return checks
+        again = verify_entry(
+            proposed,
+            work.tweet,
+            staged=work.staged,
+            reader=self._reader,
+            publishers=self._publishers,
+            names=person.attribution_names(),
+            accounts=_x_accounts(person),
         )
+        if not isinstance(again, EntryChecks):  # what oEmbed answered always gives checks
+            raise TypeError("the checks of a tweet read gave no findings")
+        return again
 
     async def _failed(self, claim: _Claim, code: str, **logged: str) -> Checked:
         now = self._clock()
@@ -448,6 +474,10 @@ class VerifyContributions:
             # What the locks guard is read from here on: what a decision before held them for
             # is committed and seen.
             person = await uow.persons.get_by_wikidata_qid(checked.person.wikidata_qid)
+            # A tweet's id is its lock (held above): its address may lose its author here.
+            checks = self._rechecked(proposed, checks, work, person)
+            checked = checks.entry
+            urls = (proposed.source.url, checked.source.url)
             findings = (*checks.findings, _person_finding(person))
             if person is not None:
                 findings = (*findings, await duplicate_finding(uow, checked, person, urls=urls))

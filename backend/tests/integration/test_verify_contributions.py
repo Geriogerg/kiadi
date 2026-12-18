@@ -1036,6 +1036,51 @@ async def test_words_not_in_the_tweet_wait_for_review(
     )
 
 
+class AccountsChangedMeanwhile(FakeTweets):
+    """oEmbed answers while the maintainer changes the person's checked accounts and syncs."""
+
+    def __init__(
+        self, site: Site, answers: dict[str, TweetAnswer], *, checked: tuple[str, ...]
+    ) -> None:
+        super().__init__(answers)
+        self.site = site
+        self.checked = checked
+
+    async def read(self, tweet_url: str) -> TweetAnswer:
+        await self.site.x_accounts(checked=self.checked)
+        return await super().read(tweet_url)
+
+
+# S21 (ADR-0034 point 15, review of part e): the decision reads the person's accounts as they
+# are committed under its locks: an account taken out of persons.yaml while oEmbed answers stops
+# publishing alone; one checked meanwhile publishes.
+@pytest.mark.parametrize(
+    ("before", "after", "outcome", "speaker"),
+    [
+        ((ACCOUNT,), (), "awaiting_review", ("needs_review", "other_account")),
+        ((), (ACCOUNT,), "published", ("pass", "checked_account")),
+    ],
+    ids=["revoked", "checked"],
+)
+async def test_the_decision_reads_the_accounts_of_the_person_as_they_are_now(
+    site: Site,
+    before: tuple[str, ...],
+    after: tuple[str, ...],
+    outcome: str,
+    speaker: tuple[str, str],
+) -> None:
+    await site.x_accounts(checked=before)
+    contribution_id = await submit_tweet(site)
+    tweets = AccountsChangedMeanwhile(site, {TWEET_ID: tweet()}, checked=after)
+
+    done = await site.worker(FakeFetcher(), tweets=tweets).run_once()
+
+    assert done == [Checked(contribution_id, outcome)]
+    assert ("speaker_identity", *speaker) in await site.checks(contribution_id)
+    if outcome == "awaiting_review":
+        await held_answer(site, contribution_id, tweet().answer)
+
+
 # S21-E8 (principle 1, review of part e): a tweet of the person's checked account that quotes
 # another speaker: the words between its quotation marks are not the person's, and wait for a
 # moderator even from a regular account; nothing is published.
