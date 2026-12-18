@@ -10,6 +10,7 @@ from typing import Annotated, Self
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints, model_validator
 
 from paroles.domain.enums import DatePrecision, PersonKind, PublisherKind, TrustTier
+from paroles.domain.x_addresses import X_HANDLE_PATTERN
 
 Text = Annotated[str, StringConstraints(min_length=1)]
 # A Wikidata item ID never has a leading zero, which also refuses the template's Q00000.
@@ -21,6 +22,8 @@ DomainName = Annotated[str, StringConstraints(pattern=rf"^{_LABEL}(\.{_LABEL})+$
 # The name of a topic in addresses and files: lower-case ASCII words joined by single hyphens.
 TOPIC_SLUG_PATTERN = r"^[a-z0-9]+(-[a-z0-9]+)*$"
 TopicSlug = Annotated[str, StringConstraints(pattern=TOPIC_SLUG_PATTERN, max_length=40)]
+# An account of X, written as X writes it, without its @ (X compares them without case).
+XHandle = Annotated[str, StringConstraints(pattern=rf"^{X_HANDLE_PATTERN}$")]
 
 
 class _Entry(BaseModel):
@@ -63,6 +66,20 @@ class PersonOverrides(_Entry):
     # speaker attribution may use. Wikidata's own aliases are kept apart, for search.
     match_aliases: tuple[Text, ...] = ()
     affiliations: tuple[AffiliationOverride, ...] = ()
+    # The person's accounts on X that a maintainer checked: a tweet of one of them may be
+    # published without review (ADR-0034 points 14 and 15). And the accounts Wikidata gives
+    # that are not the person's, left out of what the sync keeps from Wikidata.
+    x_accounts: tuple[XHandle, ...] = ()
+    x_accounts_excluded: tuple[XHandle, ...] = ()
+
+    @model_validator(mode="after")
+    def _x_accounts_listed_once(self) -> Self:
+        seen: set[str] = set()
+        for handle in (*self.x_accounts, *self.x_accounts_excluded):
+            if handle.casefold() in seen:
+                raise ValueError(f"the X account {handle.casefold()} is listed twice")
+            seen.add(handle.casefold())
+        return self
 
 
 class RegistryPerson(_Entry):

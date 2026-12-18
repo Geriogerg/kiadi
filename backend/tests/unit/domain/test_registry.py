@@ -126,6 +126,50 @@ def test_overrides_refuse_an_unknown_field() -> None:
     assert _field(caught.value) == "overrides.alias"
 
 
+# ADR-0034 point 15: the X accounts the maintainer checked, and those Wikidata gives that are
+# not the person's. Invented handles: the maintainer writes the real ones (docs/ops/dev.md).
+def test_persons_yaml_accepts_checked_and_excluded_x_accounts() -> None:
+    person = _person(
+        overrides={
+            "x_accounts": ["Compte_Fictif", " compte_bis "],
+            "x_accounts_excluded": ["homonyme_1"],
+        }
+    )
+
+    assert person.overrides.x_accounts == ("Compte_Fictif", "compte_bis")
+    assert person.overrides.x_accounts_excluded == ("homonyme_1",)
+    assert (_person().overrides.x_accounts, _person().overrides.x_accounts_excluded) == ((), ())
+
+
+@pytest.mark.parametrize("field", ["x_accounts", "x_accounts_excluded"])
+@pytest.mark.parametrize(
+    "handle",
+    ["@compte_fictif", "compte fictif", "compte-fictif", "compte_bien_trop_long", "", "compté", 12],
+)
+def test_an_x_account_is_written_as_x_writes_it(field: str, handle: object) -> None:
+    # X's rules: 1 to 15 letters, digits or underscores, without the @.
+    with pytest.raises(ValidationError) as caught:
+        _person(overrides={field: [handle]})
+
+    assert _field(caught.value) == f"overrides.{field}.0"
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"x_accounts": ["Compte_Fictif", "compte_fictif"]},
+        {"x_accounts_excluded": ["homonyme_1", "HOMONYME_1"]},
+        {"x_accounts": ["compte_fictif"], "x_accounts_excluded": ["Compte_Fictif"]},
+    ],
+    ids=["checked-twice", "excluded-twice", "checked-and-excluded"],
+)
+def test_an_x_account_is_listed_once_case_ignored(overrides: dict[str, list[str]]) -> None:
+    with pytest.raises(
+        ValidationError, match=r"X account (compte_fictif|homonyme_1) is listed twice"
+    ):
+        _person(overrides=overrides)
+
+
 def test_affiliation_refuses_an_end_before_its_start() -> None:
     affiliation = {
         "org_label": "Parti Exemple",

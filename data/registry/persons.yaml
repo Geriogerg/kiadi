@@ -2,9 +2,15 @@
 # qid: Wikidata ID (find it on https://www.wikidata.org, the "Q..." next to the name).
 # Check the file with: cd backend && uv run paroles registry validate
 # Optional per person: country_codes (default [FR]), overrides: {match_aliases: [...], affiliations:
-# [{org_label, org_wikidata_qid, role, start_date, end_date, start_precision, end_precision}]}.
+# [{org_label, org_wikidata_qid, role, start_date, end_date, start_precision, end_precision}],
+# x_accounts: [...], x_accounts_excluded: [...]}.
 # - match_aliases: other names of the person that YOU have checked. They are the only aliases the
 #   automatic speaker attribution may use; Wikidata's aliases are imported for search only.
+# - x_accounts: the person's accounts on X that YOU have checked, written without the @ (1 to 15
+#   letters, digits or _). A tweet of one of them is published without review when its words are
+#   in it (ADR-0034 point 15); one account belongs to one person only.
+# - x_accounts_excluded: accounts Wikidata (P2002) gives the person that are not theirs; the sync
+#   leaves them out. Accounts known only from Wikidata are shown, never trusted.
 # - affiliations: what Wikidata lacks. Dates are written in full (2021-10-01); add
 #   start_precision / end_precision: year (or month) when only that much is known.
 #

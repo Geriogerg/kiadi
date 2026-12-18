@@ -112,6 +112,37 @@ def test_a_duplicate_qid_is_refused(tmp_path: Path) -> None:
     assert issue.message == "duplicate of entry 1"
 
 
+def test_an_x_account_is_never_under_two_persons(tmp_path: Path) -> None:
+    # Compared without case, as X compares handles. An account excluded for one person may be
+    # another's: Wikidata can give a person someone else's account. Invented handles.
+    text = PERSONS.replace(
+        "    in_mvp_scope: true\n",
+        "    in_mvp_scope: true\n    overrides:\n      x_accounts: [Compte_Fictif]\n",
+        1,
+    ).replace(
+        "      match_aliases: [A. Exemple]\n",
+        "      match_aliases: [A. Exemple]\n"
+        "      x_accounts: [autre_compte, compte_fictif]\n"
+        "      x_accounts_excluded: [homonyme_1]\n",
+    )
+    shared_exclusion = PERSONS.replace(
+        "    in_mvp_scope: true\n",
+        "    in_mvp_scope: true\n    overrides:\n      x_accounts: [homonyme_1]\n",
+        1,
+    ).replace(
+        "      match_aliases: [A. Exemple]\n",
+        "      match_aliases: [A. Exemple]\n      x_accounts_excluded: [Homonyme_1]\n",
+    )
+
+    (issue,) = _issues(_write(tmp_path, "persons.yaml", text))
+    persons = load_persons(_write(tmp_path, "other.yaml", shared_exclusion))
+
+    assert (issue.entry, issue.field) == ("entry 2 (Q7654321)", "overrides.x_accounts")
+    assert issue.message == "compte_fictif is already an X account of entry 1"
+    assert persons[0].overrides.x_accounts == ("homonyme_1",)
+    assert persons[1].overrides.x_accounts_excluded == ("Homonyme_1",)
+
+
 def test_a_duplicate_domain_is_refused(tmp_path: Path) -> None:
     text = PUBLISHERS + PUBLISHERS.split("\n", 1)[1]
 

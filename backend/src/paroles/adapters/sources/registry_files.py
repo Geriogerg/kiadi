@@ -20,8 +20,20 @@ TOPICS_FILE = "topics.yaml"
 
 
 def load_persons(path: Path) -> tuple[RegistryPerson, ...]:
-    """Return the persons of ``persons.yaml``; raise ``RegistryError`` listing every problem."""
-    return _load(path, key="persons", model=RegistryPerson, identity="qid")
+    """Return the persons of ``persons.yaml``; raise ``RegistryError`` listing every problem.
+
+    A checked X account belongs to one person only (case ignored, as X compares them).
+    """
+    return _load(
+        path,
+        key="persons",
+        model=RegistryPerson,
+        identity="qid",
+        claims=lambda person: [
+            ("overrides.x_accounts", handle.casefold()) for handle in person.overrides.x_accounts
+        ],
+        claimed_as="an X account",
+    )
 
 
 def load_publishers(path: Path) -> tuple[RegistryPublisher, ...]:
@@ -38,6 +50,7 @@ def load_publishers(path: Path) -> tuple[RegistryPublisher, ...]:
             ("domain", publisher.domain),
             *(("hosts", host) for host in publisher.hosts),
         ],
+        claimed_as="a host",
     )
 
 
@@ -86,10 +99,11 @@ def _load[M: BaseModel](
     identity: str,
     unique: str | None = None,
     claims: Callable[[M], Iterable[tuple[str, str]]] | None = None,
+    claimed_as: str = "",
 ) -> tuple[M, ...]:
     """The entries of a file. ``identity`` names an entry and is never repeated; neither is
     ``unique``, a text field compared without case. ``claims`` gives the (field, name) pairs of
-    an entry: two entries never claim one name."""
+    an entry: two entries never claim one name, which is ``claimed_as`` (``a host``)."""
     file = path.as_posix()
     items: list[M] = []
     issues: list[RegistryIssue] = []
@@ -134,7 +148,7 @@ def _load[M: BaseModel](
         taken = [
             RegistryIssue(
                 file,
-                f"{claimed} is already a host of entry {claimed_by[claimed]}",
+                f"{claimed} is already {claimed_as} of entry {claimed_by[claimed]}",
                 entry=label,
                 field=field,
             )
