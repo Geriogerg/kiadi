@@ -3,7 +3,14 @@ import { afterEach, describe, expect, it } from "vitest";
 import { StatementView } from "@/components/statement-view";
 import { fr } from "@/i18n/fr";
 import type { Statement } from "@/lib/paroles";
-import { onPage, passageId, PERSON_ID, statement, STATEMENT_ID } from "../support/fixtures";
+import {
+  onPage,
+  passageId,
+  PERSON_ID,
+  statement,
+  STATEMENT_ID,
+  TWEET_URL,
+} from "../support/fixtures";
 
 afterEach(cleanup);
 
@@ -81,6 +88,42 @@ describe("StatementView", () => {
     ]) {
       expect(source.textContent).toContain(text);
     }
+  });
+
+  // ADR-0034 point 14: a published tweet, its day as X wrote it, and its address on x.com.
+  it("describes a tweet as such, with X, its day and a link to the tweet", () => {
+    const { container } = view({
+      spoken_date: "2025-02-13",
+      layer: "community",
+      verification_level: "auto_verified",
+      contributor: "contributeur_fictif",
+      contributor_kind: "human",
+      source: {
+        ...statement().source,
+        kind: "social_post",
+        url: TWEET_URL,
+        title: null,
+        published_date: null,
+        publisher: "X",
+        license: null,
+      },
+    });
+
+    const day = container.querySelector("header time");
+    expect(day?.getAttribute("datetime")).toBe("2025-02-13");
+    expect(day?.textContent).toBe("13 février 2025");
+    const source = section(fr.statement.sourceTitle);
+    const facts = [...source.querySelectorAll("dt")].map((name) => [
+      name.textContent,
+      name.nextElementSibling?.textContent,
+    ]);
+    expect(facts).toEqual([
+      [fr.statement.source.kind, fr.passage.tweet],
+      [fr.statement.source.publisher, "X"],
+    ]);
+    const tweet = within(source).getByRole("link", { name: fr.statement.tweetLink });
+    expect(tweet.getAttribute("href")).toBe(TWEET_URL);
+    expect(tweet.getAttribute("rel")).toBe("noopener noreferrer external");
   });
 
   it("links to each public archived copy, with its date", () => {

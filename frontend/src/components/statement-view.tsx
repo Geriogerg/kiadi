@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { useId, type ReactNode } from "react";
 import { fr } from "@/i18n/fr";
-import { formatDay, formatSpoken } from "@/lib/format";
+import { formatDay, formatSpoken, isTweet, sourceKindLabel } from "@/lib/format";
 import type { Statement } from "@/lib/paroles";
 import { Turns } from "@/components/passage-context";
 import { link, muted, panel, quietButton } from "@/components/styles";
@@ -64,7 +64,7 @@ function Context({ statement }: { statement: Statement }) {
 function SourceBlock({ statement }: { statement: Statement }) {
   const source = statement.source;
   const facts: [string, string | null][] = [
-    [fr.statement.source.kind, fr.passage.sourceKinds[source.kind]],
+    [fr.statement.source.kind, sourceKindLabel(source)],
     [fr.statement.source.publisher, source.publisher],
     [fr.statement.source.title, source.title],
     [
@@ -89,7 +89,7 @@ function SourceBlock({ statement }: { statement: Statement }) {
       </dl>
       <p>
         <a href={source.url} rel={EXTERNAL} className={link}>
-          {fr.statement.sourceLink}
+          {isTweet(source) ? fr.statement.tweetLink : fr.statement.sourceLink}
         </a>
       </p>
     </Section>

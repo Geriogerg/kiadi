@@ -299,6 +299,7 @@ export const fr = {
     contextTitle: "Contexte dans la source",
     sourceTitle: "Source",
     sourceLink: "Voir la source d’origine",
+    tweetLink: "Voir le tweet sur X",
     source: {
       kind: "Type",
       publisher: "Éditeur",
