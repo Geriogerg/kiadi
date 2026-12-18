@@ -304,6 +304,9 @@ def test_only_a_proposed_person_may_lack_a_wikidata_qid() -> None:
         ({"country_codes": ("fr",)}, "ISO 3166-1"),
         ({"country_codes": ("FRA",)}, "ISO 3166-1"),
         ({"languages": ("French",)}, "BCP-47"),
+        ({"x_accounts": ("@compte_fictif",)}, "X account"),
+        ({"x_accounts_wikidata": ("compte fictif",)}, "X account"),
+        ({"x_accounts_wikidata": ("compte_bien_trop_long",)}, "X account"),
     ],
 )
 def test_person_invariants(overrides: dict[str, Any], message: str) -> None:

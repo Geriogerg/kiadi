@@ -382,6 +382,84 @@ async def test_dry_run_leaves_the_database_untouched(
         assert _count(engine, table) == 0
 
 
+@pytest.mark.usefixtures("context")
+async def test_x_accounts_are_stored_and_reported(
+    session_factory: async_sessionmaker[AsyncSession], engine: Engine
+) -> None:
+    # ADR-0034 point 15: both lists through the person repository, with a revision; a dry run
+    # writes nothing. Invented handles.
+    def entries(*checked: str) -> list[RegistryPerson]:
+        overrides = {"x_accounts": list(checked), "x_accounts_excluded": ["homonyme_1"]}
+        return [
+            RegistryPerson.model_validate(
+                {"qid": A, "display_name": "Personne Exemple", "in_mvp_scope": True}
+                | {"overrides": overrides}
+            )
+        ]
+
+    def directory(*accounts: str) -> FakeDirectory:
+        return FakeDirectory(replace(_found(A), x_accounts=accounts))
+
+    async def run(
+        registry: list[RegistryPerson], found: FakeDirectory, *, dry_run: bool = False
+    ) -> SyncReport:
+        return await sync_registry(
+            registry,
+            directory=found,
+            uow=SqlUnitOfWork(session_factory),
+            now=lambda: NOW,
+            dry_run=dry_run,
+        )
+
+    def stored() -> tuple[object, ...]:
+        with engine.connect() as connection:
+            return tuple(
+                connection.execute(
+                    text(
+                        "SELECT x_accounts, x_accounts_wikidata FROM person WHERE wikidata_qid = :q"
+                    ),
+                    {"q": A},
+                ).one()
+            )
+
+    await run(entries("compte_fictif"), directory("Homonyme_1", "ancien_compte"))
+    first = stored()
+    dry = await run(entries("compte_bis"), directory(), dry_run=True)
+    after_dry_run = (stored(), _count(engine, "revision"))
+    report = await run(entries("compte_bis"), directory())
+
+    assert first == (["compte_fictif"], ["ancien_compte"])
+    assert dry.results[0].changed_fields == ("x_accounts", "x_accounts_wikidata")
+    assert after_dry_run == (first, 1)
+    (result,) = report.results
+    assert (result.x_accounts.added, result.x_accounts.removed) == (
+        ("compte_bis",),
+        ("compte_fictif",),
+    )
+    assert (result.x_accounts_wikidata.added, result.x_accounts_wikidata.removed) == (
+        (),
+        ("ancien_compte",),
+    )
+    assert stored() == (["compte_bis"], [])
+    with engine.connect() as connection:
+        person_id = connection.execute(
+            text("SELECT id FROM person WHERE wikidata_qid = :q"), {"q": A}
+        ).scalar_one()
+        reasons = connection.execute(
+            text("SELECT reason FROM revision WHERE entity_id = :id ORDER BY revision"),
+            {"id": person_id},
+        ).scalars()
+        assert list(reasons) == [
+            "registry sync: new person from the curated registry",
+            "registry sync: update (x_accounts, x_accounts_wikidata)",
+        ]
+    snapshots = _snapshots(engine, person_id)
+    assert [(item["x_accounts"], item["x_accounts_wikidata"]) for item in snapshots] == [
+        (["compte_fictif"], ["ancien_compte"]),
+        (["compte_bis"], []),
+    ]
+
+
 # --- CLI ----------------------------------------------------------------------------------------
 
 # The three persons of the recorded Wikidata response, as data/registry/persons.yaml lists them.

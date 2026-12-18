@@ -289,6 +289,10 @@ class PersonRow(Base):
     search_aliases: Mapped[TextArray]
     # Checked by a maintainer: the only aliases speaker attribution may use.
     match_aliases: Mapped[TextArray]
+    # Accounts on X (migration 0037, ADR-0034 point 15): checked by a maintainer (persons.yaml),
+    # the only ones that make a tweet the person's; and Wikidata's (P2002), shown, never trusted.
+    x_accounts: Mapped[TextArray]
+    x_accounts_wikidata: Mapped[TextArray]
     an_actor_ref: Mapped[str | None] = mapped_column(unique=True)
     senat_ref: Mapped[str | None] = mapped_column(unique=True)
     kind: Mapped[PersonKind]

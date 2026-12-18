@@ -106,14 +106,26 @@ async def _sync(
         await engine.dispose()
 
 
-def _line(result: PersonSync) -> str:
+def _accounts(result: PersonSync) -> str:
+    """The accounts on X a sync adds and removes, checked ones first (empty: none)."""
+    parts = [
+        f"{label}: " + " ".join([*(f"+@{h}" for h in c.added), *(f"-@{h}" for h in c.removed)])
+        for label, c in (("X", result.x_accounts), ("X by Wikidata", result.x_accounts_wikidata))
+        if c.added or c.removed
+    ]
+    return f" ({'; '.join(parts)})" if parts else ""
+
+
+def sync_line(result: PersonSync) -> str:
+    """One line of the report of ``registry sync`` for a person created or changed."""
     text = f"{result.action.value:<10} {result.qid:<10} {result.display_name}"
     if result.action is SyncAction.CREATED:
-        return f"{text} ({result.affiliations} affiliations)"
+        return f"{text} ({result.affiliations} affiliations){_accounts(result)}"
     if result.action is SyncAction.UPDATED:
         text = f"{text}: {', '.join(result.changed_fields)}"
         if "affiliations" in result.changed_fields:
             text += f" (+{result.affiliations_added} -{result.affiliations_removed})"
+        text += _accounts(result)
     return text
 
 
@@ -149,7 +161,7 @@ def sync(
         typer.echo("Dry run: nothing is written.")
     for result in report.results:
         if result.action is not SyncAction.UNCHANGED:
-            typer.echo(_line(result))
+            typer.echo(sync_line(result))
     typer.echo(
         "Summary: " + ", ".join(f"{report.count(action)} {action.value}" for action in SyncAction)
     )

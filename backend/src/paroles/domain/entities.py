@@ -52,6 +52,7 @@ from paroles.domain.ids import (
     UserId,
     VerificationCheckId,
 )
+from paroles.domain.x_addresses import X_HANDLE
 
 _BCP47 = re.compile(r"^[a-z]{2,3}(-[A-Za-z0-9]{1,8})*$")
 _WIKIDATA_QID = re.compile(r"^Q[1-9][0-9]*$")
@@ -213,6 +214,11 @@ class Person:
     serve nothing else. ``match_aliases`` are checked by a maintainer (``persons.yaml``).
     Deciding who said something must never rest on an unchecked name: see
     ``attribution_names``.
+
+    Two lists of accounts on X, kept apart the same way (ADR-0034 point 15): ``x_accounts``
+    were checked by a maintainer (``persons.yaml``), and only they make a tweet the person's;
+    ``x_accounts_wikidata`` are Wikidata's (P2002, without the ones the maintainer excluded),
+    shown, never trusted.
     """
 
     id: PersonId
@@ -223,6 +229,8 @@ class Person:
     status: PersonStatus = PersonStatus.ACTIVE
     search_aliases: tuple[str, ...] = ()
     match_aliases: tuple[str, ...] = ()
+    x_accounts: tuple[str, ...] = ()
+    x_accounts_wikidata: tuple[str, ...] = ()
     country_codes: tuple[str, ...] = ()
     languages: tuple[str, ...] = ()
     an_actor_ref: str | None = None
@@ -248,6 +256,8 @@ class Person:
             _require_language(language, "languages")
         for alias in (*self.search_aliases, *self.match_aliases):
             _require_text(alias, "alias")
+        for handle in (*self.x_accounts, *self.x_accounts_wikidata):
+            _require(X_HANDLE.fullmatch(handle), f"not an X account: {handle!r}")
 
     def attribution_names(self) -> tuple[str, ...]:
         """The only names automatic speaker attribution may match a speaker label against.

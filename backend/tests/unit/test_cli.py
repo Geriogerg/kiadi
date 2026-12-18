@@ -7,7 +7,9 @@ from typing import Any, ClassVar
 import pytest
 from typer.testing import CliRunner
 
+from paroles.application.registry import AccountChanges, PersonSync, SyncAction
 from paroles.cli.main import app
+from paroles.cli.registry import sync_line
 from paroles.domain.entry_format import json_schema_text
 
 
@@ -99,6 +101,36 @@ def test_validate_checks_the_topics_file(tmp_path: Path) -> None:
 
 
 @pytest.mark.usefixtures("_settings_env")
+def test_a_sync_line_says_the_x_accounts_added_and_removed() -> None:
+    # ADR-0034 point 15: what the sync changes of the checked accounts and of Wikidata's.
+    # Invented handles.
+    created = PersonSync(
+        "Q1000001",
+        "Personne Exemple",
+        SyncAction.CREATED,
+        affiliations=2,
+        x_accounts=AccountChanges(added=("compte_fictif",)),
+        x_accounts_wikidata=AccountChanges(added=("ancien_compte",)),
+    )
+    updated = PersonSync(
+        "Q1000001",
+        "Personne Exemple",
+        SyncAction.UPDATED,
+        changed_fields=("x_accounts", "x_accounts_wikidata"),
+        x_accounts=AccountChanges(added=("compte_bis",), removed=("compte_fictif",)),
+        x_accounts_wikidata=AccountChanges(removed=("ancien_compte",)),
+    )
+
+    assert sync_line(created) == (
+        "created    Q1000001   Personne Exemple (2 affiliations)"
+        " (X: +@compte_fictif; X by Wikidata: +@ancien_compte)"
+    )
+    assert sync_line(updated) == (
+        "updated    Q1000001   Personne Exemple: x_accounts, x_accounts_wikidata"
+        " (X: +@compte_bis -@compte_fictif; X by Wikidata: -@ancien_compte)"
+    )
+
+
 def test_registry_validate_reports_a_missing_folder(tmp_path: Path) -> None:
     result = CliRunner().invoke(app, ["registry", "validate", "--dir", str(tmp_path / "absent")])
 

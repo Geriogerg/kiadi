@@ -514,6 +514,10 @@ person 🕓 (
   display_name text NOT NULL,
   search_aliases text[] NOT NULL DEFAULT '{}',  -- autres noms selon Wikidata, non filtrés : recherche seulement
   match_aliases text[] NOT NULL DEFAULT '{}',   -- autres noms vérifiés à la main (persons.yaml) : attribution
+  x_accounts text[] NOT NULL DEFAULT '{}',      -- comptes X vérifiés par le mainteneur (persons.yaml), sans @ :
+                                                -- les seuls qui font d'un tweet celui de la personne (migration 0037)
+  x_accounts_wikidata text[] NOT NULL DEFAULT '{}', -- comptes X selon Wikidata (P2002, meilleur rang, sans date de
+                                                -- fin), moins `x_accounts_excluded` de persons.yaml : montrés, jamais crus
   an_actor_ref text UNIQUE,               -- identifiant AN « PAxxxx »
   senat_ref text UNIQUE,
   kind person_kind NOT NULL,              -- politician | scientist | intellectual | other
@@ -545,6 +549,8 @@ person_affiliation (                     -- partis et fonctions, bornés dans le
 --   `match_aliases`  : noms vérifiés par un mainteneur (`overrides.match_aliases` de persons.yaml).
 -- RÈGLE : l'attribution automatique d'un propos à une personne ne peut s'appuyer que sur `display_name`, `match_aliases`
 -- et les identifiants officiels (`an_actor_ref`, `senat_ref`). Le code passe par `Person.attribution_names()`.
+-- De même pour X (ADR-0034, point 15) : seul un compte de `x_accounts` fait d'un tweet celui de la personne ;
+-- `paroles registry sync` écrit les deux listes (une révision de la personne) et dit les comptes ajoutés et retirés.
 -- Les instantanés `revision` écrits avant ces migrations gardent leur forme d'origine (clé `aliases`, pas de
 -- précision) : l'historique n'est jamais réécrit, tout code qui relit d'anciens instantanés accepte les deux formes.
 publisher 🕓 (                           -- éditeur ou diffuseur d'une source

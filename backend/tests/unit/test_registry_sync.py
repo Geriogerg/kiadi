@@ -337,6 +337,38 @@ async def test_registry_overrides_complete_the_directory() -> None:
     assert len(person.affiliations) == 3
 
 
+# ADR-0034 point 15: the checked accounts come from persons.yaml only; the accounts of Wikidata
+# are kept apart, without the ones the maintainer excluded. Invented handles.
+async def test_x_accounts_come_from_the_registry_and_wikidata_without_the_excluded() -> None:
+    store = Store()
+    overrides = {"x_accounts": ["compte_fictif"], "x_accounts_excluded": ["Homonyme_1"]}
+    wikidata = ("homonyme_1", "Compte_Fictif", "ancien_compte")
+
+    created = await sync(
+        store, [entry(overrides=overrides)], FakeDirectory(found(x_accounts=wikidata))
+    )
+    person = store.persons[A]
+    changed = await sync(
+        store,
+        [entry(overrides=overrides | {"x_accounts": ["Compte_Bis", "compte_fictif"]})],
+        FakeDirectory(found(x_accounts=("Compte_Fictif",))),
+    )
+
+    assert person.x_accounts == ("compte_fictif",)
+    assert person.x_accounts_wikidata == ("ancien_compte", "Compte_Fictif")
+    (first,) = created.results
+    assert (first.x_accounts.added, first.x_accounts.removed) == (("compte_fictif",), ())
+    assert first.x_accounts_wikidata.added == ("ancien_compte", "Compte_Fictif")
+    (second,) = changed.results
+    assert second.changed_fields == ("x_accounts", "x_accounts_wikidata")
+    assert (second.x_accounts.added, second.x_accounts.removed) == (("Compte_Bis",), ())
+    assert (second.x_accounts_wikidata.added, second.x_accounts_wikidata.removed) == (
+        (),
+        ("ancien_compte",),
+    )
+    assert store.persons[A].x_accounts == ("Compte_Bis", "compte_fictif")
+
+
 async def test_a_registry_date_can_be_marked_as_known_to_the_year_only() -> None:
     store = Store()
     affiliation = {

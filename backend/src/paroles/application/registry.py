@@ -2,8 +2,9 @@
 """Bring the persons of the curated registry into the database, completed by a directory.
 
 The registry (``data/registry/persons.yaml``) says who is covered and under which name; the
-directory (Wikidata) adds search aliases, citizenship, dated affiliations and the National
-Assembly reference. Aliases usable for speaker attribution come from the registry only.
+directory (Wikidata) adds search aliases, citizenship, dated affiliations, the National
+Assembly reference and accounts on X. Aliases usable for speaker attribution come from the
+registry only, and so do the checked accounts on X (ADR-0034 point 15).
 
 Each person created or changed is a contribution of the registry bot, so the change is
 traceable like any other. A person whose data did not change is not written at all.
@@ -38,6 +39,21 @@ class SyncAction(StrEnum):
 
 
 @dataclass(frozen=True, slots=True)
+class AccountChanges:
+    """The accounts on X a list gains and loses."""
+
+    added: tuple[str, ...] = ()
+    removed: tuple[str, ...] = ()
+
+    @classmethod
+    def between(cls, before: tuple[str, ...], after: tuple[str, ...]) -> "AccountChanges":
+        return cls(
+            added=tuple(item for item in after if item not in before),
+            removed=tuple(item for item in before if item not in after),
+        )
+
+
+@dataclass(frozen=True, slots=True)
 class PersonSync:
     """What the sync did, or would do, for one registry entry."""
 
@@ -48,6 +64,8 @@ class PersonSync:
     affiliations: int = 0
     affiliations_added: int = 0
     affiliations_removed: int = 0
+    x_accounts: AccountChanges = AccountChanges()
+    x_accounts_wikidata: AccountChanges = AccountChanges()
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,6 +89,16 @@ def _search_aliases(entry: RegistryPerson, found: DirectoryPerson) -> tuple[str,
 def _match_aliases(entry: RegistryPerson) -> tuple[str, ...]:
     """Aliases checked by a maintainer in the registry; nothing from the directory."""
     return _sorted_names(set(entry.overrides.match_aliases), entry.display_name)
+
+
+def _accounts(handles: set[str]) -> tuple[str, ...]:
+    return tuple(sorted(handles, key=lambda handle: (handle.casefold(), handle)))
+
+
+def _wikidata_accounts(entry: RegistryPerson, found: DirectoryPerson) -> tuple[str, ...]:
+    """The directory's accounts on X, without those the maintainer excluded (case ignored)."""
+    excluded = {handle.casefold() for handle in entry.overrides.x_accounts_excluded}
+    return _accounts({handle for handle in found.x_accounts if handle.casefold() not in excluded})
 
 
 def _typed_precision(day: date | None, stated: DatePrecision | None) -> DatePrecision | None:
@@ -123,6 +151,8 @@ def _desired(
         status=PersonStatus.ACTIVE,
         search_aliases=_search_aliases(entry, found),
         match_aliases=_match_aliases(entry),
+        x_accounts=_accounts(set(entry.overrides.x_accounts)),
+        x_accounts_wikidata=_wikidata_accounts(entry, found),
         country_codes=tuple(sorted({*entry.country_codes, *found.country_codes})),
         languages=existing.languages if existing else (),
         an_actor_ref=an_actor_ref,
@@ -216,6 +246,12 @@ async def _sync_one(
         affiliations=len(after),
         affiliations_added=len(after - before),
         affiliations_removed=len(before - after),
+        x_accounts=AccountChanges.between(
+            existing.x_accounts if existing else (), person.x_accounts
+        ),
+        x_accounts_wikidata=AccountChanges.between(
+            existing.x_accounts_wikidata if existing else (), person.x_accounts_wikidata
+        ),
     )
 
 
