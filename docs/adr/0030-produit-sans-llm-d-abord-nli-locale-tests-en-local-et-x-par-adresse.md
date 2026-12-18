@@ -129,3 +129,16 @@ classifieur.
   modèle, même épinglé et en cache. L'image et `make api` tournent avec `HF_HUB_OFFLINE=1` ; `make models`
   (`paroles index warm-up`) télécharge les poids, et l'image les embarque.
 - Mesures et première lecture de la qualité : `docs/05-roadmap.md`, S32, « Résultat ».
+
+## Suite : les tweets dans S21 (ADR-0034, point 14 ; 18 décembre 2026)
+
+La lecture des tweets est faite dans S21 (ADR-0031) et **modifiée par ADR-0034, point 14** :
+- un tweet est lu par le seul point oEmbed de X (`https://publish.x.com/oembed`), appelé malgré le robots.txt de ce
+  site par choix du mainteneur (17 décembre 2026) ; c'est la seule exception, robots.txt reste respecté pour toute
+  page (point 25 de `docs/08-legal-checklist.md`) ;
+- la confirmation du mainteneur porte sur **chaque compte** (`persons.yaml`, champ `x_accounts`), plus sur chaque
+  tweet ; un compte connu seulement par Wikidata (P2002) n'est pas cru : son tweet attend une relecture ;
+- un retweet n'est pas refusé mais attend une relecture, comme un autre compte ou un tweet indisponible ;
+- le jour est celui qu'écrit oEmbed, à un jour près de l'instant que donne le numéro du tweet.
+
+Le reste de cette décision (pas de moissonnage, pas d'API payante, `social_post`, `all-rights-reserved`) est inchangé.
