@@ -349,9 +349,9 @@ compte retire ses contributions qui attendaient encore (« withdrawn: its accoun
 ## Vérification des contributions (S21, ADR-0034)
 
 Le **worker** prend les contributions qui attendent (`submitted`), dans l'ordre où leur tour vient, lit la page de
-leur source, puis publie, refuse ou met en relecture chacune. Il tourne à côté de l'API, sur la même base, avec le
-rôle `paroles_app`. Prérequis : `make migrate` (migration 0035) et `make seed` (le compte `bot:registry` crée les
-éditeurs que le worker rencontre).
+leur source (ou, pour un tweet, la réponse d'oEmbed), puis publie, refuse ou met en relecture chacune. Il tourne à
+côté de l'API, sur la même base, avec le rôle `paroles_app`. Prérequis : `make migrate` (migrations jusqu'à 0037)
+et `make seed` (le compte `bot:registry` crée les éditeurs que le worker rencontre).
 
 ```bash
 make worker                                               # tourne jusqu'à Ctrl+C ; attend 30 s quand rien n'attend
@@ -374,7 +374,8 @@ Ce que fait une tentative :
 2. **Lire la page, hors de toute transaction** (20 s, plus 10 s pour en extraire le texte) : par le même lecteur que
    les vérifications de S21 (adresses publiques seulement, robots.txt respecté, jamais une adresse X), puis une
    copie compressée du corps reçu dans `data/snapshots/staging/`. Une source audio ou vidéo n'est jamais
-   téléchargée : elle part en relecture.
+   téléchargée : elle part en relecture. Un tweet n'est jamais lu comme une page : le worker demande le tweet à
+   `https://publish.x.com/oembed` (section suivante), en 20 s au plus, et garde la réponse comme copie.
 3. **Décider**, dans une seconde transaction, dans le même ordre (compte, contribution, tentative encore la
    nôtre ?), puis des verrous consultatifs sur l'adresse de la source et sur les mots de la personne. Si la
    contribution a été retirée ou son compte supprimé pendant la lecture, rien n'est écrit et la copie est jetée.
@@ -420,7 +421,7 @@ WHERE entity_type = 'contribution' AND step = 'verify' ORDER BY updated_at DESC 
 |---|---|---|
 | `PAROLES_WORKER_LEASE_S` | Après ce délai (secondes), une tentative restée `running` est reprise par un autre worker ; plus long que le travail qu'il couvre | 900 (15 min) |
 | `PAROLES_WORKER_MAX_ATTEMPTS` | À cette tentative, la contribution part en relecture sans que sa page soit relue | 5 |
-| `PAROLES_WORKER_WORK_TIMEOUT_S` | Durée du travail hors de la base (lire la page, la mettre de côté), à quoi s'ajoute `PAROLES_EXTRACTION_TIMEOUT_S` | 20 s |
+| `PAROLES_WORKER_WORK_TIMEOUT_S` | Durée du travail hors de la base (lire la page ou le tweet, la mettre de côté), à quoi s'ajoute `PAROLES_EXTRACTION_TIMEOUT_S` ; la demande à oEmbed n'attend jamais plus | 20 s |
 | `PAROLES_WORKER_IDLE_INTERVAL_S` | Attente d'un worker qui n'a rien à faire (`--interval` la remplace) | 30 s |
 | `PAROLES_SNAPSHOT_DIR` | Dossier des copies privées des pages lues (relatif à `backend/`) ; jamais servi, ignoré par git (`**/data/snapshots/`) | `../data/snapshots` |
 | `PAROLES_SNAPSHOT_RETENTION_DAYS` | Durée de conservation d'une copie (⚠️ à confirmer avec le juriste) ; `paroles ops purge` efface les plus vieilles | 365 jours |
@@ -429,6 +430,50 @@ Les réglages de la lecture d'une page (`PAROLES_FETCH_*`, `PAROLES_ROBOTS_CACHE
 et du niveau des comptes (`PAROLES_CONTRIBUTOR_REGULAR_*`) sont décrits dans `.env.example`. Les éditeurs reconnus
 sont ceux de `data/registry/publishers.yaml` : le worker les lit au démarrage, et refuse de démarrer si le fichier
 est invalide.
+
+### Les tweets et les comptes X des personnes (S21, ADR-0034 points 14 et 15)
+
+Un tweet n'est publié sans relecture que si son auteur est un compte X **vérifié par le mainteneur**. Un compte
+connu seulement par Wikidata (propriété P2002), un autre compte ou un retweet part en relecture. Pour ajouter les
+comptes d'une personne :
+
+1. Vérifier que le compte est bien le sien, depuis une source sûre (son site, celui de son institution). Wikidata
+   n'est pas une preuve : ses comptes sont montrés, jamais crus.
+2. L'écrire dans `data/registry/persons.yaml`, sans `@` (1 à 15 lettres, chiffres ou `_` ; un compte n'appartient
+   qu'à une personne). `x_accounts_excluded` écarte un compte que Wikidata lui donne à tort (une parodie, un
+   homonyme). Exemple avec des comptes inventés :
+
+   ```yaml
+     - qid: Q999999901
+       display_name: Camille Fictive
+       in_mvp_scope: true
+       overrides:
+         x_accounts: [compte_fictif]
+         x_accounts_excluded: [parodie_fictive]
+   ```
+
+3. Vérifier puis synchroniser :
+
+   ```bash
+   cd backend && uv run paroles registry validate
+   uv run paroles registry sync --dry-run   # dit ce qui changerait, n'écrit rien
+   uv run paroles registry sync             # écrit person.x_accounts et person.x_accounts_wikidata
+   ```
+
+   La synchronisation écrit les deux listes par le dépôt des personnes (une révision), et dit les comptes ajoutés
+   et retirés, par exemple `(X: +@compte_fictif; X by Wikidata: -@parodie_fictive)`. La fiche de la personne
+   (`GET /v1/persons/{id}`, champ `x_accounts`) les montre, ceux de Wikidata seuls avec `checked: false`.
+
+Un compte qui change de nom sur X : écrire le nouveau nom à la place de l'ancien, puis `registry sync` ; d'ici là,
+ses tweets partent en relecture (`other_account`).
+
+Pour essayer : une contribution dont la source est `{"url": "https://x.com/<compte>/status/<numéro>", "kind":
+"social_post"}`, **sans** `spoken_at` (le jour vient du tweet ; une autre adresse de X est refusée avec un message),
+puis `uv run paroles contributions work --once`. Le worker appelle alors vraiment `https://publish.x.com/oembed`
+(gratuit, sans clé), la seule adresse de X qu'il demande, malgré son robots.txt (choix du mainteneur du 17 décembre
+2026, point 25 de `docs/08-legal-checklist.md`), sous le nom `paroles-oembed`. Sans réseau, la contribution est
+retentée plus tard (`dns_failure`, `unreachable`). Ce que décident les contrôles d'un tweet :
+`docs/11-format-entree.md`, « Un tweet ».
 
 ## Observabilité, coûts et sécurité (S16, ADR-0028)
 
