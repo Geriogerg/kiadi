@@ -189,8 +189,13 @@ entry of this format through `paroles import`; a source is an adapter that produ
 
 - Do not modify `evals/datasets/*/test.jsonl` (locked) or tune prompts/thresholds on the test split.
 - Do not download media from YouTube on the server, nor store audio/video files (temp only, deleted after transcription).
-- Do not scrape X (Twitter), nor call its paid API without a new ADR: a tweet enters only by its URL, added and confirmed by the maintainer,
-  and only if its author is a registered account of the person (ADR-0030). Fixtures hold fictional tweets only.
+- Do not scrape X (Twitter), nor call its paid API without a new ADR: a tweet enters only by its URL and is read only
+  through the oEmbed adapter (`adapters/web/x_oembed.py`, `https://publish.x.com/oembed`: the single robots.txt
+  exception, ADR-0034 point 14, legal checklist item 25; never a switch of the page fetcher). It is published without
+  review only if its oEmbed author is an account the maintainer checked (`persons.yaml` `x_accounts`) and its words
+  are the author's own; a Wikidata-only account, another account, a retweet, words the tweet quotes or an unavailable
+  tweet wait for review (ADR-0034 point 14 amends ADR-0030). Fixtures hold fictional tweets only (invented handles,
+  words and ids).
 - Do not turn the LLM back on (stance by Mistral, summary) before the LLM layer, nor add a paid service, without the
   maintainer's go-ahead (ADR-0030).
 - Do not store full press articles publicly; only the person's direct quote + link (+ private snapshot in V2).
