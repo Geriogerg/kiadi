@@ -207,7 +207,9 @@ Limites connues :
 - la façon dont X présente un retweet, ou un tweet qui en cite un autre, n’a pas encore été vérifiée sur de vrais
   tweets ;
 - un tweet supprimé sur X après sa publication ici reste publié tant que personne ne le signale ;
-- un compte qui change de nom doit être vérifié de nouveau.
+- un compte qui change de nom doit être vérifié de nouveau. Les comptes sont reconnus par leur nom : tant que
+  l’ancien nom reste dans notre liste, quelqu’un qui le reprendrait sur X verrait ses tweets publiés comme ceux de la
+  personne. Nous retirons l’ancien nom dès que nous apprenons le changement.
 
 ## L’historique d’une prise de parole {#historique}
 

@@ -239,4 +239,7 @@ le 2026-12-17), la confirmation par compte (option 2, même date).
   - S08b : mesurer sur de vraies pages ;
   - un import qui rencontre les mots d'un propos communautaire sur sa source ;
   - revoir les seuils des niveaux de compte et des quotas après les essais en local ;
-  - si X change oEmbed ou ses conditions, revoir le point 14.
+  - si X change oEmbed ou ses conditions, revoir le point 14 ;
+  - un compte vérifié est reconnu par son nom : un nom libéré puis repris par un autre passerait tant qu'il reste dans
+    `x_accounts` (le mainteneur le retire dès qu'il apprend le changement, `docs/ops/dev.md`) ; reconnaître le compte
+    par son numéro (Wikidata P6552) si oEmbed le donne un jour.
