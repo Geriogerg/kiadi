@@ -693,8 +693,7 @@ export const fr = {
     deleted:
       "Ce compte a été supprimé : ses contributions publiées restent affichées sous ce pseudonyme anonyme.",
     counts: "Contributions",
-    published: (count: number) =>
-      count === 1 ? "1 propos publié" : `${count} propos publiés`,
+    published: (count: number) => (count === 1 ? "1 propos publié" : `${count} propos publiés`),
     moderated: (count: number) =>
       count === 1
         ? "1 propos masqué ou retiré par la modération"
@@ -787,8 +786,7 @@ export const fr = {
         url: "Indiquez l’adresse de la source.",
         kind: "Choisissez le type de la source.",
         text: "Copiez les mots exacts de la personne.",
-        moment:
-          "Indiquez le début et la fin du moment en minutes et secondes, par exemple 12:05.",
+        moment: "Indiquez le début et la fin du moment en minutes et secondes, par exemple 12:05.",
         date: "Indiquez la date comme 2026, 2026-12 ou 2026-12-01, ou laissez-la vide.",
         person: "Choisissez la personne dans la liste.",
         limited: (minutes: number) =>
@@ -871,8 +869,7 @@ export const fr = {
       required: "Les champs sans la mention « facultatif » sont obligatoires.",
       nameLabel: "Nom de la personne",
       roleLabel: "Pourquoi est-ce une personne publique ?",
-      roleHint:
-        "Sa fonction ou son rôle public, par exemple « Maire de … » ou « Députée de … ».",
+      roleHint: "Sa fonction ou son rôle public, par exemple « Maire de … » ou « Députée de … ».",
       urlLabel: "Page qui le montre",
       urlHint:
         "L’adresse d’une page publique qui présente cette fonction : site officiel, encyclopédie, article…",
@@ -917,7 +914,8 @@ export const fr = {
         "Une adresse de X doit être celle d’un tweet, de la forme https://x.com/compte/status/numéro. Copiez le lien du tweet lui-même.",
       copy_of_x:
         "Cette page est une copie d’une page de X. Indiquez plutôt l’adresse du tweet sur x.com.",
-      tweet_kind: "Un tweet est une publication sur un réseau social : choisissez ce type de source.",
+      tweet_kind:
+        "Un tweet est une publication sur un réseau social : choisissez ce type de source.",
       tweet_date: "La date d’un tweet est lue dans le tweet lui-même : laissez la date vide.",
       moment_not_allowed:
         "Seuls un audio ou une vidéo ont un moment : retirez-le, ou choisissez le type audio ou vidéo.",
@@ -983,8 +981,7 @@ export const fr = {
           "Les mots n’ont pas été retrouvés, mais la page n’a été lue qu’en partie : un relecteur regardera.",
         near_match:
           "Des mots très proches ont été trouvés, mais pas exactement les mêmes : un relecteur comparera.",
-        accents:
-          "Les mots ont été trouvés, mais avec d’autres accents : un relecteur comparera.",
+        accents: "Les mots ont été trouvés, mais avec d’autres accents : un relecteur comparera.",
         too_short: "Le passage est trop court pour être reconnu seul : un relecteur regardera.",
         partial_sentence: "Le passage commence ou s’arrête au milieu d’une phrase.",
         outside_quotation_marks:
@@ -997,8 +994,7 @@ export const fr = {
           "Dans la page, ces mots sont une question posée à la personne, pas sa réponse.",
         elided:
           "Des mots ont été coupés dans le passage (« … ») : un relecteur vérifiera que le sens est gardé.",
-        final_mark:
-          "Le passage finit par une question là où la source affirme, ou l’inverse.",
+        final_mark: "Le passage finit par une question là où la source affirme, ou l’inverse.",
         outside_article:
           "Les mots sont sur la page, mais hors de l’article : dans un encadré, un menu ou un commentaire.",
         paywalled: "La page est réservée aux abonnés : elle n’a pas pu être lue en entier.",
@@ -1042,15 +1038,13 @@ export const fr = {
         tweet_day_unread: "Le jour du tweet n’a pas pu être lu.",
         tweet_day_disagrees: "Le jour affiché par le tweet ne correspond pas à son numéro.",
         tweet_unavailable: "X n’a pas pu fournir le tweet : un relecteur regardera.",
-        checked_account:
-          "Le tweet vient d’un compte que l’équipe a vérifié pour cette personne.",
+        checked_account: "Le tweet vient d’un compte que l’équipe a vérifié pour cette personne.",
         wikidata_account:
           "Le tweet vient du compte que Wikidata donne pour cette personne, que l’équipe n’a pas encore vérifié : un relecteur regardera.",
         other_account: "Le tweet vient d’un autre compte que ceux connus pour cette personne.",
         retweet: "C’est un retweet : les mots ne sont pas ceux de la personne.",
         author_not_established: "L’auteur du tweet n’a pas pu être établi.",
-        quoted_in_tweet:
-          "Ces mots sont cités dans le tweet : ce ne sont pas ceux de son auteur.",
+        quoted_in_tweet: "Ces mots sont cités dans le tweet : ce ne sont pas ceux de son auteur.",
       },
     },
   },

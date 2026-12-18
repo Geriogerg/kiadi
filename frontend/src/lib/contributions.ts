@@ -33,8 +33,7 @@ export function parseMoment(text: string): number | null {
   const found = MOMENT.exec(text.trim());
   if (found === null) return null;
   const [, hours, minutes, onlyMinutes, seconds] = found;
-  const total =
-    Number(hours ?? 0) * 3600 + Number(minutes ?? onlyMinutes) * 60 + Number(seconds);
+  const total = Number(hours ?? 0) * 3600 + Number(minutes ?? onlyMinutes) * 60 + Number(seconds);
   return total * 1000;
 }
 

@@ -567,10 +567,7 @@ describe("the calls of the contributions", () => {
   });
 
   it("a search includes the unverifiable contributions only when asked", async () => {
-    const mock = fetchAnswers(
-      json({ query_id: QUERY_ID }, 202),
-      json({ query_id: QUERY_ID }, 202),
-    );
+    const mock = fetchAnswers(json({ query_id: QUERY_ID }, 202), json({ query_id: QUERY_ID }, 202));
 
     await searchClaim(PERSON_ID, HYPOTHESIS);
     await searchClaim(PERSON_ID, HYPOTHESIS, { includeUnverifiable: true });

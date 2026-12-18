@@ -212,13 +212,10 @@ describe("the contribution pages", () => {
     ["/compte/contributions/[id]", contributionPage, fr.contribution.panel.title],
     ["/contribuer/regles", rulesPage, fr.contribution.rules.title],
     ["/contribuer/personne", personProposalPage, fr.contribution.personForm.title],
-  ] as const)(
-    "%s has a fixed title",
-    (_, module, title) => {
-      expect(module.metadata.title).toBe(title);
-      expect("generateMetadata" in module).toBe(false);
-    },
-  );
+  ] as const)("%s has a fixed title", (_, module, title) => {
+    expect(module.metadata.title).toBe(title);
+    expect("generateMetadata" in module).toBe(false);
+  });
 
   it("the contribution page shows the wizard and links to its rules", async () => {
     stubFetch(() => json({ account: null }));
@@ -238,9 +235,7 @@ describe("the contribution pages", () => {
     const sent = stubFetch(() => json({ items: [], next_cursor: null }));
     render(<MyContributionsPage />);
 
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
-      fr.contribution.mine.title,
-    );
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(fr.contribution.mine.title);
     expect(await screen.findByText(fr.contribution.mine.empty)).toBeDefined();
     expect(sent.map((request) => request.url)).toEqual(["http://api.test/v1/contributions"]);
   });
@@ -249,9 +244,7 @@ describe("the contribution pages", () => {
     const { container } = render(<RulesPage />);
 
     // docs/contribuer.md: its title is the title of the page.
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
-      fr.contribution.rules.title,
-    );
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(fr.contribution.rules.title);
     expect(container.querySelector("h2#verification")).not.toBeNull();
     expect(
       screen.getByRole("link", { name: fr.contribution.rules.start }).getAttribute("href"),

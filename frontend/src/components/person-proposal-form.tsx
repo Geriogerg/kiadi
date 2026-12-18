@@ -10,12 +10,7 @@ import { fr } from "@/i18n/fr";
 import { refusalOf } from "@/lib/contributions";
 import { acceptTerms, ApiError, proposePerson } from "@/lib/paroles";
 import { setSession } from "@/lib/session";
-import {
-  asksForTerms,
-  notTaken,
-  SignedInOnly,
-  TermsBox,
-} from "@/components/contribution-common";
+import { asksForTerms, notTaken, SignedInOnly, TermsBox } from "@/components/contribution-common";
 import { focusControl } from "@/components/intake";
 import { button, control, link, muted } from "@/components/styles";
 
@@ -243,7 +238,9 @@ function Form({ termsVersion }: { termsVersion: string }) {
           checkboxId={controls.terms}
           accepted={accepted}
           onChange={setAccepted}
-          error={errorOn("terms") && error !== null ? { id: errorId, message: error.message } : null}
+          error={
+            errorOn("terms") && error !== null ? { id: errorId, message: error.message } : null
+          }
         />
       )}
       {error !== null && error.field === null && (

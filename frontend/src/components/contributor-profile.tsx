@@ -31,7 +31,10 @@ function Statement({ item }: { item: ContributedStatement }) {
         )}
       </p>
       {/* Only the person's own words inside the paragraph; the marks of a cut stay outside. */}
-      <blockquote cite={source.url} className="border-l-4 border-border pl-3 [overflow-wrap:anywhere]">
+      <blockquote
+        cite={source.url}
+        className="border-l-4 border-border pl-3 [overflow-wrap:anywhere]"
+      >
         {excerpt.cut_before && <span className="text-muted">{fr.profile.timeline.cut} </span>}
         <p className="inline">{excerpt.text}</p>
         {excerpt.cut_after && <span className="text-muted"> {fr.profile.timeline.cut}</span>}
