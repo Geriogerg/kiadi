@@ -191,6 +191,8 @@ async def test_a_retweet_is_said_to_be_one(body: dict[str, Any]) -> None:
         (json_reply(answer(author_url="https://twitter.com/")), "no_embed"),
         (json_reply(answer(author_url="https://exemple.example/compte_fictif")), "no_embed"),
         (json_reply(["une", "liste"]), "no_embed"),  # not an object
+        # JSON nested deeper than a parser goes, well under the cap: no embed, never an error.
+        (Reply(headers=(("Content-Type", "application/json"),), body=b"[" * 50_000), "no_embed"),
     ],
 )
 async def test_an_unknown_or_hidden_tweet_is_unavailable(reply: Reply, code: str) -> None:

@@ -127,6 +127,8 @@ def _tweet(status_id: str, answer: Answer) -> Tweet | TweetUnavailable | FetchFa
         data = json.loads(answer.body)
     except ValueError:  # UnicodeDecodeError too
         return not_oembed
+    except RecursionError:  # nested deeper than the parser goes: no answer of oEmbed's shape
+        return TweetUnavailable("no_embed")
     if not isinstance(data, dict):
         return TweetUnavailable("no_embed")
     html, author_url = data.get("html"), data.get("author_url")
