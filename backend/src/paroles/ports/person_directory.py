@@ -39,6 +39,9 @@ class DirectoryPerson:
     # References of the person at the French National Assembly ("PA1234"); more than one
     # is ambiguous and must not be used.
     an_actor_refs: tuple[str, ...] = ()
+    # The person's accounts on X by the directory (Wikidata P2002, without its @), never
+    # checked: they attribute nothing until the maintainer checks them (ADR-0034 point 15).
+    x_accounts: tuple[str, ...] = ()
 
 
 class PersonDirectory(Protocol):

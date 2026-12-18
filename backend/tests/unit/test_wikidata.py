@@ -277,6 +277,27 @@ def test_parser_ignores_unknown_values_and_invalid_codes() -> None:
     assert person.affiliations == ()
 
 
+def test_x_accounts_are_read_from_p2002_without_ended_ones() -> None:
+    # ADR-0034 point 15: the statements of the best rank (preferred if any, else normal; never
+    # deprecated) and without an end time are chosen by the query; the parser keeps the handles
+    # that X could have, once each whatever their case. Invented handles.
+    query = build_query(["Q1"])
+    person = _parse(
+        _fact("x_account", "Compte_Fictif"),
+        _fact("x_account", "compte_fictif"),  # the same account
+        _fact("x_account", "autre_compte_1"),
+        _fact("x_account", "@avec_arobase"),
+        _fact("x_account", "un compte"),
+        _fact("x_account", "beaucoup_trop_long"),  # 18 characters: X allows 15
+    )
+
+    assert "?accountStatement ps:P2002 ?value" in query
+    assert "?accountStatement a wikibase:BestRank" in query
+    assert "FILTER NOT EXISTS { ?accountStatement pq:P582 ?accountEnd }" in query
+    assert person.x_accounts == ("autre_compte_1", "Compte_Fictif")
+    assert _parse(_fact("label", "Personne Exemple", **{"xml:lang": "fr"})).x_accounts == ()
+
+
 def test_parser_returns_nothing_for_an_empty_result() -> None:
     assert parse_response({"head": {"vars": []}, "results": {"bindings": []}}) == {}
 

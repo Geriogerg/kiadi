@@ -14,6 +14,11 @@ Properties used (checked on wikidata.org, 2026-12-01):
   (format constraint ``[1-9]\\d*``) and its formatter URL is
   ``https://www.assemblee-nationale.fr/dyn/deputes/PA$1``: the Assembly's own reference is
   "PA" followed by the value. Source: https://www.wikidata.org/wiki/Property:P4123
+- P2002 "X username" (formerly "Twitter username"; https://www.wikidata.org/wiki/Property:P2002):
+  only its statements of the best rank (``wikibase:BestRank``: preferred ones if there are
+  any, else normal ones, never deprecated ones) and without the qualifier P582 "end time" (an
+  account no longer used). Never used to attribute anything: the maintainer checks an account
+  before it counts (``x_accounts`` in persons.yaml, ADR-0034 point 15).
 
 Names are read in French, in English and under Wikidata's language code "mul" ("multiple
 languages"): when a name is the same in every language, Wikidata may keep it only there.
@@ -44,6 +49,7 @@ from tenacity.wait import wait_base
 
 from paroles.domain.enums import DatePrecision
 from paroles.domain.errors import DirectoryError
+from paroles.domain.x_addresses import X_HANDLE
 from paroles.ports.person_directory import (
     ROLE_PARTY_MEMBER,
     ROLE_POSITION,
@@ -109,6 +115,13 @@ WHERE {{
   UNION {{
     ?person wdt:P4123 ?value .
     BIND("an_member_id" AS ?kind)
+  }}
+  UNION {{
+    ?person p:P2002 ?accountStatement .
+    ?accountStatement ps:P2002 ?value .
+    ?accountStatement a wikibase:BestRank .
+    FILTER NOT EXISTS {{ ?accountStatement pq:P582 ?accountEnd }}
+    BIND("x_account" AS ?kind)
   }}
 {party}{position}}}
 """
@@ -220,6 +233,7 @@ class _Facts:
         self.aliases: set[str] = set()
         self.country_codes: set[str] = set()
         self.an_member_ids: set[str] = set()
+        self.x_accounts: dict[str, set[str]] = {}  # casefolded -> as written
         self.statements: dict[tuple[str, str], _Statement] = {}
 
     def add(self, kind: str | None, row: Mapping[str, Any]) -> None:
@@ -232,6 +246,8 @@ class _Facts:
             self.country_codes.add(value)
         elif kind == "an_member_id" and value and _AN_MEMBER_ID.fullmatch(value):
             self.an_member_ids.add(value)
+        elif kind == "x_account" and value and X_HANDLE.fullmatch(value):
+            self.x_accounts.setdefault(value.casefold(), set()).add(value)
         elif kind in ("party", "position"):
             org_qid = _qid(row.get("org"))
             statement = row.get("statement", {}).get("value")
@@ -262,6 +278,9 @@ class _Facts:
             an_actor_refs=tuple(
                 f"{AN_MEMBER_ID_PREFIX}{value}" for value in sorted(self.an_member_ids)
             ),
+            # One account written in two cases is one account: the same form whatever the order
+            # of the rows.
+            x_accounts=tuple(min(self.x_accounts[key]) for key in sorted(self.x_accounts)),
         )
 
 
