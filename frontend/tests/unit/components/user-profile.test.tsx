@@ -74,6 +74,18 @@ describe("the profile of a contributor", () => {
     expect(sent.map((request) => request.url)).toEqual([`${API}?cursor=c_1`]);
   });
 
+  it("starts again from the most recent when the cursor of the address is no longer valid", async () => {
+    const sent = stubFetch((request) =>
+      request.url.includes("cursor=") ? problem(422) : json(contributorProfile()),
+    );
+    await show(CONTRIBUTOR, { curseur: "c_old" });
+
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(`@${CONTRIBUTOR}`);
+    expect(screen.getByText(texts.staleCursor)).toBeTruthy();
+    expect(screen.getAllByRole("article")).toHaveLength(1);
+    expect(sent.map((request) => request.url)).toEqual([`${API}?cursor=c_old`, API]);
+  });
+
   it("shows a deleted account under its anonymous handle, without a date", async () => {
     stubFetch(() =>
       json(contributorProfile({ handle: "deleted-user-0a1b2c3d", since: null, deleted: true })),

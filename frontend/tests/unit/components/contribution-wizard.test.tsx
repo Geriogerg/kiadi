@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ContributionWizard } from "@/components/contribution-wizard";
 import { fr } from "@/i18n/fr";
@@ -256,6 +256,42 @@ describe("ContributionWizard", () => {
 
     expect((await screen.findByRole("alert")).textContent).toBe(message);
     expect(push).not.toHaveBeenCalled();
+  });
+
+  it("sends a proposal once, even when pressed again while the next page opens", async () => {
+    const sent = api();
+    render(<ContributionWizard termsVersion={TERMS} />);
+
+    upToThePerson();
+    await choosePerson();
+    press(wizard.submit);
+    await waitFor(() => expect(push).toHaveBeenCalledTimes(1));
+    press(wizard.sending);
+    await act(() => Promise.resolve());
+
+    expect(proposals(sent)).toHaveLength(1);
+  });
+
+  it("keeps what was typed when the session is lost, and says how to sign in again", () => {
+    api();
+    render(<ContributionWizard termsVersion={TERMS} />);
+    type(wizard.urlLabel, PAGE_URL);
+
+    act(() => setSession(null));
+
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toContain(wizard.sessionLost);
+    const signIn = within(alert).getByRole("link", { name: wizard.signInNewTab });
+    expect(signIn.getAttribute("href")).toBe("/connexion");
+    expect(signIn.getAttribute("target")).toBe("_blank");
+    const url = () => screen.getByRole<HTMLInputElement>("textbox", { name: wizard.urlLabel });
+    expect(url().value).toBe(PAGE_URL);
+
+    // Signed in again in the other tab: the page asks once it is back in view.
+    act(() => setSession({ handle: "camille-temoin", roles: [] }));
+
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(url().value).toBe(PAGE_URL);
   });
 
   it("asks to sign in first", async () => {

@@ -197,6 +197,7 @@ function Wizard({ termsVersion }: { termsVersion: string }) {
         } catch (caught) {
           if (caught instanceof ApiError && caught.status === 409) {
             refuse("terms", wizard.terms.stale);
+            setSending(false);
             return;
           }
           throw caught;
@@ -204,10 +205,10 @@ function Wizard({ termsVersion }: { termsVersion: string }) {
         setNeedTerms(false);
       }
       const stored = await submitContribution(proposal(person.id, kind));
+      // The button stays off while the next page opens: a second press would send it again.
       router.push(`/compte/contributions/${stored.id}`);
     } catch (caught) {
       failed(caught);
-    } finally {
       setSending(false);
     }
   }

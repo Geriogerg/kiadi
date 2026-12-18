@@ -3,7 +3,7 @@
 // What the two forms of a proposal share (roadmap S24): the reader must be signed in, the CGU
 // of this build may have to be accepted again, and a proposal not taken is said the same way.
 import Link from "next/link";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { fr } from "@/i18n/fr";
 import { ApiError } from "@/lib/paroles";
 import { refreshSession, useSession } from "@/lib/session";
@@ -14,19 +14,41 @@ const { wizard } = fr.contribution;
 
 /**
  * The form once the reader is known to be signed in: the browser asks who they are (the page
- * itself is static); a reader signed out is offered to sign in or to create an account.
+ * itself is static); a reader signed out is offered to sign in or to create an account. A form
+ * once shown stays, as typed, if the session ends or cannot be checked (a 401, a network blip
+ * when the tab comes back into view): it says to sign in again in another tab.
  */
 export function SignedInOnly({ signedOut, children }: { signedOut: string; children: ReactNode }) {
   const inBrowser = useInBrowser();
   const session = useSession();
   const unknown = session.status === "unknown";
+  const signedIn = session.status === "signed-in";
+  const [shown, setShown] = useState(false);
+  if (signedIn && !shown) setShown(true);
   useEffect(() => {
     if (unknown) void refreshSession();
   }, [unknown]);
 
   if (!inBrowser) return <NoScript />;
-  if (session.status === "unknown") return <p className={muted}>{wizard.loading}</p>;
-  if (session.status === "signed-in") return children;
+  if (shown) {
+    // The same tree whether the notice shows or not: the form is never mounted again.
+    return (
+      <>
+        {!signedIn && (
+          <div role="alert" className={`${panel} flex flex-col gap-2`}>
+            <p>{wizard.sessionLost}</p>
+            <p>
+              <Link href="/connexion" className={link} target="_blank">
+                {wizard.signInNewTab}
+              </Link>
+            </p>
+          </div>
+        )}
+        {children}
+      </>
+    );
+  }
+  if (unknown) return <p className={muted}>{wizard.loading}</p>;
   return (
     <div className="flex flex-col gap-4">
       <p>{signedOut}</p>
@@ -61,7 +83,8 @@ export function asksForTerms(error: unknown): boolean {
 
 /**
  * The CGU to accept again: why, where to read them, and the box to tick. `titleId` takes the
- * keyboard when it appears; `error` is its refusal, read with the box.
+ * keyboard when it appears; `error` is its refusal, read with the box. `level`: its heading's,
+ * one below the heading it sits under (a step's in the wizard, the page's in a one-step form).
  */
 export function TermsBox({
   titleId,
@@ -69,18 +92,21 @@ export function TermsBox({
   accepted,
   onChange,
   error,
+  level = 3,
 }: {
   titleId: string;
   checkboxId: string;
   accepted: boolean;
   onChange: (accepted: boolean) => void;
   error: { id: string; message: string } | null;
+  level?: 2 | 3;
 }) {
+  const Heading = level === 2 ? "h2" : "h3";
   return (
     <section aria-labelledby={titleId} className={`${panel} flex flex-col gap-3`}>
-      <h3 id={titleId} tabIndex={-1} className="font-semibold">
+      <Heading id={titleId} tabIndex={-1} className="font-semibold">
         {wizard.terms.title}
-      </h3>
+      </Heading>
       <p>{wizard.terms.explanation}</p>
       <p>
         {/* Another tab: what was typed stays in this one. Its name says so. */}

@@ -31,10 +31,19 @@ export default async function ContributorPage({
 }) {
   const { handle } = await params;
   // The cursor of the address, kept only if it has the shape of one (as on a person's page).
-  const { cursor } = readFilters(await searchParams);
+  let { cursor } = readFilters(await searchParams);
   let profile: ContributorProfile;
+  let stale = false;
   try {
-    profile = await getContributor(handle, cursor);
+    try {
+      profile = await getContributor(handle, cursor);
+    } catch (error) {
+      // A cursor of another time (an old link): the most recent statements instead.
+      if (!(cursor !== null && error instanceof ApiError && error.status === 422)) throw error;
+      cursor = null;
+      stale = true;
+      profile = await getContributor(handle);
+    }
   } catch (error) {
     const status = error instanceof ApiError ? error.status : 0;
     // An unknown handle, a private profile, a robot: the same answer.
@@ -53,6 +62,7 @@ export default async function ContributorPage({
   }
   return (
     <main className={MAIN}>
+      {stale && <p role="status">{fr.contributor.staleCursor}</p>}
       <ContributorProfileView profile={profile} cursor={cursor} />
     </main>
   );

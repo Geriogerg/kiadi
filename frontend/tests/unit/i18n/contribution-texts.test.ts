@@ -44,6 +44,11 @@ describe("the texts of a contribution", () => {
     expect(new Set(texts).size).toBe(texts.length);
   });
 
+  it("invite to send a refused proposal again only when its reason can be corrected", () => {
+    // `already_present`: the words are published with this source; sent again, refused again.
+    expect(contribution.statusHelp.auto_rejected).toMatch(/Si cette raison se corrige/);
+  });
+
   it("say what each check found in a sentence, and name its kind, result and status", () => {
     for (const text of Object.values(contribution.checks.codes)) expect(text).toMatch(SENTENCE);
     for (const text of Object.values(contribution.statusHelp)) expect(text).toMatch(SENTENCE);

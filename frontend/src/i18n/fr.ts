@@ -704,6 +704,8 @@ export const fr = {
     next: "Propos plus anciens",
     first: "Retour aux plus récents",
     notFound: "Ce contributeur n’existe pas, ou son profil n’est pas public.",
+    staleCursor:
+      "Le lien de cette page de la liste n’est plus valable : voici les propos les plus récents.",
     error: "Le profil n’a pas pu être chargé. Vérifiez votre connexion, puis rechargez la page.",
     backHome: "Retour à l’accueil",
   },
@@ -720,6 +722,10 @@ export const fr = {
       signedOut:
         "Connectez-vous pour proposer un propos. Un compte se crée en quelques instants, sans mot de passe.",
       signUp: "Créer un compte",
+      // The session ended (or could not be checked) while a form was filled: it stays as typed.
+      sessionLost:
+        "Votre session n’est plus reconnue. Ce que vous avez saisi reste sur cette page : connectez-vous dans un nouvel onglet, puis revenez ici pour envoyer la proposition.",
+      signInNewTab: "Se connecter (nouvel onglet)",
       stepCount: (step: number, total: number) => `Étape ${step} sur ${total}`,
       steps: {
         source: "La source",
@@ -945,7 +951,7 @@ export const fr = {
         "Votre proposition attend le vérificateur automatique. Cette page se met à jour seule.",
       auto_checking: "Le vérificateur automatique lit la source. Cette page se met à jour seule.",
       auto_rejected:
-        "La vérification automatique a refusé la proposition, pour la raison donnée plus bas. Vous pouvez en envoyer une nouvelle, corrigée.",
+        "La vérification automatique a refusé la proposition, pour la raison donnée plus bas. Si cette raison se corrige (l’adresse, les mots), vous pouvez envoyer une nouvelle proposition.",
       awaiting_review:
         "La vérification automatique n’a pas pu tout confirmer : un relecteur regardera la proposition. Elle n’est pas publique en attendant.",
       published: "La proposition est publiée sur le site.",

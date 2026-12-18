@@ -111,6 +111,7 @@ function Form({ termsVersion }: { termsVersion: string }) {
         } catch (caught) {
           if (caught instanceof ApiError && caught.status === 409) {
             refuse({ field: "terms", message: wizard.terms.stale });
+            setSending(false);
             return;
           }
           throw caught;
@@ -124,10 +125,10 @@ function Form({ termsVersion }: { termsVersion: string }) {
         source: { url: url.trim() },
         wikidata_qid: typedQid === "" ? null : typedQid,
       });
+      // The button stays off while the next page opens: a second press would send it again.
       router.push(`/compte/contributions/${stored.id}`);
     } catch (caught) {
       failed(caught);
-    } finally {
       setSending(false);
     }
   }
@@ -235,6 +236,7 @@ function Form({ termsVersion }: { termsVersion: string }) {
       {needTerms && (
         <TermsBox
           titleId={`${id}-terms-title`}
+          level={2}
           checkboxId={controls.terms}
           accepted={accepted}
           onChange={setAccepted}

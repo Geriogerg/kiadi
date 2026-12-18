@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PersonProposalForm } from "@/components/person-proposal-form";
 import { fr } from "@/i18n/fr";
@@ -147,6 +147,10 @@ describe("PersonProposalForm", () => {
     fireEvent.click(
       await screen.findByRole("checkbox", { name: fr.contribution.wizard.terms.accept }),
     );
+    // The form has no step heading: the CGU are a section right under the page's title.
+    expect(screen.getByRole("heading", { name: fr.contribution.wizard.terms.title }).tagName).toBe(
+      "H2",
+    );
     send();
 
     await waitFor(() => expect(push).toHaveBeenCalledTimes(1));
@@ -155,6 +159,32 @@ describe("PersonProposalForm", () => {
       "http://api.test/v1/account/terms",
       "http://api.test/v1/persons",
     ]);
+  });
+
+  it("sends a proposal once, even when pressed again while the next page opens", async () => {
+    const sent = api();
+    render(<PersonProposalForm termsVersion={TERMS} />);
+
+    fill();
+    send();
+    await waitFor(() => expect(push).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole("button", { name: form.sending }));
+    await act(() => Promise.resolve());
+
+    expect(proposals(sent)).toHaveLength(1);
+  });
+
+  it("keeps what was typed when the session has ended, and says how to sign in again", async () => {
+    api(problem(401));
+    render(<PersonProposalForm termsVersion={TERMS} />);
+
+    fill();
+    send();
+
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      fr.contribution.wizard.sessionLost,
+    );
+    expect(screen.getByRole<HTMLInputElement>("textbox", { name: form.urlLabel }).value).toBe(PAGE);
   });
 
   it("says when to come back after the daily limit", async () => {
