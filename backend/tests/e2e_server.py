@@ -32,7 +32,13 @@ What the script decides, so that the pages have something of each kind to show:
   one only Wikidata gives, as ``registry sync`` writes them;
 - accounts work (S19): the key their addresses are found by is made when the server starts, and
   the sign-in link of the last mail sent to an address is at ``GET /__e2e/outbox?to=…``, as a
-  person reads their mail. That route exists in this script only, never in ``create_app``.
+  person reads their mail. That route exists in this script only, never in ``create_app``;
+- contributions are checked (S24): a fictional newspaper, registered as a medium, serves under
+  ``/e2e/cite/<any>`` an article that quotes ``QUOTED`` between quotation marks, and under
+  ``/e2e/resume/<any>`` one that has ``UNQUOTED`` outside them; any other address is not found.
+  ``POST /__e2e/work`` runs the worker of the checks once, as ``make worker`` would. A test
+  gives each proposal an address of its own: the same words on a new source are never a
+  duplicate, and the database outlives a run. That route exists in this script only too.
 """
 
 import argparse
@@ -40,6 +46,7 @@ import asyncio
 import importlib.util
 import secrets
 import sys
+import tempfile
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -60,19 +67,36 @@ from paroles.adapters.crypto import FernetCipher
 from paroles.adapters.db.models import SourceArchiveRow
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.adapters.ml.centroid_topics import CentroidTopicAssigner
+from paroles.adapters.snapshot_files import FileSnapshotStore
 from paroles.adapters.sources.registry_files import load_topics
+from paroles.adapters.web.extraction import InProcessReader
 from paroles.api.app import create_app
 from paroles.api.deps import ClaimModels
 from paroles.application.add_moderator import add_moderator
 from paroles.application.assign_topics import AssignTopics
 from paroles.application.embed_passages import EmbedPassages
+from paroles.application.entry_writer import EntryWriter
 from paroles.application.handle_reply import HandleReply
 from paroles.application.label_topics import LabelTopics
 from paroles.application.request_reply import RequestReply
-from paroles.domain.enums import ArchiveProvider, ArchiveStatus, ReplyCapacity, StanceLabel
+from paroles.application.seed import seed_bot_users
+from paroles.application.verify_contributions import VerifyContributions
+from paroles.domain.contributor_tier import TierRule
+from paroles.domain.enums import (
+    ArchiveProvider,
+    ArchiveStatus,
+    PublisherKind,
+    ReplyCapacity,
+    StanceLabel,
+    TrustTier,
+)
 from paroles.domain.ids import PersonId, ReplyId, StatementId
+from paroles.domain.publishers import RegisteredPublishers
+from paroles.domain.registry import RegistryPublisher
 from paroles.domain.segmentation import segment_statement
 from paroles.domain.topics import Taxonomy
+from paroles.domain.verification_queue import RetryPolicy
+from paroles.ports.fetch import FetchedPage, FetchFailure, FetchOutcome
 from paroles.ports.repositories import ChangeContext
 from paroles.settings import Settings
 
@@ -104,6 +128,23 @@ RATE_LIMIT = 1000
 # The accounts on X of "Personne A": invented handles, no real account.
 X_ACCOUNTS = ("compte_a_fictif",)
 X_ACCOUNTS_WIKIDATA = ("ancien_compte_a",)
+
+
+# S24: a fictional newspaper, registered as a medium, and the invented words of its two pages.
+NEWSPAPER = RegistryPublisher(
+    domain="journal-fictif.fr",
+    name="Journal fictif",
+    kind=PublisherKind.MEDIA,
+    trust_tier=TrustTier.IDENTIFIED_MEDIA,
+)
+PAGES = "https://www.journal-fictif.fr/e2e/"
+QUOTED = "Nous rouvrirons la ligne de train du village avant la fin de l'année prochaine."
+UNQUOTED = "Les petites pensions suivront les prix chaque année, sans aucune exception."
+FILLER = "".join(
+    f"<p>Le conseil a examiné le budget des transports pendant toute la matinée, chapitre"
+    f" après chapitre, sans incident notable (paragraphe {n}).</p>"
+    for n in range(1, 9)
+)
 
 
 def spoken_at(position: int) -> datetime | None:
@@ -232,6 +273,9 @@ async def prepare(app_url: str, settings: Settings, mailer: Any) -> ClaimModels:
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
     try:
         persons = await database.load_sitting(SqlUnitOfWork(session_factory), spoken_at)
+        # The import bots, as `make seed` makes them: a published contribution's publisher is
+        # written in the registry bot's name (S24).
+        await seed_bot_users(SqlUnitOfWork(session_factory), lambda: datetime.now(UTC))
         await correct_and_archive(session_factory)
         await add_x_accounts(session_factory, persons["A"].id)
         await publish_reply(session_factory, settings, mailer)
@@ -263,6 +307,72 @@ async def prepare(app_url: str, settings: Settings, mailer: Any) -> ClaimModels:
     return ClaimModels(embedder=embedder, classifier=fakes.ScriptedStanceClassifier(script))
 
 
+def page_of(said: str) -> str:
+    """An article long enough to be read in full, with ``said`` in its first paragraph."""
+    return f"""<!doctype html><html lang="fr"><head><title>Entretien fictif</title></head><body>
+<main><article><h1>Entretien fictif</h1>
+<p>La députée a répondu sans détour. {said} Puis elle a quitté la salle.</p>
+{FILLER}
+</article></main></body></html>"""
+
+
+class NewspaperPages:
+    """The fetcher of the worker: the two pages of the fictional newspaper, at any address under
+    their path; every other address is not found. Nothing leaves the machine."""
+
+    async def fetch(self, url: str) -> FetchedPage | FetchFailure:
+        if url.startswith(f"{PAGES}cite/"):
+            html = page_of(f"« {QUOTED} »")
+        elif url.startswith(f"{PAGES}resume/"):
+            html = page_of(UNQUOTED)
+        else:
+            return FetchFailure(FetchOutcome.NOT_FOUND, "http_404")
+        return FetchedPage(
+            final_url=url,
+            status=200,
+            content_type="text/html",
+            text=html,
+            body=html.encode(),
+            fetched_at=datetime.now(UTC),
+            content_type_header="text/html; charset=UTF-8",
+        )
+
+
+class NoTweets:
+    """No tweet is read in these tests."""
+
+    async def read(self, tweet_url: str) -> FetchFailure:
+        return FetchFailure(FetchOutcome.NOT_FOUND, "http_404")
+
+
+def add_work(app: FastAPI, app_url: str, snapshots: Path) -> None:
+    """``POST /__e2e/work``: the worker of the checks of the contributions, once.
+
+    For this test API only: the end-to-end tests decide when the checks run.
+    """
+    engine = create_async_engine(app_url)
+    session_factory = async_sessionmaker(engine, expire_on_commit=False)
+    worker = VerifyContributions(
+        lambda: SqlUnitOfWork(session_factory),
+        fetcher=NewspaperPages(),
+        tweets=NoTweets(),
+        reader=InProcessReader(),
+        snapshots=FileSnapshotStore(snapshots),
+        publishers=RegisteredPublishers((NEWSPAPER,)),
+        writer=EntryWriter(publishers={NEWSPAPER.domain: NEWSPAPER}),
+        policy=RetryPolicy(),
+        tier_rule=TierRule(),
+        work_timeout_s=30.0,
+        engine_version="e2e",
+        clock=lambda: datetime.now(UTC),
+    )
+
+    async def work() -> dict[str, int]:
+        return {"checked": len(await worker.run_once())}
+
+    app.add_api_route("/__e2e/work", work, methods=["POST"], include_in_schema=False)
+
+
 def add_outbox(app: FastAPI, mailer: Any) -> None:
     """``GET /__e2e/outbox?to=…``: the link of the last mail the server sent to this address.
 
@@ -286,7 +396,10 @@ def main() -> None:
     )
     arguments = parser.parse_args()
 
-    with PostgresContainer(database.POSTGRES_IMAGE, driver="psycopg") as container:
+    with (
+        PostgresContainer(database.POSTGRES_IMAGE, driver="psycopg") as container,
+        tempfile.TemporaryDirectory(prefix="paroles-e2e-") as snapshots,
+    ):
         database.create_app_role(container)
         owner_url = container.get_connection_url()
         command.upgrade(database.alembic_config(owner_url), "head")
@@ -312,6 +425,7 @@ def main() -> None:
         models = asyncio.run(prepare(app_url, settings, mailer))
         app = create_app(settings, claims=models, mailer=mailer)
         add_outbox(app, mailer)
+        add_work(app, app_url, Path(snapshots))
         uvicorn.run(app, host="127.0.0.1", port=arguments.port, access_log=False)
 
 
