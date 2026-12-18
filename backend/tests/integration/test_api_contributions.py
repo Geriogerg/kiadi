@@ -196,6 +196,13 @@ REFUSED: list[tuple[str, Change, list[Any]]] = [
     ("an-attachment", lambda body: body | {"attachment": {"name": SECRET}}, ["body"]),
     ("a-media-in-the-source", _source(media=SECRET), ["body", "source"]),
     ("an-impossible-date", lambda body: body | {"spoken_at": "2026-02-30"}, ["body", "spoken_at"]),
+    # S21-E2 (ADR-0034 point 13): an address of X is a tweet's, and a copy of X is refused.
+    ("an-x-profile", _source(url=f"https://x.com/{SECRET}"), ["body", "source", "url"]),
+    (
+        "a-copy-of-x",
+        _source(url=f"https://nitter.net/{SECRET}/status/1890000000000000001"),
+        ["body", "source", "url"],
+    ),
 ]
 
 

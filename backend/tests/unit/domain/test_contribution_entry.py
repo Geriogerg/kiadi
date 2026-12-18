@@ -2,6 +2,7 @@
 """What a contributor proposes, and the entry ``paroles.statement/1`` it becomes (roadmap S20,
 ADR-0033). Fictional persons and invented words only."""
 
+import re
 from datetime import UTC, date, datetime
 from typing import Any
 
@@ -244,3 +245,80 @@ def test_a_proposal_the_format_refuses_is_refused_on_its_field(
     assert str(refused.value)
     if sent is not None:
         assert sent not in str(refused.value)
+
+
+# S21-E2 (ADR-0030, ADR-0034 points 13 and 14): X is never read as a page. An address of X must be
+# a tweet's, proposed as a social post without a date (the day comes from the tweet); a copy of X
+# on another site is refused with the address to give instead. Nothing sent is echoed.
+TWEET_ID = "1890000000000000001"
+A_TWEET = f"https://x.com/compte_fictif/status/{TWEET_ID}"
+
+
+@pytest.mark.parametrize(
+    ("changes", "field", "rule"),
+    [
+        (
+            {"source_url": A_TWEET, "source_kind": SourceKind.PRESS_ARTICLE},
+            ("source", "kind"),
+            "a tweet is a social post",
+        ),
+        ({"source_url": A_TWEET}, ("spoken_at",), "the day of a tweet comes from the tweet"),
+        ({"source_url": "https://x.com/compte_fictif"}, ("source", "url"), "address of a tweet"),
+        ({"source_url": "https://t.co/AbCdEf1234"}, ("source", "url"), "address of a tweet"),
+        (
+            {"source_url": "https://twitter.com/search?q=compte_fictif"},
+            ("source", "url"),
+            "address of a tweet",
+        ),
+        (
+            {"source_url": f"https://nitter.net/compte_fictif/status/{TWEET_ID}"},
+            ("source", "url"),
+            "give its address on x.com",
+        ),
+        (
+            {
+                "source_url": "https://web.archive.org/web/20261217000000/"
+                f"https://twitter.com/compte_fictif/status/{TWEET_ID}"
+            },
+            ("source", "url"),
+            "give its address on x.com",
+        ),
+    ],
+    ids=[
+        "not-a-social-post",
+        "a-date",
+        "a-profile",
+        "a-short-link",
+        "a-search",
+        "nitter",
+        "wayback",
+    ],
+)
+def test_an_x_address_must_be_a_tweet_posted_as_a_social_post_without_a_date(
+    changes: dict[str, Any], field: tuple[str, ...], rule: str
+) -> None:
+    sent = {"source_kind": SourceKind.SOCIAL_POST} | changes
+    with pytest.raises(ProposalRefusedError) as refused:
+        entry_of(proposal(**sent))
+
+    assert refused.value.field == field
+    assert rule in str(refused.value)
+    assert "compte_fictif" not in str(refused.value)
+    assert TWEET_ID not in str(refused.value)
+
+
+@pytest.mark.parametrize(
+    "sent",
+    [
+        A_TWEET,
+        f"https://twitter.com/compte_fictif/status/{TWEET_ID}?s=20&t=Partage1234",
+        f"https://mobile.x.com/compte_fictif/status/{TWEET_ID}/photo/1#m",
+    ],
+)
+def test_a_tweet_is_proposed_by_its_address_alone(sent: str) -> None:
+    entry = entry_of(proposal(source_url=sent, source_kind=SourceKind.SOCIAL_POST, spoken_at=None))
+
+    # What X adds to a link it shares (who shared it, how) is left out.
+    assert entry.source.url == re.split(r"[?#]", sent, maxsplit=1)[0]
+    assert entry.source.kind is SourceKind.SOCIAL_POST
+    assert entry.spoken_at is None

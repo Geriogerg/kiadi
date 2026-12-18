@@ -32,6 +32,8 @@ from paroles.domain.enums import DataLayer, PersonKind, SourceKind, UserKind
 from paroles.domain.ids import PersonId, UserId, uuid7
 from paroles.ports.repositories import ChangeContext
 
+from .conftest import sent_before_s21
+
 pytestmark = pytest.mark.integration
 
 NOW = datetime(2026, 12, 17, 9, 0, tzinfo=UTC)
@@ -102,17 +104,10 @@ async def waiting(session_factory: async_sessionmaker[AsyncSession]) -> dict[str
             timestamp=MediaSpan(61_000, 75_000),
         ),
     )
-    profile = await contributions.submit(
-        account,
-        person_id=person.id,
-        proposal=StatementProposal(
-            text=said,
-            language="fr",
-            source_url="https://x.com/compte_fictif",
-            source_kind=SourceKind.PRESS_ARTICLE,
-        ),
+    profile = await sent_before_s21(
+        session_factory, account, person, "https://x.com/compte_fictif", said=said, at=NOW
     )
-    return {"video": video.contribution.id, "profile": profile.contribution.id}
+    return {"video": video.contribution.id, "profile": profile}
 
 
 async def statuses(session_factory: async_sessionmaker[AsyncSession]) -> dict[Any, str]:

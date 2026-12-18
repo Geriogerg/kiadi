@@ -20,6 +20,7 @@ from pydantic import ValidationError
 from paroles.domain.entry_format import FORMAT_V1, EntryV1, Licence, PartialDate
 from paroles.domain.enums import AttributionMethod, SourceKind
 from paroles.domain.errors import ProposalRefusedError
+from paroles.domain.x_addresses import is_x_copy, is_x_host, parse_tweet
 
 CONTRIBUTION_ADAPTER = "contribution"  # provenance.adapter of every contributed entry
 PAYLOAD_VERSION = 1  # the version of what a contributor proposes; stored with the contribution
@@ -114,6 +115,39 @@ def public_page(url: str) -> str:
     )
 
 
+# --- An address of X: a tweet only (ADR-0030, ADR-0034 points 13 and 14) --------------------------
+
+_NOT_A_TWEET = (
+    "an address of X must be the address of a tweet: https://x.com/<account>/status/<number>"
+)
+_A_COPY_OF_X = "a copy of a page of X is not read: give its address on x.com"
+_TWEET_KIND = "a tweet is a social post"
+_TWEET_DAY = "the day of a tweet comes from the tweet: leave the date out"
+
+
+def _x_source(url: str, kind: SourceKind, spoken_at: PartialDate | None) -> str | None:
+    """The address a tweet is proposed at, without what X adds to a link it shares; None for
+    an address that is not of X nor a copy of it.
+
+    Raises:
+        ProposalRefusedError: If it is a copy of X, an address of X that is not a tweet's, or
+            a tweet proposed as another kind of source or with a date.
+    """
+    if is_x_copy(url):
+        raise ProposalRefusedError(_URL, _A_COPY_OF_X)
+    host = urlsplit(url).hostname
+    if host is None or not is_x_host(host):
+        return None
+    if parse_tweet(url) is None:
+        raise ProposalRefusedError(_URL, _NOT_A_TWEET)
+    if kind is not SourceKind.SOCIAL_POST:
+        raise ProposalRefusedError(("source", "kind"), _TWEET_KIND)
+    if spoken_at is not None:
+        raise ProposalRefusedError(("spoken_at",), _TWEET_DAY)
+    parts = urlsplit(url)
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
+
+
 # --- The proposal --------------------------------------------------------------------------------
 
 
@@ -172,6 +206,8 @@ def proposal_entry(
         ProposalRefusedError: If the proposal breaks a rule.
     """
     span = _checked_span(proposal.source_kind, proposal.timestamp)
+    url = public_page(proposal.source_url)
+    url = _x_source(url, proposal.source_kind, proposal.spoken_at) or url
     data: dict[str, object] = {
         "format": FORMAT_V1,
         "person": {"wikidata_qid": wikidata_qid},
@@ -179,7 +215,7 @@ def proposal_entry(
         "language": proposal.language,
         "spoken_at": None if proposal.spoken_at is None else proposal.spoken_at.written(),
         "source": {
-            "url": public_page(proposal.source_url),
+            "url": url,
             "kind": proposal.source_kind.value,
             "license": Licence.ALL_RIGHTS_RESERVED.value,
         },

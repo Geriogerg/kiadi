@@ -29,7 +29,7 @@ import anyio
 import httpcore
 import httpx
 
-from paroles.domain.x_addresses import is_x_host
+from paroles.domain.x_addresses import is_x_copy, is_x_host
 from paroles.ports.fetch import X_ADDRESS, FetchedPage, FetchFailure, FetchOutcome
 from paroles.settings import Settings
 
@@ -287,7 +287,9 @@ def _checked_url(url: str) -> httpx.URL:
         or parsed.port is not None  # httpx drops the scheme's own port
     ):
         raise _refused("unsupported_address")
-    if is_x_host(host):  # never scraped (ADR-0030): a tweet is read through oEmbed
+    if is_x_host(host) or is_x_copy(url):
+        # Never scraped, nor its copies (ADR-0030, ADR-0034 point 13): a tweet is read through
+        # oEmbed.
         raise _refused(X_ADDRESS)
     return parsed.copy_with(fragment=None)
 

@@ -35,6 +35,7 @@ from paroles.application.embed_passages import EmbedPassages
 from paroles.application.import_statements import ImportStatements
 from paroles.application.seed import seed_bot_users
 from paroles.domain.accounts import TERMS_VERSION, email_lookup_hash
+from paroles.domain.contribution_entry import PAYLOAD_VERSION, StatementProposal, proposal_entry
 from paroles.domain.entities import AppUser, Contribution, Person, Source, Statement
 from paroles.domain.enums import (
     ContributionKind,
@@ -51,7 +52,7 @@ from paroles.domain.enums import (
     Visibility,
 )
 from paroles.domain.eval_set import Hypothesis, Phrasing
-from paroles.domain.ids import PersonId, StatementId, UserId, uuid7
+from paroles.domain.ids import ContributionId, PersonId, StatementId, UserId, uuid7
 from paroles.domain.registry import RegistryPublisher
 from paroles.domain.segmentation import segment_statement
 from paroles.ports.repositories import ChangeContext
@@ -599,3 +600,43 @@ async def waiting_for_the_account(
                     )
     except TimeoutError:
         raise AssertionError(f"{waiting} of {count} sessions wait for the account") from None
+
+
+async def sent_before_s21(
+    session_factory: async_sessionmaker[AsyncSession],
+    account: AppUser,
+    person: Person,
+    url: str,
+    *,
+    said: str,
+    at: datetime,
+    kind: SourceKind = SourceKind.PRESS_ARTICLE,
+) -> ContributionId:
+    """A contribution S20 took and S21 refuses when it is sent (an address of X that is no
+    tweet's, ADR-0034 point 13), stored as S20 stored it: waiting for its checks."""
+    assert person.wikidata_qid is not None
+    entry = proposal_entry(
+        StatementProposal(
+            text=said,
+            language="fr",
+            source_url="https://journal-fictif.fr/remplace",
+            source_kind=kind,
+        ),
+        wikidata_qid=person.wikidata_qid,
+        submitted_at=at,
+        max_quote_chars=3000,
+    )
+    payload = entry.to_json_dict()
+    payload["source"]["url"] = url
+    contribution = Contribution(
+        id=ContributionId(uuid7()),
+        contributor_id=account.id,
+        kind=ContributionKind.ADD_STATEMENT,
+        payload=payload,
+        created_at=at,
+        payload_schema_version=PAYLOAD_VERSION,
+    )
+    async with SqlUnitOfWork(session_factory) as uow:
+        await uow.contributions.add(contribution)
+        await uow.commit()
+    return contribution.id

@@ -69,6 +69,7 @@ from .conftest import (
     AUTH_SECRET,
     LOCK_WAIT_S,
     account_api,
+    sent_before_s21,
     signed_up,
     waiting_for_the_account,
 )
@@ -209,6 +210,12 @@ class Site:
             ),
         )
         return view.contribution.id
+
+    async def sent_before_s21(self, url: str, said: str = TYPED) -> ContributionId:
+        """A contribution S20 took and S21 refuses when it is sent, waiting for its checks."""
+        return await sent_before_s21(
+            self.session_factory, self.account, self.person, url, said=said, at=self.clock()
+        )
 
     def log(self, event: str, /, **fields: Any) -> None:
         self.logged.append((event, fields))
@@ -731,7 +738,7 @@ async def test_a_person_no_longer_active_is_refused(site: Site) -> None:
 # tweet's is refused at the decision, and X is never asked for anything.
 async def test_an_x_address_from_before_s21_is_refused_without_a_request(site: Site) -> None:
     fetcher = FakeFetcher()
-    contribution_id = await site.submit("https://x.com/compte_fictif")
+    contribution_id = await site.sent_before_s21("https://x.com/compte_fictif")
 
     done = await site.worker(fetcher).run_once()
 
@@ -1476,7 +1483,7 @@ async def test_every_transition_is_in_the_audit_without_personal_data(site: Site
     )
     published = await site.submit()
     held = await site.submit(UNKNOWN)
-    refused = await site.submit("https://x.com/compte_fictif")
+    refused = await site.sent_before_s21("https://x.com/compte_fictif")
     retried = await site.submit(OTHER)
     withdrawn = await site.submit(gone)
     fetcher.answers[gone] = meanwhile(
@@ -1560,7 +1567,7 @@ async def test_no_handle_text_or_key_reaches_the_logs_of_a_worker_run(
         await site.submit(),
         await site.submit(UNKNOWN),
         await site.submit(OTHER),
-        await site.submit("https://x.com/compte_fictif"),
+        await site.sent_before_s21("https://x.com/compte_fictif"),
     ]
     capfd.readouterr()
 

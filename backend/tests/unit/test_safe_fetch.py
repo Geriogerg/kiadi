@@ -980,6 +980,7 @@ async def test_robots_txt_is_read_up_to_500_kib(max_bytes: int) -> None:
 
 X_ADDRESS = FetchFailure(FetchOutcome.REFUSED, "x_address")
 X_NAMES = ["x.com", "www.x.com", "twitter.com", "mobile.twitter.com", "t.co"]
+X_COPIES = ["nitter.net", "web.archive.org", "xcancel.com"]
 
 
 @pytest.mark.parametrize(
@@ -991,11 +992,20 @@ X_NAMES = ["x.com", "www.x.com", "twitter.com", "mobile.twitter.com", "t.co"]
         ("https://t.co/AbCdEf", {}, []),
         ("HTTPS://X.COM./personne", {}, []),
         ("http://www.x.com/", {}, []),
+        # The known copies of X are X too (ADR-0034 point 13).
+        ("https://nitter.net/personne/status/1", {}, []),
+        ("https://web.archive.org/web/2026/https://x.com/personne/status/1", {}, []),
         pytest.param(
             f"https://{SITE}/lien",
             {f"https://{SITE}/lien": redirect("https://t.co/AbCdEf", 302)},
             [ROBOTS, f"https://{SITE}/lien"],
             id="a-redirect-hop",
+        ),
+        pytest.param(
+            f"https://{SITE}/lien",
+            {f"https://{SITE}/lien": redirect("https://xcancel.com/personne/status/1", 302)},
+            [ROBOTS, f"https://{SITE}/lien"],
+            id="a-redirect-hop-to-a-copy",
         ),
         pytest.param(
             f"https://{SITE}/lien",
@@ -1010,7 +1020,9 @@ async def test_x_addresses_are_never_fetched(
 ) -> None:
     network = FakeNetwork()
     network.routes.update(routes)
-    resolver = FakeResolver({SITE: [PUBLIC_V4]} | {name: [OTHER_PUBLIC_V4] for name in X_NAMES})
+    resolver = FakeResolver(
+        {SITE: [PUBLIC_V4]} | {name: [OTHER_PUBLIC_V4] for name in (*X_NAMES, *X_COPIES)}
+    )
 
     result = await fetch(network, resolver, url)
 

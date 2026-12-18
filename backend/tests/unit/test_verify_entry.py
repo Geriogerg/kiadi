@@ -388,6 +388,8 @@ def test_an_audio_or_a_video_is_never_read_and_waits_for_review(kind: str) -> No
         ("https://twitter.com/search?q=budget", "social_post"),
         # A tweet is a social post, never an article of a press site.
         ("https://x.com/compte_fictif/status/1890000000000000001", "press_article"),
+        # A copy of X, sent before S21 refused them at submission: X too, never read.
+        ("https://nitter.net/compte_fictif/status/1890000000000000001", "social_post"),
     ],
 )
 def test_an_x_address_that_is_not_a_tweet_is_refused_without_a_request(url: str, kind: str) -> None:

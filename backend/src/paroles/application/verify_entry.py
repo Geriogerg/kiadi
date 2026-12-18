@@ -29,7 +29,7 @@ from paroles.domain.enums import CheckKind, CheckResult, PublisherKind, SourceKi
 from paroles.domain.ids import ContributionId, VerificationCheckId, uuid7
 from paroles.domain.publishers import PublisherMatch, RegisteredPublishers
 from paroles.domain.quote_match import METHOD_VERSION, Context, PageText, TextMatch, verify_text
-from paroles.domain.x_addresses import is_x_host, tweet_status_id
+from paroles.domain.x_addresses import is_x_copy, is_x_host, tweet_status_id
 from paroles.ports.fetch import X_ADDRESS, FetchedPage, FetchFailure, FetchOutcome
 from paroles.ports.page_reader import PageReader
 from paroles.ports.snapshots import StagedCopy
@@ -123,8 +123,9 @@ _NOT_A_TWEET = Finding(CheckKind.SCHEMA_VALID, CheckResult.FAIL, "x_address_not_
 
 
 def _is_x_address(entry: EntryV1) -> bool:
+    """An address of X, or of a known copy of X (ADR-0034 point 13)."""
     host = urlsplit(entry.source.url).hostname
-    return host is not None and is_x_host(host)
+    return host is not None and (is_x_host(host) or is_x_copy(entry.source.url))
 
 
 def needs_page(entry: EntryV1) -> bool:
