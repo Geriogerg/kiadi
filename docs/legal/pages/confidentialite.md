@@ -46,8 +46,9 @@ est effacé quand vous vous déconnectez.
 Le courriel qui porte le lien ne contient rien d’autre que ce lien et des explications.
 
 Sur la page [Mon compte](/compte), vous pouvez voir votre adresse, votre pseudonyme et la version des conditions
-acceptée ; télécharger dans un fichier ces données, vos liens de connexion, vos sessions et les actions faites par votre
-compte, notées dans le journal (sans les empreintes, calculées avec une clé secrète du site) ; vous déconnecter et supprimer
+acceptée ; télécharger dans un fichier ces données, vos liens de connexion, vos sessions, vos contributions (ce que
+chacune proposait, son état et le résultat de ses vérifications) et les actions faites par votre compte, notées dans
+le journal (sans les empreintes, calculées avec une clé secrète du site) ; vous déconnecter et supprimer
 votre compte. La suppression efface votre adresse, ferme vos sessions et supprime vos liens de
 connexion. Ce que vous avez contribué reste publié, sous un pseudonyme anonyme ; une contribution qui attendait
 encore ses vérifications est retirée. L’acceptation des conditions d’utilisation est gardée avec ce pseudonyme
@@ -102,6 +103,16 @@ qu’elle a été reçue : elle sert seulement à vérifier la citation, ou à l
 copie n’est jamais montrée, ni à vous ni à personne d’autre sur le site. Elle peut contenir des informations sur
 d’autres personnes que celle citée (l’auteur d’un article, par exemple), mais rien sur vous. Vous voyez, pour
 chaque proposition, les vérifications faites et leur résultat, jamais le contenu de la page.
+
+Une proposition de personne enregistre son nom, la raison pour laquelle c’est une personnalité publique, l’adresse
+d’une page qui le montre, son identifiant Wikidata s’il est connu, la date de l’envoi et votre compte. Elle n’est
+pas publiée : une personne de l’équipe l’examine.
+
+Votre page publique de contributeur, à l’adresse /contributeur/ suivie de votre pseudonyme, montre votre
+pseudonyme, le mois de votre inscription, le nombre de vos propos publiés et de ceux que la modération a masqués ou
+retirés, et la liste des propos publiés grâce à vous. Ce qui attend une vérification, ce qui a été refusé et ce que
+vous avez retiré n’y figurent pas. Après la suppression de votre compte, elle montre le pseudonyme anonyme, sans
+date d’inscription.
 
 ## Les personnalités dont le site montre les propos {#personnalites}
 

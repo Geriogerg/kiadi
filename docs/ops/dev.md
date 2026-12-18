@@ -275,9 +275,28 @@ compte seulement) dans le journal. Un compte robot est refusé ; un compte déj�
 
 Un compte propose les paroles d'une personne avec l'adresse de leur source ; la proposition est gardée comme une
 entrée `paroles.statement/1` et **attend** en `submitted` que le worker la vérifie (section suivante) : jusque-là,
-rien n'est publié, aucune source ni prise de parole n'est écrite. Pas encore de page (S24) : en local, on passe par
-l'API. Prérequis : les
-comptes marchent (section précédente) et `make migrate` a appliqué la migration 0033.
+rien n'est publié, aucune source ni prise de parole n'est écrite. Prérequis : les comptes marchent (section
+précédente) et `make migrate` a appliqué la migration 0033.
+
+### Depuis le site (S24, ADR-0035)
+
+Avec `make api`, `make web` et `make worker` lancés, connecté (`/connexion`) :
+
+- **Contribuer** (lien de l'en-tête, `/contribuer`) : la source, les mots, la personne, puis un récapitulatif et
+  l'envoi. La page de la contribution s'ouvre (`/compte/contributions/<id>`) et se relit toutes les 2 s tant que
+  le worker la vérifie ; elle dit l'état et chaque contrôle en français. Un refus de l'API s'affiche à côté du
+  champ concerné, à son étape.
+- **Les CGU du 18 décembre 2026** ouvrent les contributions : un compte créé avant les accepte une fois, depuis
+  l'encadré qui s'affiche à l'envoi (`POST /v1/account/terms`). Votre compte local de S19 est dans ce cas.
+- **Mes contributions** (`/compte/contributions`, lien de « Mon compte ») : la liste, les plus récentes d'abord.
+- **Proposer une personne** (`/contribuer/personne`) : elle attend en `submitted` qu'un modérateur la décide
+  (S25) ; le worker ne la prend pas. Un QID déjà présent renvoie vers sa fiche.
+- **Profil public** : `/contributeur/<pseudonyme>`, lié depuis chaque propos de la communauté.
+- **Recherche** : la case « Inclure les contributions non vérifiées » ajoute les propos `unverifiable`.
+- **Règles** : `/contribuer/regles`, rendue depuis `docs/contribuer.md` à la construction du site.
+
+Le worker publie au nom du robot `bot:registry` pour l'éditeur d'une source : sans `make seed`, une contribution
+à publier reste en attente (`ConfigurationError` dans les journaux du worker).
 
 ### Essayer avec curl
 

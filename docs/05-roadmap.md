@@ -1793,6 +1793,45 @@ Goal: automatic verification of text contributions + archiving.
 - **Tâches** : assistant en 3 étapes (URL → passage ou horodatage → personne et contexte) ; affichage en direct des vérifications ; page « Mes contributions » ; règles de contribution en langage clair. Déplacé de S20 (ADR-0033) : profil public `GET /v1/users/{handle}`, `POST /v1/persons`, contributions dans l'export du compte, CGU qui ouvrent la contribution (nouvelle version et nouvelle acceptation, licence des contributions : point 16 de la checklist).
 - **Critères d'acceptation** : test E2E de contribution valide jusqu'à `awaiting_review` ; messages d'échec compréhensibles (test des textes).
 - **Durée** : 10 h.
+- **Résultat (2026-12-18)** (ADR-0035, proposé ; aucune migration, aucune dépendance) :
+  - **construit**, en quatre parties :
+    - a (API) : un refus et un contrôle se disent par des mots fixes du contrat (`ProposalRefusal`,
+      `PublicCheckCode`, énumérations du schéma OpenAPI) ; CGU du 18 décembre 2026 qui ouvrent les contributions
+      (licence ODbL 1.0 de ce que le contributeur ajoute, ⚠️ à faire relire, point 16) : une contribution d'un
+      compte qui ne les a pas acceptées reçoit 409 `terms_version`, `POST /v1/account/terms` les accepte ;
+      `POST /v1/persons` garde une contribution `add_person` en attente (rien n'est écrit dans `person`, S25
+      décidera ; une personne déjà présente par son QID → 409 avec `existing_id`) ; l'export du compte contient
+      ses contributions ; `GET /v1/users/{handle}` (profil public : pseudonyme, mois d'inscription, nombre de
+      prises de parole publiées et de celles que la modération a masquées, liste des publiées et recherchables ;
+      le même 404 pour un pseudonyme inconnu, retiré, d'un robot ou d'un profil privé) ;
+    - b (site) : `/contribuer` (la source, les mots, la personne, puis un récapitulatif ; une erreur 422 ramène à
+      l'étape et au champ concernés ; un tweet n'a ni genre, ni date, ni moment ; l'audio et la vidéo demandent
+      début et fin) ; `/compte/contributions` et `/compte/contributions/[id]` (relue toutes les 2 s tant que ses
+      contrôles tournent ; retrait tant qu'elle attend) ; `/contribuer/personne` ; `/contribuer/regles`
+      (`docs/contribuer.md`) ; `/contributeur/[handle]`, vers lequel mène le pseudonyme d'une personne sur un
+      passage, une frise ou une prise de parole ; la case « Inclure les contributions non vérifiées » de la
+      recherche ; le lien « Contribuer » de l'en-tête ;
+    - c (bout en bout) : l'API de test sert des pages de journal fictives et lance les vérifications à la demande
+      (`backend/tests/e2e_server.py`) ; trois parcours (`frontend/tests/e2e/contribution.spec.ts`) ;
+    - d : documents (`03-architecture.md` §3.3.9, §3.5, §3.7.4 ; `confidentialite.md` ; `ops/dev.md`, « Depuis le
+      site » ; CGU), ADR-0035.
+  - **critères d'acceptation** :
+    - contribution valide jusqu'à `awaiting_review` : `a valid contribution goes through the wizard to awaiting
+      review` (e2e, des mots hors guillemets d'une page de journal) ; et jusqu'à la publication puis au profil :
+      `a published contribution appears on the contributor's profile` ;
+    - messages d'échec compréhensibles : chaque refus et chaque code de contrôle du schéma a son texte français,
+      une phrase (`tests/unit/i18n/contribution-texts.test.ts`, qui lit les énumérations de
+      `docs/schemas/openapi.json`) ; un refus s'affiche à son champ, à son étape (`contribution-wizard.test.tsx`,
+      e2e `a refused proposal says why in plain words, at its field`) ;
+    - rien de ce qui attend sur une page publique : `test_pending_never_public.py` couvre le profil et les
+      personnes proposées ;
+  - **écarts** : une personne proposée attend S25 (pas de statut `proposed` dans `person`) ; le profil public ne
+    montre ni ce qui attend ni ce qui a été refusé (le §3.7.4 d'origine les montrait) ; le suivi en direct relit
+    la contribution toutes les 2 s (pas de flux d'événements) ; la case `public_profile` ne se règle pas encore (ni
+    route, ni réglage dans « Mon compte ») ; S33 (ajout à la main par le mainteneur) passe par ces pages ;
+  - **en local** : rien à migrer ; `make seed` (le worker publie au nom de `bot:registry`) ; le compte du
+    mainteneur accepte les nouvelles CGU à sa prochaine contribution ; `make worker` pour que les propositions
+    soient vérifiées.
 
 ### S25 · File de modération (administrateurs et modérateurs de confiance)
 
@@ -1912,7 +1951,7 @@ Goal: bridging-based validation of contributions.
 - Revue du backend, avant S08b : [x] R09 (base reconstruite le 2026-12-09 : 2 436 prises de parole, 5 083 passages, `docs/ops/dev.md`) · [x] R11 · [x] R12 (22 hypothèses sur 78 sans résultat plein texte au lieu de 60, inchangé après R09 ; le critère se compte sur les 64 attendues dans le corpus : 12, décision du mainteneur du 2026-12-09, ADR-0022) · [x] R13 (pool à 20 : 1 729 candidats au lieu de 936 sur la base reconstruite après R09 ; révision d'ADR-0016)
 - Revue du backend, sous condition : [ ] R08 (si les mesures de R06 montrent une cible de latence manquée) · [ ] R10 (si l'adaptateur change après l'annotation)
 - [x] S15 · [x] R07 · [x] R14 · [x] R15 (`docs/legal/retention.md` à jour le 2026-12-09 ; purge quotidienne en production depuis S17) · [x] S16 (code fait le 2026-12-10 ; restent à vérifier sur le serveur, S17b : l'erreur dans GlitchTip, le compte Langfuse, la note Observatory) · [x] S17a (code fait le 2026-12-15, ADR-0029)
-- Recentrage (ADR-0030, ADR-0031), dans cet ordre : [x] S32 (recherche sans LLM, NLI ; code fait le 2026-12-16) · [x] S19 (comptes par lien envoyé par courriel ; fait le 2026-12-16) · [x] S20 (API de contribution, rien publié avant S21 ; fait le 2026-12-17) · [x] S21 (vérification des textes et des tweets ; fait le 2026-12-18 ; Wayback reportée à S17b ; ADR-0034) · [ ] S24 (absorbe S33) · [ ] S25 · [ ] S37 (jeux de données de la communauté) · [ ] S22 (relecture humaine tant que la transcription n'est pas branchée) · [ ] S35 (autres législatures) · [ ] S36 (refonte, à définir)
+- Recentrage (ADR-0030, ADR-0031), dans cet ordre : [x] S32 (recherche sans LLM, NLI ; code fait le 2026-12-16) · [x] S19 (comptes par lien envoyé par courriel ; fait le 2026-12-16) · [x] S20 (API de contribution, rien publié avant S21 ; fait le 2026-12-17) · [x] S21 (vérification des textes et des tweets ; fait le 2026-12-18 ; Wayback reportée à S17b ; ADR-0034) · [x] S24 (interface de contribution, absorbe S33 ; fait le 2026-12-18 ; ADR-0035) · [ ] S25 · [ ] S37 (jeux de données de la communauté) · [ ] S22 (relecture humaine tant que la transcription n'est pas branchée) · [ ] S35 (autres législatures) · [ ] S36 (refonte, à définir)
 - Puis : [ ] S08b (annotation, puis mesures du NLI, de S09 et de S14) · [ ] S17b (le serveur, avec le mainteneur) · [ ] checklist juridique · [ ] S18 → **Démo MVP**
 - Couche LLM, après un produit qui marche : R06 et R08 (ci-dessus) · [ ] synthèse rallumée · [ ] Mistral comparé au NLI sur le même split · [ ] S23
 - **V2** : S19 à S25 et S37 sont dans la liste du recentrage ci-dessus (ADR-0031) ; S33 et S34 y sont absorbées

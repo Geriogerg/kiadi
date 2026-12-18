@@ -347,7 +347,8 @@ d'authentification : un lien envoyé par courriel, puis une session dans un cook
   été écartées), l'adresse non (son titulaire qui réessaie ne repousse pas son attente). Qui connaît une adresse peut ainsi l'empêcher de recevoir un lien (ADR-0032, conséquences).
 - **Compte** (`GET /v1/account`, `POST /v1/account/export`, `POST /v1/account/deletion`) : l'export est un
   fichier JSON (`paroles.account-export/1` : compte, CGU acceptées, dates des sessions et des liens, actions du
-  compte dans l'audit ; jamais un jeton ni une empreinte) et écrit `app_user.exported`. La suppression demande le
+  compte dans l'audit, et depuis S24 ses contributions, chacune avec ce qu'elle proposait, son état et les
+  contrôles de sa dernière décision ; jamais un jeton ni une empreinte) et écrit `app_user.exported`. La suppression demande le
   pseudonyme tapé de nouveau ; c'est une anonymisation : pseudonyme `deleted-user-<12 hex>`, adresse et empreinte
   effacées, `deleted_at` posé, liens et sessions supprimés, acceptations des CGU gardées, audit `app_user.deleted`
   et ligne de journal `account_deleted` (identifiant du compte seulement), relue après une restauration
@@ -376,7 +377,9 @@ publié en S20** : aucune source, aucune prise de parole, aucun passage n'est é
   `submitted`) : licence `all-rights-reserved`, attribution `manual`, provenance `{adapter: "contribution",
   adapter_version: "1", retrieved_at: <soumission>}`, personne nommée par son QID. S21 l'écrira comme un import
   (`docs/11-format-entree.md`).
-- **Règles** (422 sur le champ en cause, jamais la valeur envoyée) : une personne active (inconnue, proposée ou
+- **Règles** (422 sur le champ en cause, jamais la valeur envoyée ; depuis S24, le `type` de l'erreur est un
+  mot d'une liste fixe, `ProposalRefusal` dans `domain/errors.py` et dans le schéma OpenAPI, que le site dit en
+  français à côté du champ : `not_public`, `too_long`, `moment_missing`…) : une personne active (inconnue, proposée ou
   refusée : la même réponse) ; la source est la page d'un site public (http ou https, un nom de domaine en ASCII,
   ni adresse IP, ni port, ni identifiants, ni nom réservé ou local), gardée sans fragment ni paramètres de partage
   (`utm_*`, `fbclid`…) ; l'audio et la vidéo exigent leur moment (dans une journée), un texte n'en a pas ; une
@@ -398,6 +401,23 @@ publié en S20** : aucune source, aucune prise de parole, aucun passage n'est é
   point 5), 100 pour un compte **régulier** (`PAROLES_CONTRIBUTION_LIMIT_REGULAR`) : son niveau est celui du worker
   (`domain/contributor_tier.py`), lu sous le verrou du compte à chaque envoi. La limite par client (adresse IP)
   attend l'ouverture publique, avec la preuve de travail et OAuth.
+- **CGU** (S24, ADR-0035) : une contribution exige que le compte ait accepté la version des CGU en vigueur
+  (`TERMS_VERSION`, celle du 18 décembre 2026, qui ouvre les contributions) ; sinon 409 sur `terms_version`
+  (`outdated`), et rien n'est écrit. Le compte l'accepte par `POST /v1/account/terms` (la version que la page a
+  montrée ; une autre : 409 `stale`).
+- **Proposer une personne** (S24, ADR-0035) : `POST /v1/persons` garde une contribution `add_person` (nom, rôle
+  public, page qui le montre, QID facultatif ; `domain/person_proposal.py`), au statut `submitted`, sans rien
+  écrire dans `person`. Le worker ne la prend pas ; un modérateur la décidera (S25). Elle compte dans le quota et
+  se retire comme une autre. Un QID déjà actif : 409 avec `existing_id`, la personne que le site montre.
+- **Profil public** (S24, ADR-0035) : `GET /v1/users/{handle}` (`application/contributor_profile.py`) rend le
+  pseudonyme, le mois d'inscription (aucun pour un compte supprimé, montré sous son pseudonyme anonyme), le nombre
+  de prises de parole publiées et de celles que la modération a masquées ou retirées, et une page des publiées et
+  recherchables (`is_searchable`). Rien de ce qui attend, a été refusé ou retiré. Un pseudonyme inconnu, d'un robot
+  ou d'un profil privé : le même 404.
+- **Site** (S24) : `/contribuer` (trois étapes : la source, les mots, la personne, puis un récapitulatif),
+  `/contribuer/personne`, `/contribuer/regles` (`docs/contribuer.md`), `/compte/contributions` et
+  `/compte/contributions/[id]` (relue toutes les 2 s tant que ses contrôles tournent), `/contributeur/[handle]`
+  (rendue par le serveur). La recherche peut inclure les contributions non vérifiables (`include_unverifiable`).
 - **Verrous** : tout changement des contributions d'un compte tient d'abord la ligne du compte (`users.hold`,
   `FOR NO KEY UPDATE`), relit `deleted_at`, puis verrouille ce qu'il change. Deux changements d'un même compte se font
   l'un après l'autre ; un changement qui attendait derrière la suppression de son compte répond 401 et n'écrit rien.
@@ -916,14 +936,17 @@ pipeline_step (id uuid PK, entity_type text, entity_id uuid, step text, status t
 | `POST /v1/account/export` | Fichier `compte-paroles.json` (`Content-Disposition: attachment`), format `paroles.account-export/1` ; 401, 403 | V2 (fait, S19) |
 | `POST /v1/account/deletion` | `{handle}` (le pseudonyme tapé de nouveau) → 204 et le cookie effacé ; 422 si ce n'est pas le pseudonyme du compte ; 401, 403 | V2 (fait, S19) |
 | `POST /v1/contributions` | Proposer une prise de parole (§3.3.9) : `{kind: "add_statement", version: 1, person_id, text, language, spoken_at?, source{url, kind}, timestamp?{start_ms, end_ms}}` → `201` (la contribution) et `Location` ; 422 (sur le champ, jamais la valeur), 413, 429 + `Retry-After` (quota du compte), 401, 403, 503 | V2 (fait, S20) |
-| `GET /v1/contributions?cursor=&limit=` | Les contributions du compte, les plus récentes d'abord : `{items: [{id, kind, version, status, created_at, decided_at, person{id, name}, text, language, spoken_at, source{url, kind}, timestamp, attempts, checks[{kind, result, code}], statement_id}], next_cursor}` ; `limit` de 1 à 50 (20) ; 422 (curseur illisible), 401, 503 | V2 (fait, S20 ; contrôles S21) |
+| `GET /v1/contributions?cursor=&limit=` | Les contributions du compte, les plus récentes d'abord : `{items: [{id, kind, version, status, created_at, decided_at, person{id, name}, text, language, spoken_at, source{url, kind}, timestamp, attempts, checks[{kind, result, code}], statement_id}], next_cursor}` ; depuis S24, une union sur `kind` : une personne proposée (`add_person`) rend `proposed_person{name, public_role, source_url, wikidata_qid}` à la place des champs d'une prise de parole ; `code` est un mot de `PublicCheckCode` ; `limit` de 1 à 50 (20) ; 422 (curseur illisible), 401, 503 | V2 (fait, S20 ; contrôles S21) |
 | `GET /v1/contributions/{id}` | Une contribution du compte ; celle d'un autre : le même 404 qu'un identifiant inconnu ; 401, 503. Contrôles de la dernière décision, tentatives, prise de parole publiée (§3.3.9) | V2 (fait, S20 ; contrôles S21) |
 | `POST /v1/contributions/{id}/withdrawal` | Retirer une contribution qui attend ses vérifications → `200` (la contribution, `withdrawn`) ; 409 si elle n'attend plus ; 404, 401, 403, 503 | V2 (fait, S20) |
+| `POST /v1/account/terms` | Accepter les CGU en vigueur : `{terms_version}` (celle que la page a montrée) → 204 ; 409 `stale` pour une autre ; 401, 403, 422, 503 | V2 (fait, S24) |
+| `POST /v1/persons` | Proposer une personne que le site ne montre pas (§3.3.9) : `{name, public_role, source{url}, wikidata_qid?}` → `201` (la contribution `add_person`) et `Location` ; 409 avec `existing_id` pour un QID déjà actif, 409 `terms_version` ; 422, 429 + `Retry-After`, 401, 403, 503 | V2 (fait, S24) |
+| `GET /v1/users/{handle}?cursor=&limit=` | Profil public d'un contributeur (§3.3.9) : `{handle, since, deleted, published, moderated, statements[{statement_id, person{id, name}, spoken_date, excerpt, verification_level, source}], next_cursor}` ; `limit` de 1 à 50 (20) ; le même 404 pour un pseudonyme inconnu, retiré, d'un robot ou privé ; 422 (curseur illisible) | V2 (fait, S24) |
 | `GET /v1/review/queue` | File de relecture (filtrée par privilèges) | V3 |
 | `POST /v1/contributions/{id}/votes` | Vote utile / pas utile, avec motifs | V3 |
 | `/admin/*` | Modération, annotation ; transcriptions et validation des attributions (avec l'audio, après le MVP) | MVP (admin) |
 
-Conventions : chaque réponse porte `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` et une politique de contenu `default-src 'none'` ; un corps de plus de 128 Kio est refusé (413) ; `GET /metrics` (hors contrat) ne répond qu'avec le jeton `PAROLES_METRICS_TOKEN` (S16, ADR-0028) ; pagination par curseur ; limitation de débit par IP sur `POST /v1/claims/search`, `POST /v1/reports` et `POST /v1/replies` (un compteur par route), et sur les deux routes de lien (`/v1/auth/sign-up`, `/v1/auth/login-link` : un compteur pour les deux) ; par compte sur `POST /v1/contributions` (S20) ; en-têtes `X-Method-Version` et `X-Robots-Tag: noindex` sur toutes les réponses de recherche, sur les fiches de personnes et sur toute erreur ; CORS laisse lire `X-Request-ID`, `Retry-After`, `X-Method-Version` et `Location` aux origines autorisées, et leur permet d'envoyer des cookies (`allow_credentials`, S19 ; aucune autre origine ne reçoit `Access-Control-Allow-Origin`). Les routes de session (`/v1/auth/*`, `/v1/account*`, et depuis S20 `/v1/contributions*`) répondent avec `Cache-Control: no-store` et `X-Robots-Tag: noindex`, erreurs comprises, et celles qui changent quelque chose exigent une origine autorisée (§3.3.8). Erreurs au format `application/problem+json` (RFC 9457), toutes construites par le modèle `Problem` (`type`, `title`, `status`, `instance`, `detail`, `request_id` ; `errors` pour un 422, sans jamais la valeur envoyée ; `retry_after_s` pour un 429).
+Conventions : chaque réponse porte `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` et une politique de contenu `default-src 'none'` ; un corps de plus de 128 Kio est refusé (413) ; `GET /metrics` (hors contrat) ne répond qu'avec le jeton `PAROLES_METRICS_TOKEN` (S16, ADR-0028) ; pagination par curseur ; limitation de débit par IP sur `POST /v1/claims/search`, `POST /v1/reports` et `POST /v1/replies` (un compteur par route), et sur les deux routes de lien (`/v1/auth/sign-up`, `/v1/auth/login-link` : un compteur pour les deux) ; par compte sur `POST /v1/contributions` (S20) ; en-têtes `X-Method-Version` et `X-Robots-Tag: noindex` sur toutes les réponses de recherche, sur les fiches de personnes et sur toute erreur ; CORS laisse lire `X-Request-ID`, `Retry-After`, `X-Method-Version` et `Location` aux origines autorisées, et leur permet d'envoyer des cookies (`allow_credentials`, S19 ; aucune autre origine ne reçoit `Access-Control-Allow-Origin`). Les routes de session (`/v1/auth/*`, `/v1/account*`, et depuis S20 `/v1/contributions*`) répondent avec `Cache-Control: no-store` et `X-Robots-Tag: noindex`, erreurs comprises, et celles qui changent quelque chose exigent une origine autorisée (§3.3.8). Erreurs au format `application/problem+json` (RFC 9457), toutes construites par le modèle `Problem` (`type`, `title`, `status`, `instance`, `detail`, `request_id` ; `errors` pour un 422, sans jamais la valeur envoyée ; `retry_after_s` pour un 429 ; `existing_id` pour le 409 d'une personne déjà montrée, S24). `POST /v1/persons` est une route de session comme `/v1/contributions*` (S24).
 
 **Contrat (R05, ADR-0020).** Le document OpenAPI est versionné dans `docs/schemas/openapi.json` ; `make gen-api` l'exporte (`python -m paroles.api.contract`), puis génère les types du frontend (`frontend/src/lib/api/schema.d.ts`, openapi-typescript). Deux contrôles : un test compare le document au code (`test_the_openapi_document_matches_its_snapshot`), la CI régénère le client et refuse toute différence. Dans le document :
 - chaque route `/v1` déclare ses erreurs (404, 409, 422, 429, 503 selon la route) en `application/problem+json` vers `Problem`, et ses en-têtes (`Location`, `X-Method-Version`, `Retry-After`) ;
@@ -1037,7 +1060,8 @@ Chaque nouveau pays = un adaptateur, des fixtures et un test de parseur, plus un
 
 ### 3.7.4 Responsabilité et profils publics
 
-- `GET /v1/users/{handle}` : pseudonyme, date d'inscription, statistiques (publiées, contestées, retirées), liste paginée de toutes les contributions avec leur statut.
+- `GET /v1/users/{handle}` (fait, S24, §3.3.9) : pseudonyme, mois d'inscription, nombre de prises de parole publiées et de celles que la modération a masquées ou retirées, liste paginée des publiées. Ce qui attend, a été refusé ou retiré n'y est pas (ADR-0035).
+- Chaque carte de prise de parole communautaire mène au profil de son contributeur (S24) ; celle d'un import ne nomme pas son robot.
 - Chaque carte de prise de parole communautaire affiche « Ajoutée par @pseudo », le niveau de vérification et la date.
 - **Limites assumées** : un profil public responsabilise un contributeur de bonne foi, pas un compte jetable. D'où les garde-fous suivants :
   - quotas croissants avec l'ancienneté et le taux de contributions non contestées (S21 : 20 par jour pour un
