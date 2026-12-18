@@ -32,6 +32,9 @@ VERIFY_STEP = "verify"
 # What ``pipeline_step.last_error`` may hold (the CHECK of migration 0035): a word of the code.
 ERROR_CODE = re.compile(r"[a-z][a-z0-9_]{0,63}")
 _SHA256 = re.compile(r"[0-9a-f]{64}")
+# The longest Content-Type a copy keeps (the CHECK of migration 0036); a longer one is no media
+# type and a charset, and is not kept.
+CONTENT_TYPE_MAX = 255
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -83,19 +86,27 @@ class PipelineStep:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ContributionEvidence:
     """The copy of the page a contribution is held for review on (ADR-0034 point 8): where it
-    is kept, the SHA-256 of what it holds, the address the page was read at and when."""
+    is kept, the SHA-256 of what it holds, the address the page was read at and when, and its
+    ``content_type`` as received (the Content-Type header of a page, which names its charset;
+    ``application/json`` for the answer of oEmbed): a copy is decoded again as it was read.
+    None for a copy kept before it was recorded (migration 0036)."""
 
     contribution_id: ContributionId
     storage_key: str
     sha256: str
     final_url: str
     captured_at: datetime
+    content_type: str | None = None
 
     def __post_init__(self) -> None:
         if not _SHA256.fullmatch(self.sha256):
             raise InvariantViolationError("a copy is named by its SHA-256, in lower-case hex")
         if not self.storage_key.strip():
             raise InvariantViolationError("a copy has a storage key")
+        if self.content_type is not None and not 0 < len(self.content_type) <= CONTENT_TYPE_MAX:
+            raise InvariantViolationError(
+                f"a content type holds 1 to {CONTENT_TYPE_MAX} characters"
+            )
         if self.captured_at.utcoffset() is None:
             raise InvariantViolationError("captured_at must be timezone-aware")
 

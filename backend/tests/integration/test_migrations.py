@@ -852,6 +852,13 @@ _HEX = "'" + "0" * 64 + "'"
             _EVIDENCE.format(key="' '", sha=_HEX, url="'https://exemple.example/a'"),
             "ck_contribution_evidence_storage_key_not_empty",
         ),
+        # Its content type as received, when it has one, is never empty (migration 0036).
+        (
+            "INSERT INTO contribution_evidence (contribution_id, storage_key, sha256, final_url, "
+            "captured_at, content_type) VALUES (uuidv7(), 'kept/a.gz', repeat('0', 64), "
+            "'https://exemple.example/a', now(), '')",
+            "ck_contribution_evidence_content_type_length",
+        ),
     ],
 )
 def test_other_domain_invariants_are_enforced_by_the_database(

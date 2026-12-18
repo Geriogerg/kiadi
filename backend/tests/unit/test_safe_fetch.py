@@ -819,6 +819,8 @@ async def test_a_charset_is_read_as_a_browser_reads_it(
 
     assert isinstance(result, FetchedPage)
     assert (result.text, result.body) == (text, body)
+    # The header as received, which names the charset: a kept copy is decoded as it was here.
+    assert result.content_type_header == content_type
 
 
 # --- C5: robots.txt (RFC 9309) ----------------------------------------------------------------

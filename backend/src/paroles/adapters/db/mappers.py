@@ -187,6 +187,7 @@ def contribution_evidence_to_domain(row: ContributionEvidenceRow) -> Contributio
         sha256=row.sha256,
         final_url=row.final_url,
         captured_at=row.captured_at,
+        content_type=row.content_type,
     )
 
 
@@ -197,6 +198,7 @@ def contribution_evidence_to_row(evidence: ContributionEvidence) -> Contribution
         sha256=evidence.sha256,
         final_url=evidence.final_url,
         captured_at=evidence.captured_at,
+        content_type=evidence.content_type,
     )
 
 

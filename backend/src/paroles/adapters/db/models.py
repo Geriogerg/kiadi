@@ -519,13 +519,18 @@ class VerificationCheckRow(Base):
 
 class ContributionEvidenceRow(Base):
     """The copy of the page a contribution is held for review on (S21, ADR-0034 points 8 and 9):
-    where the file is kept, its SHA-256, the address it was read at and when. Written once by the
-    decision; the purge deletes it with its file (migration 0035)."""
+    where the file is kept, its SHA-256, the address it was read at and when, and its content type
+    as received (migration 0036; null for a copy kept before). Written once by the decision; the
+    purge deletes it with its file (migration 0035)."""
 
     __tablename__ = "contribution_evidence"
     __table_args__ = (
         CheckConstraint("sha256 ~ '^[0-9a-f]{64}$'", name="sha256_hex"),
         CheckConstraint("final_url ~ '^https?://[^/]+'", name="final_url_http"),
+        CheckConstraint(
+            "content_type IS NULL OR char_length(content_type) BETWEEN 1 AND 255",
+            name="content_type_length",
+        ),
         *_not_empty("storage_key"),
     )
 
@@ -534,6 +539,7 @@ class ContributionEvidenceRow(Base):
     sha256: Mapped[str]
     final_url: Mapped[str]
     captured_at: Mapped[datetime]
+    content_type: Mapped[str | None]
 
 
 # --- Statements, passages, context -------------------------------------------------------------

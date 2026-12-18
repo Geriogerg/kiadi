@@ -140,8 +140,9 @@ le 2026-12-17), la confirmation par compte (option 2, même date).
    ainsi avoir une seconde source, à l'adresse soumise, que les doublons et les verrous (points 1 et 7) traitent
    comme la même. Une source déjà publique ne change jamais ; une source qu'aucun propos public ne montre reçoit les
    champs lus sur la page. Une contribution en relecture garde ses contrôles, son statut et sa preuve
-   (`contribution_evidence` : la copie de la page, son empreinte, l'adresse finale, l'heure) ; S25 relancera
-   `verify_entry` sur cette copie.
+   (`contribution_evidence` : la copie de la page, son empreinte, l'adresse finale, l'heure, et son type tel que
+   reçu, jeu de caractères compris, `application/json` pour la réponse d'oEmbed d'un tweet) ; S25 relancera
+   `verify_entry` sur cette copie, lue comme la file l'a lue.
 9. **Les copies de pages** : le corps reçu, compressé, d'abord dans `staging/`, puis lié dans `kept/<sha256>.gz` par
    la transaction de décision quand la contribution est publiée ou retenue. `ops purge` efface ce qui n'est plus
    référencé, la preuve des contributions finies sans publication, et toute copie plus vieille que

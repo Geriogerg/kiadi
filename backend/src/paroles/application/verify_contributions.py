@@ -69,6 +69,7 @@ from paroles.domain.errors import ConfigurationError, ConflictError
 from paroles.domain.ids import ContributionId, uuid7
 from paroles.domain.publishers import RegisteredPublishers
 from paroles.domain.verification_queue import (
+    CONTENT_TYPE_MAX,
     CONTRIBUTION_ENTITY,
     VERIFY_STEP,
     ContributionEvidence,
@@ -163,6 +164,13 @@ def failure_code(error: Exception) -> str:
     if isinstance(error, OSError):
         return "storage_error"
     return "unexpected_error"
+
+
+def declared_type(page: FetchedPage) -> str:
+    """The content type a copy of ``page`` keeps: its header as received when there is one a
+    copy can keep (it names the charset), else its media type."""
+    header = (page.content_type_header or "").strip()
+    return header if 0 < len(header) <= CONTENT_TYPE_MAX else page.content_type
 
 
 @dataclass(frozen=True, slots=True)
@@ -422,6 +430,7 @@ class VerifyContributions:
                         sha256=work.staged.sha256,
                         final_url=work.page.final_url,
                         captured_at=work.page.fetched_at,
+                        content_type=declared_type(work.page),
                     )
                 )
             await uow.steps.save(done(step, now=now))

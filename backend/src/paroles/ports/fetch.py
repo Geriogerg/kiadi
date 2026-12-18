@@ -26,7 +26,9 @@ class FetchedPage:
     body decoded as a browser decodes it (a byte order mark, else the header's charset, else
     the page's own ``<meta>``, else UTF-8; a label read as the WHATWG Encoding Standard reads
     it, an undecodable byte replaced); ``body`` holds the bytes once their content encoding
-    (gzip) is undone, never more than the fetcher's cap.
+    (gzip) is undone, never more than the fetcher's cap. ``content_type_header`` is the
+    Content-Type header as it was received, its parameters (the charset) included: a copy kept
+    of ``body`` is decoded again as it was here (S25).
     """
 
     final_url: str
@@ -35,6 +37,7 @@ class FetchedPage:
     text: str
     body: bytes
     fetched_at: datetime  # aware, UTC
+    content_type_header: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

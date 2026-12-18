@@ -10,8 +10,9 @@ import pytest
 
 from paroles.domain.enums import PipelineStepStatus, SourceKind
 from paroles.domain.errors import InvariantViolationError
-from paroles.domain.ids import uuid7
+from paroles.domain.ids import ContributionId, uuid7
 from paroles.domain.verification_queue import (
+    ContributionEvidence,
     PipelineStep,
     RetryPolicy,
     claimed,
@@ -105,6 +106,37 @@ def test_a_policy_has_a_lease_pauses_and_a_last_attempt() -> None:
     for wrong in ({"lease_s": 0}, {"max_attempts": 0}, {"backoff_s": ()}, {"backoff_s": (0,)}):
         with pytest.raises(InvariantViolationError):
             RetryPolicy(**wrong)  # type: ignore[arg-type]  # each a wrong value
+
+
+SHA = "a" * 64
+
+
+# ADR-0034 point 8: a copy keeps its Content-Type as received (S25 decodes it as the worker did);
+# a copy kept before migration 0036 has none.
+@pytest.mark.parametrize("kept", [None, "text/html; charset=UTF-8", "application/json", "t" * 255])
+def test_a_copy_keeps_its_content_type(kept: str | None) -> None:
+    evidence = ContributionEvidence(
+        contribution_id=ContributionId(uuid7()),
+        storage_key=f"kept/{SHA}.gz",
+        sha256=SHA,
+        final_url="https://journal-fictif.example/a",
+        captured_at=NOW,
+        content_type=kept,
+    )
+    assert evidence.content_type == kept
+
+
+@pytest.mark.parametrize("wrong", ["", "t" * 256])
+def test_a_content_type_is_never_empty_nor_longer_than_its_column(wrong: str) -> None:
+    with pytest.raises(InvariantViolationError):
+        ContributionEvidence(
+            contribution_id=ContributionId(uuid7()),
+            storage_key=f"kept/{SHA}.gz",
+            sha256=SHA,
+            final_url="https://journal-fictif.example/a",
+            captured_at=NOW,
+            content_type=wrong,
+        )
 
 
 TYPED = "Nous ouvrirons douze classes l'été prochain dans le canton."

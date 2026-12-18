@@ -545,6 +545,7 @@ class GuardedFetcher:
             text=_decode(body, response.charset_encoding),
             body=body,
             fetched_at=self._clock(),
+            content_type_header=response.headers.get("content-type"),
         )
 
     async def _read_body(self, response: httpx.Response, *, head: int | None = None) -> bytes:

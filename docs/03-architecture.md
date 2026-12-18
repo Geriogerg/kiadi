@@ -761,7 +761,10 @@ contribution_evidence (                   -- S21 : la preuve d'une contribution 
   storage_key text NOT NULL,              -- où la copie de la page est gardée (kept/<sha256>.gz), jamais servie
   sha256 text NOT NULL,                   -- empreinte de la copie, 64 chiffres hexadécimaux
   final_url text NOT NULL,                -- l'adresse où la page a été lue, après les redirections (http ou https)
-  captured_at timestamptz NOT NULL        -- quand elle a été lue
+  captured_at timestamptz NOT NULL,       -- quand elle a été lue
+  content_type text                       -- l'en-tête Content-Type reçu, avec son jeu de caractères (1 à 255
+                                          -- caractères ; application/json pour la réponse d'oEmbed d'un tweet) :
+                                          -- S25 relit la copie comme la file l'a lue ; NULL avant la migration 0036
 )
 -- écrite une fois par la décision ; le rôle applicatif la lit, l'ajoute et la supprime (la purge, avec son
 -- fichier), jamais ne la modifie (migration 0035) ; S25 relance les contrôles sur cette copie

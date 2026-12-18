@@ -146,6 +146,9 @@ class Clock:
         self.now += timedelta(**delta)
 
 
+DECLARED = "text/html; charset=UTF-8"  # the Content-Type of every page, as received
+
+
 def received(url: str, html: str, *, at: datetime = NOW) -> FetchedPage:
     return FetchedPage(
         final_url=url,
@@ -154,6 +157,7 @@ def received(url: str, html: str, *, at: datetime = NOW) -> FetchedPage:
         text=html,
         body=html.encode(),
         fetched_at=at,
+        content_type_header=DECLARED,
     )
 
 
@@ -469,6 +473,8 @@ async def test_a_quote_absent_from_a_readable_page_is_never_public(site: Site) -
         KNOWN,
         NOW,
     )
+    # The Content-Type as received names the charset: S25 decodes the copy as the worker did.
+    assert kept.content_type == DECLARED
     assert gzip.decompress((site.folder / kept.storage_key).read_bytes()) == html.encode()
     assert site.files("staging") == []
 
