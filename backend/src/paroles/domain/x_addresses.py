@@ -10,7 +10,7 @@ oEmbed.
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 X_DOMAINS = ("x.com", "twitter.com", "t.co")
 # The hosts a tweet is shown at (t.co only shortens links: it names no tweet).
@@ -41,9 +41,12 @@ X_FRONT_ENDS = (
 )
 # The archives whose long addresses name the archived address in their path.
 X_ARCHIVES = ("web.archive.org", "archive.ph", "archive.today", "archive.is")
-# In the path of an archive: the archived address, its scheme optional, on a host of X.
+# In the path of an archive, once percent-decoded: the archived address, its scheme and its
+# user optional, on a host of X or of a front-end of X.
 _ARCHIVED_X = re.compile(
-    r"/(?:https?:/{1,2})?(?:[a-z0-9-]+\.)*(?:x\.com|twitter\.com|t\.co)\.?(?::[0-9]+)?(?:[/?#]|$)",
+    r"/(?:https?:/{1,2})?(?:[^/@?#]*@)?(?:[a-z0-9-]+\.)*"
+    rf"(?:{'|'.join(re.escape(domain) for domain in (*X_DOMAINS, *X_FRONT_ENDS))})"
+    r"\.?(?::[0-9]+)?(?:[/?#]|$)",
     re.IGNORECASE,
 )
 # Twitter's snowflake ids: the milliseconds since this instant, shifted 22 bits. The ids counted
@@ -76,7 +79,8 @@ def is_x_host(host: str) -> bool:
 
 def is_x_copy(url: str) -> bool:
     """Whether ``url`` shows a page of X on another site: a front-end of ``X_FRONT_ENDS``, or an
-    archive of ``X_ARCHIVES`` whose address names an address of X."""
+    archive of ``X_ARCHIVES`` whose address names an address of X or of such a front-end, even
+    percent-encoded."""
     try:
         parts = urlsplit(url)
         host = parts.hostname
@@ -87,8 +91,13 @@ def is_x_copy(url: str) -> bool:
     name = host.removesuffix(".")
     if _under(name, X_FRONT_ENDS):
         return True
+    if not _under(name, X_ARCHIVES):
+        return False
     path = parts.path + (f"?{parts.query}" if parts.query else "")
-    return _under(name, X_ARCHIVES) and _ARCHIVED_X.search(path) is not None
+    # An archive answers an archived address written percent-encoded, even more than once.
+    while (decoded := unquote(path)) != path:
+        path = decoded
+    return _ARCHIVED_X.search(path) is not None
 
 
 def parse_tweet(url: str) -> TweetAddress | None:

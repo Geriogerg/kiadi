@@ -150,8 +150,20 @@ def test_the_address_kept_for_a_tweet_names_its_author_once_known() -> None:
         (f"https://d.fxtwitter.com/compte_fictif/status/{TWEET}", True),
         (f"https://vxtwitter.com/compte_fictif/status/{TWEET}", True),
         (f"https://fixupx.com/compte_fictif/status/{TWEET}", True),
+        # An archive of a front-end, an archived address written percent-encoded (review of
+        # part e: these passed as ordinary pages).
+        (f"https://web.archive.org/web/2026/https://nitter.net/c/status/{TWEET}", True),
+        (f"https://web.archive.org/web/2026/https://fxtwitter.com/c/status/{TWEET}", True),
+        (f"https://archive.ph/2026/https://xcancel.com/c/status/{TWEET}", True),
+        (f"https://web.archive.org/web/2026/https%3A%2F%2Fx.com%2Fc%2Fstatus%2F{TWEET}", True),
+        (f"https://web.archive.org/web/2026/https:%2F%2Fx.com/c/status/{TWEET}", True),
+        (f"https://web.archive.org/web/2026/x%2Ecom/c/status/{TWEET}", True),
+        (f"https://web.archive.org/web/2026/https://twitter.com%2Fc/status/{TWEET}", True),
+        (f"https://web.archive.org/web/2026/https%253A%252F%252Fx.com%252Fc/status/{TWEET}", True),
+        (f"https://web.archive.org/web/2026/https://user@x.com/c/status/{TWEET}", True),
         # An archive of another site, a site that names X in its path: not a copy of X.
         ("https://web.archive.org/web/2026/https://www.journal-fictif.fr/x.com-article", False),
+        ("https://web.archive.org/web/2026/https%3A%2F%2Fwww.journal-fictif.fr%2Fx.com-a", False),
         ("https://www.journal-fictif.fr/politique/x.com/twitter.com", False),
         ("https://notnitter.net/compte_fictif", False),
         (f"https://x.com/compte_fictif/status/{TWEET}", False),  # X itself, not a copy

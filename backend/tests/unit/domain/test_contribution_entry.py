@@ -283,6 +283,22 @@ A_TWEET = f"https://x.com/compte_fictif/status/{TWEET_ID}"
             ("source", "url"),
             "give its address on x.com",
         ),
+        (
+            {
+                "source_url": "https://web.archive.org/web/20261217000000/"
+                f"https%3A%2F%2Fx.com%2Fcompte_fictif%2Fstatus%2F{TWEET_ID}"
+            },
+            ("source", "url"),
+            "give its address on x.com",
+        ),
+        (
+            {
+                "source_url": "https://web.archive.org/web/20261217000000/"
+                f"https://xcancel.com/compte_fictif/status/{TWEET_ID}"
+            },
+            ("source", "url"),
+            "give its address on x.com",
+        ),
     ],
     ids=[
         "not-a-social-post",
@@ -292,6 +308,8 @@ A_TWEET = f"https://x.com/compte_fictif/status/{TWEET_ID}"
         "a-search",
         "nitter",
         "wayback",
+        "wayback-percent-encoded",
+        "wayback-of-a-front-end",
     ],
 )
 def test_an_x_address_must_be_a_tweet_posted_as_a_social_post_without_a_date(
