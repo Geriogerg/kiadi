@@ -123,12 +123,15 @@ async def duplicate_finding(
 ) -> Finding:
     """The duplicate check of ``entry`` (ADR-0034 point 7), made under the decision's locks:
     the statements of its source (at one of ``urls``, the address sent and the one the page
-    ended at) and those of ``person`` that moderation hid or removed. Its internal reasons and
-    the statements it rests on stay in its details."""
+    ended at, or by its kind and external id: a tweet's, whatever its address) and those of
+    ``person`` that moderation hid or removed. Its internal reasons and the statements it rests
+    on stay in its details."""
+    ref = entry.source
+    external = None if ref.external_id is None else (ref.kind, ref.external_id)
     verdict = find_duplicates(
         entry.text,
         person_id=person.id,
-        on_the_source=await uow.statements.in_sources_at(urls),
+        on_the_source=await uow.statements.in_sources_at(urls, external=external),
         moderated=await uow.statements.moderated_of(person.id),
     )
     extra: dict[str, tuple[str, ...]] = {}

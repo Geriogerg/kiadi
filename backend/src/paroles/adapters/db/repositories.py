@@ -495,11 +495,20 @@ class SqlStatementRepository(_VersionedRepository[Statement, StatementRow]):
         )
         return bool(found)
 
-    async def in_sources_at(self, urls: Collection[str]) -> Sequence[Statement]:
+    async def in_sources_at(
+        self, urls: Collection[str], *, external: tuple[SourceKind, str] | None = None
+    ) -> Sequence[Statement]:
+        same_source: ColumnElement[bool] = SourceRow.canonical_url.in_(list(urls))
+        if external is not None:
+            kind, external_id = external
+            same_source = or_(
+                same_source,
+                and_(SourceRow.kind == kind, SourceRow.external_id == external_id),
+            )
         rows = await self._session.scalars(
             select(StatementRow)
             .join(SourceRow, SourceRow.id == StatementRow.source_id)
-            .where(SourceRow.canonical_url.in_(list(urls)))
+            .where(same_source)
             .order_by(StatementRow.id)
         )
         return [mappers.statement_to_domain(row) for row in rows]

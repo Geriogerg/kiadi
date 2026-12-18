@@ -182,9 +182,12 @@ class StatementRepository(Protocol):
         """Whether a public statement shows the source."""
         ...
 
-    async def in_sources_at(self, urls: Collection[str]) -> Sequence[Statement]:
+    async def in_sources_at(
+        self, urls: Collection[str], *, external: tuple[SourceKind, str] | None = None
+    ) -> Sequence[Statement]:
         """Every statement, whatever its person and visibility, of a source at one of these
-        addresses, whatever its external id: the source of a contribution (ADR-0034 point 7).
+        addresses, whatever its external id, or of the source of this kind with this external
+        id (a tweet's, whatever its address): the source of a contribution (ADR-0034 point 7).
         In the order of their IDs."""
         ...
 

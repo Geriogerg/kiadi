@@ -823,7 +823,7 @@ async def test_a_link_that_leads_to_x_is_refused_even_from_a_regular_account(sit
 
 # The person's account on X, as the maintainer checked it, and another account. Invented handles.
 ACCOUNT = "compte_fictif"
-ANOTHER_ACCOUNT = "autre_compte_fictif"
+ANOTHER_ACCOUNT = "autre_compte"
 TWEET_ID = "1890000000000000001"  # an invented id: X made it on 2025-02-13 (UTC)
 TWEET_DAY = date(2025, 2, 13)
 # The tweet's words as X writes them (its apostrophe), and as a contributor types them.
@@ -1141,6 +1141,7 @@ async def already_there(
     person: Person | None = None,
     visibility: Visibility = Visibility.PUBLIC,
     external_id: str | None = None,
+    kind: SourceKind = SourceKind.PRESS_ARTICLE,
 ) -> Any:
     """A statement imported earlier by bot:an (curated layer), on the source at ``url``, made
     if none is there; its row."""
@@ -1153,7 +1154,7 @@ async def already_there(
             source = await uow.sources.add(
                 Source(
                     id=SourceId(uuid7()),
-                    kind=SourceKind.PRESS_ARTICLE,
+                    kind=kind,
                     canonical_url=url,
                     layer=DataLayer.CURATED,
                     origin=OriginKind.BULK_IMPORT,
@@ -1231,6 +1232,62 @@ async def test_a_duplicate_of_a_public_statement_is_refused(site: Site, earlier:
         "refused by its checks",
     )
     assert await site.rows("SELECT * FROM contribution_evidence") == []
+
+
+# S21-E0 (ADR-0034 point 7): the same tweet is the same source by its id, whatever its address:
+# its words, published when its account had another name (an address oEmbed no longer gives),
+# sent again under any address of the tweet, are refused as already there.
+@pytest.mark.parametrize(
+    "sent",
+    [
+        f"https://x.com/{ACCOUNT}/status/{TWEET_ID}",
+        f"https://twitter.com/Compte_Fictif/status/{TWEET_ID}",
+        f"https://mobile.twitter.com/i/web/status/{TWEET_ID}?s=20",
+        f"https://x.com/{ANOTHER_ACCOUNT}/status/{TWEET_ID}/photo/1",
+    ],
+)
+async def test_a_tweet_already_there_under_another_address_is_refused(
+    site: Site, sent: str
+) -> None:
+    there = await already_there(
+        site,
+        TWEETED,
+        url=f"https://x.com/ancien_nom/status/{TWEET_ID}",
+        external_id=TWEET_ID,
+        kind=SourceKind.SOCIAL_POST,
+    )
+    await site.x_accounts(checked=(ACCOUNT,))
+    contribution_id = await submit_tweet(site, sent)
+
+    done = await site.worker(FakeFetcher(), tweets=FakeTweets({TWEET_ID: tweet()})).run_once()
+
+    assert done == [Checked(contribution_id, "auto_rejected")]
+    assert await site.statements() == [there]
+    check = await duplicate_check(site, contribution_id)
+    assert (check.result, check.details) == (
+        "fail",
+        {"code": "already_present", "statements": [str(there.id)]},
+    )
+
+
+# S21-E0 (ADR-0034 point 7): two tweets of one account are two sources, even with the same
+# words: both are published.
+async def test_two_tweets_of_one_account_never_collide(site: Site) -> None:
+    other_id = "1890000000000000002"
+    await site.x_accounts(checked=(ACCOUNT,))
+    tweets = FakeTweets({TWEET_ID: tweet(), other_id: tweet(status_id=other_id)})
+    first = await submit_tweet(site)
+    second = await submit_tweet(
+        site,
+        f"https://x.com/{ACCOUNT}/status/{other_id}",
+        account=await site.add_account("dominique-t"),
+    )
+
+    done = await site.worker(FakeFetcher(), tweets=tweets).run_once()
+
+    assert done == [Checked(first, "published"), Checked(second, "published")]
+    sources = await site.rows("SELECT external_id FROM source ORDER BY external_id")
+    assert [row.external_id for row in sources] == [TWEET_ID, other_id]
 
 
 # S21-D11 (ADR-0034 point 7): the same source is the one at the address sent or at the one the
