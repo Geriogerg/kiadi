@@ -212,10 +212,11 @@ def x_oembed_reader(
     network_backend: httpcore.AsyncNetworkBackend | None = None,
 ) -> XOembedReader:
     """The reader the settings describe, on the system's resolver and network (a test gives
-    its own). The only place that reads its settings."""
+    its own). The only place that reads its settings. Its deadline is a fetch's, and never more
+    than the worker's time for its outside work (ADR-0034 point 1)."""
     return XOembedReader(
         contact_url=settings.contact_url,
-        timeout_s=settings.fetch_timeout_s,
+        timeout_s=min(settings.fetch_timeout_s, settings.worker_work_timeout_s),
         max_bytes=OEMBED_MAX_BYTES,
         resolver=resolver or system_resolver,
         network_backend=network_backend or httpcore.AnyIOBackend(),

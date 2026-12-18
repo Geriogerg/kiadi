@@ -349,6 +349,21 @@ async def test_the_reader_of_the_settings_follows_them() -> None:
     assert network.sent[0].headers["user-agent"].endswith(" (+https://contact.example.org/autre)")
 
 
+# ADR-0034 point 1: the outside work of a tweet holds within the worker's time for it
+# (PAROLES_WORKER_WORK_TIMEOUT_S), whatever the time a page fetch may take.
+async def test_the_reader_of_the_settings_waits_no_longer_than_the_workers_outside_work() -> None:
+    settings = Settings(_env_file=None, fetch_timeout_s=60, worker_work_timeout_s=0.3)
+    trickled = json_reply(answer())  # sent a byte at a time: 10 s in all
+    network = Oembed(Reply(headers=trickled.headers, body=b" " * 1_000, piece=1, delay=0.01))
+
+    async with x_oembed_reader(
+        settings, resolver=FakeResolver(NAMES), network_backend=network
+    ) as reader:
+        result = await reader.read(f"https://x.com/compte_fictif/status/{TWEET}")
+
+    assert result == FetchFailure(FetchOutcome.TRANSIENT, "timeout")
+
+
 def test_the_endpoint_is_written_in_this_adapter_only() -> None:
     # The single, documented exception to robots.txt (ADR-0034 point 14): no other module of
     # the application names a host of oEmbed.
