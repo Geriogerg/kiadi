@@ -73,7 +73,8 @@ seed dataset), `data/cache/` (Wikidata responses).
   structured output) kept in the code but off until the LLM layer; after the MVP: Voxtral (ASR + diarization, Mistral API)
   for audio sources (ADR-0011)
 - Data sources: MVP = Assemblée nationale plenary records (17th legislature; 16th and 15th at S35), statements added by
-  hand by the maintainer (S33) and tweets added by their URL (S34, X only, ADR-0030); vie-publique and audio after the MVP
+  hand by the maintainer (S33) and tweets added by their URL and read through oEmbed since S21 (X only, ADR-0030,
+  ADR-0034 point 14); vie-publique and audio after the MVP
 - Frontend: Next.js 16 (App Router), React 19, TypeScript strict, Tailwind (shadcn/ui planned, not installed: ADR-0023),
   types generated from OpenAPI; Vitest + Testing Library, Playwright + axe
 - Ops: Docker Compose, GitHub Actions (CI only, `ci.yml`); error reports to GlitchTip and LLM traces to Langfuse (EU) when
