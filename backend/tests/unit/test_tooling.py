@@ -338,7 +338,8 @@ def test_no_module_references_trafilaturas_downloader() -> None:
 
 # S21 (ADR-0034 point 1): the worker that checks the contributions runs natively (`make worker`)
 # or in its container (`make up-full`), with the registry of publishers it reads, read-only, and
-# a volume for the private copies of pages, which nothing serves.
+# a volume for the private copies of pages, which nothing serves. S25 (ADR-0036): the API reads
+# them, read-only, for a moderator to decide a held contribution; no other service mounts them.
 def test_the_worker_checks_the_contributions_natively_and_in_its_container() -> None:
     makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
     compose = yaml.safe_load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
@@ -356,8 +357,9 @@ def test_the_worker_checks_the_contributions_natively_and_in_its_container() -> 
     # The image's user writes the copies: the folder a new volume starts from is its own.
     assert "/data/snapshots" in dockerfile
     for name, service in compose["services"].items():
+        mounted = [volume for volume in service.get("volumes", []) if "snapshots" in volume]
         if name != "worker":
-            assert not any("snapshots" in volume for volume in service.get("volumes", [])), name
+            assert mounted == (["snapshots:/data/snapshots:ro"] if name == "api" else []), name
 
 
 # S21 (ADR-0034 point 1): `docker compose stop worker` lets the contribution under way be decided
