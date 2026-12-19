@@ -11,6 +11,10 @@ work is thrown away. The copies are never served.
 from dataclasses import dataclass
 from typing import Protocol
 
+from paroles.domain.verification_queue import ContributionEvidence
+from paroles.ports.fetch import FetchedPage
+from paroles.ports.tweets import Tweet, TweetUnavailable
+
 
 @dataclass(frozen=True, slots=True)
 class StagedCopy:
@@ -40,5 +44,27 @@ class SnapshotStore(Protocol):
 
         Raises:
             CopyMissingError: If it is gone, or does not hold what ``sha256`` names.
+        """
+        ...
+
+
+class KeptCopies(Protocol):
+    """The source of a held contribution, read again from its kept copy as the checks read it
+    (S25): a moderator decides on that, never on the page as it is today."""
+
+    def page(self, evidence: ContributionEvidence) -> FetchedPage:
+        """The page as it was received, decoded again as it was then.
+
+        Raises:
+            CopyMissingError: If the copy is gone, or is not the one ``evidence`` names.
+        """
+        ...
+
+    def tweet(self, evidence: ContributionEvidence, *, status_id: str) -> Tweet | TweetUnavailable:
+        """The tweet ``status_id`` as the kept answer of oEmbed shows it.
+
+        Raises:
+            CopyMissingError: If the copy is gone, is not the one ``evidence`` names, or is no
+                answer of oEmbed.
         """
         ...

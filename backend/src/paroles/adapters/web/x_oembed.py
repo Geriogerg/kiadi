@@ -108,7 +108,9 @@ def _shows_another(block: Any, status_id: str, author: str) -> bool:
     )
 
 
-def _tweet(status_id: str, answer: Answer) -> Tweet | TweetUnavailable | FetchFailure:
+def tweet_of_answer(status_id: str, answer: Answer) -> Tweet | TweetUnavailable | FetchFailure:
+    """The tweet ``status_id`` as this answer of oEmbed shows it; a kept answer is read again
+    so (S25)."""
     # An error page that says 200 is no answer: tried again later.
     not_oembed = FetchFailure(FetchOutcome.TRANSIENT, "not_oembed")
     media_type = (answer.content_type_header or "").split(";", 1)[0].strip().lower()
@@ -197,7 +199,7 @@ class XOembedReader:
             return FetchFailure(FetchOutcome.TRANSIENT, f"http_{answer.status}")
         if answer.status != _OK:
             return FetchFailure(FetchOutcome.REFUSED, "http_status")
-        return _tweet(address.status_id, answer)
+        return tweet_of_answer(address.status_id, answer)
 
 
 def x_oembed_reader(

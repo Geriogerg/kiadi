@@ -16,6 +16,7 @@ robots.txt; it never reads a page.
 
 import codecs
 import contextlib
+import email.message
 import importlib.metadata
 import ipaddress
 import re
@@ -415,6 +416,18 @@ def _decode(body: bytes, header_charset: str | None) -> str:
     return body.decode(encoding or "utf-8", errors="replace")
 
 
+def decode_body(body: bytes, content_type_header: str | None) -> str:
+    """The text of a page received with this Content-Type header, read as ``GuardedFetcher``
+    reads it (``_decode``, the charset as httpx reads it from the header): a kept copy is
+    decoded again so (S25)."""
+    charset = None
+    if content_type_header:
+        message = email.message.Message()
+        message["content-type"] = content_type_header
+        charset = message.get_content_charset(failobj=None)
+    return _decode(body, charset)
+
+
 def _failure_of_status(status: int) -> _StopFetchError:
     if status in _GONE:
         return _StopFetchError(FetchOutcome.NOT_FOUND, "not_found")
@@ -590,7 +603,7 @@ class GuardedFetcher:
             final_url=str(url),
             status=response.status_code,
             content_type=media_type,
-            text=_decode(body, response.charset_encoding),
+            text=decode_body(body, response.headers.get("content-type")),
             body=body,
             fetched_at=self._clock(),
             content_type_header=response.headers.get("content-type"),
