@@ -3,7 +3,7 @@ import { StrictMode } from "react";
 import { renderToStaticMarkup, renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isAccountEmail, isReservedHandle } from "@/components/account-common";
-import { AccountNav } from "@/components/account-nav";
+import { AccountNav, ContributeNav } from "@/components/account-nav";
 import { AccountPanel } from "@/components/account-panel";
 import { LinkLanding } from "@/components/link-landing";
 import { LoginForm } from "@/components/login-form";
@@ -69,6 +69,41 @@ describe("AccountNav", () => {
     expect(link.getAttribute("href")).toBe("/compte");
     // WCAG 2.5.3: the name a screen reader says starts with the text shown, outside parentheses.
     expect(link.getAttribute("aria-label")).toMatch(new RegExp(`^@${HANDLE}[^)]*$`));
+  });
+
+  // S25: a moderator decides the contributions, and proposes none (an admin account is refused).
+  it("links a moderator to the moderation, and does not offer them to contribute", async () => {
+    stubFetch(() => json({ account: { handle: "moderation-a", roles: ["moderator"] } }));
+    render(
+      <>
+        <ContributeNav />
+        <AccountNav />
+      </>,
+    );
+
+    const link = await screen.findByRole("link", { name: fr.account.nav.moderation });
+    expect(link.getAttribute("href")).toBe("/moderation");
+    expect(screen.queryByRole("link", { name: fr.nav.contribute })).toBeNull();
+  });
+
+  it("offers a contributor to contribute, and no moderation", async () => {
+    stubFetch(() => json({ account: ACCOUNT }));
+    render(
+      <>
+        <ContributeNav />
+        <AccountNav />
+      </>,
+    );
+
+    await screen.findByRole("link", { name: fr.account.nav.accountLabel(HANDLE) });
+    expect(screen.getByRole("link", { name: fr.nav.contribute }).getAttribute("href")).toBe(
+      "/contribuer",
+    );
+    expect(screen.queryByRole("link", { name: fr.account.nav.moderation })).toBeNull();
+  });
+
+  it("offers to contribute before the browser knows who is signed in", () => {
+    expect(renderToStaticMarkup(<ContributeNav />)).toContain('href="/contribuer"');
   });
 
   it("shows nothing before the browser knows", () => {

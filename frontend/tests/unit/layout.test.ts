@@ -2,7 +2,7 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import { createElement, isValidElement, type ReactNode } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import RootLayout, { metadata } from "@/app/layout";
-import { AccountNav } from "@/components/account-nav";
+import { AccountNav, ContributeNav } from "@/components/account-nav";
 import { SiteFooter } from "@/components/site-footer";
 import { fr } from "@/i18n/fr";
 
@@ -61,10 +61,11 @@ describe("the site header", () => {
     expect(holds(page, AccountNav)).toBe(true);
   });
 
-  // S24: proposing a statement, from every page.
+  // S24: proposing a statement, from every page (S25: but a moderator's, ContributeNav).
   it("links to the contribution page", () => {
     const page = RootLayout({ children: null });
 
-    expect(hrefs(page)).toContain("/contribuer");
+    expect(holds(page, ContributeNav)).toBe(true);
+    expect(hrefs(page)).not.toContain("/contribuer");
   });
 });

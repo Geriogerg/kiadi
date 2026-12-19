@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { AccountNav } from "@/components/account-nav";
+import { AccountNav, ContributeNav } from "@/components/account-nav";
 import { MethodBanner } from "@/components/method-banner";
 import { SiteFooter } from "@/components/site-footer";
 import { link } from "@/components/styles";
@@ -34,9 +34,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             <Link href="/recherche" className={link}>
               {fr.nav.search}
             </Link>
-            <Link href="/contribuer" className={link}>
-              {fr.nav.contribute}
-            </Link>
+            <ContributeNav />
             <Link href="/methodologie" className={link}>
               {fr.nav.methodology}
             </Link>
