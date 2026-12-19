@@ -40,6 +40,7 @@ from paroles.domain.enums import (
     Visibility,
 )
 from paroles.domain.errors import (
+    AccountGoneError,
     AttestationMissingError,
     ChangedSincePreviewError,
     CopyMissingError,
@@ -739,3 +740,38 @@ async def test_a_decision_and_the_contributors_changes_wait_for_each_other(
     assert not isinstance(deleted, BaseException), deleted
     assert (await site.contribution(first)).status == "published"
     assert await site.rows("SELECT id FROM statement WHERE contribution_id = :id", id=first)
+
+
+# S25-a34: the contributions an account held when it was deleted, before a deletion withdrew
+# them too, are refused, never approved: nothing is published in the name of a deleted account,
+# and the refusal is written for no one.
+async def test_the_held_contribution_of_a_deleted_account_can_only_be_refused(
+    review: Review, owner_engine: Engine
+) -> None:
+    site = review.site
+    part = await review.held(PART)
+    with owner_engine.begin() as connection:  # deleted as S19 to S24 deleted it
+        connection.execute(
+            text("UPDATE app_user SET deleted_at = :at WHERE id = :id"),
+            {"at": site.clock(), "id": site.account.id},
+        )
+    service = review.service()
+
+    with pytest.raises(AccountGoneError):
+        await service.approve(
+            review.moderator,
+            part,
+            facts=FACTS,
+            ground=GROUND,
+            expected_text=PAGE_PART,
+            attestations=frozenset(),
+        )
+    refused = await service.reject(
+        review.moderator, part, facts=REFUSED_FACTS, ground=REFUSED_GROUND
+    )
+
+    assert refused.action.sent_to_author is False
+    assert (await site.contribution(part)).status == "rejected"
+    decision = await site.one("SELECT sent_to_author FROM moderation_action")
+    assert decision.sent_to_author is False
+    assert not await site.rows("SELECT id FROM statement WHERE contribution_id = :id", id=part)

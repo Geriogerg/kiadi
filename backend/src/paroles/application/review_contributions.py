@@ -260,7 +260,7 @@ class ReviewContributions:
         now = self._clock()
         async with self._uow_factory() as uow:
             decider = await _moderator(uow, moderator)
-            contribution = await _held_for_decision(uow, found, ContributionEvent.APPROVE)
+            _, contribution = await _held_for_decision(uow, found, ContributionEvent.APPROVE)
             checked = entry if checks is None else checks.entry
             await uow.locks.hold(_decision_locks(entry, checked))
             # Read once the contribution is locked: the copy its checks read is still its own.
@@ -332,21 +332,20 @@ class ReviewContributions:
         self, moderator: AppUser, contribution_id: ContributionId, *, facts: str, ground: str
     ) -> ReviewDecision:
         """Refuse the held contribution: nothing is published; the decision keeps both
-        reasons, its facts written for the contributor.
+        reasons, its facts written for the contributor (for no one if its account was deleted).
 
         Raises:
             InvariantViolationError: If the facts or the ground are blank or too long.
             ModerationRefusedError: If the account is not a moderator now.
             NotFoundError: If there is no such proposal of a statement by a person's account.
             InvalidTransition: If the contribution no longer waits for a moderator.
-            AccountGoneError: If its account was deleted.
         """
         facts, ground = clean_reasons(facts, ground)
         now = self._clock()
         async with self._uow_factory() as uow:
             decider = await _moderator(uow, moderator)
             found = await _reviewable(uow, contribution_id)
-            contribution = await _held_for_decision(uow, found, ContributionEvent.REJECT)
+            account, contribution = await _held_for_decision(uow, found, ContributionEvent.REJECT)
             rejected = replace(
                 contribution.apply(ContributionEvent.REJECT),
                 decided_at=now,
@@ -364,7 +363,7 @@ class ReviewContributions:
                     facts_and_circumstances=facts,
                     legal_or_policy_ground=ground,
                     decided_by=decider.id,
-                    sent_to_author=True,
+                    sent_to_author=account.deleted_at is None,  # else no one to write to
                 ),
             )
             await uow.commit()
@@ -485,22 +484,25 @@ class ReviewContributions:
 
 async def _held_for_decision(
     uow: UnitOfWork, found: Contribution, event: ContributionEvent
-) -> Contribution:
+) -> tuple[AppUser, Contribution]:
     """The account held, then the contribution locked (the lock rule, ADR-0033), still waiting
-    for a moderator's ``event``.
+    for a moderator's ``event``. A deleted account's (deleted before its deletion withdrew what
+    waited for a moderator) is only refused: nothing is published in its name.
 
     Raises:
-        AccountGoneError: If the account was deleted.
+        AccountGoneError: If the account was deleted, and ``event`` is not a refusal.
         InvalidTransition: If the contribution no longer waits for a moderator.
     """
     account = await uow.users.hold(found.contributor_id)
-    if account is None or account.deleted_at is not None:
+    if account is None:  # a foreign key: never
+        raise LookupError("a contribution without its account")
+    if account.deleted_at is not None and event is not ContributionEvent.REJECT:
         raise AccountGoneError("the account was deleted")
     locked = await uow.contributions.lock_for_contributor(found.id, found.contributor_id)
     if locked is None:  # a foreign key: never
         raise LookupError("a held contribution without its row")
     locked.apply(event)  # still waits for a moderator
-    return locked
+    return account, locked
 
 
 def _decision_locks(entry: EntryV1, checked: EntryV1) -> tuple[str, ...]:
