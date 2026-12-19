@@ -9,7 +9,7 @@ from typing import Protocol
 from uuid import UUID
 
 from paroles.domain.enums import DecisionTarget, ReportCategory, ReportStatus
-from paroles.domain.ids import ReplyId, ReportId, StatementId
+from paroles.domain.ids import ModerationActionId, ReplyId, ReportId, StatementId
 from paroles.domain.moderation import ModerationAction, PublishedReply, Reply, Report
 
 
@@ -84,14 +84,27 @@ class ReportRepository(ClientLog, AddressStore, Protocol):
 
 
 class ModerationActionRepository(Protocol):
-    """Decisions are added, never rewritten nor deleted."""
+    """Decisions are added, never rewritten nor deleted: only the time their author was told is
+    set, once."""
 
     async def add(self, action: ModerationAction) -> None: ...
+
+    async def get(self, action_id: ModerationActionId) -> ModerationAction | None: ...
 
     async def on_target(
         self, target_type: DecisionTarget, target_id: UUID
     ) -> Sequence[ModerationAction]:
         """The decisions taken on this statement, contribution or report, oldest first."""
+        ...
+
+    async def mark_notified(self, action_id: ModerationActionId, *, at: datetime) -> bool:
+        """Record that the author of the decision was told, if it was not yet: whether this
+        call recorded it (S25)."""
+        ...
+
+    async def pending_notification(self) -> Sequence[ModerationActionId]:
+        """The decisions on a contribution written for its author and not told yet, whose
+        account is a person's, not deleted, with an address: oldest first (S25)."""
         ...
 
 

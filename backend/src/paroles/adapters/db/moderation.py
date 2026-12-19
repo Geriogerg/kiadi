@@ -13,6 +13,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 
 from paroles.adapters.db.models import (
+    AppUserRow,
+    ContributionRow,
     ModerationActionRow,
     PassageRow,
     ReportRow,
@@ -26,6 +28,7 @@ from paroles.domain.enums import (
     ReportCategory,
     ReportStatus,
     ReportTargetType,
+    UserKind,
 )
 from paroles.domain.ids import (
     ModerationActionId,
@@ -228,6 +231,37 @@ class SqlModerationActionRepository:
         )
         await self._session.flush()
 
+    async def get(self, action_id: ModerationActionId) -> ModerationAction | None:
+        row = await self._session.get(ModerationActionRow, action_id, populate_existing=True)
+        return None if row is None else _decision(row)
+
+    async def mark_notified(self, action_id: ModerationActionId, *, at: datetime) -> bool:
+        # The application role may set this column only (migration 0023).
+        marked = await self._session.scalar(
+            update(ModerationActionRow)
+            .where(ModerationActionRow.id == action_id, ModerationActionRow.notified_at.is_(None))
+            .values(notified_at=at)
+            .returning(ModerationActionRow.id)
+        )
+        return marked is not None
+
+    async def pending_notification(self) -> Sequence[ModerationActionId]:
+        found = await self._session.scalars(
+            select(ModerationActionRow.id)
+            .join(ContributionRow, ContributionRow.id == ModerationActionRow.target_id)
+            .join(AppUserRow, AppUserRow.id == ContributionRow.contributor_id)
+            .where(
+                ModerationActionRow.target_type == DecisionTarget.CONTRIBUTION,
+                ModerationActionRow.sent_to_author.is_(True),
+                ModerationActionRow.notified_at.is_(None),
+                AppUserRow.kind == UserKind.HUMAN,
+                AppUserRow.deleted_at.is_(None),
+                AppUserRow.email_encrypted.is_not(None),
+            )
+            .order_by(ModerationActionRow.created_at, ModerationActionRow.id)
+        )
+        return [ModerationActionId(each) for each in found]
+
     async def on_target(
         self, target_type: DecisionTarget, target_id: UUID
     ) -> Sequence[ModerationAction]:
@@ -258,6 +292,7 @@ def _decision(row: ModerationActionRow) -> ModerationAction:
         attestations=frozenset(Attestation(each) for each in row.attestations),
         automated=row.automated,
         created_at=row.created_at,
+        notified_at=row.notified_at,
     )
 
 

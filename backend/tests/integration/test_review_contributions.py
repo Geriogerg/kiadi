@@ -25,6 +25,7 @@ from paroles.application.accounts import DeleteAccount
 from paroles.application.contributions import Contributions
 from paroles.application.entry_writer import EntryWriter
 from paroles.application.moderate_statement import ModerateStatement
+from paroles.application.notify_decisions import DecisionNotifier
 from paroles.application.review_contributions import ReviewContributions
 from paroles.domain.contribution_entry import MediaSpan
 from paroles.domain.entities import AppUser, Contribution
@@ -111,6 +112,7 @@ class Review:
         copies: KeptCopies | None = None,
         *,
         uow_factory: Callable[[], UnitOfWork] | None = None,
+        notifier: DecisionNotifier | None = None,
     ) -> ReviewContributions:
         return ReviewContributions(
             self.site.uow if uow_factory is None else uow_factory,
@@ -122,6 +124,7 @@ class Review:
             ),
             engine_version=ENGINE_VERSION,
             clock=self.site.clock,
+            notifier=notifier,
         )
 
     async def held(self, said: str = PART, *, account: AppUser | None = None) -> ContributionId:

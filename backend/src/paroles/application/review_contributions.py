@@ -16,6 +16,7 @@ from uuid import UUID
 from paroles.application.contributions import AUDIT_TARGET, audit_transition
 from paroles.application.entry_writer import EntryWriter
 from paroles.application.moderate_statement import is_moderator
+from paroles.application.notify_decisions import DecisionNotifier
 from paroles.application.verify_contributions import (
     archive_copy,
     duplicate_finding,
@@ -167,8 +168,10 @@ class ReviewContributions:
         writer: EntryWriter,
         engine_version: str,
         clock: Callable[[], datetime],
+        notifier: DecisionNotifier | None = None,
     ) -> None:
         self._uow_factory = uow_factory
+        self._notifier = notifier
         self._copies = copies
         self._reader = reader
         self._publishers = publishers
@@ -326,6 +329,7 @@ class ReviewContributions:
                 ),
             )
             await uow.commit()
+        await self._tell(decided)
         return ReviewDecision(approved, statement.id, decided)
 
     async def reject(
@@ -367,7 +371,14 @@ class ReviewContributions:
                 ),
             )
             await uow.commit()
+        await self._tell(decided)
         return ReviewDecision(rejected, None, decided)
+
+    async def _tell(self, decided: ModerationAction) -> None:
+        """The contributor is told, once the decision is committed: a mail that does not leave
+        is sent again by the daily job, and changes nothing to the decision."""
+        if self._notifier is not None:
+            await self._notifier.notify(decided.id)
 
     async def _pre_read(self, contribution: Contribution, entry: EntryV1) -> _PreRead:
         """What the checks of the source read again rest on, read before them."""

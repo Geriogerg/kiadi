@@ -533,6 +533,7 @@ class ModerationAction:
     attestations: frozenset[Attestation] = frozenset()
     automated: bool = False
     created_at: datetime | None = None  # set by the database
+    notified_at: datetime | None = None  # when its author was told (S25)
 
     def __post_init__(self) -> None:
         _check_reason("facts_and_circumstances", self.facts_and_circumstances)

@@ -1,0 +1,132 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Tell a contributor the decision a moderator took on their contribution (roadmap S25, AC1).
+
+The mail leaves once the decision is committed, to the address of the account, then the
+decision is marked as told (``notified_at``) in a transaction of its own. A decision whose facts
+were not written for its author (S15's), an account that is a bot's, deleted or without an
+address, is never told. A mail server that does not take the mail, or an address the key of
+this server cannot read, leaves the decision to tell: ``NotifyPending`` (the daily job) sends it
+again. The log says which decision, never the address.
+"""
+
+from collections.abc import Callable
+from datetime import UTC, datetime
+from enum import StrEnum
+
+from paroles.application.acknowledge_reports import PendingOutcome
+from paroles.application.notices import decision_mail
+from paroles.application.verify_contributions import WorkLog
+from paroles.domain.enums import ContributionStatus, DecisionTarget, UserKind
+from paroles.domain.errors import MailError, PiiCipherError
+from paroles.domain.ids import ContributionId, ModerationActionId
+from paroles.ports.crypto import PiiCipher
+from paroles.ports.mail import Mail, Mailer
+from paroles.ports.repositories import UnitOfWork
+
+AUDIT_TARGET = "moderation_action"
+
+
+class Told(StrEnum):
+    SENT = "sent"
+    NOT_TOLD = "not_told"  # nothing to tell, or no one to tell it to
+    FAILED = "failed"  # the mail server did not take it
+    UNREADABLE = "unreadable"  # an address this server's key cannot read
+
+
+def _silent(event: str, /, **fields: str | int) -> None:
+    """A log that says nothing."""
+
+
+class DecisionNotifier:
+    def __init__(
+        self,
+        uow_factory: Callable[[], UnitOfWork],
+        cipher: PiiCipher,
+        mailer: Mailer,
+        *,
+        site_url: str,
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        log: WorkLog = _silent,
+    ) -> None:
+        self._uow_factory = uow_factory
+        self._cipher = cipher
+        self._mailer = mailer
+        self._site_url = site_url
+        self._clock = clock
+        self._log = log
+
+    async def notify(self, action_id: ModerationActionId) -> Told:
+        """Mail the decision to the author of its contribution, then mark it as told."""
+        mail = await self._mail(action_id)
+        if mail is None:
+            return Told.NOT_TOLD
+        if isinstance(mail, Told):
+            self._log("decision_not_told", decision=str(action_id))
+            return mail
+        try:
+            await self._mailer.send(mail)
+        except MailError:
+            self._log("decision_not_told", decision=str(action_id))
+            return Told.FAILED
+        async with self._uow_factory() as uow:
+            if await uow.moderation_actions.mark_notified(action_id, at=self._clock()):
+                await uow.audit.record(
+                    "moderation.notified", target_type=AUDIT_TARGET, target_id=action_id
+                )
+            await uow.commit()
+        return Told.SENT
+
+    async def _mail(self, action_id: ModerationActionId) -> Mail | Told | None:
+        """The mail to send; None when there is nothing to tell or no one to tell it to."""
+        async with self._uow_factory() as uow:
+            decision = await uow.moderation_actions.get(action_id)
+            if (
+                decision is None
+                or decision.target_type is not DecisionTarget.CONTRIBUTION
+                or not decision.sent_to_author
+                or decision.notified_at is not None
+            ):
+                return None
+            contribution = await uow.contributions.get(ContributionId(decision.target_id))
+            if contribution is None:  # a decision names what it is about: never
+                return None
+            account = await uow.users.get(contribution.contributor_id)
+            if account is None or account.kind is not UserKind.HUMAN or account.deleted_at:
+                return None
+            encrypted = await uow.users.address_of(account.id)
+            if encrypted is None:
+                return None
+            written = (
+                await uow.statements.written_by([contribution.id])
+                if contribution.status is ContributionStatus.PUBLISHED
+                else {}
+            )
+        try:
+            address = self._cipher.decrypt(encrypted)
+        except PiiCipherError:
+            return Told.UNREADABLE
+        return decision_mail(
+            address,
+            decision=decision,
+            statement_id=written.get(contribution.id),
+            site_url=self._site_url,
+        )
+
+
+class NotifyPending:
+    """Tells the decisions not told yet, oldest first: those a mail server that was down did
+    not take."""
+
+    def __init__(self, uow_factory: Callable[[], UnitOfWork], notifier: DecisionNotifier) -> None:
+        self._uow_factory = uow_factory
+        self._notifier = notifier
+
+    async def run(self) -> PendingOutcome:
+        async with self._uow_factory() as uow:
+            pending = await uow.moderation_actions.pending_notification()
+        counts = dict.fromkeys(Told, 0)
+        for action_id in pending:
+            counts[await self._notifier.notify(action_id)] += 1
+        return PendingOutcome(
+            sent=counts[Told.SENT], failed=counts[Told.FAILED], unreadable=counts[Told.UNREADABLE]
+        )
