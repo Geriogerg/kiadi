@@ -311,3 +311,20 @@ def test_another_overlap_is_for_the_moderator_to_weigh(reasons: tuple[Overlap, .
     assert basis(findings, found_text=PAGE) == Approvable(
         text=PAGE, from_page=True, needs=frozenset()
     )
+
+
+# Review of S25a: X answered that the tweet is not shown (its answer is the copy): no words to
+# compare, a source that could not be read, as a dead link.
+def test_a_tweet_x_no_longer_shows_is_refused_as_a_source_that_could_not_be_read() -> None:
+    gone = (
+        CheckFound(CheckKind.SCHEMA_VALID, PASS, "valid"),
+        CheckFound(CheckKind.URL_REACHABLE, FAIL, "tweet_not_found"),
+        CheckFound(CheckKind.TEXT_MATCH, REVIEW, "tweet_unavailable"),
+        CheckFound(CheckKind.SPEAKER_IDENTITY, REVIEW, "author_not_established"),
+        CheckFound(CheckKind.PUBLIC_FIGURE, PASS, "active_person"),
+        CheckFound(CheckKind.DUPLICATE, PASS, "no_duplicate"),
+    )
+    refused = replaced(gone, CheckFound(CheckKind.URL_REACHABLE, ERROR, "tweet_forbidden"))
+
+    for findings in (gone, refused):
+        assert basis(findings, has_copy=True) == NotApprovable(ApprovalRefusal.UNREACHABLE)

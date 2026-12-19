@@ -61,18 +61,22 @@ from paroles.ports.tweets import Tweet, TweetUnavailable
 
 from .conftest import paused, waiting_for_the_account
 from .test_verify_contributions import (
+    ACCOUNT,
     ENGINE_VERSION,
     KNOWN,
     MEDIA,
     NOW,
     ON_THE_PAGE,
     TITLE,
+    TWEET_ID,
     TYPED,
     X_PLATFORM,
     FakeFetcher,
+    FakeTweets,
     Site,
     article,
     received,
+    submit_tweet,
 )
 
 pytestmark = pytest.mark.integration
@@ -497,6 +501,22 @@ async def test_an_approval_of_other_words_than_the_previews_is_a_conflict(
     assert (await site.contribution(part)).status == "awaiting_review"
     assert not await site.rows("SELECT id FROM statement WHERE contribution_id = :id", id=part)
     assert not await site.rows("SELECT id FROM moderation_action")
+
+
+# Review of S25a: X answered without the embed of a tweet; its answer is the copy, without
+# words: no approval, as for a source that could not be read (not "words that differ").
+async def test_a_tweet_x_does_not_show_cannot_be_approved(review: Review) -> None:
+    site = review.site
+    await site.x_accounts(checked=(ACCOUNT,))
+    answer = b'{"author_url": "https://twitter.com/compte_fictif", "html": "<p>x</p>"}'
+    held = await submit_tweet(site)
+    tweets = FakeTweets({TWEET_ID: TweetUnavailable("no_embed", answer=answer, read_at=NOW)})
+    await site.worker(FakeFetcher(), tweets=tweets).run_once()
+    assert (await site.contribution(held)).status == "awaiting_review"
+
+    preview = await review.service().preview(review.moderator, held)
+
+    assert preview.basis == NotApprovable(ApprovalRefusal.UNREACHABLE)
 
 
 class PurgedOnceRead:

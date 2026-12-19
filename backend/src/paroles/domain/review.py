@@ -70,6 +70,8 @@ _OTHERS_WORDS = frozenset({"incise", "across_quotations", "question_turn"})
 _PERSONS_WORDS_NEEDED = frozenset({"outside_quotation_marks", "quoted_in_tweet"})
 _UNCHECKED_ACCOUNTS = frozenset({"wikidata_account", "other_account"})
 _RETWEET = "retweet"
+# X answered that it shows no such tweet: its answer is the copy, without words.
+_TWEET_GONE = "tweet_unavailable"
 # A failure of one of these refuses (as the worker refuses, domain/contribution.py).
 _REFUSAL_CHECKS = frozenset({CheckKind.SCHEMA_VALID, CheckKind.PUBLIC_FIGURE, CheckKind.DUPLICATE})
 
@@ -134,15 +136,23 @@ def _on_the_copy(
     if text.result is CheckResult.FAIL:
         return NotApprovable(ApprovalRefusal.CONTRADICTED)
     if found_text is None:
-        if text.code in _COPY_SILENT:
-            return _contributors(typed_text)
-        return NotApprovable(ApprovalRefusal.WORDS_DIFFER)
+        return _without_the_pages_words(text, typed_text)
     codes = {text.code, *text.also}  # a cut quote may also be outside quotation marks
     if codes & _OTHERS_WORDS:
         return NotApprovable(ApprovalRefusal.NOT_THE_PERSONS_WORDS)
     if codes & _PERSONS_WORDS_NEEDED:
         persons_words = frozenset({Attestation.PERSONS_WORDS})
     return Approvable(text=found_text, from_page=True, needs=persons_words)
+
+
+def _without_the_pages_words(text: CheckFound, typed_text: str) -> Approvable | NotApprovable:
+    """The copy gives no words of the page: the contributor's, read at the source, when it
+    could not show them; none when X showed no tweet, or when the words differ."""
+    if text.code in _COPY_SILENT:
+        return _contributors(typed_text)
+    if text.code == _TWEET_GONE:
+        return NotApprovable(ApprovalRefusal.UNREACHABLE)
+    return NotApprovable(ApprovalRefusal.WORDS_DIFFER)
 
 
 def _contributors(typed_text: str) -> Approvable:
