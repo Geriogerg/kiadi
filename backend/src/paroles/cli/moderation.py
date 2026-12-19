@@ -25,6 +25,7 @@ from paroles.adapters.mail.build import build_mailer
 from paroles.application.acknowledge_reports import AcknowledgePending, PendingOutcome
 from paroles.application.handle_reply import HandleReply
 from paroles.application.moderate_statement import ModerateStatement
+from paroles.application.notify_decisions import DecisionNotifier, NotifyPending
 from paroles.application.reject_report import RejectReport
 from paroles.application.review_replies import ReadReply, ReplyQueue, ReplyRead, WaitingReply
 from paroles.application.review_reports import ReadReport, ReportQueue, ReportRead
@@ -345,6 +346,39 @@ def acknowledge_pending() -> None:
     outcome = _run(send)
     plural = "" if outcome.sent == 1 else "s"
     summary = f"{outcome.sent} acknowledgment{plural} sent"
+    if outcome.failed or outcome.unreadable:
+        typer.echo(
+            f"{summary}, {outcome.failed} not taken by the mail server, "
+            f"{outcome.unreadable} unreadable with the key of this server",
+            err=True,
+        )
+        raise typer.Exit(code=1)
+    typer.echo(summary)
+
+
+def _log(event: str, /, **fields: str | int) -> None:
+    logger.info(event, **fields)
+
+
+@moderation_app.command("notify-pending")
+def notify_pending() -> None:
+    """Tell the contributors the decisions on their contributions they were not told (S25):
+    those a mail server that was down did not take, oldest first. Run by the daily job."""
+    settings = get_settings()
+
+    async def send(uow_factory: UowFactory) -> PendingOutcome:
+        notifier = DecisionNotifier(
+            uow_factory,
+            _cipher(),
+            build_mailer(settings),
+            site_url=settings.public_site_url,
+            log=_log,
+        )
+        return await NotifyPending(uow_factory, notifier).run()
+
+    outcome = _run(send)
+    plural = "" if outcome.sent == 1 else "s"
+    summary = f"{outcome.sent} decision{plural} told"
     if outcome.failed or outcome.unreadable:
         typer.echo(
             f"{summary}, {outcome.failed} not taken by the mail server, "

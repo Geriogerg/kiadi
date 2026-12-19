@@ -111,7 +111,8 @@ Lire un échec : l'onglet *Actions* de GitHub montre la sortie du serveur ; sur 
 
 Chaque jour à 03 h 30 UTC (rattrapées au démarrage si le serveur était éteint), `deploy/daily.sh` lance dans cet
 ordre : la purge (`paroles ops purge`), l'accusé de réception des signalements en attente
-(`paroles moderation acknowledge-pending`), la sauvegarde, l'alerte de budget (`paroles ops budget-alert`). Une étape
+(`paroles moderation acknowledge-pending`), les décisions sur les contributions dont l'auteur n'a pas encore reçu le
+courriel (`paroles moderation notify-pending`, S25), la sauvegarde, l'alerte de budget (`paroles ops budget-alert`). Une étape
 qui échoue n'arrête pas les suivantes ; elle écrit à `PAROLES_ALERT_EMAIL` (`paroles ops job-failed`).
 
 ```sh

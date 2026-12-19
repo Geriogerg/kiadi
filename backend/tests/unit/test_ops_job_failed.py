@@ -26,7 +26,9 @@ def mailer(monkeypatch: pytest.MonkeyPatch, recording_mailer: Any) -> Any:
     return built
 
 
-@pytest.mark.parametrize("job", ["purge", "acknowledge-pending", "backup", "budget-alert"])
+@pytest.mark.parametrize(
+    "job", ["purge", "acknowledge-pending", "notify-pending", "backup", "budget-alert"]
+)
 def test_job_failed_mails_the_operator_the_name_of_the_job_only(mailer: Any, job: str) -> None:
     done = CliRunner().invoke(app, ["ops", "job-failed", job])
 

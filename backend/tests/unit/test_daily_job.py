@@ -54,7 +54,7 @@ def run_daily(
 
 # The purge first, so that a backup holds nothing the retention periods no longer allow.
 @pytest.mark.parametrize("shell", SHELLS)
-def test_the_daily_job_purges_acknowledges_backs_up_then_checks_the_budget(
+def test_the_daily_job_purges_acknowledges_tells_backs_up_then_checks_the_budget(
     tmp_path: Path, shell: str
 ) -> None:
     done, calls = run_daily(tmp_path, shell)
@@ -63,6 +63,7 @@ def test_the_daily_job_purges_acknowledges_backs_up_then_checks_the_budget(
     assert calls == [
         f"{COMPOSE} ops paroles ops purge",
         f"{COMPOSE} ops paroles moderation acknowledge-pending",
+        f"{COMPOSE} ops paroles moderation notify-pending",
         f"{COMPOSE} backup",
         f"{COMPOSE} ops paroles ops budget-alert",
     ]
@@ -80,6 +81,7 @@ def test_a_failed_step_does_not_stop_the_others_and_warns_the_operator(
         f"{COMPOSE} ops paroles ops purge",
         f"{COMPOSE} ops paroles ops job-failed purge",
         f"{COMPOSE} ops paroles moderation acknowledge-pending",
+        f"{COMPOSE} ops paroles moderation notify-pending",
         f"{COMPOSE} backup",
         f"{COMPOSE} ops paroles ops job-failed backup",
         f"{COMPOSE} ops paroles ops budget-alert",

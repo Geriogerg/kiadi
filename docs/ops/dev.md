@@ -192,6 +192,7 @@ uv run paroles moderation restore <id de la prise de parole> --as … --facts �
 uv run paroles moderation remove-legal <id de la prise de parole> --as … --facts … --ground … [--report …]
 uv run paroles moderation reject <id du signalement> --as … --facts … --ground …
 uv run paroles moderation acknowledge-pending               # renvoie les accusés de réception qui ne sont pas partis
+uv run paroles moderation notify-pending                    # renvoie les décisions sur les contributions non parties (S25)
 uv run paroles moderation reply show <id de la demande> --as <pseudonyme>
 uv run paroles moderation reply verify <id> --as … --means "<comment le demandeur a été vérifié>"
 uv run paroles moderation reply publish <id> --as …
@@ -210,7 +211,8 @@ uv run paroles moderation reply refuse <id> --as … --reason "<pourquoi>"
   réponse.
 - `--report` clôt le signalement nommé avec la décision. Les autres signalements du même contenu se clôturent un par
   un avec `reject`.
-- `acknowledge-pending` sort avec le code 1 s'il reste un accusé non envoyé ou une adresse illisible (clé changée).
+- `acknowledge-pending` sort avec le code 1 s'il reste un accusé non envoyé ou une adresse illisible (clé changée) ;
+  `notify-pending` de même pour les décisions sur les contributions.
 - Les faits, le fondement, le moyen de vérification et le motif d'un refus ne sont jamais publics. L'historique public
   d'une prise de parole dit seulement qu'elle a été modérée, signé « la modération » : le modérateur n'y est pas nommé.
 - Dans la file, une demande de réponse reçue depuis plus de deux jours est marquée `J+2`, vérifiée ou non, jusqu'à sa

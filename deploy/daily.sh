@@ -4,8 +4,8 @@
 # the clone of the repository. POSIX sh.
 #
 # In this order: the purge (docs/legal/retention.md), so that the backup holds nothing the
-# retention periods no longer allow; the acknowledgments a mail server did not take; the
-# backup; the LLM budget. A failed step does not stop the others: it mails the operator its
+# retention periods no longer allow; the acknowledgments and the decisions on contributions a
+# mail server did not take; the backup; the LLM budget. A failed step does not stop the others: it mails the operator its
 # name (`paroles ops job-failed`), and the job ends in error.
 set -u
 cd -P "$(dirname "$0")/.."
@@ -30,6 +30,7 @@ step() {
 
 step purge ops paroles ops purge
 step acknowledge-pending ops paroles moderation acknowledge-pending
+step notify-pending ops paroles moderation notify-pending
 step backup backup
 step budget-alert ops paroles ops budget-alert
 exit "$failed"

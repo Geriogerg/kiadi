@@ -283,6 +283,7 @@ class DailyStep(StrEnum):
 
     PURGE = "purge"
     ACKNOWLEDGE_PENDING = "acknowledge-pending"
+    NOTIFY_PENDING = "notify-pending"
     BACKUP = "backup"
     BUDGET_ALERT = "budget-alert"
 

@@ -29,17 +29,19 @@ from paroles.cli import moderation
 from paroles.cli.main import app as cli
 from paroles.domain.entities import AppUser
 from paroles.domain.enums import (
+    DecisionTarget,
+    ModerationActionKind,
     ReplyCapacity,
     ReportCategory,
     ReportStatus,
     ReportTargetType,
     UserKind,
 )
-from paroles.domain.ids import ReplyId, ReportId, UserId, uuid7
-from paroles.domain.moderation import Reply, Report
+from paroles.domain.ids import ModerationActionId, ReplyId, ReportId, UserId, uuid7
+from paroles.domain.moderation import ModerationAction, Reply, Report
 from paroles.settings import get_settings
 
-from .conftest import AN_NOW, AN_PUBLISHERS, AN_SITTING, load_an_sitting
+from .conftest import AN_NOW, AN_PUBLISHERS, AN_SITTING, PII_KEY, an_account, load_an_sitting
 
 pytestmark = pytest.mark.integration
 
@@ -496,6 +498,64 @@ async def test_acknowledge_pending_sends_what_was_not_sent(
     for result in (without_key, down, sent, again, unreadable):
         assert "example.org" not in result.output
         assert "camille" not in result.output.casefold()
+
+
+# S25-a43: the command of the daily job that tells the decisions on contributions their author
+# was not told (a mail server that was down); refused without the key of the addresses.
+async def test_notify_pending_tells_the_decisions_not_told(
+    sitting: Any,
+    session_factory: async_sessionmaker[AsyncSession],
+    commands_use_test_database: pytest.MonkeyPatch,
+    recording_mailer: Any,
+) -> None:
+    mailer = recording_mailer()
+    commands_use_test_database.setattr(moderation, "build_mailer", lambda _settings: mailer)
+    commands_use_test_database.setenv("PAROLES_PUBLIC_SITE_URL", "https://paroles.example")
+    contributor = await an_account(session_factory, email=EMAIL, handle="camille-temoin")
+    [moderator] = await rows(
+        session_factory, "SELECT id FROM app_user WHERE handle = :h", h=MODERATOR
+    )
+    async with session_factory() as session:
+        contribution = (
+            await session.execute(
+                text(
+                    "INSERT INTO contribution (contributor_id, kind, payload, status, decided_at)"
+                    " VALUES (:user, 'add_statement', '{}', 'rejected', now()) RETURNING id"
+                ),
+                {"user": contributor.id},
+            )
+        ).scalar_one()
+        await session.commit()
+    decision = ModerationAction(
+        id=ModerationActionId(uuid7()),
+        target_type=DecisionTarget.CONTRIBUTION,
+        target_id=contribution,
+        action=ModerationActionKind.REJECT,
+        facts_and_circumstances=FACTS,
+        legal_or_policy_ground=GROUND,
+        decided_by=UserId(moderator.id),
+        sent_to_author=True,
+    )
+    async with SqlUnitOfWork(session_factory) as uow:
+        await uow.moderation_actions.add(decision)
+        await uow.commit()
+    command = ("moderation", "notify-pending")
+
+    use_key(commands_use_test_database, None)
+    without_key = await invoke(*command)
+    use_key(commands_use_test_database, PII_KEY)
+    sent = await invoke(*command)
+    again = await invoke(*command)
+
+    assert "PAROLES_PII_KEY" in refused(without_key)
+    assert sent.exit_code == 0, sent.output
+    assert "1 decision told" in sent.stdout
+    [mail] = mailer.sent
+    assert (mail.to, mail.subject) == (EMAIL, f"Décision de modération (référence {decision.id})")
+    assert again.exit_code == 0, again.output
+    assert "0 decisions told" in again.stdout
+    for result in (without_key, sent, again):
+        assert "example.org" not in result.output
 
 
 # Repair of S15-B (review): whether an acknowledgment left is told by its time, not by the
