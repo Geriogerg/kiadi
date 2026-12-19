@@ -50,6 +50,7 @@ from paroles.domain import enums
 from paroles.domain.enums import (
     ArchiveProvider,
     ArchiveStatus,
+    Attestation,
     AttributionMethod,
     AttributionStatus,
     CheckKind,
@@ -58,6 +59,7 @@ from paroles.domain.enums import (
     ContributionStatus,
     DataLayer,
     DatePrecision,
+    DecisionTarget,
     LinkPurpose,
     LlmOutcome,
     LlmPurpose,
@@ -1060,16 +1062,17 @@ class ReportRow(Base):
 
 
 class ModerationActionRow(Base):
-    """A decision of a moderator about a statement, with its reasons (S15): a legal record,
-    never public. The application role adds decisions and rewrites none: it may only set
-    ``notified_at`` (migration 0023)."""
+    """A decision of a moderator with its reasons (S15, S25): about a statement, a contribution
+    or a notice; a legal record, never public. The application role adds decisions and rewrites
+    none: it may only set ``notified_at`` (migration 0023)."""
 
     __tablename__ = "moderation_action"
     __table_args__ = (
         Index("ix_moderation_action_target_type_target_id", "target_type", "target_id"),
         *_not_empty("facts_and_circumstances", "legal_or_policy_ground"),
-        # A decision is about a whole statement: its passages follow it.
-        CheckConstraint("target_type = 'statement'", name="target_is_statement"),
+        CheckConstraint(
+            f"attestations <@ ARRAY[{_sql_values(Attestation)}]::text[]", name="attestations_enum"
+        ),
     )
 
     id: Mapped[UuidPk]
@@ -1077,7 +1080,8 @@ class ModerationActionRow(Base):
     report_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("report.id", ondelete="SET NULL"), index=True
     )
-    target_type: Mapped[str]
+    # A decision about a statement is about all of it: its passages follow it.
+    target_type: Mapped[DecisionTarget]
     target_id: Mapped[UUID]
     action: Mapped[ModerationActionKind]
     facts_and_circumstances: Mapped[str]
@@ -1085,7 +1089,13 @@ class ModerationActionRow(Base):
     automated: Mapped[bool] = mapped_column(server_default=false())
     decided_by: Mapped[UUID | None] = mapped_column(ForeignKey("app_user.id"), index=True)
     created_at: Mapped[CreatedAt]
+    # When the author of the content was told; null until then, and for ever when there is
+    # nobody to tell or the decision was not written to be sent (S25).
     notified_at: Mapped[datetime | None]
+    # Whether the facts were written to be sent to the author of the content (the S25 forms say
+    # so); a decision of S15 was not: only its fixed words and its ground are ever sent.
+    sent_to_author: Mapped[bool] = mapped_column(server_default=false())
+    attestations: Mapped[TextArray]
 
 
 class RightOfReplyRow(Base):

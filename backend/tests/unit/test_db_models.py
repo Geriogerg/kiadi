@@ -10,7 +10,7 @@ from sqlalchemy.dialects import postgresql
 from paroles.adapters.db.models import Base, enum_columns
 from paroles.adapters.db.types import EnumText
 from paroles.domain import enums
-from paroles.domain.enums import StanceFlag, UserKind
+from paroles.domain.enums import Attestation, StanceFlag, UserKind
 
 DIALECT = postgresql.dialect()
 
@@ -106,9 +106,11 @@ def test_every_domain_enum_is_stored_somewhere() -> None:
         if isinstance(value, type) and issubclass(value, StrEnum) and value is not StrEnum
     }
 
-    # Stance flags are stored as a text array, with their own CHECK.
-    assert defined - used == {StanceFlag}
+    # Stance flags and a moderator's attestations are stored as text arrays, with their own CHECK.
+    assert defined - used == {StanceFlag, Attestation}
     assert all(f"'{flag.value}'" in _checks("stance_judgment")["flags_enum"] for flag in StanceFlag)
+    attested = _checks("moderation_action")["attestations_enum"]
+    assert all(f"'{attestation.value}'" in attested for attestation in Attestation)
 
 
 def test_statement_keeps_the_direct_quote_check() -> None:

@@ -244,6 +244,26 @@ class ModerationActionKind(StrEnum):
     REMOVE_LEGAL = "remove_legal"
     RELABEL = "relabel"
     CORRECT_ATTRIBUTION = "correct_attribution"
+    APPROVE = "approve"  # a held contribution published, a proposed person accepted (S25)
+    REJECT = "reject"  # a held contribution or a proposed person refused (S25)
+    REJECT_REPORT = "reject_report"  # a notice closed without acting on the content (S25)
+    UPHOLD = "uphold"  # an appealed decision kept (S25)
+
+
+class DecisionTarget(StrEnum):
+    """What a moderation decision is about: a statement (its passages follow it), a
+    contribution (held, or a proposed person) or a notice it closes without acting."""
+
+    STATEMENT = "statement"
+    CONTRIBUTION = "contribution"
+    REPORT = "report"
+
+
+class Attestation(StrEnum):
+    """What a moderator who approves states they checked themselves (S25)."""
+
+    READ_AT_SOURCE = "read_at_source"  # the words, as published, read at the source
+    PERSONS_WORDS = "persons_words"  # the words are the person's, not a journalist's or another's
 
 
 class ReplyStatus(StrEnum):

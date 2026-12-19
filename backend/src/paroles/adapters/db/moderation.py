@@ -19,7 +19,13 @@ from paroles.adapters.db.models import (
     RightOfReplyRow,
     StatementRow,
 )
-from paroles.domain.enums import ReplyStatus, ReportCategory, ReportStatus, ReportTargetType
+from paroles.domain.enums import (
+    DecisionTarget,
+    ReplyStatus,
+    ReportCategory,
+    ReportStatus,
+    ReportTargetType,
+)
 from paroles.domain.ids import PersonId, ReplyId, ReportId, StatementId, UserId
 from paroles.domain.moderation import (
     OPEN_STATUSES,
@@ -200,7 +206,7 @@ class SqlModerationActionRepository:
                 id=action.id,
                 report_id=action.report_id,
                 # A decision is about a whole statement: its passages follow it.
-                target_type=ReportTargetType.STATEMENT.value,
+                target_type=DecisionTarget.STATEMENT,
                 target_id=action.statement_id,
                 action=action.action,
                 facts_and_circumstances=action.facts_and_circumstances,

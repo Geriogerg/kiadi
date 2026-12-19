@@ -884,6 +884,12 @@ _ACTION = (
     " legal_or_policy_ground) VALUES ('{target}', uuidv7(), 'hide', '{facts}', '{ground}')"
 )
 _AN_ACTION = {"target": "statement", "facts": "Des faits.", "ground": "Un fondement."}
+# S25: what a moderator attests is one of fixed words.
+_ACTION_ATTESTING_A_FEELING = (
+    "INSERT INTO moderation_action (target_type, target_id, action, facts_and_circumstances,"
+    " legal_or_policy_ground, attestations) VALUES ('contribution', uuidv7(), 'approve',"
+    " 'Des faits.', 'Un fondement.', '{read_at_source,by_feeling}')"
+)
 _REPLY = (
     "INSERT INTO right_of_reply (person_id, target_type, target_id, requester_name,"
     " requester_capacity, text, status, published_at, refusal_reason, decided_at) VALUES ("
@@ -927,8 +933,9 @@ _REPLY_PUBLISHED = "ck_right_of_reply_published_at_when_published"
         ),
         (
             _ACTION.format(**_AN_ACTION | {"target": "passage"}),
-            "ck_moderation_action_target_is_statement",
+            "ck_moderation_action_target_type_enum",
         ),
+        (_ACTION_ATTESTING_A_FEELING, "ck_moderation_action_attestations_enum"),
         (_REPLY.format(**_A_REPLY | {"text": "  "}), "ck_right_of_reply_text_not_empty"),
         (_REPLY.format(**_A_REPLY | {"name": "' '"}), "ck_right_of_reply_requester_name_not_empty"),
         (_REPLY.format(**_A_REPLY | {"name": "NULL"}), _REPLY_NAMED),
@@ -956,7 +963,8 @@ _REPLY_PUBLISHED = "ck_right_of_reply_published_at_when_published"
         "report-without-good-faith",
         "action-blank-facts",
         "action-blank-ground",
-        "action-not-on-a-statement",
+        "action-on-a-passage",
+        "action-with-an-unknown-attestation",
         "reply-blank-text",
         "reply-blank-name",
         "reply-open-without-a-name",
@@ -992,6 +1000,75 @@ def test_a_report_or_an_action_without_its_required_text_is_refused_by_the_datab
 
     with pytest.raises(IntegrityError, match=constraint), engine.begin() as connection:
         connection.execute(text(statement))
+
+
+# S25: a decision names a statement, a contribution (approved or refused) or a report (refused).
+@pytest.mark.parametrize(
+    ("target", "action"),
+    [
+        ("statement", "hide"),
+        ("contribution", "approve"),
+        ("contribution", "reject"),
+        ("report", "reject_report"),
+        ("statement", "uphold"),
+    ],
+)
+def test_a_decision_names_a_statement_a_contribution_or_a_report(
+    engine: Engine, target: str, action: str
+) -> None:
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO moderation_action (target_type, target_id, action,"
+                " facts_and_circumstances, legal_or_policy_ground, sent_to_author, attestations)"
+                " VALUES (:target, uuidv7(), :action, 'Des faits.', 'Un fondement.',"
+                " true, '{read_at_source,persons_words}')"
+            ),
+            {"target": target, "action": action},
+        )
+        stored = connection.execute(
+            text("SELECT sent_to_author, attestations FROM moderation_action")
+        ).one()
+    assert tuple(stored) == (True, ["read_at_source", "persons_words"])
+
+
+def test_a_decision_of_s15_is_not_sent_to_its_author_and_attests_nothing(engine: Engine) -> None:
+    with engine.begin() as connection:
+        connection.execute(text(_ACTION.format(**_AN_ACTION)))
+        stored = connection.execute(
+            text("SELECT sent_to_author, attestations FROM moderation_action")
+        ).one()
+    assert tuple(stored) == (False, [])
+
+
+def test_going_back_before_0038_keeps_every_decision_or_refuses(database_url: str) -> None:
+    """Migration 0038: a database holding only decisions about statements goes back; one that
+    holds a decision about a contribution refuses to, since the older schema cannot hold it and
+    a decision is never deleted."""
+    config = alembic_config(database_url)
+    command.upgrade(config, "0038")
+    engine = create_engine(database_url)
+    try:
+        with engine.begin() as connection:
+            connection.execute(text(_ACTION.format(**_AN_ACTION)))
+        command.downgrade(config, "0037")
+        with engine.connect() as connection:
+            kept = connection.execute(text("SELECT action FROM moderation_action")).scalars().all()
+        assert kept == ["hide"]
+
+        command.upgrade(config, "0038")
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    "INSERT INTO moderation_action (target_type, target_id, action,"
+                    " facts_and_circumstances, legal_or_policy_ground)"
+                    " VALUES ('contribution', uuidv7(), 'approve', 'Des faits.', 'Un fondement.')"
+                )
+            )
+        with pytest.raises(IntegrityError):
+            command.downgrade(config, "0037")
+    finally:
+        engine.dispose()
 
 
 def test_database_and_models_have_the_same_check_constraints(engine: Engine) -> None:

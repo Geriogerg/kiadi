@@ -851,13 +851,19 @@ report (                                  -- notification de contenu (DSA art. 1
 moderation_action (                        -- exposé des motifs (DSA art. 17) ; jamais public
   id uuid PK,
   report_id FK NULL ON DELETE SET NULL,   -- la décision reste quand son signalement est purgé (0026)
-  target_type text,                       -- toujours 'statement' (CHECK) : les passages suivent leur prise de parole
+  target_type decision_target,            -- statement (les passages suivent leur prise de parole) | contribution
+                                          -- (retenue, ou personne proposée) | report (signalement classé), S25 (0038)
   target_id uuid,
-  action moderation_action_kind,          -- hide | restore | remove_legal (écrits) | relabel | correct_attribution (refusés, S25)
+  action moderation_action_kind,          -- hide | restore | remove_legal (S15) | approve | reject | reject_report
+                                          -- | uphold (S25) | relabel | correct_attribution (refusés)
   facts_and_circumstances text,           -- CHECK non vide
   legal_or_policy_ground text,            -- CHECK non vide
   automated boolean, decided_by FK app_user, created_at,
-  notified_at timestamptz                 -- notification au contributeur concerné (pas encore écrite)
+  notified_at timestamptz,                -- quand l'auteur du contenu a été prévenu (S25)
+  sent_to_author boolean,                 -- les faits ont été écrits pour lui être envoyés (formulaires de S25) ;
+                                          -- faux pour les décisions de S15 : seuls leurs mots fixes et le fondement partent
+  attestations text[]                     -- ce que le modérateur qui approuve atteste avoir vérifié lui-même :
+                                          -- read_at_source | persons_words (S25)
 )
 right_of_reply (
   id uuid PK, person_id FK,
