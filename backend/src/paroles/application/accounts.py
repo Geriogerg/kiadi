@@ -306,6 +306,14 @@ class Accounts:
                 if found is None or found.deleted_at is not None:
                     raise LinkUnusableError("the account of the link is gone")
                 user = found
+                if is_moderator(user):
+                    # Who could take decisions, and when (S25): the account's id only.
+                    await uow.audit.record(
+                        "app_user.signed_in",
+                        actor_id=user.id,
+                        target_type="app_user",
+                        target_id=user.id,
+                    )
             await uow.sessions.add(
                 UserSession(
                     id=SessionId(uuid7()),

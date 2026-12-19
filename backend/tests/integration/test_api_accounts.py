@@ -28,7 +28,7 @@ from paroles.adapters.db.retention import purge_expired
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.api.app import create_app
 from paroles.application.accounts import Accounts, DeleteAccount
-from paroles.application.add_moderator import ModeratorChange, add_moderator
+from paroles.application.add_moderator import ModeratorChange, add_moderator, seal_address
 from paroles.application.moderate_statement import ModerateStatement
 from paroles.application.rotate_pii_key import RotatePiiKey
 from paroles.cli.main import app as cli
@@ -158,6 +158,40 @@ async def test_a_login_link_goes_to_the_stored_address(
         owner.id,
         sha256(token_of(mail)),
     )
+
+
+# S25-a17: a moderator signs in on the site as anyone does, by a link sent to its address; the
+# sign-in of a moderator account is in the audit, by its id only. A person's is not.
+async def test_a_moderator_signs_in_by_a_link_and_the_audit_keeps_it(
+    api: Api,
+    mailer: Any,
+    session_factory: async_sessionmaker[AsyncSession],
+    uow_factory: Callable[[], SqlUnitOfWork],
+) -> None:
+    address = "moderatrice@example.org"
+    sealed = seal_address(address, cipher=FernetCipher(PII_KEY), key=AUTH_SECRET)
+    now = lambda: datetime.now(UTC)  # noqa: E731
+    change = await add_moderator(
+        uow_factory(), "modo-exemple", now=now, secret=AUTH_SECRET, address=sealed
+    )
+    [moderator] = await table(session_factory, "SELECT id FROM app_user")
+
+    async with api() as moderating, api() as person:
+        token = await link_for(moderating, mailer, "/v1/auth/login-link", {"email": address})
+        opened = await moderating.post("/v1/auth/session", json={"token": token})
+        await signed_up(person, mailer)
+
+    assert change is ModeratorChange.CREATED
+    assert opened.status_code == 200, opened.text
+    assert mailer.sent[0].to == address
+    events = await table(
+        session_factory,
+        "SELECT action, actor_id, target_type, target_id, details FROM audit_event"
+        " WHERE action = 'app_user.signed_in'",
+    )
+    assert [tuple(event) for event in events] == [
+        ("app_user.signed_in", moderator.id, "app_user", moderator.id, {})
+    ]
 
 
 # S19-T24: an address without an account gets nothing, and the request is still kept (without a
