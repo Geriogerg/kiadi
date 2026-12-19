@@ -7,6 +7,8 @@ approves or refuses it with its reasons. As the application role; synthetic word
 persons.
 """
 
+import asyncio
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
@@ -14,6 +16,7 @@ from pathlib import Path
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from paroles.adapters.db.retention import purge_snapshot_rows
 from paroles.adapters.kept_copies import SnapshotCopies
 from paroles.adapters.snapshot_files import FileSnapshotStore
 from paroles.adapters.web.extraction import InProcessReader
@@ -33,6 +36,7 @@ from paroles.domain.enums import (
 )
 from paroles.domain.errors import (
     AttestationMissingError,
+    ChangedSincePreviewError,
     CopyMissingError,
     ModerationRefusedError,
     NotApprovableError,
@@ -41,6 +45,10 @@ from paroles.domain.errors import (
 from paroles.domain.ids import ContributionId, StatementId, UserId, uuid7
 from paroles.domain.publishers import RegisteredPublishers
 from paroles.domain.review import Approvable
+from paroles.domain.verification_queue import ContributionEvidence
+from paroles.ports.fetch import FetchedPage
+from paroles.ports.snapshots import KeptCopies
+from paroles.ports.tweets import Tweet, TweetUnavailable
 
 from .test_verify_contributions import (
     ENGINE_VERSION,
@@ -86,10 +94,13 @@ class Review:
             await uow.commit()
         return self
 
-    def service(self) -> ReviewContributions:
+    def copies(self) -> SnapshotCopies:
+        return SnapshotCopies(FileSnapshotStore(self.site.folder))
+
+    def service(self, copies: KeptCopies | None = None) -> ReviewContributions:
         return ReviewContributions(
             self.site.uow,
-            copies=SnapshotCopies(FileSnapshotStore(self.site.folder)),
+            copies=self.copies() if copies is None else copies,
             reader=InProcessReader(),
             publishers=RegisteredPublishers((MEDIA, X_PLATFORM)),
             writer=EntryWriter(
@@ -419,3 +430,97 @@ async def test_an_approval_overlapping_a_moderated_statement_is_refused(
     assert not await site.rows(
         "SELECT id FROM moderation_action WHERE target_type = 'contribution'"
     )
+
+
+# S25-a28: an approval publishes the words its moderator read in the preview, or nothing.
+async def test_an_approval_of_other_words_than_the_previews_is_a_conflict(
+    review: Review,
+) -> None:
+    site = review.site
+    part = await review.held(PART)
+
+    with pytest.raises(ChangedSincePreviewError):
+        await review.service().approve(
+            review.moderator,
+            part,
+            facts=FACTS,
+            ground=GROUND,
+            expected_text=PART,  # the words as typed: the copy's are published
+            attestations=frozenset(),
+        )
+
+    assert (await site.contribution(part)).status == "awaiting_review"
+    assert not await site.rows("SELECT id FROM statement WHERE contribution_id = :id", id=part)
+    assert not await site.rows("SELECT id FROM moderation_action")
+
+
+class PurgedOnceRead:
+    """The kept copies, whose rows the purge deletes once a page is read: between the reading
+    of an approval and its decision."""
+
+    def __init__(self, copies: KeptCopies, purge: Callable[[], None]) -> None:
+        self._copies = copies
+        self._purge = purge
+
+    def page(self, evidence: ContributionEvidence) -> FetchedPage:
+        page = self._copies.page(evidence)
+        self._purge()
+        return page
+
+    def tweet(self, evidence: ContributionEvidence, *, status_id: str) -> Tweet | TweetUnavailable:
+        return self._copies.tweet(evidence, status_id=status_id)
+
+
+# S25-a29: an approval rests on the copy its checks read. The purge leaves the copy of a
+# contribution a decision holds; one purged before the decision holds it, or whose file is
+# gone, refuses the approval, and nothing is written.
+async def test_an_approval_needs_the_copy_its_checks_read(review: Review) -> None:
+    site = review.site
+    part = await review.held(PART)
+    later = site.clock() + timedelta(days=1)  # every copy is older: the purge takes them all
+
+    async def purge() -> None:
+        async with site.session_factory() as session:
+            await purge_snapshot_rows(session, before=later)
+            await session.commit()
+
+    async with site.uow() as uow:  # a decision holds the contribution
+        await uow.users.hold(site.account.id)
+        assert await uow.contributions.lock_for_contributor(part, site.account.id)
+        await purge()
+    assert await site.rows(
+        "SELECT * FROM contribution_evidence WHERE contribution_id = :id", id=part
+    )
+
+    loop = asyncio.get_running_loop()
+    purged = PurgedOnceRead(
+        review.copies(), lambda: asyncio.run_coroutine_threadsafe(purge(), loop).result()
+    )
+    with pytest.raises(CopyMissingError):
+        await review.service(purged).approve(
+            review.moderator,
+            part,
+            facts=FACTS,
+            ground=GROUND,
+            expected_text=PAGE_PART,
+            attestations=frozenset(),
+        )
+    assert (await site.contribution(part)).status == "awaiting_review"
+    assert not await site.rows("SELECT id FROM statement WHERE contribution_id = :id", id=part)
+    assert not await site.rows("SELECT id FROM moderation_action")
+
+    other = await review.held(OUTSIDE)
+    evidence = await site.one(
+        "SELECT storage_key FROM contribution_evidence WHERE contribution_id = :id", id=other
+    )
+    (site.folder / evidence.storage_key).unlink()  # its file removed by hand
+    with pytest.raises(CopyMissingError):
+        await review.service().approve(
+            review.moderator,
+            other,
+            facts=FACTS,
+            ground=GROUND,
+            expected_text=OUTSIDE,
+            attestations=frozenset({Attestation.PERSONS_WORDS}),
+        )
+    assert (await site.contribution(other)).status == "awaiting_review"

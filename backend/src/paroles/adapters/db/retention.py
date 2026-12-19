@@ -71,13 +71,19 @@ _CLOSED_UNPUBLISHED = ("rejected", "auto_rejected", "withdrawn")
 async def purge_snapshot_rows(session: AsyncSession, *, before: datetime) -> SnapshotRows:
     """Delete the evidence of the contributions closed without publication and the evidence
     read before ``before``; mark ``expired`` the copies of pages kept before ``before``. In the
-    session's transaction: the caller commits it, then removes the files nothing refers to."""
+    session's transaction: the caller commits it, then removes the files nothing refers to.
+
+    The evidence of a contribution a decision holds (its row locked: a moderator's approval
+    reads its copy, S25) stays until the next purge; a decision that comes after waits for this
+    one and finds its evidence gone."""
     evidence = await session.execute(
         text(
-            "DELETE FROM contribution_evidence e USING contribution c"
-            " WHERE c.id = e.contribution_id"
-            " AND (c.status = ANY(:closed) OR e.captured_at < :before)"
-            " RETURNING e.contribution_id"
+            "DELETE FROM contribution_evidence WHERE contribution_id IN ("
+            " SELECT c.id FROM contribution c"
+            " JOIN contribution_evidence e ON e.contribution_id = c.id"
+            " WHERE c.status = ANY(:closed) OR e.captured_at < :before"
+            " FOR KEY SHARE OF c SKIP LOCKED)"
+            " RETURNING contribution_id"
         ),
         {"closed": list(_CLOSED_UNPUBLISHED), "before": before},
     )
