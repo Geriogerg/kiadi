@@ -76,7 +76,10 @@ describe("the texts of the moderation", () => {
   });
 
   it("say why an approval cannot publish, and what each attestation means, in sentences", () => {
-    const texts = [...Object.values(moderation.refusals), ...Object.values(moderation.attestations)];
+    const texts = [
+      ...Object.values(moderation.refusals),
+      ...Object.values(moderation.attestations),
+    ];
     for (const text of texts) expect(text).toMatch(SENTENCE);
     expect(new Set(texts).size).toBe(texts.length);
   });

@@ -4,6 +4,9 @@ import { ApiError } from "@/lib/paroles";
 
 const CODES: Record<string, string> = fr.contribution.checks.codes;
 
+/** The longest facts, or ground, of a decision the API takes (domain/moderation.py). */
+export const REASON_MAX_CHARS = 5000;
+
 /**
  * A check's code in the words a contributor reads; a code the site has no words for (one the
  * API keeps for the moderation) is shown as it is, so the moderator still reads it.

@@ -1,0 +1,260 @@
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ModerationItem } from "@/components/moderation-item";
+import { fr } from "@/i18n/fr";
+import type { HeldContribution, Preview } from "@/lib/paroles";
+import { forgetSession } from "@/lib/session";
+import {
+  CONTRIBUTION_ID,
+  CONTRIBUTOR,
+  json,
+  PAGE_URL,
+  preview,
+  problem,
+  reviewItem,
+  STATEMENT_ID,
+} from "../support/fixtures";
+import { stubFetch, type Sent } from "../support/fetch";
+
+const { moderation } = fr;
+const { item: texts } = moderation;
+const BASE = `http://api.test/v1/moderation/contributions/${CONTRIBUTION_ID}`;
+const FACTS = "La personne parle à la première personne, dans un entretien.";
+const GROUND = "Règles de contribution, point 2 : les mots de la personne.";
+const DECIDED = {
+  contribution_id: CONTRIBUTION_ID,
+  status: "published",
+  statement_id: STATEMENT_ID,
+  decision_id: "66666666-6666-4666-8666-666666666666",
+};
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  forgetSession();
+});
+
+interface Answers {
+  item?: HeldContribution | (() => HeldContribution);
+  preview?: Preview;
+  approval?: Response;
+  rejection?: Response;
+}
+
+/** The API of the moderation, as these tests need it. */
+function api(answers: Answers = {}): Sent[] {
+  return stubFetch((request) => {
+    if (request.method === "GET") {
+      const item = answers.item ?? reviewItem();
+      return json(typeof item === "function" ? item() : item);
+    }
+    if (request.url.endsWith("/preview")) return json(answers.preview ?? preview());
+    if (request.url.endsWith("/approval")) return (answers.approval ?? json(DECIDED)).clone();
+    if (request.url.endsWith("/rejection")) {
+      return (
+        answers.rejection ?? json({ ...DECIDED, status: "rejected", statement_id: null })
+      ).clone();
+    }
+    throw new Error(`unexpected request ${request.url}`);
+  });
+}
+
+const posts = (sent: Sent[]) => sent.filter((request) => request.method === "POST");
+
+function write(facts: string, ground: string): void {
+  fireEvent.change(screen.getByRole("textbox", { name: texts.facts }), {
+    target: { value: facts },
+  });
+  fireEvent.change(screen.getByRole("textbox", { name: texts.ground }), {
+    target: { value: ground },
+  });
+}
+
+async function readCopy(): Promise<void> {
+  fireEvent.click(await screen.findByRole("button", { name: texts.preview }));
+  await screen.findByRole("region", { name: texts.toPublish });
+}
+
+describe("ModerationItem", () => {
+  it("shows the held contribution: its words, its source, who sent it, its checks, its copy", async () => {
+    api();
+    render(<ModerationItem contributionId={CONTRIBUTION_ID} />);
+
+    const words = await screen.findByText(reviewItem().entry.text);
+    expect(words.getAttribute("lang")).toBe("fr");
+    expect(screen.getByRole("link", { name: "Personne A" }).getAttribute("href")).toBe(
+      `/personne/${reviewItem().person?.id}`,
+    );
+    expect(screen.getAllByRole("link", { name: PAGE_URL })[0]?.getAttribute("href")).toBe(PAGE_URL);
+    expect(screen.getByText(texts.proposedBy(CONTRIBUTOR, "18 décembre 2026"))).toBeTruthy();
+    const checks = screen.getByRole("list", { name: texts.checks });
+    expect(checks.textContent).toContain(fr.contribution.checks.codes.outside_quotation_marks);
+    expect(checks.textContent).toContain(fr.contribution.checks.kinds.publisher_allowlist);
+    const copy = screen.getByRole("region", { name: texts.copy });
+    expect(copy.textContent).toContain(texts.copyRead("18 décembre 2026"));
+  });
+
+  it("shows the statements it overlaps, and the decisions already taken", async () => {
+    api({
+      item: reviewItem({
+        status: "rejected",
+        overlaps: [{ id: STATEMENT_ID, text: "Les petites pensions.", visibility: "public" }],
+        decisions: [
+          {
+            id: "66666666-6666-4666-8666-666666666666",
+            action: "reject",
+            facts: "Des mots d’une autre personne.",
+            ground: "Règles, point 1.",
+            attestations: [],
+            decided_at: "2026-12-19T09:00:00Z",
+          },
+        ],
+      }),
+    });
+    render(<ModerationItem contributionId={CONTRIBUTION_ID} />);
+
+    const overlaps = await screen.findByRole("region", { name: texts.overlaps });
+    expect(overlaps.textContent).toContain(moderation.visibilities.public);
+    expect(within(overlaps).getByRole("link").getAttribute("href")).toBe(`/parole/${STATEMENT_ID}`);
+    const decisions = screen.getByRole("region", { name: texts.decisions });
+    expect(decisions.textContent).toContain(moderation.actions.reject);
+    expect(decisions.textContent).toContain("Des mots d’une autre personne.");
+    expect(decisions.textContent).toContain("Règles, point 1.");
+    // Decided: nothing more to decide.
+    expect(screen.getByText(texts.notWaiting)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: texts.reject })).toBeNull();
+  });
+
+  it("reads the kept copy again, and shows what an approval would publish and what to attest", async () => {
+    const sent = api();
+    render(<ModerationItem contributionId={CONTRIBUTION_ID} />);
+
+    await readCopy();
+
+    const published = screen.getByRole("region", { name: texts.toPublish });
+    expect(published.textContent).toContain(preview().basis.text);
+    expect(published.textContent).toContain(texts.fromPage);
+    const page = screen.getByRole("region", { name: texts.page });
+    expect(page.textContent).toContain(preview().page[1]);
+    expect(
+      screen.getByRole("checkbox", { name: moderation.attestations.persons_words }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("checkbox", { name: moderation.attestations.read_at_source }),
+    ).toBeNull();
+    expect(posts(sent).map((request) => request.url)).toEqual([`${BASE}/preview`]);
+  });
+
+  it("approves with the words the preview showed, what is attested and both reasons", async () => {
+    const sent = api();
+    render(<ModerationItem contributionId={CONTRIBUTION_ID} />);
+    await readCopy();
+
+    write(FACTS, GROUND);
+    fireEvent.click(screen.getByRole("checkbox", { name: moderation.attestations.persons_words }));
+    fireEvent.click(screen.getByRole("button", { name: texts.approve }));
+
+    const done = await screen.findByRole("link", { name: texts.seePublished });
+    expect(done.getAttribute("href")).toBe(`/parole/${STATEMENT_ID}`);
+    expect(posts(sent).slice(1)).toEqual([
+      {
+        url: `${BASE}/approval`,
+        method: "POST",
+        body: {
+          facts: FACTS,
+          ground: GROUND,
+          expected_text: preview().basis.text,
+          attestations: ["persons_words"],
+        },
+      },
+    ]);
+  });
+
+  it("sends no approval before every attestation and both reasons", async () => {
+    const sent = api();
+    render(<ModerationItem contributionId={CONTRIBUTION_ID} />);
+    await readCopy();
+
+    fireEvent.click(screen.getByRole("button", { name: texts.approve }));
+    expect((await screen.findByRole("alert")).textContent).toBe(texts.missingReasons);
+    write(FACTS, GROUND);
+    fireEvent.click(screen.getByRole("button", { name: texts.approve }));
+    expect((await screen.findByRole("alert")).textContent).toBe(texts.missingAttestations);
+
+    expect(posts(sent).map((request) => request.url)).toEqual([`${BASE}/preview`]);
+  });
+
+  it("says in words why no approval can publish it, and offers only the refusal", async () => {
+    api({
+      preview: preview({
+        basis: {
+          approvable: false,
+          text: null,
+          from_page: null,
+          needs: [],
+          refusal: "contradicted",
+        },
+      }),
+    });
+    render(<ModerationItem contributionId={CONTRIBUTION_ID} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: texts.preview }));
+
+    expect(await screen.findByText(moderation.refusals.contradicted)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: texts.approve })).toBeNull();
+    expect(screen.getByRole("button", { name: texts.reject })).toBeTruthy();
+  });
+
+  it("refuses with both reasons, and says the contributor is told", async () => {
+    const sent = api();
+    render(<ModerationItem contributionId={CONTRIBUTION_ID} />);
+
+    await screen.findByRole("button", { name: texts.reject });
+    write(FACTS, GROUND);
+    fireEvent.click(screen.getByRole("button", { name: texts.reject }));
+
+    expect(await screen.findByText(texts.rejected)).toBeTruthy();
+    expect(posts(sent)).toEqual([
+      { url: `${BASE}/rejection`, method: "POST", body: { facts: FACTS, ground: GROUND } },
+    ]);
+  });
+
+  it("offers only the refusal for the contribution of a deleted account", async () => {
+    api({ item: reviewItem({ account_deleted: true }) });
+    render(<ModerationItem contributionId={CONTRIBUTION_ID} />);
+
+    expect(await screen.findByText(moderation.queue.accountDeleted)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: texts.preview })).toBeNull();
+    expect(screen.getByRole("button", { name: texts.reject })).toBeTruthy();
+  });
+
+  it("reads the contribution again when it changed since the preview, and says so", async () => {
+    let reads = 0;
+    const sent = api({
+      item: () => (++reads === 1 ? reviewItem() : reviewItem({ status: "withdrawn" })),
+      approval: problem(409),
+    });
+    render(<ModerationItem contributionId={CONTRIBUTION_ID} />);
+    await readCopy();
+    write(FACTS, GROUND);
+    fireEvent.click(screen.getByRole("checkbox", { name: moderation.attestations.persons_words }));
+
+    fireEvent.click(screen.getByRole("button", { name: texts.approve }));
+
+    expect(await screen.findByText(texts.conflict)).toBeTruthy();
+    expect(await screen.findByText(texts.notWaiting)).toBeTruthy();
+    expect(sent.filter((request) => request.method === "GET")).toHaveLength(2);
+  });
+
+  it.each([
+    [problem(401), moderation.signedOut],
+    [problem(403), moderation.forbidden],
+    [problem(404), texts.notFound],
+    [problem(503), moderation.unavailable],
+  ])("says why the contribution cannot be shown (%#)", async (answer, message) => {
+    stubFetch(() => answer.clone());
+    render(<ModerationItem contributionId={CONTRIBUTION_ID} />);
+
+    expect(await screen.findByText(message)).toBeTruthy();
+  });
+});

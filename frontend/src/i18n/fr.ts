@@ -1105,7 +1105,57 @@ export const fr = {
       moreError: "La suite n’a pas pu être chargée. Vérifiez votre connexion, puis réessayez.",
     },
     item: {
-      notFound: "Cette contribution n’existe pas, ou elle n’attend plus de décision.",
+      title: "Contribution à décider",
+      loading: "Chargement de la contribution…",
+      error:
+        "La contribution n’a pas pu être chargée. Vérifiez votre connexion, puis rechargez la page.",
+      notFound: "Cette contribution n’existe pas, ou ce n’est pas une proposition à décider.",
+      proposedBy: (handle: string, day: string) => `Proposé par @${handle} le ${day}.`,
+      proposal: "La proposition",
+      checks: "Vérifications de la dernière décision automatique",
+      overlaps: "Propos déjà sur le site qu’elle recouvre",
+      overlapLink: "Voir le propos",
+      copy: "La copie gardée de la source",
+      copyRead: (day: string) => `Lue le ${day}, à l’adresse :`,
+      noCopy: "Aucune copie de la source n’a été gardée.",
+      decisions: "Décisions déjà prises",
+      attested: "Attesté :",
+      notWaiting: "Cette contribution n’attend plus de décision.",
+      decide: "Décider",
+      preview: "Relire la copie gardée",
+      previewing: "Lecture de la copie…",
+      previewHint:
+        "La vérification relit la copie gardée, jamais la page telle qu’elle est aujourd’hui. Rien n’est enregistré.",
+      previewFailed: "La copie n’a pas pu être relue. Vérifiez votre connexion, puis réessayez.",
+      findings: "Ce que la relecture trouve",
+      page: "Le texte de la copie, tel que la vérification le lit",
+      toPublish: "Les mots publiés si vous approuvez",
+      fromPage: "Tels que la page les écrit.",
+      fromContributor:
+        "Tels que la personne contributrice les a écrits : la copie ne les montre pas, ou la source est un son ou une vidéo.",
+      attest: "Ce que vous attestez",
+      cannotApprove: "Aucune approbation ne peut publier cette proposition.",
+      facts: "Les faits",
+      factsHint:
+        "Ce que vous avez constaté. Ils sont envoyés à la personne contributrice avec la décision.",
+      ground: "La règle appliquée",
+      groundHint: "Le point des règles de contribution ou des CGU sur lequel la décision repose.",
+      approve: "Approuver et publier",
+      approving: "Publication…",
+      reject: "Refuser",
+      rejecting: "Refus…",
+      missingReasons: "Écrivez les faits et la règle appliquée : une décision les porte toujours.",
+      missingAttestations: "Cochez chaque attestation : sans elles, rien n’est publié.",
+      approved:
+        "Publiée. La personne contributrice reçoit la décision par courriel, si son compte existe encore.",
+      seePublished: "Voir le propos publié",
+      rejected:
+        "Refusée. La personne contributrice reçoit la décision par courriel, si son compte existe encore.",
+      conflict:
+        "La contribution a changé, ou une autre décision l’a prise : elle vient d’être relue.",
+      refused: "La décision a été refusée : vérifiez les deux raisons et les attestations.",
+      failed: "La décision n’a pas pu être envoyée. Vérifiez votre connexion, puis réessayez.",
+      back: "Retour à la file",
     },
     // What the moderator attests before an approval (ADR-0036): ticked one by one.
     attestations: {

@@ -367,9 +367,7 @@ export function contributorProfile(
 }
 
 /** A held contribution in the moderation queue: invented words of a fictional person. */
-export function queueItem(
-  changes: Partial<Schemas["QueueItemOut"]> = {},
-): Schemas["QueueItemOut"] {
+export function queueItem(changes: Partial<Schemas["QueueItemOut"]> = {}): Schemas["QueueItemOut"] {
   return {
     id: CONTRIBUTION_ID,
     created_at: "2026-12-18T10:00:00Z",

@@ -24,6 +24,7 @@ import {
   type StatementContribution,
 } from "@/lib/paroles";
 import { setSession } from "@/lib/session";
+import { Rows, SourceLink } from "@/components/definition-rows";
 import { NoScript, useInBrowser } from "@/components/intake";
 import { link, muted, panel, quietButton } from "@/components/styles";
 
@@ -79,27 +80,6 @@ function Status({ contribution }: { contribution: Contribution }) {
           ` ${texts.panel.decidedOn(formatDay(contribution.decided_at))}`}
       </p>
     </div>
-  );
-}
-
-function Rows({ rows }: { rows: [string, ReactNode][] }) {
-  return (
-    <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2">
-      {rows.map(([term, value]) => (
-        <div key={term} className="contents">
-          <dt className="font-medium">{term}</dt>
-          <dd className="[overflow-wrap:anywhere]">{value}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
-function SourceLink({ url }: { url: string }) {
-  return (
-    <a href={url} className={link} rel="noopener noreferrer nofollow">
-      {url}
-    </a>
   );
 }
 

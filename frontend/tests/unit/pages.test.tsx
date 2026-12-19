@@ -22,6 +22,7 @@ import * as contributionPage from "@/app/compte/contributions/[id]/page";
 import RulesPage, * as rulesPage from "@/app/contribuer/regles/page";
 import PersonProposalPage, * as personProposalPage from "@/app/contribuer/personne/page";
 import ModerationPage, * as moderationPage from "@/app/moderation/page";
+import * as moderationItemPage from "@/app/moderation/contribution/[id]/page";
 import { ContributionWizard } from "@/components/contribution-wizard";
 import { PersonProposalForm } from "@/components/person-proposal-form";
 import { fr } from "@/i18n/fr";
@@ -282,13 +283,13 @@ describe("the contribution pages", () => {
 
 describe("the moderation pages", () => {
   // A moderator reads words and names there: none ever goes into a title.
-  it.each([["/moderation", moderationPage, fr.moderation.title]] as const)(
-    "%s has a fixed title",
-    (_, module, title) => {
-      expect(module.metadata.title).toBe(title);
-      expect("generateMetadata" in module).toBe(false);
-    },
-  );
+  it.each([
+    ["/moderation", moderationPage, fr.moderation.title],
+    ["/moderation/contribution/[id]", moderationItemPage, fr.moderation.item.title],
+  ] as const)("%s has a fixed title", (_, module, title) => {
+    expect(module.metadata.title).toBe(title);
+    expect("generateMetadata" in module).toBe(false);
+  });
 
   it("the moderation page asks for the held contributions", async () => {
     const sent = stubFetch(() =>
