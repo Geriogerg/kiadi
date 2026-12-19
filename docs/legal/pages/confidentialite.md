@@ -40,7 +40,8 @@ passe. Le site enregistre :
 
 Quand vous ouvrez un lien de connexion, le site dépose un cookie de session. Il sert seulement à vous reconnaître
 quand vous êtes connecté : votre navigateur l’envoie avec chaque demande faite au site, mais le site ne le lit que
-pour les demandes de votre compte et de vos contributions. Il ne sert pas à mesurer l’audience et il n’est envoyé à aucun autre site. Il
+pour les demandes de votre compte et de vos contributions (et, pour un compte de la modération, pour ses
+décisions). Il ne sert pas à mesurer l’audience et il n’est envoyé à aucun autre site. Il
 est effacé quand vous vous déconnectez.
 
 Le courriel qui porte le lien ne contient rien d’autre que ce lien et des explications.
@@ -51,7 +52,7 @@ chacune proposait, son état et le résultat de ses vérifications) et les actio
 le journal (sans les empreintes, calculées avec une clé secrète du site) ; vous déconnecter et supprimer
 votre compte. La suppression efface votre adresse, ferme vos sessions et supprime vos liens de
 connexion. Ce que vous avez contribué reste publié, sous un pseudonyme anonyme ; une contribution qui attendait
-encore ses vérifications est retirée. L’acceptation des conditions d’utilisation est gardée avec ce pseudonyme
+encore ses vérifications ou une décision de la modération est retirée. L’acceptation des conditions d’utilisation est gardée avec ce pseudonyme
 anonyme. Votre ancien pseudonyme ne sera jamais donné à quelqu’un d’autre : pour cela, le site en garde une empreinte,
 calculée avec une clé secrète, qui ne permet pas de le retrouver.
 
@@ -100,9 +101,15 @@ publication. Votre nom et votre adresse ne sont pas affichés.
 Une proposition enregistre les mots proposés, la personne qu’ils citent, l’adresse de leur source, la date de
 l’envoi et votre compte. Pour la vérifier, le site lit la page de la source et en garde une copie privée, telle
 qu’elle a été reçue : elle sert seulement à vérifier la citation, ou à la faire relire par une personne. Cette
-copie n’est jamais montrée, ni à vous ni à personne d’autre sur le site. Elle peut contenir des informations sur
+copie n’est jamais publiée : seules les personnes chargées de la modération la lisent, pour décider une proposition
+que la vérification automatique n’a pas pu confirmer. Elle peut contenir des informations sur
 d’autres personnes que celle citée (l’auteur d’un article, par exemple), mais rien sur vous. Vous voyez, pour
 chaque proposition, les vérifications faites et leur résultat, jamais le contenu de la page.
+
+Quand une personne de la modération décide votre proposition (la publier ou la refuser), la décision vous est
+envoyée par courriel, avec les faits constatés et la règle appliquée, et vous la lisez sur la page de la
+proposition. Le site garde la décision avec la proposition, et note dans son journal l’heure où le courriel est
+parti.
 
 Une proposition de personne enregistre son nom, la raison pour laquelle c’est une personnalité publique, l’adresse
 d’une page qui le montre, son identifiant Wikidata s’il est connu, la date de l’envoi et votre compte. Elle n’est
@@ -147,7 +154,8 @@ site au public. Cette page est la seule à les indiquer.
 - **Contribution** (les mots proposés, l’adresse de leur source, la date de l’envoi) : gardée avec les propos
   une fois publiés. Pour une contribution retirée ou refusée, la durée reste à fixer.
 - **Copie privée d’une page lue pour vérifier une contribution** : gardée 365 jours au plus. Celle d’une
-  contribution retirée ou refusée est supprimée à la purge suivante.
+  contribution retirée ou refusée par la vérification automatique est supprimée à la purge suivante ; celle d’une
+  contribution refusée par la modération, six mois après la décision, le temps de pouvoir la contester.
 - **Compte** (adresse, pseudonyme, conditions acceptées) : gardé tant que vous ne le supprimez pas. À la
   suppression, l’adresse est effacée aussitôt et le pseudonyme remplacé par un pseudonyme anonyme ; seule une
   empreinte de l’ancien pseudonyme reste, sans limite de durée, pour qu’il ne soit jamais redonné. Aucune durée

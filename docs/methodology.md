@@ -162,6 +162,24 @@ Ce qu’il en résulte :
 Le contributeur voit, pour chaque proposition, les contrôles faits et leur résultat. Il ne voit pas pourquoi une
 proposition ressemble à un propos déjà là : ce propos peut ne pas être public.
 
+**La relecture.** Une personne de la modération décide chaque proposition en attente. Elle relit la **copie
+gardée** de la page, celle que le programme a lue, jamais la page telle qu’elle est devenue depuis ; le programme
+relance ses contrôles sur cette copie et dit ce qu’une publication montrerait :
+
+- les mots **tels que la page les écrit**, quand ils y sont retrouvés ;
+- les mots tapés par le contributeur seulement quand la copie ne peut pas les montrer (page réservée aux abonnés,
+  page lue en partie) ou pour une vidéo ou un enregistrement sonore : la personne atteste alors les avoir lus ou
+  entendus tels quels à la source ;
+- pour des mots hors des guillemets, des mots qu’un tweet cite, ou le tweet d’un compte que nous n’avons pas
+  vérifié, la personne atteste que ce sont bien les mots de la personnalité, pas ceux d’un journaliste ou d’un
+  autre compte.
+
+Aucune relecture ne publie des mots que la copie contredit ou qui diffèrent de ceux proposés, un retweet, un
+propos dont la page n’a pas pu être lue ni gardée, ni des mots qui recouvrent un propos masqué ou retiré par la
+modération. Le propos publié porte le niveau « Vérifiée par un relecteur ». Chaque décision, publication ou refus,
+est enregistrée avec les faits constatés et la règle appliquée, et envoyée au contributeur. Tant que le site n’a
+qu’un mainteneur, il relit aussi ses propres propositions.
+
 Limites connues, mesurées mais pas filtrées :
 
 - des mots entre guillemets peuvent être ceux d’une autre personne citée dans le même article ;

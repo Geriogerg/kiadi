@@ -421,7 +421,8 @@ publié en S20** : aucune source, aucune prise de parole, aucun passage n'est é
 - **Verrous** : tout changement des contributions d'un compte tient d'abord la ligne du compte (`users.hold`,
   `FOR NO KEY UPDATE`), relit `deleted_at`, puis verrouille ce qu'il change. Deux changements d'un même compte se font
   l'un après l'autre ; un changement qui attendait derrière la suppression de son compte répond 401 et n'écrit rien.
-  La suppression retire les contributions qui attendent (§3.3.8).
+  La suppression retire les contributions qui attendent, leurs vérifications ou un modérateur (`submitted` et
+  `awaiting_review`, `lock_waiting`, depuis S25 ; §3.3.8).
 - Ce sont des routes de session (§3.3.8) : cookie, origine vérifiée sur les POST, `no-store` et `noindex`,
   erreurs comprises.
 - **Écriture d'une contribution publiée** (S21, ADR-0034 point 8 ; `application/entry_writer.py`) : en création
@@ -498,15 +499,18 @@ sequenceDiagram
   décision, lié dans `kept/<sha256>.gz` (un même contenu n'est gardé qu'une fois) si la contribution est publiée
   (ligne `source_archive`, fournisseur `internal_snapshot`, statut `ok`, une par contenu tant que sa copie vit :
   une archive `expired` ne compte plus, et une copie gardée à nouveau reçoit sa propre ligne) ou mise en relecture
-  (`contribution_evidence`, que S25 relira). La copie de `staging/` est effacée à la fin de chaque tentative. Le
+  (`contribution_evidence`, que la modération relit, §3.3.11). La copie de `staging/` est effacée à la fin de chaque tentative. Le
   dossier (`PAROLES_SNAPSHOT_DIR`) n'est jamais servi et est ignoré par git.
 - **La purge** (`paroles ops purge`, chaque jour ; `adapters/db/retention.py`, `FileSnapshotStore.purge`) : dans une
-  transaction, elle supprime la preuve des contributions closes sans publication (`rejected`, `auto_rejected`,
-  `withdrawn`) et toute preuve lue il y a plus de `PAROLES_SNAPSHOT_RETENTION_DAYS` (365 jours), et marque
+  transaction, elle supprime la preuve des contributions closes sans publication (`auto_rejected`, `withdrawn` ;
+  depuis S25, `rejected` six mois après la décision, le temps d'un recours, `APPEAL_WINDOW_MONTHS`) et toute autre
+  preuve lue il y a plus de `PAROLES_SNAPSHOT_RETENTION_DAYS` (365 jours), et marque
   `expired` les archives `internal_snapshot` aussi vieilles (la ligne reste) ; puis, une fois validée, elle efface
   les fichiers de `staging/` laissés par une tentative interrompue et les copies de `kept/` qu'aucune ligne ne
   désigne, chacun après un jour. Garder de nouveau un contenu déjà gardé rajeunit son fichier : une décision pas
-  encore validée ne perd jamais sa copie. Un contenu gardé récemment pour une autre source reste.
+  encore validée ne perd jamais sa copie. Un contenu gardé récemment pour une autre source reste. Depuis S25, elle
+  saute la preuve d'une contribution qu'une décision de modération tient (`FOR KEY SHARE … SKIP LOCKED`) : elle la
+  reprend le lendemain.
 - **Les échecs** : une erreur passagère de la lecture (`TryLater`) ou toute exception compte comme une tentative,
   dans une transaction qui reprend le même ordre : l'étape passe à `failed` avec un code fixe (celui de la lecture,
   ou `work_timeout`, `invalid_entry`, `conflict`, `storage_error`, `unexpected_error`), jamais le texte d'une
@@ -514,6 +518,73 @@ sequenceDiagram
   tentative, des issues et des codes.
 - **L'arrêt** : `SIGTERM` ou Ctrl+C arrêtent le worker une fois décidée la contribution en cours ; un worker tué
   laisse son étape `running`, reprise après le bail.
+
+### 3.3.11 Modération des contributions retenues (S25a, ADR-0036)
+
+Une contribution que les vérifications retiennent (`awaiting_review`) attend une personne de la modération. Sur le
+site : `/moderation` (la file) et `/moderation/contribution/[id]` ; dans l'API : les routes `/v1/moderation/…`
+(§3.5) ; le code : `application/review_contributions.py`, `domain/review.py`, `api/moderation.py`.
+
+```mermaid
+sequenceDiagram
+    participant M as Modérateur (site)
+    participant A as API
+    participant DB as Postgres
+    participant C as Copie gardée
+    M->>A: POST …/preview
+    A->>DB: contribution, vérifications, preuve
+    A->>C: lire la copie (empreinte SHA-256)
+    A-->>M: contrôles relancés, mots à publier, attestations demandées (rien n'est écrit)
+    M->>A: POST …/approval {faits, fondement, mots vus, attestations}
+    A->>C: relire la copie (hors transaction)
+    A->>DB: compte (users.hold), suppression ?, contribution (FOR UPDATE), preuve inchangée ?, verrous des recouvrements
+    A->>DB: même décision ? prise de parole (EntryWriter), human_verified, moderation_action, audit, statut published
+    A-->>M: 200 {statut, prise de parole, décision}
+    A->>A: après validation : courriel au contributeur (notified_at)
+```
+
+- **Comptes** : comptes administrateurs de rôle `moderator` (`paroles admin add-moderator HANDLE` demande une
+  adresse, chiffrée comme celle d'un compte), connectés par le même lien que les autres ; chaque connexion d'un
+  compte de modération est inscrite au journal d'audit. Un compte administrateur ne contribue pas (403). Le rôle est
+  relu dans la transaction de chaque décision (`users.get`, jamais verrouillé) : un compte qui l'a perdu ne décide
+  plus rien (403).
+- **La file** : les contributions `awaiting_review` d'`add_statement` proposées par un compte humain, les plus
+  anciennes d'abord (curseur sur `(created_at, id)`, 50 au plus), avec les codes des contrôles qui les ont retenues,
+  et le nombre de ce qu'elle ne montre pas encore : éléments d'import retenus (S37), demandes de droit de réponse
+  (ligne de commande). La lecture d'un élément rend l'entrée telle qu'envoyée, chaque contrôle de sa dernière
+  décision (avec ses détails : la modération les voit, pas le contributeur), les prises de parole qu'elle recouvre
+  (texte et visibilité), la preuve (adresse finale, date, type de contenu) et les décisions déjà prises.
+- **Relire** (`domain/review.py`, `approval_basis`) : les contrôles de texte sont relancés sur la **copie gardée**
+  (`KeptCopies`, `SnapshotStore.read`), jamais sur la page du jour. Ce qu'une approbation publierait : les caractères
+  de la page quand les mots y sont (`found_text`) ; ceux du contributeur pour un son, une vidéo ou une copie qui ne
+  peut pas les montrer (`paywalled`, `unreadable`, `no_text`, `not_found_partial_page`, `outside_article`), avec
+  l'attestation `read_at_source` ; l'attestation `persons_words` pour des mots hors guillemets, des mots qu'un tweet
+  cite, ou le tweet d'un compte non vérifié. Sinon un refus d'une liste fermée (`ApprovalRefusal`, dans le
+  contrat) : `removed_legal`, `moderated`, `refused_check`, `unreachable`, `no_copy`, `try_again`, `contradicted`,
+  `not_the_persons_words`, `words_differ`.
+- **Approuver** : les deux motifs, les mots que la relecture a montrés (`expected_text`) et les attestations
+  demandées (422 sinon). Après les verrous, la preuve est relue : partie ou changée, 409 (`CopyMissingError`) ; des
+  mots qui ne sont plus ceux montrés, 409 (`ChangedSincePreviewError`). La prise de parole est écrite par
+  l'`EntryWriter` comme celle du worker (`publish_contributed`, révision « approved by the moderation »), au niveau
+  `human_verified`, et sa copie devient une archive `internal_snapshot` (`archive_copy`).
+- **Refuser** : les deux motifs ; aucune relecture. La contribution d'un compte supprimé depuis ne peut qu'être
+  refusée (approbation : 409), et sa décision n'est dite à personne.
+- **Trace** : chaque décision écrit, dans la transaction qui change le statut, une `moderation_action` (cible
+  `contribution`, type `approve` ou `reject`, faits, fondement, attestations, `automated` faux, `sent_to_author`
+  vrai sauf pour un compte supprimé) et un événement d'audit `moderation.approve` ou `moderation.reject` (détails :
+  l'identifiant de la décision seulement). Le journal dit `moderation_decided` (décision, contribution, issue),
+  jamais un texte.
+- **Verrous** (ADR-0033 point 8) : le compte du contributeur (`users.hold`), sa suppression relue, la contribution
+  (`FOR UPDATE`), puis les verrous consultatifs des recouvrements (`decision_locks`, comme le worker). Une décision
+  attend la suppression du compte, ou l'inverse : jamais les deux à la fois.
+- **Dire la décision** (`application/notify_decisions.py`) : après la validation, un courriel au contributeur
+  (`decision_mail` : la décision, les faits, le fondement, prise par une personne, où contester, le recours
+  extrajudiciaire ou au juge), puis `notified_at`. Un envoi qui échoue laisse `notified_at` vide et le journal dit
+  `decision_not_told` ; `paroles moderation notify-pending`, dans la tâche quotidienne, renvoie ce qui n'est pas
+  parti (jamais pour un compte supprimé ou sans adresse). Le contributeur lit aussi la décision sur la page de sa
+  contribution (`decision` : type, faits s'ils lui ont été écrits, fondement, date, `automated`).
+- **Ce qui attend S25b et S25c** : les personnes proposées, le profil public, le recours, les signalements et les
+  retours de classement sur le site.
 
 ## 3.4 Modèle de données
 
@@ -888,7 +959,8 @@ right_of_reply (
 - **Décision** (`hide`, `restore`, `remove-legal`) : exige les faits et le fondement (domaine, commande et base). Une seule transaction : verrou de la prise de parole, nouvelle visibilité (`hidden_moderated`, `public`, `removed_legal`) par le dépôt, donc une révision au motif public fixe, ligne `moderation_action`, clôture du signalement nommé par `--report`, événement d'audit. Les passages suivent par la clé étrangère composite : `is_searchable` passe à faux dans la même transaction et la prise de parole quitte la recherche, les listes, sa page et son historique. `reject` clôt un signalement sans toucher au contenu (`report.rejected`).
 - **Suppression pour raison légale** : c'est une visibilité (`removed_legal`), pas un effacement. `restore` ne la lève pas. Un nouvel import ne rend jamais publique une prise de parole masquée et ne touche pas une prise de parole retirée (résultat `withheld`) ; les mêmes mots de la même personne, sous un autre identifiant d'enregistrement ou depuis une autre source, ne sont pas recréés (`withheld` aussi).
 - **Droit de réponse** : `reply verify --means …`, puis `reply publish` ou `reply refuse --reason …`. La publication exige que la prise de parole soit publique à ce moment-là. Une réponse publiée est renvoyée par `GET /v1/statements/{id}` (`replies` : texte, qualité, date) et affichée sous son propre titre, à côté des propos. Ce n'est ni une prise de parole ni un passage : jamais cherchée, jamais classée.
-- **Modérateurs** : comptes `app_user` de rôle `moderator`, créés par `paroles admin add-moderator HANDLE`.
+- **Modérateurs** : comptes `app_user` de rôle `moderator`, créés par `paroles admin add-moderator HANDLE` (depuis
+  S25, avec une adresse pour se connecter au site ; §3.3.11).
 
 ### 3.4.8 Ingestion et exploitation
 
@@ -948,6 +1020,11 @@ pipeline_step (id uuid PK, entity_type text, entity_id uuid, step text, status t
 | `POST /v1/account/terms` | Accepter les CGU en vigueur : `{terms_version}` (celle que la page a montrée) → 204 ; 409 `stale` pour une autre ; 401, 403, 422, 503 | V2 (fait, S24) |
 | `POST /v1/persons` | Proposer une personne que le site ne montre pas (§3.3.9) : `{name, public_role, source{url}, wikidata_qid?}` → `201` (la contribution `add_person`) et `Location` ; 409 avec `existing_id` pour un QID déjà actif, 409 `terms_version` ; 422, 429 + `Retry-After`, 401, 403, 503 | V2 (fait, S24) |
 | `GET /v1/users/{handle}?cursor=&limit=` | Profil public d'un contributeur (§3.3.9) : `{handle, since, deleted, published, moderated, statements[{statement_id, person{id, name}, spoken_date, excerpt, verification_level, source}], next_cursor}` ; `limit` de 1 à 50 (20) ; le même 404 pour un pseudonyme inconnu, retiré, d'un robot ou privé ; 422 (curseur illisible) | V2 (fait, S24) |
+| `GET /v1/moderation/contributions?cursor=&limit=` | La file des contributions retenues, les plus anciennes d'abord (§3.3.11) : `{items: [{id, created_at, person, contributor_handle, account_deleted, text, source_url, source_kind, held_for}], next_cursor, held_imports, waiting_replies}` ; 401, 403 (pas un compte de modération), 422 (curseur), 503 | V2 (fait, S25) |
+| `GET /v1/moderation/contributions/{id}` | Une contribution retenue telle qu'un modérateur la lit : `{id, status, created_at, person, contributor_handle, account_deleted, entry, checks[{kind, result, code, details}], overlaps[{id, text, visibility}], evidence, decisions}` ; 401, 403, 404, 503 | V2 (fait, S25) |
+| `POST /v1/moderation/contributions/{id}/preview` | Relancer les contrôles sur la copie gardée : `{findings, basis{approvable, text, from_page, needs, refusal}, page}` ; rien n'est écrit ; 401, 403, 404, 409, 503 | V2 (fait, S25) |
+| `POST /v1/moderation/contributions/{id}/approval` | `{facts, ground, expected_text, attestations}` → `{contribution_id, status, statement_id, decision_id}` ; 409 (n'attend plus, mots changés, copie partie, compte supprimé, refus des contrôles) ; 422 (motifs, attestations) ; 401, 403, 404, 503 | V2 (fait, S25) |
+| `POST /v1/moderation/contributions/{id}/rejection` | `{facts, ground}` → la décision ; 409 si elle n'attend plus ; 422 ; 401, 403, 404, 503 | V2 (fait, S25) |
 | `GET /v1/review/queue` | File de relecture (filtrée par privilèges) | V3 |
 | `POST /v1/contributions/{id}/votes` | Vote utile / pas utile, avec motifs | V3 |
 | `/admin/*` | Modération, annotation ; transcriptions et validation des attributions (avec l'audio, après le MVP) | MVP (admin) |
@@ -972,8 +1049,8 @@ stateDiagram-v2
     auto_checking --> auto_rejected: refus (pas d'URL, fichier téléversé, personne privée, doublon)
     auto_checking --> published: selon la matrice de l'ADR-0009
     auto_checking --> awaiting_review: contradiction, doute ou cas non prévu
-    awaiting_review --> published: décision humaine (V2) / algorithme de pont (V3)
-    awaiting_review --> rejected
+    awaiting_review --> published: approbation d'un modérateur (S25) / algorithme de pont (V3)
+    awaiting_review --> rejected: refus d'un modérateur (S25)
     published --> under_dispute: signalement recevable
     under_dispute --> published
     under_dispute --> hidden_moderated

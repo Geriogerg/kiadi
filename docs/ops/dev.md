@@ -138,7 +138,9 @@ qui a déjà des mois de recherches en supprime beaucoup d'un coup et verrouille
 en heure creuse, puis `VACUUM ANALYZE claim_query`.
 
 Depuis S21, la même commande purge aussi les **copies des pages** lues par le worker (`PAROLES_SNAPSHOT_DIR`,
-section « Vérification des contributions ») : la preuve d'une contribution refusée ou retirée, toute copie de plus
+section « Vérification des contributions ») : la preuve d'une contribution retirée ou refusée par la vérification
+automatique, celle d'une contribution refusée par la modération six mois après la décision (le temps d'un recours,
+S25), toute copie de plus
 de `PAROLES_SNAPSHOT_RETENTION_DAYS` jours (son archive passe à `expired`), puis les fichiers qu'aucune ligne ne
 désigne plus, un jour après leur écriture. Cette partie tourne avec `paroles_app` lui-même (la durée est un
 réglage), et touche aux fichiers seulement après la validation de la transaction ; `--dry-run` les compte sans rien
@@ -182,7 +184,10 @@ Toutes les commandes tournent avec `paroles_app` et nomment le modérateur par `
 
 ```bash
 cd backend
-uv run paroles admin add-moderator <pseudonyme>             # une fois : crée le compte de modération (demande PAROLES_AUTH_SECRET)
+uv run paroles admin add-moderator <pseudonyme>             # une fois : crée le compte de modération et demande l'adresse
+                                                            # avec laquelle il se connecte au site (S25 ; demande
+                                                            # PAROLES_AUTH_SECRET et PAROLES_PII_KEY) ; relancée pour un
+                                                            # compte sans adresse, elle lui en donne une
 uv run paroles moderation queue                             # signalements ouverts (prioritaires d'abord), puis demandes de réponse
 uv run paroles moderation queue --status rejected --category defamation   # filtres ; alors sans les demandes de réponse
 uv run paroles moderation show <id du signalement> --as <pseudonyme>      # explication, nom, adresse ; lecture notée dans l'audit
@@ -366,6 +371,39 @@ compte retire ses contributions qui attendaient encore (« withdrawn: its accoun
 | `PAROLES_CONTRIBUTION_MAX_QUOTE_CHARS` | Longueur maximale d'une citation proposée (caractères, espaces du bord retirés) ; au plus la limite du format, et 4 octets par caractère doivent tenir dans `PAROLES_MAX_BODY_BYTES` | 3 000 |
 | `PAROLES_CONTRIBUTION_LIMIT`, `PAROLES_CONTRIBUTION_WINDOW_S` | Contributions d'un nouveau compte dans la fenêtre ; au-delà, 429 | 20 par 24 heures |
 | `PAROLES_CONTRIBUTION_LIMIT_REGULAR` | Contributions d'un compte régulier dans la même fenêtre (S21) | 100 |
+
+### Décider les contributions retenues, sur le site (S25, ADR-0036)
+
+La vérification automatique retient pour une personne ce qu'elle ne peut pas confirmer seule (des mots hors
+guillemets, une page réservée aux abonnés, le tweet d'un compte non vérifié, un son ou une vidéo…). Le compte de
+modération les décide sur le site ; aucune commande ne le fait.
+
+1. Une fois : `uv run paroles admin add-moderator <pseudonyme>` et l'adresse du compte de modération (une autre que
+   celle de votre compte de contributeur : un compte de modération ne contribue pas).
+2. Prérequis de l'API : `PAROLES_PII_KEY` (les décisions partent par courriel), le registre des éditeurs lisible
+   (`data/registry/publishers.yaml`, `PAROLES_REGISTRY_DIR`) et le dossier des copies du worker
+   (`PAROLES_SNAPSHOT_DIR`, le même que `make worker`). Sans l'un d'eux, les routes de modération répondent 503.
+   `make up-full` monte le registre et le volume `snapshots` dans l'API, en lecture seule.
+3. Se connecter depuis `/connexion` avec cette adresse (en local, le lien est imprimé par `make api`, ligne
+   `mail_not_sent`). L'en-tête montre alors « Modération » (et plus « Contribuer »). Chaque connexion d'un compte de
+   modération est inscrite au journal d'audit.
+4. `/moderation` liste les contributions retenues, les plus anciennes d'abord, avec ce qui les a retenues. La page
+   d'une contribution montre la proposition, ses vérifications en mots, les propos du site qu'elle recouvre, la
+   copie gardée et les décisions passées.
+5. **Approuver** : « Relire la copie gardée » relance les vérifications sur la copie que le worker a gardée (jamais
+   sur la page telle qu'elle est aujourd'hui ; rien n'est écrit), puis montre les mots qui seraient publiés et les
+   attestations à cocher. Écrire les faits et la règle appliquée, cocher, puis « Approuver et publier » : le propos est
+   publié au niveau `human_verified`. Si la relecture dit qu'aucune approbation n'est possible (mots contredits,
+   copie absente, recouvrement d'un propos masqué…), il ne reste que le refus.
+6. **Refuser** : les faits et la règle appliquée, puis « Refuser ». La contribution d'un compte supprimé depuis ne
+   peut qu'être refusée.
+7. Le contributeur reçoit la décision par courriel (en local : imprimé par `make api`) et la lit sur la page de sa
+   contribution. Un envoi qui a échoué repart avec `uv run paroles moderation notify-pending` (chaque jour en
+   production).
+
+Tant que le mainteneur est seul, il relit ses propres contributions (ADR-0036). Pour essayer : proposer depuis le
+compte de contributeur des mots hors guillemets d'une page, lancer `uv run paroles contributions work --once`, puis
+décider depuis une autre fenêtre de navigation privée connectée au compte de modération.
 
 ## Vérification des contributions (S21, ADR-0034)
 

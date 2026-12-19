@@ -1,0 +1,140 @@
+# 0036. Modération des contributions retenues : comptes de modération à part, approbation sur la copie gardée, décisions motivées envoyées par courriel (S25)
+
+- Statut : proposed
+- Date : 2026-12-19
+- Décideur(s) : mainteneur (choix Q1 à Q6 du plan de S25, approuvé le 19 décembre 2026)
+
+## Contexte
+
+S21 (ADR-0034) publie seule une contribution dont les mots sont retrouvés tels quels sur la source, et en retient
+d'autres pour une personne : des mots hors guillemets, une page lue en partie ou réservée aux abonnés, le tweet d'un
+compte que le mainteneur n'a pas vérifié, des mots qu'un tweet cite, toute source audio ou vidéo tant que S22 n'est
+pas branchée. Jusqu'à S25, rien ne les décidait : elles restaient `awaiting_review` pour toujours. La modération
+n'existait qu'en ligne de commande, et pour les propos publiés seulement (S15, ADR-0027).
+
+S25 (`docs/05-roadmap.md`) réunissait beaucoup : la file, les personnes proposées (suite de S24), les recours, les
+signalements et les retours de classement sur le site. Six questions demandaient une décision ; leurs réponses sont
+celles du plan approuvé. Ce document dit la partie **S25a** (les contributions retenues décidées sur le site) ; les
+parties S25b (personnes proposées, profil public) et S25c (recours, signalements et retours de classement sur le
+site) le compléteront avant qu'il soit accepté.
+
+Contraintes :
+
+- **Rien de ce qui n'est pas vérifié n'est public** (principe 4). Une approbation ne doit publier que ce qu'une
+  personne a constaté, et laisser une trace qui dit qui l'a constaté et sur quoi.
+- **Une décision porte ses faits et son fondement** (ADR-0027, règle du code : « A moderation decision always
+  carries its facts and its ground »). Le contributeur reçoit l'exposé des motifs. ⚠️ Le règlement sur les
+  services numériques (DSA, art. 17) demande cet exposé pour une restriction ; sa forme exacte reste à relire par un
+  juriste (`docs/08-legal-checklist.md`).
+- **Une seule personne** exploite le site, et elle contribue aussi.
+- **La règle de verrouillage par compte** (ADR-0033 point 8) : toute écriture sur les contributions d'un compte
+  tient d'abord la ligne du compte.
+
+## Options envisagées
+
+1. **Découper S25** en trois parties, chacune verte (lint, tests, tests d'intégration, e2e) et poussée sur accord
+   (**retenue**) — ou tout faire d'un bloc (environ 80 tests, une seule revue : trop long à relire).
+2. **Les comptes de modération** : des comptes administrateurs à part, comme en S15 (**retenus**), dont les actes
+   sont signés « la modération » ; ou un rôle posé sur un compte humain (un seul compte, mais l'historique signerait
+   d'un pseudonyme). Un compte de modération doit pouvoir se connecter : `admin add-moderator` demande désormais une
+   adresse. Il ne contribue pas (403) : un compte qui décide ne se propose rien à lui-même. Ses connexions sont
+   inscrites au journal d'audit. Tant qu'il n'y a qu'un mainteneur, il relit ses propres contributions (faites depuis
+   son compte humain) : lier un compte de modération au compte de la personne qui le tient viendra avec un deuxième
+   modérateur.
+3. **Ce qu'une approbation publie** :
+   - a. **les caractères de la page gardée** chaque fois que la vérification y a retrouvé les mots ; les mots du
+     contributeur seulement quand la copie ne peut pas les montrer (page réservée aux abonnés, illisible, lue en
+     partie, mots hors de l'article) ou pour un son ou une vidéo, avec l'attestation « lu tel quel à la source »
+     (**retenue**) ;
+   - b. toujours les mots tapés par le contributeur : plus simple, mais une coquille ou une apostrophe différente
+     deviendrait une « citation » que la source ne porte pas (principe 1).
+4. **Relire la page aujourd'hui, ou la copie gardée.** Relire la page en ligne au moment de décider (elle a pu
+   changer, disparaître, ou être modifiée pour faire passer une proposition) ; ou relancer les vérifications sur la
+   **copie privée** que le vérificateur a gardée (`contribution_evidence`, ADR-0034), jamais sur la page du jour
+   (**retenue**). La décision porte sur ce que la vérification a lu ; la copie a son empreinte SHA-256.
+5. **Prévenir le contributeur** : par courriel envoyé dans la transaction de la décision (un serveur de courrier
+   lent ou en panne bloquerait la décision, ou l'annulerait) ; ou **après la validation**, la décision gardant la
+   trace « non encore dite » (`notified_at` vide), et une tâche quotidienne qui renvoie ce qui n'est pas parti
+   (`moderation notify-pending`) (**retenue**). La page de la contribution montre la décision dans tous les cas.
+6. **Ce qui sort de S25** (chaque élément déplacé, rien d'abandonné) : corriger un étiquetage (`relabel`, après
+   S08b), corriger une attribution (`correct_attribution`, V3), le droit de réponse sur le site (la ligne de commande
+   reste ; la file en donne le nombre), les éléments retenus d'un import et la « suite de S20 » (S37, qui construit
+   la relecture des lots d'import ; la file en donne le nombre) (**retenu**).
+
+## Décision
+
+**S25a : une file de modération sur le site, pour les contributions retenues.**
+
+1. **Comptes** (option 2) : comptes administrateurs à part, rôle `moderator`, adresse demandée par
+   `admin add-moderator` (chiffrée, comme celle d'un compte, ADR-0032) ; un compte administrateur ne contribue pas
+   (403) ; ses connexions sont auditées. Le rôle est relu dans la transaction de chaque décision : un compte qui perd
+   le rôle ne décide plus rien.
+2. **La file** (`GET /v1/moderation/contributions`) : les contributions `awaiting_review` proposées par une personne,
+   les plus anciennes d'abord, avec les codes des vérifications qui les ont retenues ; et le nombre de ce qu'elle ne
+   montre pas encore (éléments d'import retenus, demandes de droit de réponse). La lecture d'une contribution donne
+   l'entrée telle qu'envoyée, chaque vérification de sa dernière décision automatique, les propos du site qu'elle
+   recouvre, la copie gardée et les décisions déjà prises.
+3. **Relire avant d'approuver** (option 4) : `POST …/preview` relance les vérifications sur la copie gardée et dit
+   ce qu'une approbation publierait (`domain/review.py`, `approval_basis`), sans rien écrire. Une approbation envoie
+   les mots que la relecture a montrés (`expected_text`) : s'ils ont changé depuis (la copie a été purgée, une autre
+   décision est passée), elle est refusée (409) et la page relit la contribution.
+4. **Ce qu'une approbation publie** (option 3a) : les caractères de la page quand les mots y ont été retrouvés ; les
+   mots du contributeur, avec l'attestation « lu tel quel à la source » (`read_at_source`), pour un son, une vidéo ou
+   une copie qui ne montre pas les mots ; l'attestation « ce sont les mots de la personne » (`persons_words`) pour des
+   mots hors guillemets, le tweet d'un compte non vérifié ou des mots qu'un tweet cite. **Aucune approbation** pour
+   des mots contredits ou différents, un retweet, une vérification qui refuse (format, personne, doublon), un lien
+   mort, une source sans copie (sauf un son ou une vidéo), un recouvrement d'un propos masqué par la modération (le
+   rétablir par `moderation restore` à la place) ou retiré pour une raison légale ; une lecture qui a échoué pour une
+   raison passagère dit « réessayez ». Ces raisons forment une liste fermée du contrat (`ApprovalRefusal`), que le
+   site dit en français. Le propos publié porte le niveau `human_verified` et le même chemin d'écriture que les
+   vérifications (l'`EntryWriter`, une révision « approved by the moderation »).
+5. **Refuser** ne demande pas de relecture : les deux motifs suffisent. La contribution d'un compte supprimé depuis ne
+   peut qu'être refusée, et sa décision n'est dite à personne (`sent_to_author` faux).
+6. **Chaque décision** écrit une `moderation_action` (cible : la contribution ; type `approve` ou `reject` ; faits,
+   fondement, attestations ; `automated` faux) et un événement d'audit `moderation.approve` ou `moderation.reject`,
+   dans la transaction qui change le statut. Ordre des verrous : le compte du contributeur (`users.hold`), sa
+   suppression relue, la contribution, puis les verrous consultatifs des recouvrements ; la ligne du modérateur est
+   lue, jamais verrouillée. La purge de rétention saute une copie qu'une décision tient (`SKIP LOCKED`).
+7. **Dire la décision** (option 5) : après la validation, un courriel au contributeur (`application/notices.py`,
+   `decision_mail`) : ce qui a été décidé, les faits, le fondement, « par une personne de la modération, pas de façon
+   automatique », où contester (page « Contact DSA »), et le recours à un organe extrajudiciaire ou au juge. ⚠️ Texte
+   à relire par un juriste. Un envoi qui échoue laisse `notified_at` vide ; `paroles moderation notify-pending`, dans
+   la tâche quotidienne (`deploy/daily.sh`), renvoie ce qui n'est pas parti. Le contributeur lit aussi la décision
+   sur la page de sa contribution (`GET /v1/contributions/{id}`, champ `decision`).
+8. **Une copie refusée reste six mois** (`APPEAL_WINDOW_MONTHS`), le temps qu'un recours (S25c) puisse la relire ;
+   ⚠️ six mois est le minimum que le DSA donne au recours interne (art. 20), à confirmer par un juriste. Les copies
+   des contributions retirées ou refusées par la vérification automatique partent comme avant.
+9. **Les routes** sont des routes de session : elles lisent le cookie de session (`get_session_token`), vérifient
+   l'`Origin` de chaque écriture (`require_trusted_origin`), ne sont ni indexées ni mises en cache. Sans clé des
+   adresses ou sans registre des éditeurs lisible, elles répondent 503 (la modération relit la copie avec les règles
+   des éditeurs).
+10. **Le site** : un lien « Modération » dans l'en-tête des comptes de modération (et pas de « Contribuer ») ;
+    `/moderation` (la file) ; `/moderation/contribution/[id]` (la proposition, ses vérifications en mots, les propos
+    recouverts, la copie, les décisions passées ; relire la copie, les mots publiés, les attestations à cocher, les
+    faits et le fondement, approuver ou refuser). Le contributeur voit la décision sur sa page, et peut retirer une
+    proposition tant qu'un relecteur ne l'a pas décidée.
+
+## Conséquences
+
+- Positives :
+  - ce que la vérification retient n'attend plus pour toujours : une personne le décide, avec ses raisons, et le
+    contributeur les reçoit ;
+  - une approbation ne publie jamais des mots que ni la page ni une personne n'a constatés ; la copie relue est celle
+    que la vérification a lue, avec son empreinte ;
+  - un courrier en panne ne bloque ni n'annule une décision.
+- Négatives / dettes :
+  - le mainteneur relit ses propres contributions tant qu'il est seul (dit ici, et sur la page de méthodologie) ;
+  - la file ne montre encore ni les personnes proposées (S25b), ni les signalements, les recours et les retours de
+    classement (S25c), ni les éléments d'import retenus (S37) : elle en donne le nombre quand elle le peut ;
+  - `docker-compose.yml` monte le registre et les copies du vérificateur dans l'API, en lecture seule ; le serveur
+    (S17b) devra faire de même ;
+  - les textes du courriel et le délai de six mois attendent une relecture juridique.
+- Suivi (conditions pour réviser cette décision) :
+  - S25b : décider les personnes proposées (écriture dans `person`, couche `community`, base
+    `moderator_decision`, nom pris dans les libellés Wikidata de l'élément, élément humain P31=Q5) ;
+  - S25c : le recours (une fois par élément, dans les six mois, pour une décision prise par une personne), les
+    signalements et les retours de classement sur le site ;
+  - un deuxième modérateur : lier un compte de modération au compte de la personne qui le tient, pour qu'elle ne
+    décide pas ses propres contributions ;
+  - S22 : quand la transcription sera branchée, un son ou une vidéo ne demandera plus l'attestation « lu tel quel à la
+    source » seule.
