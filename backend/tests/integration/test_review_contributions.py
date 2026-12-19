@@ -23,6 +23,7 @@ from paroles.adapters.web.extraction import InProcessReader
 from paroles.application.entry_writer import EntryWriter
 from paroles.application.moderate_statement import ModerateStatement
 from paroles.application.review_contributions import ReviewContributions
+from paroles.domain.contribution_entry import MediaSpan
 from paroles.domain.entities import AppUser, Contribution
 from paroles.domain.enums import (
     Attestation,
@@ -31,6 +32,7 @@ from paroles.domain.enums import (
     ContributionKind,
     ContributionStatus,
     ModerationActionKind,
+    SourceKind,
     UserKind,
     Visibility,
 )
@@ -524,3 +526,52 @@ async def test_an_approval_needs_the_copy_its_checks_read(review: Review) -> Non
             attestations=frozenset({Attestation.PERSONS_WORDS}),
         )
     assert (await site.contribution(other)).status == "awaiting_review"
+
+
+# S25-a30 (AC3): an audio or a video is never read; its moderator listens at its moment and
+# attests it: the contributor's words are published, with their moment, and no copy.
+@pytest.mark.parametrize("kind", [SourceKind.VIDEO, SourceKind.AUDIO])
+async def test_an_audio_or_video_is_approved_with_the_contributors_words_once_heard(
+    review: Review, kind: SourceKind
+) -> None:
+    site = review.site
+    held = await site.submit(
+        "https://videos-fictives.fr/emission/42",
+        TYPED,
+        kind=kind,
+        timestamp=MediaSpan(61_000, 75_000),
+    )
+    await site.worker(FakeFetcher()).run_once()
+    service = review.service()
+
+    preview = await service.preview(review.moderator, held)
+
+    assert preview.basis == Approvable(
+        text=TYPED, from_page=False, needs=frozenset({Attestation.READ_AT_SOURCE})
+    )
+    assert preview.page == ()
+    with pytest.raises(AttestationMissingError):
+        await service.approve(
+            review.moderator,
+            held,
+            facts=FACTS,
+            ground=GROUND,
+            expected_text=TYPED,
+            attestations=frozenset(),
+        )
+    await service.approve(
+        review.moderator,
+        held,
+        facts=FACTS,
+        ground=GROUND,
+        expected_text=TYPED,
+        attestations=frozenset({Attestation.READ_AT_SOURCE}),
+    )
+    statement = await site.one("SELECT * FROM statement WHERE contribution_id = :id", id=held)
+    assert (statement.text, statement.start_ms, statement.end_ms) == (TYPED, 61_000, 75_000)
+    assert (statement.verification_level, statement.visibility) == ("human_verified", "public")
+    assert not await site.rows(
+        "SELECT id FROM source_archive WHERE source_id = :id", id=statement.source_id
+    )
+    decision = await site.one("SELECT attestations FROM moderation_action")
+    assert decision.attestations == ["read_at_source"]
