@@ -1107,5 +1107,50 @@ export const fr = {
     item: {
       notFound: "Cette contribution n’existe pas, ou elle n’attend plus de décision.",
     },
+    // What the moderator attests before an approval (ADR-0036): ticked one by one.
+    attestations: {
+      read_at_source:
+        "J’ai lu ou écouté ces mots à la source elle-même, à l’endroit ou au moment indiqué.",
+      persons_words:
+        "Ces mots sont bien ceux de la personne : ni ceux d’un journaliste, ni ceux d’un autre compte, ni ceux d’une personne qu’elle cite.",
+    },
+    // Why no approval can publish the contribution: it can only be refused.
+    refusals: {
+      removed_legal:
+        "Ces mots recouvrent un propos retiré pour une raison légale : rien ne peut les publier.",
+      moderated:
+        "Ces mots recouvrent un propos masqué par la modération : seule la commande moderation restore peut le rendre public.",
+      refused_check:
+        "Une vérification refuse la proposition (le format, la personne ou un doublon) : elle ne peut qu’être refusée.",
+      unreachable:
+        "La source n’a pas pu être lue (adresse morte ou refusée) : rien ne permet de vérifier ces mots.",
+      no_copy: "Aucune copie de la source n’a été gardée : rien ne permet de vérifier ces mots.",
+      try_again:
+        "La lecture de la copie a échoué pour une raison passagère : relisez-la plus tard.",
+      contradicted: "La copie de la source contredit la proposition : ces mots n’y sont pas.",
+      not_the_persons_words:
+        "Sur la copie, ces mots mêlent ceux d’une autre personne (une incise, une question, un retweet).",
+      words_differ:
+        "Les mots de la copie diffèrent de ceux proposés : la proposition doit être refusée, puis envoyée de nouveau avec les mots exacts.",
+    },
+    // Each decision of the moderation, as the history of a contribution names it.
+    actions: {
+      hide: "Masqué",
+      restore: "Rétabli",
+      remove_legal: "Retiré pour une raison légale",
+      relabel: "Étiquette corrigée",
+      correct_attribution: "Attribution corrigée",
+      approve: "Approuvée",
+      reject: "Refusée",
+      reject_report: "Signalement rejeté",
+      uphold: "Décision maintenue",
+    },
+    // Where a statement the proposal overlaps stands.
+    visibilities: {
+      public: "Public",
+      hidden_pending: "En attente, non public",
+      hidden_moderated: "Masqué par la modération",
+      removed_legal: "Retiré pour une raison légale",
+    },
   },
 } as const;

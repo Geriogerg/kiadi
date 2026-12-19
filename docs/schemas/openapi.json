@@ -2809,6 +2809,22 @@
         "title": "ApprovalIn",
         "description": "An approval: both reasons, the words the preview showed, and what the moderator\nattests."
       },
+      "ApprovalRefusal": {
+        "type": "string",
+        "enum": [
+          "removed_legal",
+          "moderated",
+          "refused_check",
+          "unreachable",
+          "no_copy",
+          "try_again",
+          "contradicted",
+          "not_the_persons_words",
+          "words_differ"
+        ],
+        "title": "ApprovalRefusal",
+        "description": "Why an approval cannot publish the contribution, in the order they are decided."
+      },
       "ArchiveOut": {
         "properties": {
           "provider": {
@@ -2945,13 +2961,12 @@
           "refusal": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/components/schemas/ApprovalRefusal"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Refusal"
+            ]
           }
         },
         "type": "object",

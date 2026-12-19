@@ -53,7 +53,7 @@ from paroles.domain.errors import (
 )
 from paroles.domain.ids import ContributionId
 from paroles.domain.moderation import REASON_MAX_CHARS, ModerationAction
-from paroles.domain.review import Approvable
+from paroles.domain.review import Approvable, ApprovalRefusal
 from paroles.ports.auth import SignedIn
 
 NOT_A_MODERATOR = "Only a moderator decides."
@@ -189,7 +189,7 @@ class BasisOut(BaseModel):
     text: str | None
     from_page: bool | None
     needs: list[Attestation]
-    refusal: str | None
+    refusal: ApprovalRefusal | None
 
 
 class PreviewOut(BaseModel):
@@ -406,9 +406,7 @@ async def preview_contribution(
             refusal=None,
         )
         if isinstance(basis, Approvable)
-        else BasisOut(
-            approvable=False, text=None, from_page=None, needs=[], refusal=basis.refusal.value
-        ),
+        else BasisOut(approvable=False, text=None, from_page=None, needs=[], refusal=basis.refusal),
         page=list(preview.page),
     )
 

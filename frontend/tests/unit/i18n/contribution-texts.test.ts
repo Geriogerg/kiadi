@@ -61,3 +61,23 @@ describe("the texts of a contribution", () => {
     }
   });
 });
+
+// S25: what a moderator reads, said in French too; a word the API no longer has is refused.
+describe("the texts of the moderation", () => {
+  const { moderation } = fr;
+
+  it.each([
+    ["Attestation", moderation.attestations],
+    ["ApprovalRefusal", moderation.refusals],
+    ["ModerationActionKind", moderation.actions],
+    ["Visibility", moderation.visibilities],
+  ])("say every word of %s, and no other", (name, texts) => {
+    expect(Object.keys(texts).sort()).toEqual(wordsOf(name));
+  });
+
+  it("say why an approval cannot publish, and what each attestation means, in sentences", () => {
+    const texts = [...Object.values(moderation.refusals), ...Object.values(moderation.attestations)];
+    for (const text of texts) expect(text).toMatch(SENTENCE);
+    expect(new Set(texts).size).toBe(texts.length);
+  });
+});

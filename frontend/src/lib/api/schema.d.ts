@@ -743,6 +743,12 @@ export interface components {
             /** Attestations */
             attestations: components["schemas"]["Attestation"][];
         };
+        /**
+         * ApprovalRefusal
+         * @description Why an approval cannot publish the contribution, in the order they are decided.
+         * @enum {string}
+         */
+        ApprovalRefusal: "removed_legal" | "moderated" | "refused_check" | "unreachable" | "no_copy" | "try_again" | "contradicted" | "not_the_persons_words" | "words_differ";
         /** ArchiveOut */
         ArchiveOut: {
             provider: components["schemas"]["ArchiveProvider"];
@@ -792,8 +798,7 @@ export interface components {
             from_page: boolean | null;
             /** Needs */
             needs: components["schemas"]["Attestation"][];
-            /** Refusal */
-            refusal: string | null;
+            refusal: components["schemas"]["ApprovalRefusal"] | null;
         };
         /**
          * CheckKind

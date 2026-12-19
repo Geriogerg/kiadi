@@ -35,7 +35,7 @@ class Approvable:
     needs: frozenset[Attestation]
 
 
-class Refusal(StrEnum):
+class ApprovalRefusal(StrEnum):
     """Why an approval cannot publish the contribution, in the order they are decided."""
 
     REMOVED_LEGAL = "removed_legal"
@@ -53,7 +53,7 @@ class Refusal(StrEnum):
 class NotApprovable:
     """An approval cannot publish the contribution, for ``refusal``."""
 
-    refusal: Refusal
+    refusal: ApprovalRefusal
 
 
 # The copy could not show the words: a paywall, a page that could not be read or showed no
@@ -82,7 +82,7 @@ def approval_basis(
     has_copy: bool,
 ) -> Approvable | NotApprovable:
     """What an approval of the contribution whose checks found ``findings`` publishes, or why
-    none can (the first reason of :class:`Refusal` that applies).
+    none can (the first reason of :class:`ApprovalRefusal` that applies).
 
     ``found_text`` is the page's own characters of the words when they were found on the copy;
     ``typed_text`` the words as the contributor typed them; ``media`` whether the source is an
@@ -102,22 +102,22 @@ def approval_basis(
     if not has_copy or text is None:
         reached = by_kind.get(CheckKind.URL_REACHABLE)
         gone = reached is not None and reached.result is CheckResult.FAIL
-        return NotApprovable(Refusal.UNREACHABLE if gone else Refusal.NO_COPY)
+        return NotApprovable(ApprovalRefusal.UNREACHABLE if gone else ApprovalRefusal.NO_COPY)
     if speaker is not None and speaker.code == _RETWEET and text.result is not CheckResult.FAIL:
-        return NotApprovable(Refusal.NOT_THE_PERSONS_WORDS)
+        return NotApprovable(ApprovalRefusal.NOT_THE_PERSONS_WORDS)
     return _on_the_copy(text, found_text, typed_text, persons_words)
 
 
-def _refused(findings: Sequence[CheckFound]) -> Refusal | None:
+def _refused(findings: Sequence[CheckFound]) -> ApprovalRefusal | None:
     """A reason no reading of the copy lifts: an overlap with a statement moderation hid or
     removed, a check that refuses."""
     reasons = {reason for finding in findings for reason in finding.reasons}
     if Overlap.REMOVED_LEGAL_OVERLAP in reasons:
-        return Refusal.REMOVED_LEGAL
+        return ApprovalRefusal.REMOVED_LEGAL
     if Overlap.MODERATED_OVERLAP in reasons:
-        return Refusal.MODERATED  # `moderation restore` brings it back instead
+        return ApprovalRefusal.MODERATED  # `moderation restore` brings it back instead
     if any(f.kind in _REFUSAL_CHECKS and f.result is CheckResult.FAIL for f in findings):
-        return Refusal.REFUSED_CHECK
+        return ApprovalRefusal.REFUSED_CHECK
     return None
 
 
@@ -129,15 +129,15 @@ def _on_the_copy(
 ) -> Approvable | NotApprovable:
     """What the copy shows of the words: the page's, the contributor's, or a refusal."""
     if text.result is CheckResult.ERROR and text.code not in _COPY_SILENT:
-        return NotApprovable(Refusal.TRY_AGAIN)
+        return NotApprovable(ApprovalRefusal.TRY_AGAIN)
     if text.result is CheckResult.FAIL:
-        return NotApprovable(Refusal.CONTRADICTED)
+        return NotApprovable(ApprovalRefusal.CONTRADICTED)
     if found_text is None:
         if text.code in _COPY_SILENT:
             return _contributors(typed_text, persons_words)
-        return NotApprovable(Refusal.WORDS_DIFFER)
+        return NotApprovable(ApprovalRefusal.WORDS_DIFFER)
     if text.code in _OTHERS_WORDS:
-        return NotApprovable(Refusal.NOT_THE_PERSONS_WORDS)
+        return NotApprovable(ApprovalRefusal.NOT_THE_PERSONS_WORDS)
     if text.code in _PERSONS_WORDS_NEEDED:
         persons_words = frozenset({Attestation.PERSONS_WORDS})
     return Approvable(text=found_text, from_page=True, needs=persons_words)

@@ -112,7 +112,7 @@ class AttestationMissingError(InvariantViolationError):
 
 class NotApprovableError(DomainError):
     """The checks run again on the copy refuse what an approval would publish (S25): ``code``
-    is the fixed word of the refusal (``domain.review.Refusal``)."""
+    is the fixed word of the refusal (``domain.review.ApprovalRefusal``)."""
 
     def __init__(self, code: str) -> None:
         super().__init__(f"the contribution cannot be approved: {code}")

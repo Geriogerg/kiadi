@@ -18,9 +18,9 @@ from paroles.domain.duplicates import Overlap
 from paroles.domain.enums import Attestation, CheckKind, CheckResult
 from paroles.domain.review import (
     Approvable,
+    ApprovalRefusal,
     CheckFound,
     NotApprovable,
-    Refusal,
     approval_basis,
 )
 
@@ -162,22 +162,26 @@ def test_a_tweet_that_shows_no_words_from_an_unchecked_account_needs_both_attest
 @pytest.mark.parametrize(
     ("findings", "found_text", "refusal"),
     [
-        (read(FAIL, "not_found"), None, Refusal.CONTRADICTED),
-        (read(REVIEW, "near_match"), None, Refusal.WORDS_DIFFER),
-        (read(REVIEW, "accents"), None, Refusal.WORDS_DIFFER),
-        (read(REVIEW, "incise_removed"), None, Refusal.WORDS_DIFFER),
-        (read(REVIEW, "elided"), None, Refusal.WORDS_DIFFER),  # the typed words left some out
-        (read(REVIEW, "a_code_of_a_later_check"), None, Refusal.WORDS_DIFFER),
+        (read(FAIL, "not_found"), None, ApprovalRefusal.CONTRADICTED),
+        (read(REVIEW, "near_match"), None, ApprovalRefusal.WORDS_DIFFER),
+        (read(REVIEW, "accents"), None, ApprovalRefusal.WORDS_DIFFER),
+        (read(REVIEW, "incise_removed"), None, ApprovalRefusal.WORDS_DIFFER),
+        (
+            read(REVIEW, "elided"),
+            None,
+            ApprovalRefusal.WORDS_DIFFER,
+        ),  # the typed words left some out
+        (read(REVIEW, "a_code_of_a_later_check"), None, ApprovalRefusal.WORDS_DIFFER),
         # Found, but with words that are not the person's: a journalist's, an interviewer's.
-        (read(REVIEW, "incise"), PAGE, Refusal.NOT_THE_PERSONS_WORDS),
-        (read(REVIEW, "across_quotations"), PAGE, Refusal.NOT_THE_PERSONS_WORDS),
-        (read(REVIEW, "question_turn"), PAGE, Refusal.NOT_THE_PERSONS_WORDS),
+        (read(REVIEW, "incise"), PAGE, ApprovalRefusal.NOT_THE_PERSONS_WORDS),
+        (read(REVIEW, "across_quotations"), PAGE, ApprovalRefusal.NOT_THE_PERSONS_WORDS),
+        (read(REVIEW, "question_turn"), PAGE, ApprovalRefusal.NOT_THE_PERSONS_WORDS),
         (
             replaced(
                 read(PASS, "verbatim"), CheckFound(CheckKind.SPEAKER_IDENTITY, REVIEW, "retweet")
             ),
             PAGE,
-            Refusal.NOT_THE_PERSONS_WORDS,
+            ApprovalRefusal.NOT_THE_PERSONS_WORDS,
         ),
         # A check that refuses: the person is no longer active, the words are now public there.
         (
@@ -186,14 +190,14 @@ def test_a_tweet_that_shows_no_words_from_an_unchecked_account_needs_both_attest
                 CheckFound(CheckKind.PUBLIC_FIGURE, FAIL, "person_not_active"),
             ),
             PAGE,
-            Refusal.REFUSED_CHECK,
+            ApprovalRefusal.REFUSED_CHECK,
         ),
         (
             replaced(
                 read(PASS, "verbatim"), CheckFound(CheckKind.DUPLICATE, FAIL, "already_present")
             ),
             PAGE,
-            Refusal.REFUSED_CHECK,
+            ApprovalRefusal.REFUSED_CHECK,
         ),
         (
             replaced(
@@ -201,12 +205,12 @@ def test_a_tweet_that_shows_no_words_from_an_unchecked_account_needs_both_attest
                 CheckFound(CheckKind.SCHEMA_VALID, FAIL, "x_address_not_a_tweet"),
             ),
             PAGE,
-            Refusal.REFUSED_CHECK,
+            ApprovalRefusal.REFUSED_CHECK,
         ),
     ],
 )
 def test_contradicted_differing_or_retweeted_words_are_never_approved(
-    findings: tuple[CheckFound, ...], found_text: str | None, refusal: Refusal
+    findings: tuple[CheckFound, ...], found_text: str | None, refusal: ApprovalRefusal
 ) -> None:
     assert basis(findings, found_text=found_text) == NotApprovable(refusal)
 
@@ -215,7 +219,7 @@ def test_contradicted_differing_or_retweeted_words_are_never_approved(
 # nothing of the page: never the contributor's words on the moderator's word, try again.
 @pytest.mark.parametrize("code", ["extraction_timeout", "an_error_of_a_later_reader"])
 def test_a_reading_that_timed_out_is_tried_again_never_attested(code: str) -> None:
-    assert basis(read(ERROR, code)) == NotApprovable(Refusal.TRY_AGAIN)
+    assert basis(read(ERROR, code)) == NotApprovable(ApprovalRefusal.TRY_AGAIN)
 
 
 # S25-a14
@@ -237,11 +241,11 @@ def test_without_a_copy_only_an_audio_or_a_video_is_approved() -> None:
         CheckFound(CheckKind.DUPLICATE, PASS, "no_duplicate"),
     )
 
-    assert basis(not_kept, has_copy=False) == NotApprovable(Refusal.NO_COPY)
-    assert basis(refused, has_copy=False) == NotApprovable(Refusal.NO_COPY)
-    assert basis(gone, has_copy=False) == NotApprovable(Refusal.UNREACHABLE)
+    assert basis(not_kept, has_copy=False) == NotApprovable(ApprovalRefusal.NO_COPY)
+    assert basis(refused, has_copy=False) == NotApprovable(ApprovalRefusal.NO_COPY)
+    assert basis(gone, has_copy=False) == NotApprovable(ApprovalRefusal.UNREACHABLE)
     assert basis(read(PASS, "verbatim"), found_text=PAGE, has_copy=False) == NotApprovable(
-        Refusal.NO_COPY
+        ApprovalRefusal.NO_COPY
     )
 
 
@@ -250,13 +254,13 @@ def test_without_a_copy_only_an_audio_or_a_video_is_approved() -> None:
 @pytest.mark.parametrize(
     ("reasons", "refusal"),
     [
-        ((Overlap.REMOVED_LEGAL_OVERLAP,), Refusal.REMOVED_LEGAL),
-        ((Overlap.REMOVED_LEGAL_OVERLAP, Overlap.MODERATED_OVERLAP), Refusal.REMOVED_LEGAL),
-        ((Overlap.MODERATED_OVERLAP, Overlap.EXTENDS_PUBLIC), Refusal.MODERATED),
+        ((Overlap.REMOVED_LEGAL_OVERLAP,), ApprovalRefusal.REMOVED_LEGAL),
+        ((Overlap.REMOVED_LEGAL_OVERLAP, Overlap.MODERATED_OVERLAP), ApprovalRefusal.REMOVED_LEGAL),
+        ((Overlap.MODERATED_OVERLAP, Overlap.EXTENDS_PUBLIC), ApprovalRefusal.MODERATED),
     ],
 )
 def test_an_overlap_with_a_hidden_or_removed_statement_is_never_approved(
-    reasons: tuple[Overlap, ...], refusal: Refusal
+    reasons: tuple[Overlap, ...], refusal: ApprovalRefusal
 ) -> None:
     overlapping = CheckFound(CheckKind.DUPLICATE, REVIEW, "overlap", reasons)
 
