@@ -1,4 +1,5 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { Activity } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ModerationItem } from "@/components/moderation-item";
 import { fr } from "@/i18n/fr";
@@ -116,6 +117,54 @@ describe("ModerationItem", () => {
     expect(findings.textContent).toContain(`${codes.elided} ${codes.outside_quotation_marks}`);
   });
 
+  // Next keeps the page, hidden, when the moderator leaves it, and shows the same one again
+  // (cacheComponents): what was read of the copy then, and attested, is read again.
+  it("forgets the reading of the copy when the page is shown again", async () => {
+    const sent = api();
+    const page = (mode: "visible" | "hidden") => (
+      <Activity mode={mode}>
+        <ModerationItem contributionId={CONTRIBUTION_ID} />
+      </Activity>
+    );
+    const { rerender } = render(page("visible"));
+    await readCopy();
+    fireEvent.click(screen.getByRole("checkbox", { name: moderation.attestations.persons_words }));
+
+    rerender(page("hidden"));
+    rerender(page("visible"));
+
+    await waitFor(() => expect(sent.filter((each) => each.method === "GET")).toHaveLength(2));
+    await waitFor(() => expect(screen.queryByRole("region", { name: texts.toPublish })).toBeNull());
+    await readCopy();
+    expect(
+      (
+        screen.getByRole("checkbox", {
+          name: moderation.attestations.persons_words,
+        }) as HTMLInputElement
+      ).checked,
+    ).toBe(false);
+  });
+
+  it("keeps the contribution shown when reading it again after a decision fails", async () => {
+    let gets = 0;
+    stubFetch((request) => {
+      if (request.method === "GET") {
+        gets += 1;
+        return gets === 1 ? json(reviewItem()) : problem(500);
+      }
+      return json({ ...DECIDED, status: "rejected", statement_id: null });
+    });
+    render(<ModerationItem contributionId={CONTRIBUTION_ID} />);
+    await screen.findByText(reviewItem().entry.text);
+
+    write(FACTS, GROUND);
+    fireEvent.click(screen.getByRole("button", { name: texts.reject }));
+
+    expect(await screen.findByText(texts.rejected)).toBeTruthy();
+    expect(await screen.findByText(texts.reloadFailed)).toBeTruthy();
+    expect(screen.getByText(reviewItem().entry.text)).toBeTruthy();
+  });
+
   it("shows the statements it overlaps, and the decisions already taken", async () => {
     api({
       item: reviewItem({
@@ -125,7 +174,7 @@ describe("ModerationItem", () => {
           {
             id: "66666666-6666-4666-8666-666666666666",
             action: "reject",
-            facts: "Des mots d’une autre personne.",
+            facts: "Des mots d’une autre personne.\nLe passage est une question.",
             ground: "Règles, point 1.",
             attestations: [],
             decided_at: "2026-12-19T09:00:00Z",
@@ -141,6 +190,12 @@ describe("ModerationItem", () => {
     const decisions = screen.getByRole("region", { name: texts.decisions });
     expect(decisions.textContent).toContain(moderation.actions.reject);
     expect(decisions.textContent).toContain("Des mots d’une autre personne.");
+    // The moderator's line breaks are kept.
+    const facts = within(decisions).getByText(/Le passage est une question/);
+    expect(facts.className).toContain("whitespace-pre-line");
+    expect(within(decisions).getByText("Règles, point 1.").className).toContain(
+      "whitespace-pre-line",
+    );
     expect(decisions.textContent).toContain("Règles, point 1.");
     // Decided: nothing more to decide.
     expect(screen.getByText(texts.notWaiting)).toBeTruthy();

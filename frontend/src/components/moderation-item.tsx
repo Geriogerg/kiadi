@@ -172,8 +172,18 @@ function Decisions({ item }: { item: HeldContribution }) {
       <ul className="flex list-none flex-col gap-3">
         {item.decisions.map((decision) => {
           const rows: [string, ReactNode][] = [
-            [fr.contribution.panel.decision.facts, decision.facts],
-            [fr.contribution.panel.decision.ground, decision.ground],
+            [
+              fr.contribution.panel.decision.facts,
+              <span key="facts" className="whitespace-pre-line">
+                {decision.facts}
+              </span>,
+            ],
+            [
+              fr.contribution.panel.decision.ground,
+              <span key="ground" className="whitespace-pre-line">
+                {decision.ground}
+              </span>,
+            ],
           ];
           if (decision.attestations.length > 0) {
             rows.push([
@@ -286,16 +296,30 @@ export function ModerationItem({ contributionId }: { contributionId: string }) {
   const [sending, setSending] = useState<"approve" | "reject" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const [stale, setStale] = useState(false);
 
+  // Run again when the page is shown again (Next keeps it, hidden, cacheComponents): what was
+  // read of the copy, and attested, is read again.
   useEffect(() => {
     const controller = new AbortController();
     getHeldContribution(contributionId, controller.signal).then(
-      (found) => setState({ kind: "ready", item: found }),
+      (found) => {
+        setState({ kind: "ready", item: found });
+        setStale(false);
+        setPreview(null);
+        setAttested(new Set());
+      },
       (caught: unknown) => {
         if (controller.signal.aborted) return;
         const next = moderationFailure(caught, texts.error);
         if (next.kind === "signed-out") setSession(null);
-        setState(next);
+        // Read again after a decision: what is shown stays, said to be maybe out of date,
+        // unless the account can no longer read it.
+        const kept = next.kind === "failed" || next.kind === "missing";
+        setState((current) =>
+          kept && current.kind === "ready" && current.item.id === contributionId ? current : next,
+        );
+        setStale(kept);
       },
     );
     return () => controller.abort();
@@ -411,6 +435,11 @@ export function ModerationItem({ contributionId }: { contributionId: string }) {
         </p>
         {item.account_deleted && <p className="font-medium">{moderation.queue.accountDeleted}</p>}
       </div>
+      {stale && (
+        <p role="alert" className="font-medium">
+          {texts.reloadFailed}
+        </p>
+      )}
       {outcome !== null && (
         <div role="status" className="flex flex-col gap-1 font-medium">
           {outcome.kind === "approved" && <p>{texts.approved}</p>}

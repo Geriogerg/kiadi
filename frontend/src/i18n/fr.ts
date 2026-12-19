@@ -1153,6 +1153,8 @@ export const fr = {
         "Refusée. La personne contributrice reçoit la décision par courriel, si son compte existe encore.",
       conflict:
         "La contribution a changé, ou une autre décision l’a prise : elle vient d’être relue.",
+      reloadFailed:
+        "La contribution n’a pas pu être relue : ce qui est affiché n’est peut-être plus à jour. Rechargez la page.",
       refused: "La décision a été refusée : vérifiez les deux raisons et les attestations.",
       failed: "La décision n’a pas pu être envoyée. Vérifiez votre connexion, puis réessayez.",
       back: "Retour à la file",
