@@ -22,7 +22,7 @@ from sqlalchemy import create_engine, make_url, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from testcontainers.community.postgres import PostgresContainer
-from tests.integration.conftest import APP_PASSWORD, POSTGRES_IMAGE, Sitting, as_app_role
+from tests.integration.conftest import APP_PASSWORD, Sitting, as_app_role, postgres_container
 from tests.integration.test_retention_purge import decision, feedback, reply, report, search
 from tests.unit.test_backup_scripts import reference
 
@@ -214,8 +214,8 @@ def test_the_rotation_runs_on_the_remote(
 @pytest.fixture
 def new_server() -> Iterator[PostgresContainer]:
     """A new database server, as after the loss of the old one: no paroles_app role yet."""
-    server = PostgresContainer(
-        POSTGRES_IMAGE, username=OWNER, password=OWNER_PASSWORD, dbname="paroles", driver="psycopg"
+    server = postgres_container(
+        username=OWNER, password=OWNER_PASSWORD, dbname="paroles", driver="psycopg"
     )
     with server:
         yield server

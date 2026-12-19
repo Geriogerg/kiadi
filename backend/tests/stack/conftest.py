@@ -137,7 +137,7 @@ def database(network: Network) -> Iterator[PostgresContainer]:
     """An empty PostgreSQL 18 reached as ``db`` on ``network``, owner ``paroles``."""
     container = PostgresContainer(
         POSTGRES_IMAGE, username="paroles", password="stack-test-only", dbname="paroles"
-    )
+    ).with_kwargs(shm_size="256m")  # room for parallel queries, as tests/integration/conftest.py
     container.with_network(network).with_network_aliases("db")
     with container:
         yield container

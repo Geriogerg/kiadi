@@ -61,7 +61,6 @@ from fastapi import FastAPI, HTTPException
 from pydantic import SecretStr
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
-from testcontainers.community.postgres import PostgresContainer
 
 from paroles.adapters.crypto import FernetCipher
 from paroles.adapters.db.models import SourceArchiveRow
@@ -397,7 +396,7 @@ def main() -> None:
     arguments = parser.parse_args()
 
     with (
-        PostgresContainer(database.POSTGRES_IMAGE, driver="psycopg") as container,
+        database.postgres_container(driver="psycopg") as container,
         tempfile.TemporaryDirectory(prefix="paroles-e2e-") as snapshots,
     ):
         database.create_app_role(container)

@@ -9,7 +9,7 @@ from testcontainers.community.postgres import PostgresContainer
 from paroles.api.app import create_app
 from paroles.settings import Settings
 
-from .conftest import APP_ROLE, POSTGRES_IMAGE, as_app_role, create_app_role
+from .conftest import APP_ROLE, as_app_role, create_app_role, postgres_container
 
 pytestmark = pytest.mark.integration
 
@@ -17,7 +17,7 @@ pytestmark = pytest.mark.integration
 @pytest.fixture
 def postgres() -> Iterator[PostgresContainer]:
     # Its own server: the test stops it.
-    with PostgresContainer(POSTGRES_IMAGE, driver="psycopg") as container:
+    with postgres_container(driver="psycopg") as container:
         create_app_role(container)
         yield container
 

@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""The test database server itself: what the integration tests need of it."""
+
+from testcontainers.community.postgres import PostgresContainer
+
+MIB = 1024 * 1024
+
+
+def test_the_test_server_has_room_for_parallel_queries(postgres_server: PostgresContainer) -> None:
+    # A parallel query asks Postgres for shared memory in segments of 32 MiB. Docker's default for
+    # a container is 64 MiB on a CI machine (6 GiB under OrbStack): a busy CI run ran out of it
+    # ("could not resize shared memory segment", 2026-12-19). The tests set it themselves.
+    config = postgres_server.get_wrapped_container().attrs["HostConfig"]
+
+    assert config["ShmSize"] == 256 * MIB
