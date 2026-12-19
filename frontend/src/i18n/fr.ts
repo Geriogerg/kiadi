@@ -1073,4 +1073,39 @@ export const fr = {
       },
     },
   },
+  // S25: a moderator decides on the site the contributions the checks held.
+  moderation: {
+    title: "Modération",
+    signedOut: "Vous n’êtes pas connecté. Connectez-vous avec un compte de modération.",
+    forbidden: "Ce compte n’est pas un compte de modération : seule la modération décide.",
+    unavailable: "La modération n’est pas disponible sur ce serveur pour le moment.",
+    queue: {
+      title: "Contributions en attente de décision",
+      intro:
+        "Les propositions que la vérification automatique n’a pas pu confirmer, les plus anciennes d’abord. Aucune n’est publique tant qu’une personne de la modération ne l’a pas décidée.",
+      loading: "Chargement des contributions en attente…",
+      error: "La liste n’a pas pu être chargée. Vérifiez votre connexion, puis rechargez la page.",
+      empty: "Aucune contribution n’attend de décision.",
+      statement: (name: string) => `Propos de ${name}`,
+      statementNoPerson: "Propos d’une personne inconnue",
+      proposedOn: (day: string) => `Proposé le ${day}`,
+      by: (handle: string) => `par @${handle}`,
+      accountDeleted: "Compte supprimé depuis : la proposition ne peut qu’être refusée.",
+      heldFor: "Retenu parce que :",
+      heldImports: (count: number) =>
+        count === 1
+          ? "1 élément d’import attend aussi une décision (S37, pas encore sur le site)."
+          : `${count} éléments d’import attendent aussi une décision (S37, pas encore sur le site).`,
+      waitingReplies: (count: number) =>
+        count === 1
+          ? "1 demande de droit de réponse attend (en ligne de commande : moderation reply)."
+          : `${count} demandes de droit de réponse attendent (en ligne de commande : moderation reply).`,
+      more: "Afficher les suivantes",
+      loadingMore: "Chargement…",
+      moreError: "La suite n’a pas pu être chargée. Vérifiez votre connexion, puis réessayez.",
+    },
+    item: {
+      notFound: "Cette contribution n’existe pas, ou elle n’attend plus de décision.",
+    },
+  },
 } as const;

@@ -21,6 +21,7 @@ import MyContributionsPage, * as myContributionsPage from "@/app/compte/contribu
 import * as contributionPage from "@/app/compte/contributions/[id]/page";
 import RulesPage, * as rulesPage from "@/app/contribuer/regles/page";
 import PersonProposalPage, * as personProposalPage from "@/app/contribuer/personne/page";
+import ModerationPage, * as moderationPage from "@/app/moderation/page";
 import { ContributionWizard } from "@/components/contribution-wizard";
 import { PersonProposalForm } from "@/components/person-proposal-form";
 import { fr } from "@/i18n/fr";
@@ -276,6 +277,30 @@ describe("the contribution pages", () => {
   it("the contribution page accepts again the version of the CGU the site shows", () => {
     // docs/legal/pages/cgu.md: "Version du 18 décembre 2026."
     expect(wizardOf(ContributePage(), ContributionWizard)?.props.termsVersion).toBe("2026-12-18");
+  });
+});
+
+describe("the moderation pages", () => {
+  // A moderator reads words and names there: none ever goes into a title.
+  it.each([["/moderation", moderationPage, fr.moderation.title]] as const)(
+    "%s has a fixed title",
+    (_, module, title) => {
+      expect(module.metadata.title).toBe(title);
+      expect("generateMetadata" in module).toBe(false);
+    },
+  );
+
+  it("the moderation page asks for the held contributions", async () => {
+    const sent = stubFetch(() =>
+      json({ items: [], next_cursor: null, held_imports: 0, waiting_replies: 0 }),
+    );
+    render(<ModerationPage />);
+
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(fr.moderation.title);
+    expect(await screen.findByText(fr.moderation.queue.empty)).toBeDefined();
+    expect(sent.map((request) => request.url)).toEqual([
+      "http://api.test/v1/moderation/contributions",
+    ]);
   });
 });
 
