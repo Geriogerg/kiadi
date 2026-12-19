@@ -54,6 +54,9 @@ EMAIL_MAX_CHARS = 254
 # The facts and the ground of a decision, the means of a check of identity and the reason of a
 # refused reply, each, in characters.
 REASON_MAX_CHARS = 5000
+# A moderator's decision on a contribution may be appealed for 6 months (S25, ⚠️ lawyer): the
+# copy its decision rests on stays as long.
+APPEAL_WINDOW_MONTHS = 6
 # The most characters a server may allow in a reply (``reply_max_chars``, a setting).
 REPLY_MAX_CHARS_LIMIT = 20_000
 _DOMAIN_MIN_LABELS = 2  # "example.org": a dot inside the domain

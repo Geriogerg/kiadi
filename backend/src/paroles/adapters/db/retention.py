@@ -16,6 +16,8 @@ from datetime import datetime
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from paroles.domain.moderation import APPEAL_WINDOW_MONTHS
+
 
 @dataclass(frozen=True, slots=True)
 class PurgeCounts:
@@ -64,14 +66,17 @@ class SnapshotRows:
     referenced: frozenset[str]  # the storage keys a row still refers to
 
 
-# Closed without a statement: refused (by a moderator or by the checks), or withdrawn.
-_CLOSED_UNPUBLISHED = ("rejected", "auto_rejected", "withdrawn")
+# Closed without a statement and never appealed: refused by the checks, or withdrawn.
+_CLOSED_UNPUBLISHED = ("auto_rejected", "withdrawn")
 
 
 async def purge_snapshot_rows(session: AsyncSession, *, before: datetime) -> SnapshotRows:
     """Delete the evidence of the contributions closed without publication and the evidence
     read before ``before``; mark ``expired`` the copies of pages kept before ``before``. In the
     session's transaction: the caller commits it, then removes the files nothing refers to.
+
+    The evidence of a contribution a moderator refused stays while the refusal can be appealed
+    (APPEAL_WINDOW_MONTHS from the decision, however old the copy), then goes.
 
     The evidence of a contribution a decision holds (its row locked: a moderator's approval
     reads its copy, S25) stays until the next purge; a decision that comes after waits for this
@@ -81,11 +86,18 @@ async def purge_snapshot_rows(session: AsyncSession, *, before: datetime) -> Sna
             "DELETE FROM contribution_evidence WHERE contribution_id IN ("
             " SELECT c.id FROM contribution c"
             " JOIN contribution_evidence e ON e.contribution_id = c.id"
-            " WHERE c.status = ANY(:closed) OR e.captured_at < :before"
+            " WHERE c.status = ANY(:closed)"
+            " OR (c.status = 'rejected'"
+            " AND c.decided_at < now() - make_interval(months => :appeal_months))"
+            " OR (c.status <> 'rejected' AND e.captured_at < :before)"
             " FOR KEY SHARE OF c SKIP LOCKED)"
             " RETURNING contribution_id"
         ),
-        {"closed": list(_CLOSED_UNPUBLISHED), "before": before},
+        {
+            "closed": list(_CLOSED_UNPUBLISHED),
+            "appeal_months": APPEAL_WINDOW_MONTHS,
+            "before": before,
+        },
     )
     archives = await session.execute(
         text(

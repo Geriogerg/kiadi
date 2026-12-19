@@ -600,17 +600,26 @@ def aged(path: Path, days: float) -> None:
     os.utime(path, (then, then))
 
 
-def held(engine: Engine, user: UUID, status: str, copy: tuple[str, str], captured: str) -> UUID:
-    """A contribution in ``status`` with the evidence of the copy it was held on, read
-    ``captured`` ago (a PostgreSQL interval)."""
+def held(
+    engine: Engine,
+    user: UUID,
+    status: str,
+    copy: tuple[str, str],
+    captured: str,
+    *,
+    decided: str | None = None,
+) -> UUID:
+    """A contribution in ``status`` (decided ``decided`` ago, if given) with the evidence of
+    the copy it was held on, read ``captured`` ago (PostgreSQL intervals)."""
     key, sha256 = copy
     with engine.begin() as connection:
         found: UUID = connection.execute(
             text(
-                "INSERT INTO contribution (contributor_id, kind, payload, status)"
-                " VALUES (:user, 'add_statement', '{}', :status) RETURNING id"
+                "INSERT INTO contribution (contributor_id, kind, payload, status, decided_at)"
+                " VALUES (:user, 'add_statement', '{}', :status,"
+                " now() - CAST(:decided AS interval)) RETURNING id"
             ),
-            {"user": user, "status": status},
+            {"user": user, "status": status, "decided": decided},
         ).scalar_one()
         connection.execute(
             text(
@@ -676,6 +685,8 @@ def evidence_of(engine: Engine) -> set[UUID]:
 # of a contribution closed without publication (row, then its file); and every copy older than
 # PAROLES_SNAPSHOT_RETENTION_DAYS: its file deleted, its archive marked expired, its evidence
 # deleted. A dry run counts and changes nothing.
+# S25-a36: the copy of a contribution a moderator refused stays while the refusal can be
+# appealed, 6 months from the decision however old the copy, then goes.
 async def test_purge_removes_orphan_and_unreferenced_snapshots(
     engine: Engine, commands_use_test_database: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -687,6 +698,8 @@ async def test_purge_removes_orphan_and_unreferenced_snapshots(
         for name, days in {
             "held": 10,
             "rejected": 10,
+            "rejected_late": 400,
+            "rejected_long_ago": 200,
             "auto_rejected": 10,
             "withdrawn": 10,
             "held_long_ago": 400,
@@ -698,8 +711,15 @@ async def test_purge_removes_orphan_and_unreferenced_snapshots(
         }.items()
     }
     waiting = held(engine, user, "awaiting_review", copies["held"], "10 days")
-    for closed in ("rejected", "auto_rejected", "withdrawn"):
-        held(engine, user, closed, copies[closed], "10 days")
+    for closed in ("auto_rejected", "withdrawn"):
+        held(engine, user, closed, copies[closed], "10 days", decided="1 day")
+    refused = held(engine, user, "rejected", copies["rejected"], "10 days", decided="1 day")
+    refused_late = held(
+        engine, user, "rejected", copies["rejected_late"], "400 days", decided="5 months 29 days"
+    )
+    held(
+        engine, user, "rejected", copies["rejected_long_ago"], "200 days", decided="6 months 1 day"
+    )
     held(engine, user, "awaiting_review", copies["held_long_ago"], "400 days")
     current = archived(engine, copies["published"], "10 days")
     expired = archived(engine, copies["published_long_ago"], "400 days")
@@ -723,14 +743,14 @@ async def test_purge_removes_orphan_and_unreferenced_snapshots(
     assert counted in dry.output
     assert "dry run" in dry.output
     assert sorted(folder.rglob("*")) == files
-    assert len(evidence_of(engine)) == 5
+    assert len(evidence_of(engine)) == 7
     assert set(archive_statuses(engine).values()) == {"ok"}
 
     done = await asyncio.to_thread(CliRunner().invoke, cli, ["ops", "purge"])
 
     assert done.exit_code == 0, done.output
     assert counted in done.output
-    assert evidence_of(engine) == {waiting}
+    assert evidence_of(engine) == {waiting, refused, refused_late}
     assert archive_statuses(engine) == {
         current: "ok",
         expired: "expired",
@@ -741,6 +761,8 @@ async def test_purge_removes_orphan_and_unreferenced_snapshots(
     kept = {path.relative_to(folder).as_posix() for path in folder.rglob("*.gz")}
     assert kept == {
         copies["held"][0],
+        copies["rejected"][0],
+        copies["rejected_late"][0],
         copies["published"][0],
         copies["shared"][0],
         copies["just_kept"][0],
