@@ -74,6 +74,7 @@ from paroles.ports.tweets import Tweet, TweetUnavailable
 
 QUEUE_PAGE = 50
 APPROVED = "approved by the moderation"  # the decision's and the revisions' fixed words
+REFUSED = "refused by the moderation"
 _KIND_ORDER = {kind: rank for rank, kind in enumerate(CheckKind)}
 
 
@@ -259,7 +260,7 @@ class ReviewContributions:
         now = self._clock()
         async with self._uow_factory() as uow:
             decider = await _moderator(uow, moderator)
-            contribution = await _held_for_decision(uow, found)
+            contribution = await _held_for_decision(uow, found, ContributionEvent.APPROVE)
             checked = entry if checks is None else checks.entry
             await uow.locks.hold(_decision_locks(entry, checked))
             # Read once the contribution is locked: the copy its checks read is still its own.
@@ -326,6 +327,48 @@ class ReviewContributions:
             )
             await uow.commit()
         return ReviewDecision(approved, statement.id, decided)
+
+    async def reject(
+        self, moderator: AppUser, contribution_id: ContributionId, *, facts: str, ground: str
+    ) -> ReviewDecision:
+        """Refuse the held contribution: nothing is published; the decision keeps both
+        reasons, its facts written for the contributor.
+
+        Raises:
+            InvariantViolationError: If the facts or the ground are blank or too long.
+            ModerationRefusedError: If the account is not a moderator now.
+            NotFoundError: If there is no such proposal of a statement by a person's account.
+            InvalidTransition: If the contribution no longer waits for a moderator.
+            AccountGoneError: If its account was deleted.
+        """
+        facts, ground = clean_reasons(facts, ground)
+        now = self._clock()
+        async with self._uow_factory() as uow:
+            decider = await _moderator(uow, moderator)
+            found = await _reviewable(uow, contribution_id)
+            contribution = await _held_for_decision(uow, found, ContributionEvent.REJECT)
+            rejected = replace(
+                contribution.apply(ContributionEvent.REJECT),
+                decided_at=now,
+                decision_reason=REFUSED,
+            )
+            await uow.contributions.set_status(rejected)
+            await audit_transition(uow, contribution, rejected, by=decider.id)
+            decided = await _record_decision(
+                uow,
+                ModerationAction(
+                    id=ModerationActionId(uuid7()),
+                    target_type=DecisionTarget.CONTRIBUTION,
+                    target_id=contribution.id,
+                    action=ModerationActionKind.REJECT,
+                    facts_and_circumstances=facts,
+                    legal_or_policy_ground=ground,
+                    decided_by=decider.id,
+                    sent_to_author=True,
+                ),
+            )
+            await uow.commit()
+        return ReviewDecision(rejected, None, decided)
 
     async def _pre_read(self, contribution: Contribution, entry: EntryV1) -> _PreRead:
         """What the checks of the source read again rest on, read before them."""
@@ -440,9 +483,11 @@ class ReviewContributions:
             )
 
 
-async def _held_for_decision(uow: UnitOfWork, found: Contribution) -> Contribution:
+async def _held_for_decision(
+    uow: UnitOfWork, found: Contribution, event: ContributionEvent
+) -> Contribution:
     """The account held, then the contribution locked (the lock rule, ADR-0033), still waiting
-    for a moderator.
+    for a moderator's ``event``.
 
     Raises:
         AccountGoneError: If the account was deleted.
@@ -454,7 +499,7 @@ async def _held_for_decision(uow: UnitOfWork, found: Contribution) -> Contributi
     locked = await uow.contributions.lock_for_contributor(found.id, found.contributor_id)
     if locked is None:  # a foreign key: never
         raise LookupError("a held contribution without its row")
-    locked.apply(ContributionEvent.APPROVE)  # still waits for a moderator
+    locked.apply(event)  # still waits for a moderator
     return locked
 
 

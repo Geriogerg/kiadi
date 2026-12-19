@@ -40,6 +40,7 @@ from paroles.domain.errors import (
     AttestationMissingError,
     ChangedSincePreviewError,
     CopyMissingError,
+    InvalidTransition,
     ModerationRefusedError,
     NotApprovableError,
     NotFoundError,
@@ -575,3 +576,60 @@ async def test_an_audio_or_video_is_approved_with_the_contributors_words_once_he
     )
     decision = await site.one("SELECT attestations FROM moderation_action")
     assert decision.attestations == ["read_at_source"]
+
+
+REFUSED_FACTS = "Les mots envoyés ne sont pas ceux de la page : une autre phrase y est écrite."
+REFUSED_GROUND = "Règles de contribution, point 2 : les mots exacts de la personne."
+
+
+# S25-a31 (AC3): a moderator refuses a held contribution with both reasons; its facts are
+# written for its contributor. Nothing is published, and the refusal counts in the account's
+# record as one by the checks does.
+async def test_a_refused_contribution_is_closed_with_its_reasons_and_counts_in_the_record(
+    review: Review,
+) -> None:
+    site = review.site
+    part = await review.held(PART)
+    service = review.service()
+    site.clock.advance(hours=1)
+    decided_at = site.clock()
+
+    refused = await service.reject(
+        review.moderator, part, facts=REFUSED_FACTS, ground=REFUSED_GROUND
+    )
+
+    assert refused.statement_id is None
+    contribution = await site.contribution(part)
+    assert (contribution.status, contribution.decided_at, contribution.decision_reason) == (
+        "rejected",
+        decided_at,
+        "refused by the moderation",
+    )
+    assert not await site.rows("SELECT id FROM statement WHERE contribution_id = :id", id=part)
+    decision = await site.one("SELECT * FROM moderation_action WHERE target_id = :id", id=part)
+    assert (decision.action, decision.decided_by, decision.sent_to_author) == (
+        "reject",
+        review.moderator.id,
+        True,
+    )
+    assert (decision.facts_and_circumstances, decision.legal_or_policy_ground) == (
+        REFUSED_FACTS,
+        REFUSED_GROUND,
+    )
+    assert decision.attestations == []
+    moves = await site.rows(
+        "SELECT action, actor_id, details FROM audit_event WHERE target_id = :id"
+        " AND action IN ('contribution.rejected', 'moderation.reject')",
+        id=part,
+    )
+    assert {(row.action, row.actor_id) for row in moves} == {
+        ("contribution.rejected", review.moderator.id),
+        ("moderation.reject", review.moderator.id),
+    }
+    async with site.uow() as uow:
+        record = await uow.contributions.record_of(site.account)
+    assert record.last_refusal_at == decided_at
+    with pytest.raises(InvalidTransition):
+        await service.reject(review.moderator, part, facts=REFUSED_FACTS, ground=REFUSED_GROUND)
+    with pytest.raises(ModerationRefusedError):
+        await service.reject(site.account, part, facts=REFUSED_FACTS, ground=REFUSED_GROUND)

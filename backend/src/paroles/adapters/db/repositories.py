@@ -1051,7 +1051,12 @@ class SqlContributionRepository:
         )
         refused = (
             select(func.max(ContributionRow.decided_at))
-            .where(mine, ContributionRow.status == ContributionStatus.AUTO_REJECTED)
+            .where(
+                mine,
+                ContributionRow.status.in_(
+                    (ContributionStatus.AUTO_REJECTED, ContributionStatus.REJECTED)
+                ),
+            )
             .scalar_subquery()
         )
         row = (

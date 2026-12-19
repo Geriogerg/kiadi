@@ -12,8 +12,8 @@ included, as written):
 - at least ``min_published`` of its contributions published a new statement (10);
 - none of its statements is hidden or removed by moderation, however long ago;
 - none of its contributions was contradicted (a failed text, transcript or speaker check) nor
-  refused (``auto_rejected``) in the last ``clean_days`` days (90): one exactly ``clean_days``
-  days old still counts.
+  refused (``auto_rejected`` by its checks, ``rejected`` by a moderator, S25) in the last
+  ``clean_days`` days (90): one exactly ``clean_days`` days old still counts.
 
 Only a person's account is a contributor of the community path: an import bot's contributions
 are curated, and an administrator's account (a moderator) proposes nothing.
@@ -54,7 +54,7 @@ class ContributorRecord:
     published_new: int  # its contributions that published a new statement
     moderated_statements: int  # its statements hidden or removed by moderation, now
     last_contradiction_at: datetime | None  # its last failed text, transcript or speaker check
-    last_refusal_at: datetime | None  # its last contribution refused by the checks
+    last_refusal_at: datetime | None  # its last contribution refused (checks or a moderator)
 
     def __post_init__(self) -> None:
         for instant in (self.created_at, self.last_contradiction_at, self.last_refusal_at):
