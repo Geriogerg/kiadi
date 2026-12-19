@@ -52,7 +52,7 @@ from paroles.domain.errors import (
 )
 from paroles.domain.ids import ContributionId, StatementId, UserId, uuid7
 from paroles.domain.publishers import RegisteredPublishers
-from paroles.domain.review import Approvable
+from paroles.domain.review import Approvable, ApprovalRefusal, NotApprovable
 from paroles.domain.verification_queue import ContributionEvidence
 from paroles.ports.fetch import FetchedPage
 from paroles.ports.repositories import UnitOfWork
@@ -315,8 +315,15 @@ async def test_a_preview_shows_the_whole_copy_and_the_words_an_approval_would_pu
 
     evidence = await site.one("SELECT storage_key FROM contribution_evidence LIMIT 1")
     (site.folder / evidence.storage_key).unlink()  # purged meanwhile
-    with pytest.raises(CopyMissingError):
-        await service.preview(review.moderator, part)
+    # Review of S25a: a copy gone is no conflict to reload, but a reading with nothing to
+    # approve: what the checks found then, and only a refusal is left.
+    gone = await service.preview(review.moderator, part)
+    assert gone.basis == NotApprovable(ApprovalRefusal.NO_COPY)
+    assert gone.page == ()
+    found = {finding.kind: (finding.result, finding.code) for finding in gone.findings}
+    assert found[CheckKind.TEXT_MATCH] == (CheckResult.NEEDS_REVIEW, "partial_sentence")
+    assert found[CheckKind.DUPLICATE] == (CheckResult.PASS, "no_duplicate")
+    assert review.fetcher.calls == [KNOWN, KNOWN]
 
 
 FACTS = "Les mots sont sur la copie de la page, dans une phrase de la personne."

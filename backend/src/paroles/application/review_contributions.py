@@ -223,12 +223,11 @@ class ReviewContributions:
         Raises:
             ModerationRefusedError: If the account is not a moderator now.
             NotFoundError: If there is no such proposal of a statement by a person's account.
-            CopyMissingError: If its copy is gone, or is not the one its row names.
         """
         async with self._uow_factory() as uow:
             await _moderator(uow, moderator)
             contribution = await _reviewable(uow, contribution_id)
-        reading = await self._read(contribution)
+        reading = await self._read(contribution, copy_gone_ok=True)
         page = reading.checks.page if reading.checks is not None else None
         return ReviewPreview(
             findings=reading.findings,
@@ -405,14 +404,28 @@ class ReviewContributions:
                 person=await uow.persons.get_by_wikidata_qid(entry.person.wikidata_qid),
             )
 
-    async def _read(self, contribution: Contribution) -> _Reading:
+    async def _read(self, contribution: Contribution, *, copy_gone_ok: bool = False) -> _Reading:
         """The checks run again: those that read the source on its kept copy (outside any
-        transaction: a page takes its time to read), then those that read the database."""
+        transaction: a page takes its time to read), then those that read the database.
+
+        ``copy_gone_ok``: a copy gone reads as no copy (what the checks found then, nothing to
+        approve), for a preview; a decision needs the copy its row names.
+
+        Raises:
+            CopyMissingError: If the copy is gone, or is not the one its row names, and
+                ``copy_gone_ok`` is false.
+        """
         entry = EntryV1.model_validate(contribution.payload)
         pre_read = await self._pre_read(contribution, entry)
-        checks = await asyncio.to_thread(self._reread, entry, pre_read.evidence, pre_read.person)
+        evidence = pre_read.evidence
+        try:
+            checks = await asyncio.to_thread(self._reread, entry, evidence, pre_read.person)
+        except CopyMissingError:
+            if not copy_gone_ok:
+                raise
+            checks, evidence = None, None
         async with self._uow_factory() as uow:
-            return await self._reading(uow, entry, checks, pre_read.stored, pre_read.evidence)
+            return await self._reading(uow, entry, checks, pre_read.stored, evidence)
 
     async def _reading(
         self,

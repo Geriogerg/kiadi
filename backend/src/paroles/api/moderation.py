@@ -383,7 +383,7 @@ async def held_contribution(
 @router.post(
     "/contributions/{contribution_id}/preview",
     dependencies=[Depends(require_trusted_origin)],
-    responses=_DECIDE,
+    responses=_READ,  # a copy gone reads as no copy: never a conflict
 )
 async def preview_contribution(
     contribution_id: UUID,
