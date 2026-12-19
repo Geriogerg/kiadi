@@ -235,6 +235,16 @@ class SqlModerationActionRepository:
         row = await self._session.get(ModerationActionRow, action_id, populate_existing=True)
         return None if row is None else _decision(row)
 
+    async def hold_untold(self, action_id: ModerationActionId) -> bool:
+        # A row lock needs the UPDATE privilege on one column: the role has it on notified_at
+        # (migration 0023). SKIP LOCKED: whoever holds it tells it, the other moves on.
+        held = await self._session.scalar(
+            select(ModerationActionRow.id)
+            .where(ModerationActionRow.id == action_id, ModerationActionRow.notified_at.is_(None))
+            .with_for_update(skip_locked=True)
+        )
+        return held is not None
+
     async def mark_notified(self, action_id: ModerationActionId, *, at: datetime) -> bool:
         # The application role may set this column only (migration 0023).
         marked = await self._session.scalar(

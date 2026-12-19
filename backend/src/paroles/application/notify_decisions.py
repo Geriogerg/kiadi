@@ -2,7 +2,9 @@
 """Tell a contributor the decision a moderator took on their contribution (roadmap S25, AC1).
 
 The mail leaves once the decision is committed, to the address of the account, then the
-decision is marked as told (``notified_at``) in a transaction of its own. A decision whose facts
+decision is marked as told (``notified_at``). The transaction that tells it holds its row from
+the reading to the mark: a second teller (the daily job while the first mail is on its way)
+skips it, and the mail leaves once. A decision whose facts
 were not written for its author (S15's), an account that is a bot's, deleted or without an
 address, is never told. A mail server that does not take the mail, or an address the key of
 this server cannot read, leaves the decision to tell: ``NotifyPending`` (the daily job) sends it
@@ -56,51 +58,55 @@ class DecisionNotifier:
         self._log = log
 
     async def notify(self, action_id: ModerationActionId) -> Told:
-        """Mail the decision to the author of its contribution, then mark it as told."""
-        mail = await self._mail(action_id)
-        if mail is None:
-            return Told.NOT_TOLD
-        if isinstance(mail, Told):
-            self._log("decision_not_told", decision=str(action_id))
-            return mail
-        try:
-            await self._mailer.send(mail)
-        except MailError:
-            self._log("decision_not_told", decision=str(action_id))
-            return Told.FAILED
+        """Mail the decision to the author of its contribution, then mark it as told.
+
+        The decision is held from the reading to the mark (a mail server answers within its
+        timeout, ``PAROLES_MAIL_TIMEOUT_S``); a mail that fails leaves it untold."""
         async with self._uow_factory() as uow:
-            if await uow.moderation_actions.mark_notified(action_id, at=self._clock()):
-                await uow.audit.record(
-                    "moderation.notified", target_type=AUDIT_TARGET, target_id=action_id
-                )
+            if not await uow.moderation_actions.hold_untold(action_id):
+                return Told.NOT_TOLD  # told, or being told by someone else
+            mail = await self._mail(uow, action_id)
+            if mail is None:
+                return Told.NOT_TOLD
+            if isinstance(mail, Told):
+                self._log("decision_not_told", decision=str(action_id))
+                return mail
+            try:
+                await self._mailer.send(mail)
+            except MailError:
+                self._log("decision_not_told", decision=str(action_id))
+                return Told.FAILED
+            await uow.moderation_actions.mark_notified(action_id, at=self._clock())
+            await uow.audit.record(
+                "moderation.notified", target_type=AUDIT_TARGET, target_id=action_id
+            )
             await uow.commit()
         return Told.SENT
 
-    async def _mail(self, action_id: ModerationActionId) -> Mail | Told | None:
+    async def _mail(self, uow: UnitOfWork, action_id: ModerationActionId) -> Mail | Told | None:
         """The mail to send; None when there is nothing to tell or no one to tell it to."""
-        async with self._uow_factory() as uow:
-            decision = await uow.moderation_actions.get(action_id)
-            if (
-                decision is None
-                or decision.target_type is not DecisionTarget.CONTRIBUTION
-                or not decision.sent_to_author
-                or decision.notified_at is not None
-            ):
-                return None
-            contribution = await uow.contributions.get(ContributionId(decision.target_id))
-            if contribution is None:  # a decision names what it is about: never
-                return None
-            account = await uow.users.get(contribution.contributor_id)
-            if account is None or account.kind is not UserKind.HUMAN or account.deleted_at:
-                return None
-            encrypted = await uow.users.address_of(account.id)
-            if encrypted is None:
-                return None
-            written = (
-                await uow.statements.written_by([contribution.id])
-                if contribution.status is ContributionStatus.PUBLISHED
-                else {}
-            )
+        decision = await uow.moderation_actions.get(action_id)
+        if (
+            decision is None
+            or decision.target_type is not DecisionTarget.CONTRIBUTION
+            or not decision.sent_to_author
+            or decision.notified_at is not None
+        ):
+            return None
+        contribution = await uow.contributions.get(ContributionId(decision.target_id))
+        if contribution is None:  # a decision names what it is about: never
+            return None
+        account = await uow.users.get(contribution.contributor_id)
+        if account is None or account.kind is not UserKind.HUMAN or account.deleted_at:
+            return None
+        encrypted = await uow.users.address_of(account.id)
+        if encrypted is None:
+            return None
+        written = (
+            await uow.statements.written_by([contribution.id])
+            if contribution.status is ContributionStatus.PUBLISHED
+            else {}
+        )
         try:
             address = self._cipher.decrypt(encrypted)
         except PiiCipherError:

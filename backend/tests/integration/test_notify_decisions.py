@@ -8,6 +8,7 @@ author, an account without an address or deleted, is never told nor pending. Fic
 addresses; synthetic words of fictional persons.
 """
 
+import asyncio
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +23,7 @@ from paroles.application.notify_decisions import DecisionNotifier, NotifyPending
 from paroles.application.review_contributions import ReviewContributions
 from paroles.domain.accounts import email_lookup_hash
 from paroles.domain.enums import Attestation
+from paroles.ports.mail import Mail
 
 from .conftest import AUTH_SECRET, PII_KEY
 from .test_review_contributions import (
@@ -190,3 +192,52 @@ async def test_a_failed_mail_is_sent_again_by_notify_pending(review: Review) -> 
     assert mail.subject == f"Décision de modération (référence {approved.action.id})"
     [row] = await decisions(review)
     assert row.notified_at is not None
+
+
+class TellingTwice(RecordingMailer):
+    """A mail server that, while it takes the first mail, lets the daily job run: the decision
+    is then told by two at once."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.during: PendingOutcome | None = None
+        self.job: NotifyPending | None = None
+
+    async def send(self, mail: Mail) -> None:
+        if self.job is not None and self.during is None:
+            self.during = PendingOutcome(sent=-1, failed=-1)  # set before: the job sends again
+            # Bounded: a teller that waited for the other one would hang the test.
+            self.during = await asyncio.wait_for(self.job.run(), timeout=10)
+        await super().send(mail)
+
+
+# S25 (schema review): the mail of a decision leaves once, even when the daily job runs while
+# the mail sent after the decision is still on its way.
+async def test_a_decision_told_by_two_at_once_is_mailed_once(review: Review) -> None:
+    await with_address(review)
+    part = await review.held(PART)
+    told = Told(review, failing=True)
+    approved = await told.service.approve(
+        review.moderator,
+        part,
+        facts=FACTS,
+        ground=GROUND,
+        expected_text=PAGE_PART,
+        attestations=frozenset(),
+    )
+    mailer = TellingTwice()
+    notifier = DecisionNotifier(
+        review.site.uow, FernetCipher(PII_KEY), mailer, site_url=SITE_URL, clock=review.site.clock
+    )
+    mailer.job = NotifyPending(review.site.uow, notifier)
+
+    assert await notifier.notify(approved.action.id) == "sent"
+
+    assert mailer.during == PendingOutcome(sent=0, failed=0)
+    assert len(mailer.sent) == 1
+    [row] = await decisions(review)
+    assert row.notified_at is not None
+    told_rows = await review.site.rows(
+        "SELECT id FROM audit_event WHERE action = 'moderation.notified'"
+    )
+    assert len(told_rows) == 1

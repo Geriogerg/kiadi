@@ -97,6 +97,11 @@ class ModerationActionRepository(Protocol):
         """The decisions taken on this statement, contribution or report, oldest first."""
         ...
 
+    async def hold_untold(self, action_id: ModerationActionId) -> bool:
+        """Whether the decision is not told yet and this transaction now holds it: until it
+        ends, no one else tells it. False when it was told, or someone tells it now (S25)."""
+        ...
+
     async def mark_notified(self, action_id: ModerationActionId, *, at: datetime) -> bool:
         """Record that the author of the decision was told, if it was not yet: whether this
         call recorded it (S25)."""
