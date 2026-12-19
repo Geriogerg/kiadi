@@ -119,6 +119,123 @@ def test_words_found_in_another_form_than_a_whole_quotation_go_to_review(
     assert check(quote, page(paragraph))[:2] == (CheckResult.NEEDS_REVIEW, code)
 
 
+# S25-a6: words found on the page but held for review keep the page's own characters, for the
+# moderator to approve those and never the contributor's typing; words not found carry none.
+ACROSS = Paragraph("« Nous agirons vite. » Puis elle a ajouté : « Nous verrons bien. »")
+INCISE = Paragraph("« Nous ne céderons pas, a-t-elle affirmé, sur les retraites. »")
+ELIDED_ON_THE_PAGE = Paragraph("« Nous ferons […] ce qu’il faut pour les lycées. »")
+ASKED = Paragraph("Elle a lancé : « Qui votera pour ce budget ? » Personne n’a répondu.")
+TRANSCRIPT = page(
+    Paragraph("Q - Madame la présidente, allez-vous fermer la ligne de bus ?"),
+    Paragraph("R - Nous ne fermerons aucune ligne cette année."),
+)
+
+
+@pytest.mark.parametrize(
+    ("quote", "text", "publisher", "code", "kept"),
+    [
+        ("douze classes", page(QUOTED), PublisherKind.MEDIA, "too_short", "douze classes"),
+        (
+            "nous ouvrirons douze classes",
+            page(QUOTED),
+            PublisherKind.MEDIA,
+            "partial_sentence",
+            "Nous ouvrirons douze classes",
+        ),
+        (
+            "la presidente a tranche",
+            page(QUOTED),
+            PublisherKind.MEDIA,
+            "accents",
+            None,  # found only once its accents are left out: not the page's words
+        ),
+        (
+            "la présidente a tranché",
+            page(QUOTED),
+            PublisherKind.MEDIA,
+            "outside_quotation_marks",
+            "La présidente a tranché.",
+        ),
+        (
+            "Nous agirons vite. Puis elle a ajouté : Nous verrons bien.",
+            page(ACROSS),
+            PublisherKind.MEDIA,
+            "across_quotations",
+            "Nous agirons vite. » Puis elle a ajouté : « Nous verrons bien.",
+        ),
+        (
+            "Nous ne céderons pas, a-t-elle affirmé, sur les retraites",
+            page(INCISE),
+            PublisherKind.MEDIA,
+            "incise",
+            "Nous ne céderons pas, a-t-elle affirmé, sur les retraites.",
+        ),
+        (
+            "Nous ferons ce qu'il faut pour les lycées.",
+            page(ELIDED_ON_THE_PAGE),
+            PublisherKind.MEDIA,
+            "elided",
+            "Nous ferons […] ce qu’il faut pour les lycées.",
+        ),
+        (
+            "Allez-vous fermer la ligne de bus ?",
+            TRANSCRIPT,
+            PublisherKind.OFFICIAL,
+            "question_turn",
+            "allez-vous fermer la ligne de bus ?",
+        ),
+        (
+            "Qui votera pour ce budget.",
+            page(ASKED),
+            PublisherKind.MEDIA,
+            "final_mark",
+            "Qui votera pour ce budget ?",
+        ),
+        # Not found as they are: nothing of the page to keep.
+        (
+            "Nous ferons […] ce qu’il faut pour les lycées.",
+            page(Paragraph("« Nous ferons, quoi qu’il arrive, ce qu’il faut pour les lycées. »")),
+            PublisherKind.MEDIA,
+            "elided",
+            None,
+        ),
+        (
+            "Nous ne céderons pas sur les retraites.",
+            page(INCISE),
+            PublisherKind.MEDIA,
+            "incise_removed",
+            None,
+        ),
+        (
+            "Nous ouvrirons douze classe l’an prochain.",
+            page(QUOTED),
+            PublisherKind.MEDIA,
+            "near_match",
+            None,
+        ),
+    ],
+)
+def test_words_found_but_held_keep_the_pages_characters(
+    quote: str, text: PageText, publisher: PublisherKind, code: str, kept: str | None
+) -> None:
+    assert check(quote, text, publisher=publisher) == (CheckResult.NEEDS_REVIEW, code, kept)
+
+
+def test_words_a_tweet_quotes_keep_the_tweets_characters() -> None:
+    found = check(
+        "nous fermerons toutes les écoles rurales du canton",
+        QUOTING_TWEET,
+        publisher=None,
+        context=Context.AUTHOR_TEXT,
+    )
+
+    assert found == (
+        CheckResult.NEEDS_REVIEW,
+        "quoted_in_tweet",
+        "Nous fermerons toutes les écoles rurales du canton.",
+    )
+
+
 def test_a_whole_quotation_passes_whatever_its_length() -> None:
     text = page(Paragraph("Elle a dénoncé une décision « inacceptable » et quitté la salle."))
 

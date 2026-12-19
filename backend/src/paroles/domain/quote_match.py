@@ -26,7 +26,9 @@ quotation marks are another speaker's, or may be: a quote that holds any of them
 quotation mark of any kind faces right before or right after it, goes to review.
 
 The text stored for a quote that passes is the page's own: its characters from the first word to
-the last, and the sentence's final mark if it follows, never a quotation mark.
+the last, and the sentence's final mark if it follows, never a quotation mark. Words found as
+they are but held for review carry the page's characters the same way (S25): a moderator who
+approves them approves those, never the contributor's typing. Words not found carry none.
 """
 
 import re
@@ -522,7 +524,7 @@ def verify_text(
     paras = [_prepare(paragraph) for paragraph in page.paragraphs]
     name_words = [_words(name) for name in names]
     quotes_required = publisher_kind not in (PublisherKind.OFFICIAL, PublisherKind.PARLIAMENT)
-    best: tuple[int, int, list[str]] | None = None
+    best: tuple[int, int, list[str], str] | None = None
     for para in paras if words else []:
         page_words = [token.word for token in para.tokens]
         for start in _runs(page_words, words):
@@ -536,13 +538,14 @@ def verify_text(
                 names=name_words,
                 asks=asks,
             )
+            stored = _stored(para, start, end)
             if not failures:
-                return TextMatch(CheckResult.PASS, VERBATIM, _stored(para, start, end))
+                return TextMatch(CheckResult.PASS, VERBATIM, stored)
             rank = (len(failures), _CODES.index(failures[0]))
             if best is None or rank < best[:2]:
-                best = (*rank, failures)
+                best = (*rank, failures, stored)
     if best is not None:
-        return TextMatch(CheckResult.NEEDS_REVIEW, best[2][0])
+        return TextMatch(CheckResult.NEEDS_REVIEW, best[2][0], best[3])
     return _not_found(quote, words, page, paras, context=context, names=name_words)
 
 
