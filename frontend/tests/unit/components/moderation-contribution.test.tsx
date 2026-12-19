@@ -94,6 +94,28 @@ describe("ModerationItem", () => {
     expect(copy.textContent).toContain(texts.copyRead("18 décembre 2026"));
   });
 
+  it("names every reason the checks held the words for, in the checks and in the reading", async () => {
+    const { codes } = fr.contribution.checks;
+    const cut = {
+      kind: "text_match",
+      result: "needs_review",
+      code: "elided",
+    } as const;
+    api({
+      item: reviewItem({
+        checks: [{ ...cut, details: { also: ["outside_quotation_marks"], method: "m/1" } }],
+      }),
+      preview: preview({ findings: [{ ...cut, also: ["outside_quotation_marks"] }] }),
+    });
+    render(<ModerationItem contributionId={CONTRIBUTION_ID} />);
+
+    const checks = await screen.findByRole("list", { name: texts.checks });
+    expect(checks.textContent).toContain(`${codes.elided} ${codes.outside_quotation_marks}`);
+    await readCopy();
+    const findings = screen.getByRole("region", { name: texts.findings });
+    expect(findings.textContent).toContain(`${codes.elided} ${codes.outside_quotation_marks}`);
+  });
+
   it("shows the statements it overlaps, and the decisions already taken", async () => {
     api({
       item: reviewItem({

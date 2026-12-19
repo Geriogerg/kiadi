@@ -4418,15 +4418,24 @@
           "code": {
             "type": "string",
             "title": "Code"
+          },
+          "also": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Also"
           }
         },
         "type": "object",
         "required": [
           "kind",
           "result",
-          "code"
+          "code",
+          "also"
         ],
-        "title": "FindingOut"
+        "title": "FindingOut",
+        "description": "What a check found on the kept copy: its internal code and, for the words' check, the\nother codes it found (a cut quote may also be outside quotation marks)."
       },
       "Health": {
         "properties": {

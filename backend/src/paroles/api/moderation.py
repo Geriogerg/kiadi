@@ -176,9 +176,13 @@ class ReviewItemOut(BaseModel):
 
 
 class FindingOut(BaseModel):
+    """What a check found on the kept copy: its internal code and, for the words' check, the
+    other codes it found (a cut quote may also be outside quotation marks)."""
+
     kind: CheckKind
     result: CheckResult
     code: str
+    also: list[str]
 
 
 class BasisOut(BaseModel):
@@ -395,7 +399,12 @@ async def preview_contribution(
     basis = preview.basis
     return PreviewOut(
         findings=[
-            FindingOut(kind=finding.kind, result=finding.result, code=finding.code)
+            FindingOut(
+                kind=finding.kind,
+                result=finding.result,
+                code=finding.code,
+                also=_also(finding.extra.get("also")),
+            )
             for finding in preview.findings
         ],
         basis=BasisOut(
@@ -459,3 +468,8 @@ async def reject_contribution(
     except _REFUSALS as error:
         raise _refused(error) from None
     return _decided(decided)
+
+
+def _also(found: object) -> list[str]:
+    """The other codes of the words' check, as it stored them."""
+    return [str(code) for code in found] if isinstance(found, tuple) else []

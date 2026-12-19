@@ -119,6 +119,42 @@ def test_words_found_in_another_form_than_a_whole_quotation_go_to_review(
     assert check(quote, page(paragraph))[:2] == (CheckResult.NEEDS_REVIEW, code)
 
 
+# Review of S25a: the first code says why the words are held; the others ride along, for the
+# approval to read every one of them (a cut quote can also be outside quotation marks).
+@pytest.mark.parametrize(
+    ("paragraph", "quote", "also"),
+    [
+        (
+            Paragraph("La présidente a résumé. Nous ferons […] ce qu’il faut pour les lycées."),
+            "Nous ferons ce qu'il faut pour les lycées.",
+            ("outside_quotation_marks",),
+        ),
+        (
+            Paragraph("« Nous agirons […] vite. » Puis elle a ajouté : « Nous verrons bien. »"),
+            "Nous agirons vite. Puis elle a ajouté : Nous verrons bien.",
+            ("across_quotations",),
+        ),
+        (
+            Paragraph("« Nous ferons […] ce qu’il faut pour les lycées. »"),
+            "Nous ferons ce qu'il faut pour les lycées.",
+            (),
+        ),
+    ],
+)
+def test_words_held_for_several_reasons_keep_every_reason(
+    paragraph: Paragraph, quote: str, also: tuple[str, ...]
+) -> None:
+    found = verify_text(
+        quote,
+        page(paragraph),
+        context=Context.PAGE,
+        publisher_kind=PublisherKind.MEDIA,
+        names=NAMES,
+    )
+
+    assert (found.result, found.code, found.also) == (CheckResult.NEEDS_REVIEW, "elided", also)
+
+
 # S25-a6: words found on the page but held for review keep the page's own characters, for the
 # moderator to approve those and never the contributor's typing; words not found carry none.
 ACROSS = Paragraph("« Nous agirons vite. » Puis elle a ajouté : « Nous verrons bien. »")

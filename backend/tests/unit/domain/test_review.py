@@ -146,6 +146,27 @@ def test_words_outside_quotation_marks_or_of_an_unchecked_account_need_the_perso
     )
 
 
+# Review of S25a: a cut quote held first for its ellipsis is read with its other reasons.
+def test_a_cut_quote_outside_quotation_marks_needs_the_persons_word() -> None:
+    findings = replaced(
+        read(REVIEW, "elided"),
+        CheckFound(CheckKind.TEXT_MATCH, REVIEW, "elided", also=("outside_quotation_marks",)),
+    )
+
+    assert basis(findings, found_text=PAGE) == Approvable(
+        text=PAGE, from_page=True, needs=frozenset({Attestation.PERSONS_WORDS})
+    )
+
+
+def test_a_cut_quote_across_two_quotations_is_not_the_persons_words() -> None:
+    findings = replaced(
+        read(REVIEW, "elided"),
+        CheckFound(CheckKind.TEXT_MATCH, REVIEW, "elided", also=("across_quotations",)),
+    )
+
+    assert basis(findings, found_text=PAGE) == NotApprovable(ApprovalRefusal.NOT_THE_PERSONS_WORDS)
+
+
 def test_a_tweet_that_shows_no_words_from_an_unchecked_account_needs_both_attestations() -> None:
     findings = replaced(
         read(REVIEW, "no_text"), CheckFound(CheckKind.SPEAKER_IDENTITY, REVIEW, "other_account")

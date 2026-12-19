@@ -211,6 +211,24 @@ def test_the_text_check_names_its_method_and_its_reader() -> None:
     assert text.details == {"code": "verbatim", "method": METHOD_VERSION, "reader": "fake-reader/1"}
 
 
+def test_a_text_check_held_for_several_reasons_names_every_one() -> None:
+    cut = PageText(
+        paragraphs=(
+            Paragraph("La présidente a tranché. Nous ouvrirons […] douze classes."),
+            *FILLER,
+        )
+    )
+    checks = check(entry(text="Nous ouvrirons douze classes."), fetched(), reader=FakeReader(cut))
+
+    (text,) = [f for f in checks.findings if f.kind is CheckKind.TEXT_MATCH]
+    assert text.details == {
+        "code": "elided",
+        "also": ["outside_quotation_marks"],
+        "method": METHOD_VERSION,
+        "reader": "fake-reader/1",
+    }
+
+
 def test_a_quote_found_on_an_unknown_site_has_no_publisher() -> None:
     url = "https://blog-fictif.example/billet"
     checks = check(entry(source={"url": url}), fetched(url))

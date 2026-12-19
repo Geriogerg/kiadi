@@ -101,10 +101,11 @@ def api(
     return open_api
 
 
-async def held(site: Site, said: str = PART) -> ContributionId:
+async def held(site: Site, said: str = PART, *, page: str | None = None) -> ContributionId:
     """A contribution of the site's account the worker held for review."""
     contribution_id = await site.submit(KNOWN, said)
-    await site.worker(FakeFetcher({KNOWN: received(KNOWN, article())})).run_once()
+    shown = article() if page is None else page
+    await site.worker(FakeFetcher({KNOWN: received(KNOWN, shown)})).run_once()
     assert (await site.contribution(contribution_id)).status == "awaiting_review"
     return contribution_id
 
@@ -206,6 +207,36 @@ async def test_a_moderator_reads_previews_and_decides_held_contributions(
     assert unknown.status_code == 404, unknown.text
     for answer in (unattested, stale, again, unknown):
         assert answer.headers["content-type"] == "application/problem+json"
+
+
+# Review of S25a: words held first because the page cuts them, and also outside quotation
+# marks: the list and the preview name both reasons, and the approval asks the attestation.
+async def test_the_preview_names_every_reason_the_words_were_held(
+    api: Api,
+    mailer: RecordingMailer,
+    site: Site,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    cut = article().replace("La présidente a tranché devant", "La présidente a tranché […] devant")
+    outside = await held(site, OUTSIDE, page=cut)
+    await a_moderator(session_factory)
+
+    async with api() as client:
+        await as_moderator(client, mailer)
+        listed = await client.get(PATH)
+        preview = await client.post(f"{PATH}/{outside}/preview")
+
+    assert listed.json()["items"][0]["held_for"] == ["elided", "outside_quotation_marks"]
+    assert preview.status_code == 200, preview.text
+    findings = {finding["kind"]: finding for finding in preview.json()["findings"]}
+    assert findings["text_match"] == {
+        "kind": "text_match",
+        "result": "needs_review",
+        "code": "elided",
+        "also": ["outside_quotation_marks"],
+    }
+    assert findings["duplicate"]["also"] == []
+    assert preview.json()["basis"]["needs"] == ["persons_words"]
 
 
 # S25-a50 (AC1): the contributor reads the decision on their contribution, its facts and its

@@ -573,11 +573,13 @@ def _as_finding(check: VerificationCheck) -> Finding:
 
 def _check_found(finding: Finding) -> CheckFound:
     reasons = finding.extra.get("reasons", ())
+    also = finding.extra.get("also", ())
     return CheckFound(
         finding.kind,
         finding.result,
         finding.code,
         tuple(Overlap(reason) for reason in reasons) if isinstance(reasons, tuple) else (),
+        also if isinstance(also, tuple) else (),
     )
 
 
@@ -664,9 +666,11 @@ async def _queue_item(
 
 def _held_for(checks: Iterable[VerificationCheck]) -> tuple[str, ...]:
     """The codes of the checks of the last decision that did not pass, in the order of their
-    kinds; the publisher's never holds anything."""
-    return tuple(
-        check.code or ""
-        for check in _last_decision(checks)
-        if check.result is not CheckResult.PASS and check.kind is not CheckKind.PUBLISHER_ALLOWLIST
-    )
+    kinds, each followed by the other codes it found; the publisher's never holds anything."""
+    held: list[str] = []
+    for check in _last_decision(checks):
+        if check.result is CheckResult.PASS or check.kind is CheckKind.PUBLISHER_ALLOWLIST:
+            continue
+        also = check.details.get("also")
+        held += [check.code or "", *(also if isinstance(also, list) else ())]
+    return tuple(held)

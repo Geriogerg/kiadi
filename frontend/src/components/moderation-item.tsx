@@ -12,9 +12,10 @@ import { fr } from "@/i18n/fr";
 import { formatMoment } from "@/lib/contributions";
 import { formatDay, formatSpoken, sourceKindLabel } from "@/lib/format";
 import {
-  codeInWords,
+  alsoOf,
   moderationFailure,
   REASON_MAX_CHARS,
+  reasonsInWords,
   type ModerationFailure,
 } from "@/lib/moderation";
 import {
@@ -118,7 +119,7 @@ function Checks({ item }: { item: HeldContribution }) {
             <span className="font-medium">
               {fr.contribution.panel.check(KINDS[check.kind], RESULTS[check.result])}
             </span>
-            {check.code !== null && ` ${codeInWords(check.code)}`}
+            {check.code !== null && ` ${reasonsInWords(check.code, alsoOf(check.details))}`}
           </li>
         ))}
       </ul>
@@ -220,7 +221,7 @@ function Reading({
                 <span className="font-medium">
                   {fr.contribution.panel.check(KINDS[finding.kind], RESULTS[finding.result])}
                 </span>{" "}
-                {codeInWords(finding.code)}
+                {reasonsInWords(finding.code, finding.also)}
               </li>
             ))}
           </ul>

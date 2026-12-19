@@ -15,6 +15,21 @@ export function codeInWords(code: string): string {
   return Object.hasOwn(CODES, code) ? (CODES[code] ?? code) : code;
 }
 
+/**
+ * Every reason a check found, in words: its code, then the other codes the words' check found
+ * (a cut quote may also be outside quotation marks).
+ */
+export function reasonsInWords(code: string, also: readonly unknown[] = []): string {
+  const others = also.filter((each): each is string => typeof each === "string");
+  return [code, ...others].map(codeInWords).join(" ");
+}
+
+/** The other codes a stored check keeps in its details, if any. */
+export function alsoOf(details: Record<string, unknown>): readonly unknown[] {
+  const also = details["also"];
+  return Array.isArray(also) ? also : [];
+}
+
 /** Why a moderation page cannot show what it asked for. */
 export type ModerationFailure =
   | { kind: "signed-out" }

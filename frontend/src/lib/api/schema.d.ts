@@ -1350,12 +1350,18 @@ export interface components {
              */
             topic_ids: string[];
         };
-        /** FindingOut */
+        /**
+         * FindingOut
+         * @description What a check found on the kept copy: its internal code and, for the words' check, the
+         *     other codes it found (a cut quote may also be outside quotation marks).
+         */
         FindingOut: {
             kind: components["schemas"]["CheckKind"];
             result: components["schemas"]["CheckResult"];
             /** Code */
             code: string;
+            /** Also */
+            also: string[];
         };
         /**
          * Health

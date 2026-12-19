@@ -81,7 +81,9 @@ Contraintes :
 4. **Ce qu'une approbation publie** (option 3a) : les caractères de la page quand les mots y ont été retrouvés ; les
    mots du contributeur, avec l'attestation « lu tel quel à la source » (`read_at_source`), pour un son, une vidéo ou
    une copie qui ne montre pas les mots ; l'attestation « ce sont les mots de la personne » (`persons_words`) pour des
-   mots hors guillemets, le tweet d'un compte non vérifié ou des mots qu'un tweet cite. **Aucune approbation** pour
+   mots hors guillemets, le tweet d'un compte non vérifié ou des mots qu'un tweet cite (la règle lit toutes les
+   raisons du contrôle des mots, pas seulement la première : des mots coupés et hors guillemets demandent aussi
+   l'attestation). **Aucune approbation** pour
    des mots contredits ou différents, un retweet, une vérification qui refuse (format, personne, doublon), un lien
    mort, une source sans copie (sauf un son ou une vidéo), un recouvrement d'un propos masqué par la modération (le
    rétablir par `moderation restore` à la place) ou retiré pour une raison légale ; une lecture qui a échoué pour une

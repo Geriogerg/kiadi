@@ -425,7 +425,9 @@ export function reviewItem(
 /** What an approval of `reviewItem()` would publish: the page's words, once attested. */
 export function preview(changes: Partial<Schemas["PreviewOut"]> = {}): Schemas["PreviewOut"] {
   return {
-    findings: [{ kind: "text_match", result: "needs_review", code: "outside_quotation_marks" }],
+    findings: [
+      { kind: "text_match", result: "needs_review", code: "outside_quotation_marks", also: [] },
+    ],
     basis: {
       approvable: true,
       text: "Les petites pensions doivent suivre les prix, chaque année.",

@@ -16,13 +16,14 @@ from paroles.domain.enums import Attestation, CheckKind, CheckResult
 
 @dataclass(frozen=True, slots=True)
 class CheckFound:
-    """What one check found, as the approval reads it: its fixed ``code`` and, for the duplicate
-    check, its internal reasons."""
+    """What one check found, as the approval reads it: its fixed ``code``, for the words' check
+    the other codes it found (``also``), for the duplicate check its internal reasons."""
 
     kind: CheckKind
     result: CheckResult
     code: str
     reasons: tuple[Overlap, ...] = ()
+    also: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -136,9 +137,10 @@ def _on_the_copy(
         if text.code in _COPY_SILENT:
             return _contributors(typed_text, persons_words)
         return NotApprovable(ApprovalRefusal.WORDS_DIFFER)
-    if text.code in _OTHERS_WORDS:
+    codes = {text.code, *text.also}  # a cut quote may also be outside quotation marks
+    if codes & _OTHERS_WORDS:
         return NotApprovable(ApprovalRefusal.NOT_THE_PERSONS_WORDS)
-    if text.code in _PERSONS_WORDS_NEEDED:
+    if codes & _PERSONS_WORDS_NEEDED:
         persons_words = frozenset({Attestation.PERSONS_WORDS})
     return Approvable(text=found_text, from_page=True, needs=persons_words)
 

@@ -82,9 +82,13 @@ class PageText:
 
 @dataclass(frozen=True, slots=True)
 class TextMatch:
+    """What the words' check found: its ``code`` (the first reason the words are held, in a
+    fixed order) and the other reasons in ``also``; ``text``, the page's own characters."""
+
     result: CheckResult
     code: str
     text: str | None = None
+    also: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -545,7 +549,7 @@ def verify_text(
             if best is None or rank < best[:2]:
                 best = (*rank, failures, stored)
     if best is not None:
-        return TextMatch(CheckResult.NEEDS_REVIEW, best[2][0], best[3])
+        return TextMatch(CheckResult.NEEDS_REVIEW, best[2][0], best[3], tuple(best[2][1:]))
     return _not_found(quote, words, page, paras, context=context, names=name_words)
 
 

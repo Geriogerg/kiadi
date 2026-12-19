@@ -561,7 +561,10 @@ sequenceDiagram
   l'attestation `read_at_source` ; l'attestation `persons_words` pour des mots hors guillemets, des mots qu'un tweet
   cite, ou le tweet d'un compte non vérifié. Sinon un refus d'une liste fermée (`ApprovalRefusal`, dans le
   contrat) : `removed_legal`, `moderated`, `refused_check`, `unreachable`, `no_copy`, `try_again`, `contradicted`,
-  `not_the_persons_words`, `words_differ`.
+  `not_the_persons_words`, `words_differ`. La règle lit **toutes** les raisons du contrôle des mots : son code (la
+  première, dans un ordre fixe) et les autres (`details.also`, `also` de la relecture). Des mots coupés (`elided`)
+  et hors guillemets demandent `persons_words` ; coupés et à cheval sur deux citations sont refusés. La file et la
+  page de la contribution montrent toutes ces raisons.
 - **Approuver** : les deux motifs, les mots que la relecture a montrés (`expected_text`) et les attestations
   demandées (422 sinon). Après les verrous, la preuve est relue : partie ou changée, 409 (`CopyMissingError`) ; des
   mots qui ne sont plus ceux montrés, 409 (`ChangedSincePreviewError`). La prise de parole est écrite par

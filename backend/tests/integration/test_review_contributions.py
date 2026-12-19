@@ -262,6 +262,27 @@ async def test_the_item_shows_every_check_its_overlaps_and_its_copy(review: Revi
         await service.item(site.account, contribution_id)
 
 
+# Review of S25a: words held first because the page cuts them are also outside quotation
+# marks: the queue names both reasons, and an approval needs the moderator's attestation.
+async def test_a_cut_quote_outside_quotation_marks_is_held_for_both_reasons(
+    review: Review,
+) -> None:
+    cut = article().replace("La présidente a tranché devant", "La présidente a tranché […] devant")
+    review.fetcher.answers[KNOWN] = received(KNOWN, cut)
+    held = await review.held(OUTSIDE)
+    service = review.service()
+
+    (item,) = (await service.queue(review.moderator, cursor=None, limit=5)).items
+    preview = await service.preview(review.moderator, held)
+
+    assert item.held_for == ("elided", "outside_quotation_marks")
+    assert preview.basis == Approvable(
+        text="La présidente a tranché […] devant les élus.",
+        from_page=True,
+        needs=frozenset({Attestation.PERSONS_WORDS}),
+    )
+
+
 # S25-a24: a preview runs the checks again on the kept copy, never on the page as it is today:
 # what they find, the copy as they read it, and what an approval would publish. Nothing is
 # stored.

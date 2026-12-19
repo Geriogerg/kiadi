@@ -291,7 +291,7 @@ def _tweet(
             CheckKind.TEXT_MATCH,
             result,
             text.code,
-            {"method": METHOD_VERSION, "reader": reader.version},
+            _text_details(text, reader),
         ),
         speaker,
         _publisher_finding(match),
@@ -428,7 +428,7 @@ def _read(
             CheckKind.TEXT_MATCH,
             text.result,
             text.code,
-            {"method": METHOD_VERSION, "reader": reader.version},
+            _text_details(text, reader),
         ),
         _publisher_finding(match),
         (
@@ -451,6 +451,14 @@ def _read(
     data["provenance"]["retrieved_at"] = fetched.fetched_at.isoformat()
     tier = match.trust_tier if match is not None else TrustTier.UNVERIFIED
     return EntryChecks(findings, tier, EntryV1.model_validate(data), _held_text(text), page)
+
+
+def _text_details(text: TextMatch, reader: PageReader) -> dict[str, str | tuple[str, ...]]:
+    """The method and the reader of the words' check, and the other reasons it holds them."""
+    details: dict[str, str | tuple[str, ...]] = {"method": METHOD_VERSION, "reader": reader.version}
+    if text.also:
+        details["also"] = text.also
+    return details
 
 
 def _held_text(text: TextMatch) -> str | None:
