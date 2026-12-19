@@ -106,6 +106,23 @@ class NotAContributorError(DomainError):
     """An account that is not a person's (a moderator's) does not contribute (S25, ADR-0036)."""
 
 
+class AttestationMissingError(InvariantViolationError):
+    """An approval lacks what its moderator must attest for it (S25, ADR-0036)."""
+
+
+class NotApprovableError(DomainError):
+    """The checks run again on the copy refuse what an approval would publish (S25): ``code``
+    is the fixed word of the refusal (``domain.review.Refusal``)."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(f"the contribution cannot be approved: {code}")
+        self.code = code
+
+
+class ChangedSincePreviewError(ConflictError):
+    """What an approval would publish is no longer what its moderator read (S25)."""
+
+
 class CopyMissingError(DomainError):
     """The kept copy of a source is gone, or is not the one its row names (S25): no decision
     rests on it."""

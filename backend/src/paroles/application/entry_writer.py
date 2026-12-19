@@ -184,8 +184,11 @@ class EntryWriter:
         decision: PublicationDecision,
         publisher_id: PublisherId | None,
         engine_version: str,
+        reason: str | None = None,
     ) -> Statement:
-        """Write the statement of a published contribution, from its checked ``entry``.
+        """Write the statement of a published contribution, from its checked ``entry``; the
+        revisions say ``reason`` (a moderator's approval, S25), else that the checks published
+        it.
 
         Raises:
             InvariantViolationError: If the contribution is not published, is not the proposal
@@ -200,7 +203,7 @@ class EntryWriter:
             raise InvariantViolationError("the entry names another person")
         context = ChangeContext(
             author_id=contribution.contributor_id,
-            reason=contribution_reason(engine_version),
+            reason=reason or contribution_reason(engine_version),
             contribution_id=contribution.id,
         )
         record = str(contribution.id)

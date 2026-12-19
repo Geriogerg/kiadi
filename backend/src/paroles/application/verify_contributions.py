@@ -154,6 +154,68 @@ PUBLISHER_REASON = "publisher of a checked page, from the registry"
 NOT_CHECKED = Finding(CheckKind.TEXT_MATCH, CheckResult.NEEDS_REVIEW, "could_not_be_checked")
 
 
+async def publish_contributed(
+    uow: UnitOfWork,
+    writer: EntryWriter,
+    checked: EntryV1,
+    *,
+    person: Person,
+    contribution: Contribution,
+    decision: PublicationDecision,
+    engine_version: str,
+    reason: str | None = None,
+) -> Statement:
+    """Write the statement of a published contribution: its publisher first (from the registry,
+    in the name of its bot), then the statement in the name of its contributor."""
+    registry = await uow.users.get_by_handle(REGISTRY_BOT_HANDLE)
+    if registry is None:
+        raise ConfigurationError("the bot accounts are missing: run `paroles admin seed`")
+    publisher_id, _ = await writer.publisher(
+        uow, checked, ChangeContext(author_id=registry.id, reason=PUBLISHER_REASON)
+    )
+    return await writer.create_contributed(
+        uow,
+        checked,
+        person=person,
+        contribution=contribution,
+        decision=decision,
+        publisher_id=publisher_id,
+        engine_version=engine_version,
+        reason=reason,
+    )
+
+
+async def archive_copy(
+    uow: UnitOfWork,
+    statement: Statement,
+    *,
+    storage_key: str,
+    sha256: str,
+    captured_at: datetime,
+) -> None:
+    """The kept copy, referenced by the statement's source once per content while that copy
+    lives: an archive the purge marked expired refers to a file it removed, so a copy kept
+    again gets a live archive of its own."""
+    for archive in await uow.sources.archives(statement.source_id):
+        if (
+            archive.provider is ArchiveProvider.INTERNAL_SNAPSHOT
+            and archive.status is ArchiveStatus.OK
+            and archive.sha256 == sha256
+        ):
+            return
+    await uow.sources.add_archive(
+        SourceArchive(
+            id=uuid7(),
+            source_id=statement.source_id,
+            provider=ArchiveProvider.INTERNAL_SNAPSHOT,
+            status=ArchiveStatus.OK,
+            storage_key=storage_key,
+            sha256=sha256,
+            captured_at=captured_at,
+        )
+    )
+
+
 def x_accounts_of(person: Person) -> XAccounts:
     return XAccounts(checked=person.x_accounts, wikidata=person.x_accounts_wikidata)
 
@@ -555,44 +617,24 @@ class VerifyContributions:
         contribution: Contribution,
         decision: PublicationDecision,
     ) -> Statement:
-        registry = await uow.users.get_by_handle(REGISTRY_BOT_HANDLE)
-        if registry is None:
-            raise ConfigurationError("the bot accounts are missing: run `paroles admin seed`")
-        publisher_id, _ = await self._writer.publisher(
-            uow, checked, ChangeContext(author_id=registry.id, reason=PUBLISHER_REASON)
-        )
-        return await self._writer.create_contributed(
+        return await publish_contributed(
             uow,
+            self._writer,
             checked,
             person=person,
             contribution=contribution,
             decision=decision,
-            publisher_id=publisher_id,
             engine_version=self._version,
         )
 
     @staticmethod
     async def _archive(uow: UnitOfWork, statement: Statement, kept: str, copy: _Copy) -> None:
-        """The kept copy, referenced by the source once per content while that copy lives: an
-        archive the purge marked expired refers to a file it removed, so a copy kept again gets
-        a live archive of its own."""
-        for archive in await uow.sources.archives(statement.source_id):
-            if (
-                archive.provider is ArchiveProvider.INTERNAL_SNAPSHOT
-                and archive.status is ArchiveStatus.OK
-                and archive.sha256 == copy.staged.sha256
-            ):
-                return
-        await uow.sources.add_archive(
-            SourceArchive(
-                id=uuid7(),
-                source_id=statement.source_id,
-                provider=ArchiveProvider.INTERNAL_SNAPSHOT,
-                status=ArchiveStatus.OK,
-                storage_key=kept,
-                sha256=copy.staged.sha256,
-                captured_at=copy.captured_at,
-            )
+        await archive_copy(
+            uow,
+            statement,
+            storage_key=kept,
+            sha256=copy.staged.sha256,
+            captured_at=copy.captured_at,
         )
 
     def _decided(

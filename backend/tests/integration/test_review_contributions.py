@@ -31,7 +31,12 @@ from paroles.domain.enums import (
     UserKind,
     Visibility,
 )
-from paroles.domain.errors import CopyMissingError, ModerationRefusedError, NotFoundError
+from paroles.domain.errors import (
+    AttestationMissingError,
+    CopyMissingError,
+    ModerationRefusedError,
+    NotFoundError,
+)
 from paroles.domain.ids import ContributionId, StatementId, UserId, uuid7
 from paroles.domain.publishers import RegisteredPublishers
 from paroles.domain.review import Approvable
@@ -42,6 +47,7 @@ from .test_verify_contributions import (
     MEDIA,
     NOW,
     ON_THE_PAGE,
+    TITLE,
     TYPED,
     X_PLATFORM,
     FakeFetcher,
@@ -259,3 +265,115 @@ async def test_a_preview_shows_the_whole_copy_and_the_words_an_approval_would_pu
     (site.folder / evidence.storage_key).unlink()  # purged meanwhile
     with pytest.raises(CopyMissingError):
         await service.preview(review.moderator, part)
+
+
+FACTS = "Les mots sont sur la copie de la page, dans une phrase de la personne."
+GROUND = "Règles de contribution, point 2 : des mots de la personne, sourcés."
+
+
+# S25-a25 (AC3): a moderator approves a held contribution: the page's own characters are
+# published as a checked contribution publishes them (its source, its publisher, a reference
+# to its copy, its passages), human verified, in the name of its contributor; the checks run
+# again are stored; the decision keeps both reasons and what the moderator attested.
+async def test_an_approved_contribution_is_published_with_the_pages_words_like_a_checked_one(
+    review: Review,
+) -> None:
+    site = review.site
+    part = await review.held(PART)
+    outside = await review.held(OUTSIDE)
+    service = review.service()
+    site.clock.advance(hours=1)
+    decided_at = site.clock()
+
+    approved = await service.approve(
+        review.moderator,
+        part,
+        facts=FACTS,
+        ground=GROUND,
+        expected_text=PAGE_PART,
+        attestations=frozenset(),
+    )
+    with pytest.raises(AttestationMissingError):
+        await service.approve(
+            review.moderator,
+            outside,
+            facts=FACTS,
+            ground=GROUND,
+            expected_text=OUTSIDE,
+            attestations=frozenset(),
+        )
+    await service.approve(
+        review.moderator,
+        outside,
+        facts=FACTS,
+        ground=GROUND,
+        expected_text=OUTSIDE,
+        attestations=frozenset({Attestation.PERSONS_WORDS}),
+    )
+
+    contribution = await site.contribution(part)
+    assert (contribution.status, contribution.decided_at, contribution.decision_reason) == (
+        "published",
+        decided_at,
+        "approved by the moderation",
+    )
+    statement = await site.one("SELECT * FROM statement WHERE contribution_id = :id", id=part)
+    assert approved.statement_id == statement.id
+    assert (statement.text, statement.verification_level, statement.visibility) == (
+        PAGE_PART,
+        "human_verified",
+        "public",
+    )
+    assert (statement.layer, statement.contributor_id) == ("community", site.account.id)
+    source = await site.one("SELECT * FROM source WHERE id = :id", id=statement.source_id)
+    assert (source.canonical_url, source.title) == (KNOWN, TITLE)
+    archive = await site.one(
+        "SELECT * FROM source_archive WHERE source_id = :id", id=statement.source_id
+    )
+    evidence = await site.one(
+        "SELECT * FROM contribution_evidence WHERE contribution_id = :id", id=part
+    )
+    assert (archive.storage_key, archive.sha256) == (evidence.storage_key, evidence.sha256)
+    assert await site.rows("SELECT id FROM passage WHERE statement_id = :id", id=statement.id)
+    [revision] = await site.rows(
+        "SELECT reason, author_id FROM revision WHERE entity_type = 'statement'"
+        " AND entity_id = :id",
+        id=statement.id,
+    )
+    assert (revision.reason, revision.author_id) == (
+        "approved by the moderation",
+        site.account.id,
+    )
+    rerun = await site.rows(
+        "SELECT kind, result FROM verification_check WHERE contribution_id = :id"
+        " AND created_at = :at",
+        id=part,
+        at=decided_at,
+    )
+    assert ("text_match", "needs_review") in {(row.kind, row.result) for row in rerun}
+    [decision] = await site.rows(
+        "SELECT * FROM moderation_action WHERE target_type = 'contribution' AND target_id = :id",
+        id=part,
+    )
+    assert (decision.action, decision.decided_by, decision.automated) == (
+        "approve",
+        review.moderator.id,
+        False,
+    )
+    assert (decision.facts_and_circumstances, decision.legal_or_policy_ground) == (FACTS, GROUND)
+    assert (decision.sent_to_author, decision.attestations) == (True, [])
+    [moved] = await site.rows(
+        "SELECT actor_id, details FROM audit_event WHERE action = 'contribution.published'"
+        " AND target_id = :id",
+        id=part,
+    )
+    assert (moved.actor_id, moved.details) == (
+        review.moderator.id,
+        {"from": "awaiting_review", "to": "published"},
+    )
+    other = await site.one("SELECT * FROM statement WHERE contribution_id = :id", id=outside)
+    assert other.text == OUTSIDE
+    [attested] = await site.rows(
+        "SELECT attestations FROM moderation_action WHERE target_id = :id", id=outside
+    )
+    assert attested.attestations == ["persons_words"]

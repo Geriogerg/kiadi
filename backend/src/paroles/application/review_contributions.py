@@ -9,15 +9,18 @@ moderator's account: one demoted or deleted since its session opened decides not
 
 import asyncio
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from uuid import UUID
 
+from paroles.application.contributions import AUDIT_TARGET, audit_transition
 from paroles.application.entry_writer import EntryWriter
 from paroles.application.moderate_statement import is_moderator
 from paroles.application.verify_contributions import (
+    archive_copy,
     duplicate_finding,
     person_finding,
+    publish_contributed,
     x_accounts_of,
 )
 from paroles.application.verify_entry import (
@@ -28,23 +31,40 @@ from paroles.application.verify_entry import (
     needs_tweet,
     verify_entry,
 )
-from paroles.domain.contribution import ContributionCursor
+from paroles.domain.contribution import (
+    ContributionCursor,
+    ContributionEvent,
+    PublicationDecision,
+)
 from paroles.domain.duplicates import Overlap
 from paroles.domain.entities import AppUser, Contribution, Person, Statement, VerificationCheck
 from paroles.domain.entry_format import EntryV1
 from paroles.domain.enums import (
+    Attestation,
     CheckKind,
     CheckResult,
     ContributionKind,
+    ContributionStatus,
     DecisionTarget,
+    ModerationActionKind,
     UserKind,
+    VerificationLevel,
+    Visibility,
 )
-from paroles.domain.errors import ModerationRefusedError, NotFoundError
-from paroles.domain.ids import ContributionId, StatementId
-from paroles.domain.moderation import ModerationAction
+from paroles.domain.errors import (
+    AccountGoneError,
+    AttestationMissingError,
+    ChangedSincePreviewError,
+    CopyMissingError,
+    ModerationRefusedError,
+    NotApprovableError,
+    NotFoundError,
+)
+from paroles.domain.ids import ContributionId, ModerationActionId, StatementId, uuid7
+from paroles.domain.moderation import ModerationAction, clean_reasons
 from paroles.domain.publishers import RegisteredPublishers
 from paroles.domain.review import Approvable, CheckFound, NotApprovable, approval_basis
-from paroles.domain.verification_queue import ContributionEvidence
+from paroles.domain.verification_queue import ContributionEvidence, decision_locks
 from paroles.domain.x_addresses import tweet_status_id
 from paroles.ports.fetch import FetchedPage
 from paroles.ports.page_reader import PageReader
@@ -53,6 +73,7 @@ from paroles.ports.snapshots import KeptCopies, StagedCopy
 from paroles.ports.tweets import Tweet, TweetUnavailable
 
 QUEUE_PAGE = 50
+APPROVED = "approved by the moderation"  # the decision's and the revisions' fixed words
 _KIND_ORDER = {kind: rank for rank, kind in enumerate(CheckKind)}
 
 
@@ -97,6 +118,15 @@ class ReviewPreview:
 
 
 @dataclass(frozen=True, slots=True)
+class _PreRead:
+    """Read before the checks of the source run again, outside any transaction."""
+
+    evidence: ContributionEvidence | None
+    stored: tuple[VerificationCheck, ...]
+    person: Person | None
+
+
+@dataclass(frozen=True, slots=True)
 class _Reading:
     """What a decision rests on: the entry as sent, the checks run again, and the copy."""
 
@@ -105,6 +135,16 @@ class _Reading:
     basis: Approvable | NotApprovable
     checks: EntryChecks | None
     evidence: ContributionEvidence | None
+
+
+@dataclass(frozen=True, slots=True)
+class ReviewDecision:
+    """A decision on a held contribution: the contribution as decided, the statement an
+    approval wrote, and the decision itself."""
+
+    contribution: Contribution
+    statement_id: StatementId | None
+    action: ModerationAction
 
 
 @dataclass(frozen=True, slots=True)
@@ -183,17 +223,127 @@ class ReviewContributions:
             page=() if page is None else tuple(p.text for p in page.paragraphs),
         )
 
+    async def approve(
+        self,
+        moderator: AppUser,
+        contribution_id: ContributionId,
+        *,
+        facts: str,
+        ground: str,
+        expected_text: str,
+        attestations: frozenset[Attestation],
+    ) -> ReviewDecision:
+        """Publish the held contribution, human verified, with the words the checks run again
+        on its kept copy give (``expected_text``: those its moderator read in the preview), in
+        the name of its contributor; the decision keeps both reasons and the attestations.
+
+        Raises:
+            InvariantViolationError: If the facts or the ground are blank or too long.
+            ModerationRefusedError: If the account is not a moderator now.
+            NotFoundError: If there is no such proposal of a statement by a person's account.
+            InvalidTransition: If the contribution no longer waits for a moderator.
+            AccountGoneError: If its account was deleted.
+            CopyMissingError: If its copy is gone, or is not the one its row names.
+            NotApprovableError: If the checks run again refuse an approval.
+            ChangedSincePreviewError: If an approval would publish other words.
+            AttestationMissingError: If the moderator does not attest what the words need.
+        """
+        facts, ground = clean_reasons(facts, ground)
+        async with self._uow_factory() as uow:
+            await _moderator(uow, moderator)
+            found = await _reviewable(uow, contribution_id)
+        found.apply(ContributionEvent.APPROVE)  # waits for a moderator, or nothing is read
+        entry = EntryV1.model_validate(found.payload)
+        pre_read = await self._pre_read(found, entry)
+        checks = await asyncio.to_thread(self._reread, entry, pre_read.evidence, pre_read.person)
+        now = self._clock()
+        async with self._uow_factory() as uow:
+            decider = await _moderator(uow, moderator)
+            contribution = await _held_for_decision(uow, found)
+            checked = entry if checks is None else checks.entry
+            await uow.locks.hold(_decision_locks(entry, checked))
+            # Read once the contribution is locked: the copy its checks read is still its own.
+            evidence = await uow.evidence.get(contribution.id)
+            if evidence != pre_read.evidence:
+                raise CopyMissingError("the copy changed while it was read")
+            reading = await self._reading(uow, entry, checks, pre_read.stored, evidence)
+            basis = reading.basis
+            if isinstance(basis, NotApprovable):
+                raise NotApprovableError(basis.refusal.value)
+            if basis.text != expected_text:
+                raise ChangedSincePreviewError("the words to publish changed since the preview")
+            if not basis.needs <= attestations:
+                raise AttestationMissingError("the approval lacks what its moderator attests")
+            person = await uow.persons.get_by_wikidata_qid(entry.person.wikidata_qid)
+            if person is None:  # the person check refuses an approval without one
+                raise LookupError("an approval without its person")
+            for finding in reading.findings:
+                await uow.checks.add(
+                    finding.check(contribution.id, engine_version=self._version, created_at=now)
+                )
+            approved = replace(
+                contribution.apply(ContributionEvent.APPROVE),
+                decided_at=now,
+                decision_reason=APPROVED,
+            )
+            await uow.contributions.set_status(approved)
+            await audit_transition(uow, contribution, approved, by=decider.id)
+            statement = await publish_contributed(
+                uow,
+                self._writer,
+                EntryV1.model_validate({**checked.to_json_dict(), "text": basis.text}),
+                person=person,
+                contribution=approved,
+                decision=PublicationDecision(
+                    ContributionStatus.PUBLISHED,
+                    VerificationLevel.HUMAN_VERIFIED,
+                    Visibility.PUBLIC,
+                ),
+                engine_version=self._version,
+                reason=APPROVED,
+            )
+            if evidence is not None:
+                await archive_copy(
+                    uow,
+                    statement,
+                    storage_key=evidence.storage_key,
+                    sha256=evidence.sha256,
+                    captured_at=evidence.captured_at,
+                )
+            decided = await _record_decision(
+                uow,
+                ModerationAction(
+                    id=ModerationActionId(uuid7()),
+                    target_type=DecisionTarget.CONTRIBUTION,
+                    target_id=contribution.id,
+                    action=ModerationActionKind.APPROVE,
+                    facts_and_circumstances=facts,
+                    legal_or_policy_ground=ground,
+                    decided_by=decider.id,
+                    sent_to_author=True,
+                    attestations=attestations,
+                ),
+            )
+            await uow.commit()
+        return ReviewDecision(approved, statement.id, decided)
+
+    async def _pre_read(self, contribution: Contribution, entry: EntryV1) -> _PreRead:
+        """What the checks of the source read again rest on, read before them."""
+        async with self._uow_factory() as uow:
+            return _PreRead(
+                evidence=await uow.evidence.get(contribution.id),
+                stored=_last_decision(await uow.checks.of_contributions([contribution.id])),
+                person=await uow.persons.get_by_wikidata_qid(entry.person.wikidata_qid),
+            )
+
     async def _read(self, contribution: Contribution) -> _Reading:
         """The checks run again: those that read the source on its kept copy (outside any
         transaction: a page takes its time to read), then those that read the database."""
         entry = EntryV1.model_validate(contribution.payload)
+        pre_read = await self._pre_read(contribution, entry)
+        checks = await asyncio.to_thread(self._reread, entry, pre_read.evidence, pre_read.person)
         async with self._uow_factory() as uow:
-            evidence = await uow.evidence.get(contribution.id)
-            stored = _last_decision(await uow.checks.of_contributions([contribution.id]))
-            person = await uow.persons.get_by_wikidata_qid(entry.person.wikidata_qid)
-        checks = await asyncio.to_thread(self._reread, entry, evidence, person)
-        async with self._uow_factory() as uow:
-            return await self._reading(uow, entry, checks, stored, evidence)
+            return await self._reading(uow, entry, checks, pre_read.stored, pre_read.evidence)
 
     async def _reading(
         self,
@@ -288,6 +438,50 @@ class ReviewContributions:
                     )
                 ),
             )
+
+
+async def _held_for_decision(uow: UnitOfWork, found: Contribution) -> Contribution:
+    """The account held, then the contribution locked (the lock rule, ADR-0033), still waiting
+    for a moderator.
+
+    Raises:
+        AccountGoneError: If the account was deleted.
+        InvalidTransition: If the contribution no longer waits for a moderator.
+    """
+    account = await uow.users.hold(found.contributor_id)
+    if account is None or account.deleted_at is not None:
+        raise AccountGoneError("the account was deleted")
+    locked = await uow.contributions.lock_for_contributor(found.id, found.contributor_id)
+    if locked is None:  # a foreign key: never
+        raise LookupError("a held contribution without its row")
+    locked.apply(ContributionEvent.APPROVE)  # still waits for a moderator
+    return locked
+
+
+def _decision_locks(entry: EntryV1, checked: EntryV1) -> tuple[str, ...]:
+    """The worker's locks of a decision (``decision_locks``): what a check decides on is read
+    under them."""
+    ref = checked.source
+    return decision_locks(
+        urls=(entry.source.url, ref.url),
+        external=None if ref.external_id is None else (ref.kind, ref.external_id),
+        person_qid=checked.person.wikidata_qid,
+        text=checked.text,
+        publisher_domain=ref.publisher_domain,
+    )
+
+
+async def _record_decision(uow: UnitOfWork, decided: ModerationAction) -> ModerationAction:
+    """The decision stored, and in the audit (its ID only: its reasons stay with it)."""
+    await uow.moderation_actions.add(decided)
+    await uow.audit.record(
+        f"moderation.{decided.action.value}",
+        actor_id=decided.decided_by,
+        target_type=AUDIT_TARGET,
+        target_id=decided.target_id,
+        details={"action_id": str(decided.id)},
+    )
+    return decided
 
 
 def _as_finding(check: VerificationCheck) -> Finding:
