@@ -14,6 +14,7 @@ from datetime import timedelta
 from pathlib import Path
 
 import pytest
+from sqlalchemy import Engine, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from paroles.adapters.db.retention import purge_snapshot_rows
@@ -633,3 +634,34 @@ async def test_a_refused_contribution_is_closed_with_its_reasons_and_counts_in_t
         await service.reject(review.moderator, part, facts=REFUSED_FACTS, ground=REFUSED_GROUND)
     with pytest.raises(ModerationRefusedError):
         await service.reject(site.account, part, facts=REFUSED_FACTS, ground=REFUSED_GROUND)
+
+
+# S25-a32: every decision reads the moderator's account again: one demoted since its preview
+# decides nothing.
+async def test_a_moderator_demoted_since_the_preview_decides_nothing(
+    review: Review, owner_engine: Engine
+) -> None:
+    site = review.site
+    part = await review.held(PART)
+    service = review.service()
+    preview = await service.preview(review.moderator, part)
+    assert isinstance(preview.basis, Approvable)
+    with owner_engine.begin() as connection:
+        connection.execute(
+            text("UPDATE app_user SET roles = '{}' WHERE id = :id"), {"id": review.moderator.id}
+        )
+
+    with pytest.raises(ModerationRefusedError):
+        await service.approve(
+            review.moderator,
+            part,
+            facts=FACTS,
+            ground=GROUND,
+            expected_text=preview.basis.text,
+            attestations=frozenset(),
+        )
+    with pytest.raises(ModerationRefusedError):
+        await service.reject(review.moderator, part, facts=REFUSED_FACTS, ground=REFUSED_GROUND)
+
+    assert (await site.contribution(part)).status == "awaiting_review"
+    assert not await site.rows("SELECT id FROM moderation_action")
