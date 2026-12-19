@@ -2,6 +2,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   acceptTerms,
   ApiError,
+  approveContribution,
+  getHeldContribution,
+  listHeldContributions,
+  previewContribution,
+  rejectContribution,
   deleteAccount,
   getContribution,
   getContributor,
@@ -14,6 +19,7 @@ import {
   getSession,
   logout,
   openSession,
+  type Approval,
   type ReplyRequest,
   requestLoginLink,
   requestSignUp,
@@ -38,6 +44,9 @@ import {
   eventStream,
   PAGE_URL,
   personContribution,
+  preview,
+  queueItem,
+  reviewItem,
   statementContribution,
   HYPOTHESIS,
   json,
@@ -597,5 +606,65 @@ describe("the calls of the contributions", () => {
 
     expect(refused.conflictField).toBe("wikidata_qid");
     expect(refused.existingId).toBe(PERSON_ID);
+  });
+});
+
+// S25: the moderation routes read the session of a moderator, so their calls ask for the cookie.
+describe("the calls of the moderation", () => {
+  function sentBy(mock: ReturnType<typeof fetchAnswers>) {
+    return mock.mock.calls.map(([url, init]) => ({
+      request: `${init?.method ?? "GET"} ${String(url)}`,
+      credentials: init?.credentials,
+      body: typeof init?.body === "string" ? (JSON.parse(init.body) as unknown) : null,
+    }));
+  }
+  const decided = {
+    contribution_id: CONTRIBUTION_ID,
+    status: "published",
+    statement_id: STATEMENT_ID,
+    decision_id: "66666666-6666-4666-8666-666666666666",
+  };
+
+  it("carry the session cookie, and send what the contract types", async () => {
+    const mock = fetchAnswers(
+      json({ items: [queueItem()], next_cursor: "c2", held_imports: 0, waiting_replies: 1 }),
+      json({ items: [], next_cursor: null, held_imports: 0, waiting_replies: 0 }),
+      json(reviewItem()),
+      json(preview()),
+      json(decided),
+      json({ ...decided, status: "rejected", statement_id: null }),
+    );
+    const approval: Approval = {
+      facts: "Les mots sont ceux de la personne, lus sur la page.",
+      ground: "Les règles de contribution, point 2.",
+      expected_text: "Les petites pensions doivent suivre les prix, chaque année.",
+      attestations: ["persons_words"],
+    };
+    const rejection = { facts: "La page ne cite pas ces mots.", ground: "Les règles, point 1." };
+
+    expect((await listHeldContributions()).next_cursor).toBe("c2");
+    await listHeldContributions("c/2");
+    expect((await getHeldContribution(CONTRIBUTION_ID)).status).toBe("awaiting_review");
+    expect((await previewContribution(CONTRIBUTION_ID)).basis.needs).toEqual(["persons_words"]);
+    expect((await approveContribution(CONTRIBUTION_ID, approval)).status).toBe("published");
+    expect((await rejectContribution(CONTRIBUTION_ID, rejection)).status).toBe("rejected");
+
+    const base = `http://api.test/v1/moderation/contributions`;
+    expect(sentBy(mock)).toEqual([
+      { request: `GET ${base}`, credentials: "include", body: null },
+      { request: `GET ${base}?cursor=c%2F2`, credentials: "include", body: null },
+      { request: `GET ${base}/${CONTRIBUTION_ID}`, credentials: "include", body: null },
+      { request: `POST ${base}/${CONTRIBUTION_ID}/preview`, credentials: "include", body: null },
+      {
+        request: `POST ${base}/${CONTRIBUTION_ID}/approval`,
+        credentials: "include",
+        body: approval,
+      },
+      {
+        request: `POST ${base}/${CONTRIBUTION_ID}/rejection`,
+        credentials: "include",
+        body: rejection,
+      },
+    ]);
   });
 });

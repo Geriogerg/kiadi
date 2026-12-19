@@ -50,6 +50,19 @@ export type PublicCheckCode = Schemas["PublicCheckCode"];
 export type ProposalRefusal = Schemas["ProposalRefusal"];
 export type ContributorProfile = Schemas["ContributorProfileOut"];
 export type ContributedStatement = Schemas["ContributedStatementOut"];
+export type ContributorDecision = Schemas["DecisionOut"];
+export type HeldQueue = Schemas["QueueOut"];
+export type HeldItem = Schemas["QueueItemOut"];
+export type HeldContribution = Schemas["ReviewItemOut"];
+export type ReviewCheck = Schemas["ReviewCheckOut"];
+export type ReviewDecision = Schemas["ReviewDecisionOut"];
+export type ModerationActionKind = Schemas["ModerationActionKind"];
+export type Overlap = Schemas["OverlapOut"];
+export type Preview = Schemas["PreviewOut"];
+export type Attestation = Schemas["Attestation"];
+export type Approval = Schemas["ApprovalIn"];
+export type Rejection = Schemas["RejectionIn"];
+export type Decided = Schemas["DecidedOut"];
 
 /**
  * A request the API refused, or that never reached it (`status` 0). `problem` is the body of
@@ -401,4 +414,48 @@ export function getContributor(
 ): Promise<ContributorProfile> {
   const suffix = cursor ? `?${new URLSearchParams({ cursor })}` : "";
   return read(`/v1/users/${encodeURIComponent(handle)}${suffix}`, signal);
+}
+
+// S25: a moderator decides the held contributions on the site. The routes read the session, so
+// the calls ask for the cookie, as the account's do.
+const HELD = "/v1/moderation/contributions";
+
+/** A page of the contributions the checks held for a moderator, oldest first. */
+export async function listHeldContributions(cursor?: string | null): Promise<HeldQueue> {
+  const suffix = cursor ? `?${new URLSearchParams({ cursor })}` : "";
+  return (await (await request(`${HELD}${suffix}`, {}, "include")).json()) as HeldQueue;
+}
+
+/** A held contribution as a moderator reads it: its checks, overlaps, copy and decisions. */
+export async function getHeldContribution(
+  contributionId: string,
+  signal?: AbortSignal,
+): Promise<HeldContribution> {
+  const path = `${HELD}/${encodeURIComponent(contributionId)}`;
+  const response = await request(path, signal ? { signal } : {}, "include");
+  return (await response.json()) as HeldContribution;
+}
+
+/** The checks run again on the kept copy, and what an approval would publish. */
+export async function previewContribution(contributionId: string): Promise<Preview> {
+  const path = `${HELD}/${encodeURIComponent(contributionId)}/preview`;
+  return (await (await post(path, null, "include")).json()) as Preview;
+}
+
+/** Publish a held contribution, with the words the preview showed. */
+export async function approveContribution(
+  contributionId: string,
+  approval: Approval,
+): Promise<Decided> {
+  const path = `${HELD}/${encodeURIComponent(contributionId)}/approval`;
+  return (await (await post(path, approval, "include")).json()) as Decided;
+}
+
+/** Refuse a held contribution; its facts are sent to its contributor. */
+export async function rejectContribution(
+  contributionId: string,
+  rejection: Rejection,
+): Promise<Decided> {
+  const path = `${HELD}/${encodeURIComponent(contributionId)}/rejection`;
+  return (await (await post(path, rejection, "include")).json()) as Decided;
 }

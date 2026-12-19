@@ -365,3 +365,80 @@ export function contributorProfile(
     ...changes,
   };
 }
+
+/** A held contribution in the moderation queue: invented words of a fictional person. */
+export function queueItem(
+  changes: Partial<Schemas["QueueItemOut"]> = {},
+): Schemas["QueueItemOut"] {
+  return {
+    id: CONTRIBUTION_ID,
+    created_at: "2026-12-18T10:00:00Z",
+    person: { id: PERSON_ID, name: "Personne A" },
+    contributor_handle: CONTRIBUTOR,
+    account_deleted: false,
+    text: "Les petites pensions doivent suivre les prix, chaque année.",
+    source_url: PAGE_URL,
+    source_kind: "press_article",
+    held_for: ["outside_quotation_marks"],
+    ...changes,
+  };
+}
+
+/** A held contribution as a moderator reads it: its words were found outside quotation marks. */
+export function reviewItem(
+  changes: Partial<Schemas["ReviewItemOut"]> = {},
+): Schemas["ReviewItemOut"] {
+  return {
+    id: CONTRIBUTION_ID,
+    status: "awaiting_review",
+    created_at: "2026-12-18T10:00:00Z",
+    person: { id: PERSON_ID, name: "Personne A" },
+    contributor_handle: CONTRIBUTOR,
+    account_deleted: false,
+    entry: {
+      text: "Les petites pensions doivent suivre les prix, chaque année.",
+      language: "fr",
+      source_url: PAGE_URL,
+      source_kind: "press_article",
+      spoken_at: "2026-12-01",
+      start_ms: null,
+      end_ms: null,
+    },
+    checks: [
+      { kind: "publisher_allowlist", result: "pass", code: "registered", details: {} },
+      {
+        kind: "text_match",
+        result: "needs_review",
+        code: "outside_quotation_marks",
+        details: { score: 1 },
+      },
+    ],
+    overlaps: [],
+    evidence: {
+      final_url: PAGE_URL,
+      captured_at: "2026-12-18T10:00:05Z",
+      content_type: "text/html",
+    },
+    decisions: [],
+    ...changes,
+  };
+}
+
+/** What an approval of `reviewItem()` would publish: the page's words, once attested. */
+export function preview(changes: Partial<Schemas["PreviewOut"]> = {}): Schemas["PreviewOut"] {
+  return {
+    findings: [{ kind: "text_match", result: "needs_review", code: "outside_quotation_marks" }],
+    basis: {
+      approvable: true,
+      text: "Les petites pensions doivent suivre les prix, chaque année.",
+      from_page: true,
+      needs: ["persons_words"],
+      refusal: null,
+    },
+    page: [
+      "Entretien fictif.",
+      "Selon elle, les petites pensions doivent suivre les prix, chaque année.",
+    ],
+    ...changes,
+  };
+}
