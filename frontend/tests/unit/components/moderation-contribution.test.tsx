@@ -145,6 +145,72 @@ describe("ModerationItem", () => {
     ).toBe(false);
   });
 
+  it("leaves nothing of the earlier reading to approve on while, or after, it is read again", async () => {
+    let gets = 0;
+    let release: (answer: Response) => void = () => undefined;
+    stubFetch((request) => {
+      if (request.method === "GET") {
+        gets += 1;
+        if (gets === 1) return json(reviewItem());
+        return new Promise<Response>((resolve) => {
+          release = resolve;
+        });
+      }
+      if (request.url.endsWith("/preview")) return json(preview());
+      throw new Error(`unexpected request ${request.url}`);
+    });
+    const page = (mode: "visible" | "hidden") => (
+      <Activity mode={mode}>
+        <ModerationItem contributionId={CONTRIBUTION_ID} />
+      </Activity>
+    );
+    const { rerender } = render(page("visible"));
+    await readCopy();
+    fireEvent.click(screen.getByRole("checkbox", { name: moderation.attestations.persons_words }));
+
+    rerender(page("hidden"));
+    rerender(page("visible"));
+
+    // Shown again, before the contribution is read again: no reading, no approval.
+    expect(screen.queryByRole("region", { name: texts.toPublish })).toBeNull();
+    expect(screen.queryByRole("button", { name: texts.approve })).toBeNull();
+    await waitFor(() => expect(gets).toBe(2));
+    release(problem(500));
+    expect(await screen.findByText(texts.reloadFailed)).toBeTruthy();
+    expect(screen.queryByRole("region", { name: texts.toPublish })).toBeNull();
+    expect(screen.queryByRole("button", { name: texts.approve })).toBeNull();
+  });
+
+  it("keeps a reading of the copy asked while the contribution is read again", async () => {
+    let gets = 0;
+    let release: (answer: Response) => void = () => undefined;
+    stubFetch((request) => {
+      if (request.method === "GET") {
+        gets += 1;
+        if (gets === 1) return json(reviewItem());
+        return new Promise<Response>((resolve) => {
+          release = resolve;
+        });
+      }
+      if (request.url.endsWith("/preview")) return json(preview());
+      return problem(409); // the approval: changed since its reading
+    });
+    render(<ModerationItem contributionId={CONTRIBUTION_ID} />);
+    await readCopy();
+    fireEvent.click(screen.getByRole("checkbox", { name: moderation.attestations.persons_words }));
+    write(FACTS, GROUND);
+    fireEvent.click(screen.getByRole("button", { name: texts.approve }));
+    expect(await screen.findByText(texts.conflict)).toBeTruthy();
+    await waitFor(() => expect(gets).toBe(2));
+
+    await readCopy(); // while the contribution is read again
+    release(json(reviewItem()));
+
+    await waitFor(() => expect(screen.queryByText(texts.loading)).toBeNull());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(screen.getByRole("region", { name: texts.toPublish })).toBeTruthy();
+  });
+
   it("keeps the contribution shown when reading it again after a decision fails", async () => {
     let gets = 0;
     stubFetch((request) => {

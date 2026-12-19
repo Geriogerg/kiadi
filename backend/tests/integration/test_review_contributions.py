@@ -322,7 +322,7 @@ async def test_a_preview_shows_the_whole_copy_and_the_words_an_approval_would_pu
     # Review of S25a: a copy gone is no conflict to reload, but a reading with nothing to
     # approve: what the checks found then, and only a refusal is left.
     gone = await service.preview(review.moderator, part)
-    assert gone.basis == NotApprovable(ApprovalRefusal.NO_COPY)
+    assert gone.basis == NotApprovable(ApprovalRefusal.COPY_GONE)
     assert gone.page == ()
     found = {finding.kind: (finding.result, finding.code) for finding in gone.findings}
     assert found[CheckKind.TEXT_MATCH] == (CheckResult.NEEDS_REVIEW, "partial_sentence")

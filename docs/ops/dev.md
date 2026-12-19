@@ -384,7 +384,8 @@ modération les décide sur le site ; aucune commande ne le fait.
    (`data/registry/publishers.yaml`, `PAROLES_REGISTRY_DIR`) et le dossier des copies du worker
    (`PAROLES_SNAPSHOT_DIR`, le même que `make worker`). Sans la clé ou sans le registre, les routes de modération
    répondent 503. Sans le dossier des copies (ou avec un autre que celui du worker), l'API démarre, mais chaque copie
-   se lit comme partie : la relecture dit qu'il n'y a pas de copie (`no_copy`), et il ne reste que le refus.
+   se lit comme partie : la relecture dit que la copie gardée n'est plus lisible (`copy_gone`), et il ne reste que
+   le refus.
    `make up-full` monte le registre et le volume `snapshots` dans l'API, en lecture seule.
 3. Se connecter depuis `/connexion` avec cette adresse (en local, le lien est imprimé par `make api`, ligne
    `mail_not_sent`). L'en-tête montre alors « Modération » (et plus « Contribuer »). Chaque connexion d'un compte de

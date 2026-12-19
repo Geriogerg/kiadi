@@ -1179,6 +1179,8 @@ export const fr = {
       unreachable:
         "La source n’a pas pu être lue (adresse morte ou refusée) : rien ne permet de vérifier ces mots.",
       no_copy: "Aucune copie de la source n’a été gardée : rien ne permet de vérifier ces mots.",
+      copy_gone:
+        "La copie gardée de la source n’est plus lisible (effacée depuis, ou absente du dossier des copies) : rien ne permet de vérifier ces mots.",
       try_again:
         "La lecture de la copie a échoué pour une raison passagère : relisez-la plus tard.",
       contradicted: "La copie de la source contredit la proposition : ces mots n’y sont pas.",

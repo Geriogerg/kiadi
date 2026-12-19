@@ -748,7 +748,7 @@ export interface components {
          * @description Why an approval cannot publish the contribution, in the order they are decided.
          * @enum {string}
          */
-        ApprovalRefusal: "removed_legal" | "moderated" | "refused_check" | "unreachable" | "no_copy" | "try_again" | "contradicted" | "not_the_persons_words" | "words_differ";
+        ApprovalRefusal: "removed_legal" | "moderated" | "refused_check" | "unreachable" | "no_copy" | "copy_gone" | "try_again" | "contradicted" | "not_the_persons_words" | "words_differ";
         /** ArchiveOut */
         ArchiveOut: {
             provider: components["schemas"]["ArchiveProvider"];

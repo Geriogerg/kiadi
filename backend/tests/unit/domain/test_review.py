@@ -42,9 +42,15 @@ def basis(
     found_text: str | None = None,
     media: bool = False,
     has_copy: bool = True,
+    copy_gone: bool = False,
 ) -> Approvable | NotApprovable:
     return approval_basis(
-        findings, found_text=found_text, typed_text=TYPED, media=media, has_copy=has_copy
+        findings,
+        found_text=found_text,
+        typed_text=TYPED,
+        media=media,
+        has_copy=has_copy,
+        copy_gone=copy_gone,
     )
 
 
@@ -328,3 +334,14 @@ def test_a_tweet_x_no_longer_shows_is_refused_as_a_source_that_could_not_be_read
 
     for findings in (gone, refused):
         assert basis(findings, has_copy=True) == NotApprovable(ApprovalRefusal.UNREACHABLE)
+
+
+# Review of S25a: a copy kept, whose file can no longer be read (purged since, a folder of
+# copies that is not the worker's, a restore without the copies), is not "no copy kept".
+def test_a_copy_kept_but_gone_since_is_said_so() -> None:
+    assert basis(read(REVIEW, "partial_sentence"), has_copy=False, copy_gone=True) == (
+        NotApprovable(ApprovalRefusal.COPY_GONE)
+    )
+    assert basis(read(REVIEW, "partial_sentence"), has_copy=False) == NotApprovable(
+        ApprovalRefusal.NO_COPY
+    )

@@ -2807,6 +2807,7 @@
           "refused_check",
           "unreachable",
           "no_copy",
+          "copy_gone",
           "try_again",
           "contradicted",
           "not_the_persons_words",

@@ -561,8 +561,9 @@ sequenceDiagram
   les attestations `read_at_source` et `persons_words` (aucun contrôle ne les a lus) ; l'attestation `persons_words`
   pour des mots hors guillemets, des mots qu'un tweet
   cite, ou le tweet d'un compte non vérifié. Sinon un refus d'une liste fermée (`ApprovalRefusal`, dans le
-  contrat) : `removed_legal`, `moderated`, `refused_check`, `unreachable`, `no_copy`, `try_again`, `contradicted`,
-  `not_the_persons_words`, `words_differ`. La règle lit **toutes** les raisons du contrôle des mots : son code (la
+  contrat) : `removed_legal`, `moderated`, `refused_check`, `unreachable`, `no_copy`, `copy_gone` (gardée, mais
+  plus lisible : purgée depuis, dossier des copies absent ou autre que celui du worker, restauration sans les copies),
+  `try_again`, `contradicted`, `not_the_persons_words`, `words_differ`. La règle lit **toutes** les raisons du contrôle des mots : son code (la
   première, dans un ordre fixe) et les autres (`details.also`, `also` de la relecture). Des mots coupés (`elided`)
   et hors guillemets demandent `persons_words` ; coupés et à cheval sur deux citations sont refusés. La file et la
   page de la contribution montrent toutes ces raisons.
@@ -1026,7 +1027,7 @@ pipeline_step (id uuid PK, entity_type text, entity_id uuid, step text, status t
 | `GET /v1/users/{handle}?cursor=&limit=` | Profil public d'un contributeur (§3.3.9) : `{handle, since, deleted, published, moderated, statements[{statement_id, person{id, name}, spoken_date, excerpt, verification_level, source}], next_cursor}` ; `limit` de 1 à 50 (20) ; le même 404 pour un pseudonyme inconnu, retiré, d'un robot ou privé ; 422 (curseur illisible) | V2 (fait, S24) |
 | `GET /v1/moderation/contributions?cursor=&limit=` | La file des contributions retenues, les plus anciennes d'abord (§3.3.11) : `{items: [{id, created_at, person, contributor_handle, account_deleted, text, source_url, source_kind, held_for}], next_cursor, held_imports, waiting_replies}` ; 401, 403 (pas un compte de modération), 422 (curseur), 503 | V2 (fait, S25) |
 | `GET /v1/moderation/contributions/{id}` | Une contribution retenue telle qu'un modérateur la lit : `{id, status, created_at, person, contributor_handle, account_deleted, entry, checks[{kind, result, code, details}], overlaps[{id, text, visibility}], evidence, decisions}` ; 401, 403, 404, 503 | V2 (fait, S25) |
-| `POST /v1/moderation/contributions/{id}/preview` | Relancer les contrôles sur la copie gardée : `{findings, basis{approvable, text, from_page, needs, refusal}, page}` ; rien n'est écrit ; une copie partie depuis se lit comme pas de copie (`no_copy`, seul le refus reste) ; 401, 403, 404, 503 | V2 (fait, S25) |
+| `POST /v1/moderation/contributions/{id}/preview` | Relancer les contrôles sur la copie gardée : `{findings, basis{approvable, text, from_page, needs, refusal}, page}` ; rien n'est écrit ; une copie partie depuis le dit (`copy_gone`, seul le refus reste) ; 401, 403, 404, 503 | V2 (fait, S25) |
 | `POST /v1/moderation/contributions/{id}/approval` | `{facts, ground, expected_text, attestations}` → `{contribution_id, status, statement_id, decision_id}` ; 409 (n'attend plus, mots changés, copie partie, compte supprimé, refus des contrôles) ; 422 (motifs, attestations) ; 401, 403, 404, 503 | V2 (fait, S25) |
 | `POST /v1/moderation/contributions/{id}/rejection` | `{facts, ground}` → la décision ; 409 si elle n'attend plus ; 422 ; 401, 403, 404, 503 | V2 (fait, S25) |
 | `GET /v1/review/queue` | File de relecture (filtrée par privilèges) | V3 |

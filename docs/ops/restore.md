@@ -83,7 +83,8 @@ Sur le serveur, depuis `/opt/paroles`, sous le compte `paroles` :
   Une décision dont le signalement a disparu (reçu après la sauvegarde) se refait sans `--report`.
   Depuis S25, une décision sur une contribution retenue laisse aussi sa ligne (`action` `approve` ou `reject`,
   identifiants de la contribution et de la décision) : la refaire depuis `/moderation`. Si la copie de la page n'est
-  plus dans le dossier des copies (`PAROLES_SNAPSHOT_DIR` n'est pas dans la sauvegarde), seul un refus est possible :
+  plus dans le dossier des copies (`PAROLES_SNAPSHOT_DIR` n'est pas dans la sauvegarde), la relecture le dit
+  (`copy_gone`) et seul un refus est possible :
   le contributeur pourra la proposer de nouveau. Une contribution envoyée après la sauvegarde est perdue, comme un
   signalement.
 - **Signalements et demandes de droit de réponse reçus depuis** : perdus, et rien ne les liste ; leurs auteurs ont

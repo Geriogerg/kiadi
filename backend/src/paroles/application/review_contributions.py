@@ -408,8 +408,8 @@ class ReviewContributions:
         """The checks run again: those that read the source on its kept copy (outside any
         transaction: a page takes its time to read), then those that read the database.
 
-        ``copy_gone_ok``: a copy gone reads as no copy (what the checks found then, nothing to
-        approve), for a preview; a decision needs the copy its row names.
+        ``copy_gone_ok``: a copy gone reads as gone (what the checks found then, nothing to
+        approve: ``copy_gone``), for a preview; a decision needs the copy its row names.
 
         Raises:
             CopyMissingError: If the copy is gone, or is not the one its row names, and
@@ -418,14 +418,17 @@ class ReviewContributions:
         entry = EntryV1.model_validate(contribution.payload)
         pre_read = await self._pre_read(contribution, entry)
         evidence = pre_read.evidence
+        copy_gone = False
         try:
             checks = await asyncio.to_thread(self._reread, entry, evidence, pre_read.person)
         except CopyMissingError:
             if not copy_gone_ok:
                 raise
-            checks, evidence = None, None
+            checks, evidence, copy_gone = None, None, True
         async with self._uow_factory() as uow:
-            return await self._reading(uow, entry, checks, pre_read.stored, evidence)
+            return await self._reading(
+                uow, entry, checks, pre_read.stored, evidence, copy_gone=copy_gone
+            )
 
     async def _reading(
         self,
@@ -434,6 +437,8 @@ class ReviewContributions:
         checks: EntryChecks | None,
         stored: Sequence[VerificationCheck],
         evidence: ContributionEvidence | None,
+        *,
+        copy_gone: bool = False,
     ) -> _Reading:
         """The checks that read the database added to those of the source, and the basis of an
         approval; in the transaction of a decision, under its locks."""
@@ -454,6 +459,7 @@ class ReviewContributions:
             typed_text=entry.text,
             media=is_media(entry),
             has_copy=evidence is not None,
+            copy_gone=copy_gone,
         )
         return _Reading(entry, findings, basis, checks, evidence)
 

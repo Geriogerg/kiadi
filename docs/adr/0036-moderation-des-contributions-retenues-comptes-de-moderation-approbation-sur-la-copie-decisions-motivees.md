@@ -86,7 +86,7 @@ Contraintes :
    raisons du contrôle des mots, pas seulement la première : des mots coupés et hors guillemets demandent aussi
    l'attestation). **Aucune approbation** pour
    des mots contredits ou différents, un retweet, une vérification qui refuse (format, personne, doublon), un lien
-   mort, une source sans copie (sauf un son ou une vidéo), un recouvrement d'un propos masqué par la modération (le
+   mort, une source sans copie (sauf un son ou une vidéo) ou dont la copie gardée n'est plus lisible, un recouvrement d'un propos masqué par la modération (le
    rétablir par `moderation restore` à la place) ou retiré pour une raison légale ; une lecture qui a échoué pour une
    raison passagère dit « réessayez ». Ces raisons forment une liste fermée du contrat (`ApprovalRefusal`), que le
    site dit en français. Le propos publié porte le niveau `human_verified` et le même chemin d'écriture que les

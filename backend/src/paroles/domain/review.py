@@ -44,6 +44,7 @@ class ApprovalRefusal(StrEnum):
     REFUSED_CHECK = "refused_check"
     UNREACHABLE = "unreachable"
     NO_COPY = "no_copy"
+    COPY_GONE = "copy_gone"  # kept, but its file can no longer be read
     TRY_AGAIN = "try_again"
     CONTRADICTED = "contradicted"
     NOT_THE_PERSONS_WORDS = "not_the_persons_words"
@@ -83,13 +84,15 @@ def approval_basis(
     typed_text: str,
     media: bool,
     has_copy: bool,
+    copy_gone: bool = False,
 ) -> Approvable | NotApprovable:
     """What an approval of the contribution whose checks found ``findings`` publishes, or why
     none can (the first reason of :class:`ApprovalRefusal` that applies).
 
     ``found_text`` is the page's own characters of the words when they were found on the copy;
     ``typed_text`` the words as the contributor typed them; ``media`` whether the source is an
-    audio or a video; ``has_copy`` whether a copy of the source was kept.
+    audio or a video; ``has_copy`` whether a copy of the source was kept and can be read;
+    ``copy_gone`` whether one was kept, but its file can no longer be read.
     """
     refused = _refused(findings)
     if refused is not None:
@@ -101,6 +104,8 @@ def approval_basis(
     if media:
         # Heard by the moderator at the moment the contribution gives, until transcription.
         return _contributors(typed_text)
+    if copy_gone:
+        return NotApprovable(ApprovalRefusal.COPY_GONE)
     text = by_kind.get(CheckKind.TEXT_MATCH)
     if not has_copy or text is None:
         reached = by_kind.get(CheckKind.URL_REACHABLE)

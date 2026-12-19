@@ -298,16 +298,14 @@ export function ModerationItem({ contributionId }: { contributionId: string }) {
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [stale, setStale] = useState(false);
 
-  // Run again when the page is shown again (Next keeps it, hidden, cacheComponents): what was
-  // read of the copy, and attested, is read again.
+  // Run again when the page is shown again (Next keeps it, hidden, cacheComponents), or read
+  // again after a decision.
   useEffect(() => {
     const controller = new AbortController();
     getHeldContribution(contributionId, controller.signal).then(
       (found) => {
         setState({ kind: "ready", item: found });
         setStale(false);
-        setPreview(null);
-        setAttested(new Set());
       },
       (caught: unknown) => {
         if (controller.signal.aborted) return;
@@ -322,7 +320,13 @@ export function ModerationItem({ contributionId }: { contributionId: string }) {
         setStale(kept);
       },
     );
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      // Hidden, or read again: what was read of the copy, and attested, is read again before
+      // any approval; a reading asked after this point is kept.
+      setPreview(null);
+      setAttested(new Set());
+    };
   }, [contributionId, round]);
 
   /** Read the contribution again, and forget what was read of its copy. */
