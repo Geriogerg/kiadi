@@ -76,7 +76,13 @@ async def purge_snapshot_rows(session: AsyncSession, *, before: datetime) -> Sna
     session's transaction: the caller commits it, then removes the files nothing refers to.
 
     The evidence of a contribution a moderator refused stays while the refusal can be appealed
-    (APPEAL_WINDOW_MONTHS from the decision, however old the copy), then goes.
+    (APPEAL_WINDOW_MONTHS from the decision, however old the copy; from the reading if the
+    decision has no time), then goes. The evidence of a contribution still waiting for a
+    moderator goes at ``before`` like any other: a decision then finds no copy, and can only
+    refuse.
+
+    The rows the purge locks (KEY SHARE, until its commit) make a decision that comes meanwhile
+    wait for it: the purge is short and runs once a day.
 
     The evidence of a contribution a decision holds (its row locked: a moderator's approval
     reads its copy, S25) stays until the next purge; a decision that comes after waits for this
@@ -88,7 +94,8 @@ async def purge_snapshot_rows(session: AsyncSession, *, before: datetime) -> Sna
             " JOIN contribution_evidence e ON e.contribution_id = c.id"
             " WHERE c.status = ANY(:closed)"
             " OR (c.status = 'rejected'"
-            " AND c.decided_at < now() - make_interval(months => :appeal_months))"
+            " AND COALESCE(c.decided_at, e.captured_at)"
+            " < now() - make_interval(months => :appeal_months))"
             " OR (c.status <> 'rejected' AND e.captured_at < :before)"
             " FOR KEY SHARE OF c SKIP LOCKED)"
             " RETURNING contribution_id"

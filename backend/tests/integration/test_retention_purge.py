@@ -775,3 +775,26 @@ def test_commands_keep_their_copies_in_a_folder_of_the_test(
     commands_use_test_database: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     assert get_settings().snapshot_dir.is_relative_to(tmp_path)
+
+
+# S25 (schema review): a refused contribution without the time of its decision (none is written
+# so, but nothing in the schema forbids it) does not keep its copy for ever: its six months
+# count from the reading.
+async def test_a_refusal_without_its_time_keeps_its_copy_six_months_from_the_reading(
+    engine: Engine, commands_use_test_database: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    folder = tmp_path / "snapshots"
+    commands_use_test_database.setenv("PAROLES_SNAPSHOT_DIR", str(folder))
+    user = account(engine)
+    late = held(
+        engine, user, "rejected", page_copy(folder, "Une page fictive.", days=200), "200 days"
+    )
+    recent = held(
+        engine, user, "rejected", page_copy(folder, "Une autre page.", days=10), "10 days"
+    )
+
+    done = await asyncio.to_thread(CliRunner().invoke, cli, ["ops", "purge"])
+
+    assert done.exit_code == 0, done.output
+    assert evidence_of(engine) == {recent}
+    assert late not in evidence_of(engine)
