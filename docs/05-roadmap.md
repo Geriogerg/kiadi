@@ -50,7 +50,7 @@ les tweets, ex-S34) → **S24** (absorbe S33) → **S25** → **S37** → **S22*
 | 4. Mise en ligne du MVP | S15 à S18 | ~20 h | 12 à 13 (+ marge → **démo vers la semaine 16**) |
 | Recentrage : sans LLM, en local (ADR-0030) | S32 à S35 (+ S36, refonte, à définir) | ~26 h (+ la refonte) | +2 environ, avant S08b |
 | Sources (après le MVP, ADR-0011) | S05 (audio), S31 (vie-publique) | ~24 h | selon les priorités ; S31 attend un accès de la DILA |
-| V2. Contribution et vérification automatique (avancée après S32, ADR-0031) | S19 à S25, S37 | ~70 h | +5 |
+| V2. Contribution et vérification automatique (avancée après S32, ADR-0031) | S19 à S25, S37 | ~78 h (S25 passée de 8 h à 16 h) | +5 |
 | V3. Validation communautaire | S26 à S29 | ~45 h | +3 à 4 |
 
 ```mermaid
@@ -1228,7 +1228,10 @@ Goal: production-grade observability and guards.
     de S21 dans `docker-compose.prod.yml` (registre en lecture seule, volume des copies de pages, monté aussi dans le
     service `ops` pour la purge) ; l'archivage Wayback (ADR-0034 point 18, reporté de S21 le 2026-12-18).
   - **Suites** : une ligne de journal à la réception d'un signalement ou d'une demande de réponse (sa seule référence),
-    pour savoir lesquels redemander après une restauration ; la tâche de CI qui restaure le dump de démo publié.
+    pour savoir lesquels redemander après une restauration ; la tâche de CI qui restaure le dump de démo publié ;
+    avant un site public : le suivi en direct d'une contribution relit l'API toutes les 2 s (ADR-0035), assez en
+    local mais à revoir pour beaucoup de lecteurs, et une limite des contributions par client, en plus de celle par
+    compte (ADR-0034).
 
 **Prompt Claude Code :**
 ```
@@ -1843,10 +1846,28 @@ Goal: automatic verification of text contributions + archiving.
 
 ### S25 · File de modération (administrateurs et modérateurs de confiance)
 
+- **Prérequis** : S15 (modération en ligne de commande), S19 (comptes et rôles), S21 (contributions retenues, copies
+  privées des pages), S24 (personnes proposées).
 - **Tâches** : file unifiée (contributions en attente, signalements, retours de classement) ; décisions motivées ; notification au contributeur (exposé des motifs) ; recours interne (contestation simple).
+- **Suite de S21** (ADR-0034, « Suivi ») : relire les contributions que les vérifications retiennent. Sans S25, rien ne
+  les publie : en local (un compte nouveau), seuls des mots trouvés tels quels (entre guillemets, ou sur la page d'un
+  éditeur officiel ou parlementaire) et le tweet d'un compte de `x_accounts` sont publiés seuls. Sont retenus, entre
+  autres : des mots hors guillemets ou sur une page lue en partie, une page illisible ou réservée aux abonnés (d'un
+  compte nouveau ; celle d'un compte régulier est publiée non vérifiable, ADR-0034 point 5), le tweet d'un compte
+  non vérifié, des mots qu'un tweet cite, un recouvrement d'un autre propos, et toute contribution audio ou vidéo
+  tant que S22 n'est pas branchée (ADR-0031). Le relecteur voit les contrôles et la copie
+  privée de la page (`contribution_evidence`, avec son jeu de caractères) ; une approbation relance `verify_entry` sur
+  cette copie et écrit par l'`EntryWriter` ; elle est refusée pour un recouvrement d'un propos retiré pour motif légal.
+- **Suite de S24** (ADR-0035) : décider les personnes proposées (`add_person`, en attente) : accepter ou refuser, avec
+  un motif. ⚠️ À trancher dans le plan : aujourd'hui une personne n'entre que par `persons.yaml` et `registry sync` ;
+  une acceptation passe-t-elle par une ligne ajoutée au registre (relue comme du code), ou par une écriture dans
+  `person` avec le contrôle Wikidata de `registry sync` ? Aussi, plus petit : le réglage « profil public » dans « Mon
+  compte » (`public_profile` existe, aucune route ne le change).
+- **Suite de S19** : les routes de modération authentifiées (rôle `moderator`, `Origin` vérifiée) ; la modération
+  n'est aujourd'hui qu'en ligne de commande (S15). La file du site s'en sert ; les commandes restent.
 - **Suite de S20** : une entrée d'import aux mots inchangés dont seule la source change, et que ses vérifications retiendraient (éditeur inconnu du registre), n'est aujourd'hui mise dans aucune file : la source reste telle quelle et le rapport dit « inchangé ». La mettre dans la file comme une correction à relire.
-- **Critères d'acceptation** : chaque décision produit une `moderation_action` complète et une notification ; un recours rouvre l'élément.
-- **Durée** : 8 h.
+- **Critères d'acceptation** : chaque décision produit une `moderation_action` complète et une notification ; un recours rouvre l'élément ; une contribution retenue approuvée est publiée par le même chemin que les vérifications (test de bout en bout : retenue → approuvée → visible), et une approbation qui recouvrirait un propos retiré pour motif légal est refusée ; une personne acceptée devient cherchable, une personne refusée ne l'est jamais.
+- **Durée** : 16 h (8 h prévues avant que S21 et S24 lui confient leurs suites).
 
 ### S37 · Jeux de données de la communauté : par un adaptateur ou par un fichier (ADR-0031)
 
