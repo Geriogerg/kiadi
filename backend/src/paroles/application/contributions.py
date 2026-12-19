@@ -332,12 +332,13 @@ class Contributions:
     async def withdraw(
         self, contributor: AppUser, contribution_id: ContributionId
     ) -> ContributionView:
-        """Withdraw a contribution of ``contributor`` that waits for its checks.
+        """Withdraw a contribution of ``contributor`` that waits for its checks or for a
+        moderator (S25).
 
         Raises:
             NotFoundError: If there is none of this ID, or it is another account's.
-            InvalidTransition: If it is no longer waiting: its checks started, it was decided
-                or withdrawn.
+            InvalidTransition: If it does not wait: its checks are running, it was decided or
+                withdrawn.
             AccountGoneError: If the account was deleted while the withdrawal waited for it.
         """
         async with self._uow_factory() as uow:

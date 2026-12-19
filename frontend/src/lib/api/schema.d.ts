@@ -505,8 +505,8 @@ export interface paths {
         put?: never;
         /**
          * Withdraw Contribution
-         * @description Withdraw a contribution of the account while it waits for its checks; once they
-         *     started, it stays as it is (409).
+         * @description Withdraw a contribution of the account while it waits for its checks or for a
+         *     moderator; while its checks run, or once decided, it stays as it is (409).
          */
         post: operations["withdraw_contribution"];
         delete?: never;

@@ -557,10 +557,10 @@ def withdrawal(contribution: dict[str, Any] | str) -> str:
     return f"{PATH}/{found}/withdrawal"
 
 
-# S20-T15 (criterion 3): a contribution can be withdrawn while it waits for its checks, and only
-# then: once they started, once decided, or once withdrawn, it stays as it is. What it proposed
-# never changes.
-async def test_a_contributor_withdraws_only_a_submitted_contribution(
+# S20-T15 (criterion 3): a contribution can be withdrawn while it waits for its checks, and S25
+# while it waits for a moderator; once its checks run, once decided, or once withdrawn, it stays
+# as it is. What it proposed never changes.
+async def test_a_contributor_withdraws_a_contribution_until_it_is_decided(
     api: Api,
     mailer: RecordingMailer,
     persons: Persons,
@@ -570,12 +570,13 @@ async def test_a_contributor_withdraws_only_a_submitted_contribution(
         await signed_up(camille, mailer)
         await signed_up(dominique, mailer, email="dominique@example.org", handle="dominique")
         waiting = await submitted(camille, persons, "Mots inventés qui attendent.")
+        held = await submitted(camille, persons, "Mots inventés qu'un modérateur lira.")
         checked = {
             status: await submitted(camille, persons, f"Mots inventés, {status}.")
-            for status in ("auto_checking", "awaiting_review", "published", "rejected")
+            for status in ("auto_checking", "published", "rejected")
         }
         async with session_factory() as session:
-            for status, contribution in checked.items():
+            for status, contribution in {"awaiting_review": held, **checked}.items():
                 await session.execute(
                     text("UPDATE contribution SET status = :status WHERE id = :id"),
                     {"status": status, "id": contribution["id"]},
@@ -587,6 +588,7 @@ async def test_a_contributor_withdraws_only_a_submitted_contribution(
         nowhere = await dominique.post(withdrawal(str(uuid7())))
         withdrawn = await camille.post(withdrawal(waiting))
         again = await camille.post(withdrawal(waiting))
+        taken_back = await camille.post(withdrawal(held))
         too_late = {
             status: await camille.post(withdrawal(each)) for status, each in checked.items()
         }
@@ -603,8 +605,15 @@ async def test_a_contributor_withdraws_only_a_submitted_contribution(
     for refused in (again, *too_late.values()):
         assert refused.status_code == 409, refused.text
         assert refused.headers["cache-control"] == "no-store"
+    assert taken_back.status_code == 200, taken_back.text
+    assert taken_back.json()["status"] == "withdrawn"
     [after] = await rows(session_factory, BY_ID, id=waiting["id"])
     assert (after.status, after.decision_reason) == ("withdrawn", "withdrawn by its contributor")
+    [after_review] = await rows(session_factory, BY_ID, id=held["id"])
+    assert (after_review.status, after_review.decision_reason) == (
+        "withdrawn",
+        "withdrawn by its contributor",
+    )
     assert after.decided_at == datetime.fromisoformat(answer["decided_at"])
     assert (after.payload, after.created_at, after.kind) == (
         before.payload,
@@ -612,7 +621,7 @@ async def test_a_contributor_withdraws_only_a_submitted_contribution(
         before.kind,
     )
     statuses = {item["id"]: item["status"] for item in listed.json()["items"]}
-    assert statuses == {waiting["id"]: "withdrawn"} | {
+    assert statuses == {waiting["id"]: "withdrawn", held["id"]: "withdrawn"} | {
         each["id"]: status for status, each in checked.items()
     }
 

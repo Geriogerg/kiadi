@@ -398,15 +398,15 @@ async def withdraw_contribution(
     session: Annotated[SignedIn, Depends(signed_in)],
     contributions: Annotated[Contributions, Depends(get_contributions)],
 ) -> ContributionOut:
-    """Withdraw a contribution of the account while it waits for its checks; once they
-    started, it stays as it is (409)."""
+    """Withdraw a contribution of the account while it waits for its checks or for a
+    moderator; while its checks run, or once decided, it stays as it is (409)."""
     try:
         view = await contributions.withdraw(session.user, ContributionId(contribution_id))
     except NotFoundError:
         raise HTTPException(HTTPStatus.NOT_FOUND, detail=NO_SUCH_CONTRIBUTION) from None
     except InvalidTransition:
         raise HTTPException(
-            HTTPStatus.CONFLICT, detail="Only a contribution waiting for its checks is withdrawn."
+            HTTPStatus.CONFLICT, detail="Only a contribution that waits is withdrawn."
         ) from None
     except AccountGoneError:
         raise HTTPException(HTTPStatus.UNAUTHORIZED, detail=SIGNED_OUT) from None

@@ -394,8 +394,8 @@ publié en S20** : aucune source, aucune prise de parole, aucun passage n'est é
   de parole qu'elle a publiée. Jamais un score, les détails d'un contrôle, un code interne ni le texte de la page ;
   le contrôle des doublons n'est montré que pour le refus `already_present` (ses autres issues reposent sur des
   prises de parole que le contributeur ne voit pas).
-- **Retirer** (`POST /v1/contributions/{id}/withdrawal`) : seulement depuis `submitted`, par la machine à états
-  (§3.6) ; sinon 409.
+- **Retirer** (`POST /v1/contributions/{id}/withdrawal`) : seulement depuis `submitted` et, depuis S25,
+  `awaiting_review`, par la machine à états (§3.6) ; sinon 409.
 - **Quota** : 20 contributions par compte sur 24 heures (`PAROLES_CONTRIBUTION_LIMIT`,
   `PAROLES_CONTRIBUTION_WINDOW_S`), retirées comprises ; au-delà, 429 et `Retry-After`. Depuis S21 (ADR-0034
   point 5), 100 pour un compte **régulier** (`PAROLES_CONTRIBUTION_LIMIT_REGULAR`) : son niveau est celui du worker
@@ -944,7 +944,7 @@ pipeline_step (id uuid PK, entity_type text, entity_id uuid, step text, status t
 | `POST /v1/contributions` | Proposer une prise de parole (§3.3.9) : `{kind: "add_statement", version: 1, person_id, text, language, spoken_at?, source{url, kind}, timestamp?{start_ms, end_ms}}` → `201` (la contribution) et `Location` ; 422 (sur le champ, jamais la valeur), 413, 429 + `Retry-After` (quota du compte), 401, 403, 503 | V2 (fait, S20) |
 | `GET /v1/contributions?cursor=&limit=` | Les contributions du compte, les plus récentes d'abord : `{items: [{id, kind, version, status, created_at, decided_at, person{id, name}, text, language, spoken_at, source{url, kind}, timestamp, attempts, checks[{kind, result, code}], statement_id}], next_cursor}` ; depuis S24, une union sur `kind` : une personne proposée (`add_person`) rend `proposed_person{name, public_role, source_url, wikidata_qid}` à la place des champs d'une prise de parole ; `code` est un mot de `PublicCheckCode` ; `limit` de 1 à 50 (20) ; 422 (curseur illisible), 401, 503 | V2 (fait, S20 ; contrôles S21) |
 | `GET /v1/contributions/{id}` | Une contribution du compte ; celle d'un autre : le même 404 qu'un identifiant inconnu ; 401, 503. Contrôles de la dernière décision, tentatives, prise de parole publiée (§3.3.9) | V2 (fait, S20 ; contrôles S21) |
-| `POST /v1/contributions/{id}/withdrawal` | Retirer une contribution qui attend ses vérifications → `200` (la contribution, `withdrawn`) ; 409 si elle n'attend plus ; 404, 401, 403, 503 | V2 (fait, S20) |
+| `POST /v1/contributions/{id}/withdrawal` | Retirer une contribution qui attend ses vérifications ou, depuis S25, un modérateur → `200` (la contribution, `withdrawn`) ; 409 si elle n'attend plus ; 404, 401, 403, 503 | V2 (fait, S20) |
 | `POST /v1/account/terms` | Accepter les CGU en vigueur : `{terms_version}` (celle que la page a montrée) → 204 ; 409 `stale` pour une autre ; 401, 403, 422, 503 | V2 (fait, S24) |
 | `POST /v1/persons` | Proposer une personne que le site ne montre pas (§3.3.9) : `{name, public_role, source{url}, wikidata_qid?}` → `201` (la contribution `add_person`) et `Location` ; 409 avec `existing_id` pour un QID déjà actif, 409 `terms_version` ; 422, 429 + `Retry-After`, 401, 403, 503 | V2 (fait, S24) |
 | `GET /v1/users/{handle}?cursor=&limit=` | Profil public d'un contributeur (§3.3.9) : `{handle, since, deleted, published, moderated, statements[{statement_id, person{id, name}, spoken_date, excerpt, verification_level, source}], next_cursor}` ; `limit` de 1 à 50 (20) ; le même 404 pour un pseudonyme inconnu, retiré, d'un robot ou privé ; 422 (curseur illisible) | V2 (fait, S24) |
@@ -978,11 +978,12 @@ stateDiagram-v2
     under_dispute --> published
     under_dispute --> hidden_moderated
     submitted --> withdrawn
+    awaiting_review --> withdrawn: retrait (S25)
     auto_rejected --> [*]
     rejected --> [*]
 ```
 
-Depuis S20, la contribution d'un compte naît en `submitted` et y attend ses vérifications (§3.3.9) : rien n'est écrit d'autre. Depuis S21, le worker (§3.3.10) la fait passer, dans la transaction de sa décision, par `auto_checking` jusqu'à `published`, `awaiting_review` ou `auto_rejected` ; elle reste `submitted` pendant la lecture de sa source. Elle n'en sort sinon que par un retrait (`withdraw`), de son auteur ou de la suppression de son compte, qui l'emporte sur une lecture en cours. L'import, lui, écrit chaque contribution directement dans son état final.
+Depuis S20, la contribution d'un compte naît en `submitted` et y attend ses vérifications (§3.3.9) : rien n'est écrit d'autre. Depuis S21, le worker (§3.3.10) la fait passer, dans la transaction de sa décision, par `auto_checking` jusqu'à `published`, `awaiting_review` ou `auto_rejected` ; elle reste `submitted` pendant la lecture de sa source. Elle n'en sort sinon que par un retrait (`withdraw`), de son auteur ou de la suppression de son compte, qui l'emporte sur une lecture en cours. Depuis S25, son auteur peut aussi la retirer tant qu'elle attend un modérateur (`awaiting_review`). L'import, lui, écrit chaque contribution directement dans son état final.
 
 Depuis S15, la modération agit sur la **visibilité de la prise de parole** (`public` → `hidden_moderated` → `public`, ou → `removed_legal`), pas sur le statut de la contribution : `under_dispute` n'est écrit par aucun code ; il reste réservé aux contributions de la V2.
 

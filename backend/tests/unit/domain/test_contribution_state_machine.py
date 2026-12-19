@@ -24,6 +24,7 @@ EXPECTED = {
     (S.AUTO_CHECKING, E.SEND_TO_REVIEW): S.AWAITING_REVIEW,
     (S.AWAITING_REVIEW, E.APPROVE): S.PUBLISHED,
     (S.AWAITING_REVIEW, E.REJECT): S.REJECTED,
+    (S.AWAITING_REVIEW, E.WITHDRAW): S.WITHDRAWN,  # S25: its contributor takes it back
     (S.PUBLISHED, E.DISPUTE): S.UNDER_DISPUTE,
     (S.UNDER_DISPUTE, E.DISMISS_DISPUTE): S.PUBLISHED,
     (S.UNDER_DISPUTE, E.HIDE): S.HIDDEN_MODERATED,
@@ -103,6 +104,7 @@ def test_any_event_sequence_keeps_the_status_consistent(sequence: list[E]) -> No
         if status is S.PUBLISHED and not published_before:
             assert event in {E.AUTO_PUBLISH, E.APPROVE}
             published_before = True
-        # A withdrawn contribution was never checked or published.
+        # A withdrawn contribution was never published: it is taken back before its checks or
+        # while it waits for a moderator (S25), never once decided.
         if status is S.WITHDRAWN:
             assert not published_before

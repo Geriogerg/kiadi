@@ -59,6 +59,7 @@ TRANSITIONS: Mapping[tuple[ContributionStatus, ContributionEvent], ContributionS
             (_S.AUTO_CHECKING, _E.SEND_TO_REVIEW): _S.AWAITING_REVIEW,
             (_S.AWAITING_REVIEW, _E.APPROVE): _S.PUBLISHED,
             (_S.AWAITING_REVIEW, _E.REJECT): _S.REJECTED,
+            (_S.AWAITING_REVIEW, _E.WITHDRAW): _S.WITHDRAWN,
             (_S.PUBLISHED, _E.DISPUTE): _S.UNDER_DISPUTE,
             (_S.UNDER_DISPUTE, _E.DISMISS_DISPUTE): _S.PUBLISHED,
             (_S.UNDER_DISPUTE, _E.HIDE): _S.HIDDEN_MODERATED,
