@@ -306,6 +306,7 @@ export function statementContribution(
     attempts: 0,
     checks: [],
     statement_id: null,
+    decision: null,
     ...changes,
   };
 }

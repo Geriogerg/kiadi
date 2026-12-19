@@ -3,10 +3,13 @@
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from functools import partial
 from http import HTTPStatus
+from importlib.metadata import version
 from typing import Protocol
 
+import structlog
 from fastapi import HTTPException, Request, Response
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -15,14 +18,21 @@ from paroles.adapters.db.health import database_is_up
 from paroles.adapters.db.locks import PgStreamLocks
 from paroles.adapters.db.session import create_session_factory
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
+from paroles.adapters.kept_copies import SnapshotCopies
+from paroles.adapters.snapshot_files import FileSnapshotStore
+from paroles.adapters.sources.registry_files import PUBLISHERS_FILE, load_publishers
+from paroles.adapters.web.extraction import page_reader
 from paroles.application.accounts import Accounts
 from paroles.application.classify_stance import ClassifyStance
 from paroles.application.contributions import Contributions
 from paroles.application.contributor_profile import GetContributorProfile
+from paroles.application.entry_writer import EntryWriter
 from paroles.application.find_persons import FindPersons
+from paroles.application.notify_decisions import DecisionNotifier
 from paroles.application.passage_context import PassageContexts
 from paroles.application.person_profile import GetPersonProfile
 from paroles.application.request_reply import RequestReply
+from paroles.application.review_contributions import ReviewContributions
 from paroles.application.search_claim import SearchClaim
 from paroles.application.search_passages import SearchPassages
 from paroles.application.send_report import SendReport
@@ -31,7 +41,9 @@ from paroles.application.statement_history import GetStatementHistory
 from paroles.application.statement_page import GetStatementPage, StatementPage
 from paroles.application.write_summary import WriteSummary
 from paroles.domain.claims import MethodVersion, client_fingerprint
+from paroles.domain.errors import RegistryError
 from paroles.domain.ids import StatementId
+from paroles.domain.publishers import RegisteredPublishers
 from paroles.ports.auth import AuthService
 from paroles.ports.mail import Mailer
 from paroles.ports.repositories import UnitOfWork
@@ -287,6 +299,64 @@ def get_contributions(request: Request) -> Contributions:
     """The contributions of the app."""
     contributions: Contributions = request.app.state.contributions
     return contributions
+
+
+def _log(event: str, /, **fields: str | int) -> None:
+    structlog.get_logger("paroles.moderation").info(event, **fields)
+
+
+def build_review(
+    engine: AsyncEngine, settings: Settings, mailer: Mailer
+) -> ReviewContributions | None:
+    """The moderation of held contributions (S25): it reads the worker's copies and the
+    registry of publishers, and tells the contributors by mail. None without the key of the
+    addresses, or while the registry cannot be read."""
+    cipher = settings_cipher(settings)
+    if cipher is None:
+        return None
+    try:
+        publishers = load_publishers(settings.registry_dir / PUBLISHERS_FILE)
+    except RegistryError:
+        return None
+    session_factory = create_session_factory(engine)
+
+    def uow_factory() -> UnitOfWork:
+        return SqlUnitOfWork(session_factory)
+
+    def now() -> datetime:
+        return datetime.now(UTC)
+
+    return ReviewContributions(
+        uow_factory,
+        copies=SnapshotCopies(FileSnapshotStore(settings.snapshot_dir)),
+        reader=page_reader(settings),
+        publishers=RegisteredPublishers(publishers),
+        writer=EntryWriter(publishers={publisher.domain: publisher for publisher in publishers}),
+        engine_version=version("paroles"),
+        clock=now,
+        notifier=DecisionNotifier(
+            uow_factory, cipher, mailer, site_url=settings.public_site_url, clock=now, log=_log
+        ),
+        log=_log,
+    )
+
+
+def get_review(request: Request) -> ReviewContributions:
+    """The moderation of the app, made at its first use: the API starts without it.
+
+    Raises:
+        HTTPException: 503 while it cannot be made.
+    """
+    review: ReviewContributions | None = request.app.state.review
+    if review is None:
+        state = request.app.state
+        review = build_review(state.engine, state.settings, state.mailer)
+        if review is None:
+            raise HTTPException(
+                HTTPStatus.SERVICE_UNAVAILABLE, detail="Moderation is not available on this server."
+            )
+        state.review = review
+    return review
 
 
 def get_session_token(request: Request) -> str | None:

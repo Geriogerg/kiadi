@@ -121,7 +121,7 @@ def problem_responses(
 
 # The routes of a session: an account (S19, api/accounts.py) and its contributions (S20,
 # api/contributions.py). No cache keeps their answers.
-_SESSION_PATHS = ("/v1/auth/", "/v1/account", "/v1/contributions")
+_SESSION_PATHS = ("/v1/auth/", "/v1/account", "/v1/contributions", "/v1/moderation")
 # A route of a session on a path whose reads are public: a person proposed (S24).
 _SESSION_ROUTES = frozenset({("POST", "/v1/persons")})
 

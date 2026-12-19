@@ -536,6 +536,112 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/moderation/contributions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Held Contributions
+         * @description The contributions the checks held for a moderator, oldest first; ``cursor`` is the
+         *     ``next_cursor`` of the page before.
+         */
+        get: operations["held_contributions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/moderation/contributions/{contribution_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Held Contribution
+         * @description A held contribution as a moderator reads it: as it was sent, every check of its last
+         *     decision, the statements it overlaps, the copy its checks read, and the decisions taken.
+         */
+        get: operations["held_contribution"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/moderation/contributions/{contribution_id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Contribution
+         * @description The checks of the held contribution run again on its kept copy, never on the page as it
+         *     is today, and what an approval would publish. Nothing is stored.
+         */
+        post: operations["preview_contribution"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/moderation/contributions/{contribution_id}/approval": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve Contribution
+         * @description Publish the held contribution, human verified, with the words the preview showed
+         *     (``expected_text``; 409 if they changed since), once the moderator attests what they need
+         *     (422 otherwise). Its contributor is told by mail.
+         */
+        post: operations["approve_contribution"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/moderation/contributions/{contribution_id}/rejection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reject Contribution
+         * @description Refuse the held contribution with both reasons; its facts are sent to its contributor.
+         *     A deleted account's is refused too, and told to no one.
+         */
+        post: operations["reject_contribution"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/methodology": {
         parameters: {
             query?: never;
@@ -622,6 +728,21 @@ export interface components {
             /** End */
             end: string | null;
         };
+        /**
+         * ApprovalIn
+         * @description An approval: both reasons, the words the preview showed, and what the moderator
+         *     attests.
+         */
+        ApprovalIn: {
+            /** Facts */
+            facts: string;
+            /** Ground */
+            ground: string;
+            /** Expected Text */
+            expected_text: string;
+            /** Attestations */
+            attestations: components["schemas"]["Attestation"][];
+        };
         /** ArchiveOut */
         ArchiveOut: {
             provider: components["schemas"]["ArchiveProvider"];
@@ -641,6 +762,12 @@ export interface components {
          * @enum {string}
          */
         ArchiveStatus: "pending" | "ok" | "failed" | "expired";
+        /**
+         * Attestation
+         * @description What a moderator who approves states they checked themselves (S25).
+         * @enum {string}
+         */
+        Attestation: "read_at_source" | "persons_words";
         /** AuthorOut */
         AuthorOut: {
             /** Handle */
@@ -650,6 +777,23 @@ export interface components {
              * @enum {string}
              */
             kind: "bot" | "human" | "moderation";
+        };
+        /**
+         * BasisOut
+         * @description What an approval would publish (``text``: the page's own characters when ``from_page``),
+         *     and what its moderator must attest; or why none can (``refusal``, a fixed word).
+         */
+        BasisOut: {
+            /** Approvable */
+            approvable: boolean;
+            /** Text */
+            text: string | null;
+            /** From Page */
+            from_page: boolean | null;
+            /** Needs */
+            needs: components["schemas"]["Attestation"][];
+            /** Refusal */
+            refusal: string | null;
         };
         /**
          * CheckKind
@@ -948,6 +1092,45 @@ export interface components {
          * @enum {string}
          */
         DataLayer: "curated" | "community";
+        /** DecidedOut */
+        DecidedOut: {
+            /**
+             * Contribution Id
+             * Format: uuid
+             */
+            contribution_id: string;
+            status: components["schemas"]["ContributionStatus"];
+            /** Statement Id */
+            statement_id: string | null;
+            /**
+             * Decision Id
+             * Format: uuid
+             */
+            decision_id: string;
+        };
+        /**
+         * DecisionOut
+         * @description A moderator's decision on the contribution (S25): what it did, the facts written for its
+         *     contributor (null when none were), the ground, when, and that a person took it.
+         */
+        DecisionOut: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "approve" | "reject";
+            /** Facts */
+            facts: string | null;
+            /** Ground */
+            ground: string;
+            /**
+             * Decided At
+             * Format: date-time
+             */
+            decided_at: string;
+            /** Automated */
+            automated: boolean;
+        };
         /**
          * DeletionIn
          * @description The handle of the account, typed again to confirm its deletion.
@@ -966,6 +1149,40 @@ export interface components {
             op: components["schemas"]["DiffOp"];
             /** Text */
             text: string;
+        };
+        /**
+         * EntryOut
+         * @description The words as they were sent, with their source.
+         */
+        EntryOut: {
+            /** Text */
+            text: string;
+            /** Language */
+            language: string;
+            /** Source Url */
+            source_url: string;
+            source_kind: components["schemas"]["SourceKind"];
+            /** Spoken At */
+            spoken_at: string | null;
+            /** Start Ms */
+            start_ms: number | null;
+            /** End Ms */
+            end_ms: number | null;
+        };
+        /**
+         * EvidenceOut
+         * @description The copy of the page the checks read.
+         */
+        EvidenceOut: {
+            /** Final Url */
+            final_url: string;
+            /**
+             * Captured At
+             * Format: date-time
+             */
+            captured_at: string;
+            /** Content Type */
+            content_type: string | null;
         };
         /** ExcerptOut */
         ExcerptOut: {
@@ -1128,6 +1345,13 @@ export interface components {
              */
             topic_ids: string[];
         };
+        /** FindingOut */
+        FindingOut: {
+            kind: components["schemas"]["CheckKind"];
+            result: components["schemas"]["CheckResult"];
+            /** Code */
+            code: string;
+        };
         /**
          * Health
          * @description Service status and the result of a real database round trip.
@@ -1212,6 +1436,25 @@ export interface components {
             /** Method Version */
             method_version: string | null;
             method: components["schemas"]["MethodOut"] | null;
+        };
+        /**
+         * ModerationActionKind
+         * @enum {string}
+         */
+        ModerationActionKind: "hide" | "restore" | "remove_legal" | "relabel" | "correct_attribution" | "approve" | "reject" | "reject_report" | "uphold";
+        /**
+         * OverlapOut
+         * @description A statement the words overlap, whatever its visibility.
+         */
+        OverlapOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Text */
+            text: string;
+            visibility: components["schemas"]["Visibility"];
         };
         /** PassageOut */
         PassageOut: {
@@ -1348,6 +1591,18 @@ export interface components {
             topics: components["schemas"]["PersonTopicOut"][];
         };
         /**
+         * PreviewOut
+         * @description The checks run again on the kept copy, the copy as they read it (its paragraphs), and
+         *     what an approval would publish.
+         */
+        PreviewOut: {
+            /** Findings */
+            findings: components["schemas"]["FindingOut"][];
+            basis: components["schemas"]["BasisOut"];
+            /** Page */
+            page: string[];
+        };
+        /**
          * ProposedPageIn
          * @description A page that shows who a proposed person is.
          */
@@ -1389,12 +1644,66 @@ export interface components {
          * @enum {string}
          */
         PublicCheckCode: "verbatim" | "not_found" | "not_found_partial_page" | "near_match" | "accents" | "too_short" | "partial_sentence" | "outside_quotation_marks" | "across_quotations" | "incise" | "incise_removed" | "question_turn" | "elided" | "final_mark" | "outside_article" | "paywalled" | "unreadable" | "no_text" | "extraction_timeout" | "page_not_found" | "could_not_be_checked" | "transcription_not_connected" | "tweet_reader_not_connected" | "reachable" | "forbidden" | "http_status" | "robots_disallow" | "redirected_elsewhere" | "too_many_redirects" | "not_text" | "too_large" | "bad_encoding" | "private_address" | "unsupported_address" | "x_address" | "valid" | "x_address_not_a_tweet" | "registered" | "unknown_publisher" | "plain_http" | "staged" | "not_staged" | "active_person" | "person_not_active" | "already_present" | "tweet_not_found" | "tweet_forbidden" | "tweet_no_embed" | "tweet_day_unread" | "tweet_day_disagrees" | "tweet_unavailable" | "checked_account" | "wikidata_account" | "other_account" | "retweet" | "author_not_established" | "quoted_in_tweet";
+        /**
+         * QueueItemOut
+         * @description A held contribution in the queue: whose words, who sent them, and the codes of the checks
+         *     that held it.
+         */
+        QueueItemOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            person: components["schemas"]["ReviewedPersonOut"] | null;
+            /** Contributor Handle */
+            contributor_handle: string;
+            /** Account Deleted */
+            account_deleted: boolean;
+            /** Text */
+            text: string;
+            /** Source Url */
+            source_url: string;
+            source_kind: components["schemas"]["SourceKind"];
+            /** Held For */
+            held_for: string[];
+        };
+        /**
+         * QueueOut
+         * @description A page of the held contributions, oldest first, and what the queue does not show: the
+         *     held items of the imports (S37) and the requests for a right of reply (command line).
+         */
+        QueueOut: {
+            /** Items */
+            items: components["schemas"]["QueueItemOut"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+            /** Held Imports */
+            held_imports: number;
+            /** Waiting Replies */
+            waiting_replies: number;
+        };
         /** ReceiptOut */
         ReceiptOut: {
             /** Reference */
             reference: string;
             /** Acknowledged */
             acknowledged: boolean;
+        };
+        /**
+         * RejectionIn
+         * @description A refusal: both reasons; the facts are sent to the contributor.
+         */
+        RejectionIn: {
+            /** Facts */
+            facts: string;
+            /** Ground */
+            ground: string;
         };
         /**
          * ReplyCapacity
@@ -1471,6 +1780,77 @@ export interface components {
          * @enum {string}
          */
         ReportTargetType: "statement" | "passage";
+        /**
+         * ReviewCheckOut
+         * @description A check of the last decision, as a moderator reads it: its internal code and details.
+         */
+        ReviewCheckOut: {
+            kind: components["schemas"]["CheckKind"];
+            result: components["schemas"]["CheckResult"];
+            /** Code */
+            code: string | null;
+            /** Details */
+            details: {
+                [key: string]: unknown;
+            };
+        };
+        /**
+         * ReviewDecisionOut
+         * @description A decision already taken on the contribution, with both its reasons.
+         */
+        ReviewDecisionOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            action: components["schemas"]["ModerationActionKind"];
+            /** Facts */
+            facts: string;
+            /** Ground */
+            ground: string;
+            /** Attestations */
+            attestations: components["schemas"]["Attestation"][];
+            /** Decided At */
+            decided_at: string | null;
+        };
+        /** ReviewItemOut */
+        ReviewItemOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            status: components["schemas"]["ContributionStatus"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            person: components["schemas"]["ReviewedPersonOut"] | null;
+            /** Contributor Handle */
+            contributor_handle: string;
+            /** Account Deleted */
+            account_deleted: boolean;
+            entry: components["schemas"]["EntryOut"];
+            /** Checks */
+            checks: components["schemas"]["ReviewCheckOut"][];
+            /** Overlaps */
+            overlaps: components["schemas"]["OverlapOut"][];
+            evidence: components["schemas"]["EvidenceOut"] | null;
+            /** Decisions */
+            decisions: components["schemas"]["ReviewDecisionOut"][];
+        };
+        /** ReviewedPersonOut */
+        ReviewedPersonOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+        };
         /** RevisionOut */
         RevisionOut: {
             /** Revision */
@@ -1623,6 +2003,7 @@ export interface components {
             checks: components["schemas"]["CheckOut"][];
             /** Statement Id */
             statement_id: string | null;
+            decision: components["schemas"]["DecisionOut"] | null;
         };
         /** StatementHistoryOut */
         StatementHistoryOut: {
@@ -1757,6 +2138,11 @@ export interface components {
          * @enum {string}
          */
         VerificationLevel: "official" | "auto_verified" | "quote_found_unrated_source" | "unverifiable" | "human_verified" | "pending" | "rejected";
+        /**
+         * Visibility
+         * @enum {string}
+         */
+        Visibility: "public" | "hidden_pending" | "hidden_moderated" | "removed_legal";
         /**
          * XAccountOut
          * @description An account of the person on X.
@@ -3420,6 +3806,377 @@ export interface operations {
             };
             /** @description Unprocessable Content */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    held_contributions: {
+        parameters: {
+            query?: {
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueueOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    held_contribution: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contribution_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewItemOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    preview_contribution: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contribution_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreviewOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    approve_contribution: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contribution_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApprovalIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DecidedOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    reject_contribution: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contribution_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RejectionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DecidedOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

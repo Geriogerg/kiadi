@@ -19,6 +19,7 @@ from paroles.api import (
     health,
     methodology,
     metrics,
+    moderation,
     persons,
     replies,
     reports,
@@ -105,6 +106,9 @@ def create_app(
     app.state.intake = build_intake(app.state.engine, settings, mailer)
     app.state.accounts = build_accounts(app.state.engine, settings, mailer)
     app.state.contributions = build_contributions(app.state.engine, settings)
+    # The moderation (S25) is made at its first use: it reads the registry and the copies.
+    app.state.mailer = mailer
+    app.state.review = None
     salt = settings.fingerprint_salt
     app.state.fingerprint_salt = secrets.token_hex(32) if salt is None else salt.get_secret_value()
     app.state.stream_slots = ClientSlots(settings.claim_concurrent_streams)
@@ -141,6 +145,7 @@ def create_app(
     app.include_router(contributions_router)
     app.include_router(person_proposals_router)
     app.include_router(users.router)
+    app.include_router(moderation.router)
     app.include_router(methodology.router)
     app.include_router(metrics.router)
     return app

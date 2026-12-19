@@ -1,0 +1,432 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""The moderation of held contributions on the API (roadmap S25, ADR-0036).
+
+A moderator signs in with the address of their account, lists the contributions the checks
+held, reads one with its checks and its copy, previews what an approval would publish, then
+approves or refuses it with both reasons. Only a moderator's session reaches these routes; a
+change comes only from the site's origin; no answer is stored nor indexed. The contributions are
+held by the worker itself, on fictional pages; fictional addresses and persons.
+"""
+
+from collections.abc import AsyncIterator, Callable
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+import structlog
+from sqlalchemy import Engine, text
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from tests.conftest import RecordingMailer
+
+from paroles.adapters.crypto import FernetCipher
+from paroles.adapters.db.unit_of_work import SqlUnitOfWork
+from paroles.application.add_moderator import add_moderator, seal_address
+from paroles.domain.ids import ContributionId
+
+from .conftest import (
+    AUTH_SECRET,
+    COOKIE,
+    EMAIL,
+    HANDLE,
+    PII_KEY,
+    account_api,
+    link_for,
+    signed_up,
+)
+from .test_review_contributions import (
+    FACTS,
+    GROUND,
+    OUTSIDE,
+    PAGE_PART,
+    PART,
+    REFUSED_FACTS,
+    REFUSED_GROUND,
+)
+from .test_verify_contributions import KNOWN, ON_THE_PAGE, FakeFetcher, Site, article, received
+
+pytestmark = pytest.mark.integration
+
+MODERATOR_EMAIL = "moderation-temoin@example.org"
+MODERATOR_HANDLE = "modo-temoin"
+SIGNED_UP = "dominique-temoin"  # the site's own account is camille-temoin
+PATH = "/v1/moderation/contributions"
+NOBODY = "018f0000-0000-7000-8000-000000000000"  # no contribution has this ID
+APPROVAL = {"facts": FACTS, "ground": GROUND, "expected_text": PAGE_PART, "attestations": []}
+REJECTION = {"facts": REFUSED_FACTS, "ground": REFUSED_GROUND}
+PUBLISHERS = """publishers:
+  - domain: journal-fictif.fr
+    name: Journal fictif
+    kind: media
+    trust_tier: identified_media
+    allowlisted_for_av: false
+  - domain: x.com
+    name: X
+    kind: social_platform
+    trust_tier: unverified
+    allowlisted_for_av: false
+"""
+
+Api = Callable[..., AbstractAsyncContextManager[httpx.AsyncClient]]
+
+
+@pytest.fixture
+def mailer() -> RecordingMailer:
+    return RecordingMailer()
+
+
+@pytest.fixture
+async def site(session_factory: async_sessionmaker[AsyncSession], tmp_path: Path) -> Site:
+    return await Site(session_factory, tmp_path / "snapshots").open()
+
+
+@pytest.fixture
+def api(
+    migrated_url: str, app_url: str, mailer: RecordingMailer, site: Site, tmp_path: Path
+) -> Api:
+    """An app with accounts that reads the worker's copies and a fictional registry."""
+    registry = tmp_path / "registry"
+    registry.mkdir()
+    (registry / "publishers.yaml").write_text(PUBLISHERS, encoding="utf-8")
+    opened = account_api(migrated_url, app_url, mailer)
+
+    @asynccontextmanager
+    async def open_api(**overrides: Any) -> AsyncIterator[httpx.AsyncClient]:
+        settings = {"registry_dir": registry, "snapshot_dir": site.folder} | overrides
+        async with opened(**settings) as client:
+            yield client
+
+    return open_api
+
+
+async def held(site: Site, said: str = PART) -> ContributionId:
+    """A contribution of the site's account the worker held for review."""
+    contribution_id = await site.submit(KNOWN, said)
+    await site.worker(FakeFetcher({KNOWN: received(KNOWN, article())})).run_once()
+    assert (await site.contribution(contribution_id)).status == "awaiting_review"
+    return contribution_id
+
+
+async def a_moderator(session_factory: async_sessionmaker[AsyncSession]) -> None:
+    sealed = seal_address(MODERATOR_EMAIL, cipher=FernetCipher(PII_KEY), key=AUTH_SECRET)
+    await add_moderator(
+        SqlUnitOfWork(session_factory),
+        MODERATOR_HANDLE,
+        lambda: datetime.now(UTC),
+        secret=AUTH_SECRET,
+        address=sealed,
+    )
+
+
+async def as_moderator(client: httpx.AsyncClient, mailer: RecordingMailer) -> str:
+    """Sign in as the moderator: the token of the link it opened."""
+    token = await link_for(client, mailer, "/v1/auth/login-link", {"email": MODERATOR_EMAIL})
+    opened = await client.post("/v1/auth/session", json={"token": token})
+    assert opened.status_code == 200, opened.text
+    return token
+
+
+def routes(contribution_id: str) -> list[tuple[str, str, Any]]:
+    item = f"{PATH}/{contribution_id}"
+    return [
+        ("GET", PATH, None),
+        ("GET", item, None),
+        ("POST", f"{item}/preview", None),
+        ("POST", f"{item}/approval", APPROVAL),
+        ("POST", f"{item}/rejection", REJECTION),
+    ]
+
+
+# S25-a44b (AC3): a moderator lists the held contributions, reads one with its checks and its
+# copy, previews what an approval would publish, then approves one and refuses another with
+# both reasons. What a decision cannot do is refused with a fixed word.
+async def test_a_moderator_reads_previews_and_decides_held_contributions(
+    api: Api,
+    mailer: RecordingMailer,
+    site: Site,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    part = await held(site, PART)
+    outside = await held(site, OUTSIDE)
+    await a_moderator(session_factory)
+
+    async with api() as client:
+        await as_moderator(client, mailer)
+        listed = await client.get(PATH)
+        item = await client.get(f"{PATH}/{part}")
+        preview = await client.post(f"{PATH}/{part}/preview")
+        approved = await client.post(f"{PATH}/{part}/approval", json=APPROVAL)
+        unattested = await client.post(
+            f"{PATH}/{outside}/approval", json=APPROVAL | {"expected_text": OUTSIDE}
+        )
+        stale = await client.post(f"{PATH}/{outside}/approval", json=APPROVAL)
+        refused = await client.post(f"{PATH}/{outside}/rejection", json=REJECTION)
+        again = await client.post(f"{PATH}/{outside}/rejection", json=REJECTION)
+        unknown = await client.get(f"{PATH}/{NOBODY}")
+
+    assert listed.status_code == 200, listed.text
+    page = listed.json()
+    assert [each["id"] for each in page["items"]] == [str(part), str(outside)]
+    first = page["items"][0]
+    assert (first["contributor_handle"], first["account_deleted"]) == (HANDLE, False)
+    assert first["held_for"] == ["partial_sentence"]
+    assert (first["text"], first["source_url"]) == (PART, KNOWN)
+    assert first["person"]["id"] == str(site.person.id)
+    assert (page["next_cursor"], page["held_imports"], page["waiting_replies"]) == (None, 0, 0)
+    assert item.status_code == 200, item.text
+    read = item.json()
+    assert read["entry"]["text"] == PART
+    checks = {check["kind"]: check for check in read["checks"]}
+    assert (checks["text_match"]["result"], checks["text_match"]["code"]) == (
+        "needs_review",
+        "partial_sentence",
+    )
+    assert read["evidence"]["final_url"] == KNOWN
+    assert (read["overlaps"], read["decisions"]) == ([], [])
+    assert preview.status_code == 200, preview.text
+    shown = preview.json()
+    assert shown["basis"] == {
+        "approvable": True,
+        "text": PAGE_PART,
+        "from_page": True,
+        "needs": [],
+        "refusal": None,
+    }
+    assert any(ON_THE_PAGE in paragraph for paragraph in shown["page"])
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["status"] == "published"
+    assert approved.json()["statement_id"] is not None
+    assert unattested.status_code == 422, unattested.text
+    assert stale.status_code == 409, stale.text
+    assert refused.status_code == 200, refused.text
+    assert (refused.json()["status"], refused.json()["statement_id"]) == ("rejected", None)
+    assert again.status_code == 409, again.text
+    assert unknown.status_code == 404, unknown.text
+    for answer in (unattested, stale, again, unknown):
+        assert answer.headers["content-type"] == "application/problem+json"
+
+
+# S25-a50 (AC1): the contributor reads the decision on their contribution, its facts and its
+# ground, and that a person took it; they get it by mail too.
+async def test_the_contributor_sees_the_decision_and_its_reasons(
+    api: Api,
+    mailer: RecordingMailer,
+    site: Site,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    await a_moderator(session_factory)
+    async with api() as contributor, api() as moderator:
+        await signed_up(contributor, mailer, handle=SIGNED_UP)
+        sent = await contributor.post(
+            "/v1/contributions",
+            json={
+                "kind": "add_statement",
+                "version": 1,
+                "person_id": str(site.person.id),
+                "text": PART,
+                "language": "fr",
+                "source": {"url": KNOWN, "kind": "press_article"},
+            },
+        )
+        assert sent.status_code == 201, sent.text
+        mine = sent.json()["id"]
+        site.clock.now = datetime.now(UTC)  # the worker's clock reaches what the API took
+        await site.worker(FakeFetcher({KNOWN: received(KNOWN, article())})).run_once()
+        waiting = await contributor.get(f"/v1/contributions/{mine}")
+        await as_moderator(moderator, mailer)
+        refused = await moderator.post(f"{PATH}/{mine}/rejection", json=REJECTION)
+        decided = await contributor.get(f"/v1/contributions/{mine}")
+
+    assert waiting.json()["status"] == "awaiting_review"
+    assert waiting.json()["decision"] is None
+    assert refused.status_code == 200, refused.text
+    shown = decided.json()
+    assert shown["status"] == "rejected"
+    decision = shown["decision"]
+    assert (decision["action"], decision["automated"]) == ("reject", False)
+    assert (decision["facts"], decision["ground"]) == (REFUSED_FACTS, REFUSED_GROUND)
+    assert decision["decided_at"] is not None
+    [told] = [mail for mail in mailer.sent if mail.subject.startswith("Décision de modération")]
+    assert told.to == EMAIL
+    assert REFUSED_FACTS in told.body
+
+
+# S25-a44: only a moderator's session reaches the routes of moderation: none, 401; a person's
+# account, or a moderator's demoted since it signed in, 403.
+async def test_moderation_routes_need_a_moderator_session(
+    api: Api,
+    mailer: RecordingMailer,
+    session_factory: async_sessionmaker[AsyncSession],
+    owner_engine: Engine,
+) -> None:
+    await a_moderator(session_factory)
+    async with api() as client:
+        anonymous = [await client.request(m, p, json=b) for m, p, b in routes(NOBODY)]
+        client.cookies.set(COOKIE, "x" * 43)
+        unknown = [await client.request(m, p, json=b) for m, p, b in routes(NOBODY)]
+    async with api() as client:
+        await signed_up(client, mailer, handle=SIGNED_UP)
+        person = [await client.request(m, p, json=b) for m, p, b in routes(NOBODY)]
+    async with api() as client:
+        await as_moderator(client, mailer)
+        with owner_engine.begin() as connection:
+            connection.execute(
+                text("UPDATE app_user SET roles = '{}' WHERE handle = :handle"),
+                {"handle": MODERATOR_HANDLE},
+            )
+        demoted = [await client.request(m, p, json=b) for m, p, b in routes(NOBODY)]
+
+    assert {answer.status_code for answer in anonymous + unknown} == {401}
+    assert {answer.status_code for answer in person + demoted} == {403}
+    for answer in anonymous + unknown + person + demoted:
+        assert answer.headers["content-type"] == "application/problem+json"
+
+
+# S25-a45 (CSRF): a page of another site, or a request without an Origin, decides nothing, even
+# with a moderator's session.
+@pytest.mark.parametrize("origin", ["http://elsewhere.example", "null", None])
+async def test_unsafe_moderation_routes_refuse_another_origin_even_for_a_moderator(
+    api: Api,
+    mailer: RecordingMailer,
+    site: Site,
+    session_factory: async_sessionmaker[AsyncSession],
+    origin: str | None,
+) -> None:
+    part = await held(site, PART)
+    await a_moderator(session_factory)
+    async with api() as client:
+        await as_moderator(client, mailer)
+        if origin is None:
+            del client.headers["Origin"]
+        else:
+            client.headers["Origin"] = origin
+        answers = [await client.post(p, json=b) for m, p, b in routes(str(part)) if m == "POST"]
+
+    assert {answer.status_code for answer in answers} == {403}
+    assert (await site.contribution(part)).status == "awaiting_review"
+    assert await site.rows("SELECT id FROM moderation_action") == []
+
+
+# S25-a46: an answer of moderation, or a refusal, is kept by no cache and indexed by no engine.
+async def test_moderation_answers_and_errors_are_never_stored_nor_indexed(
+    api: Api,
+    mailer: RecordingMailer,
+    site: Site,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    part = await held(site, PART)
+    await a_moderator(session_factory)
+    async with api() as client:
+        anonymous = await client.get(PATH)
+        await as_moderator(client, mailer)
+        answers = [
+            anonymous,
+            await client.get(PATH),
+            await client.get(f"{PATH}/{part}"),
+            await client.post(f"{PATH}/{part}/preview"),
+            await client.get(f"{PATH}/{NOBODY}"),
+            await client.post(f"{PATH}/{part}/rejection", json=REJECTION),
+            await client.post(f"{PATH}/{part}/rejection", json=REJECTION),
+        ]
+
+    assert [answer.status_code for answer in answers] == [401, 200, 200, 200, 404, 200, 409]
+    for answer in answers:
+        assert answer.headers["cache-control"] == "no-store"
+        assert answer.headers["x-robots-tag"] == "noindex"
+
+
+# S25-a47: the held contributions come page by page, oldest first, from a cursor the server
+# wrote; another is refused.
+async def test_the_list_pages_by_cursor_in_a_stable_order_and_refuses_a_bad_cursor(
+    api: Api,
+    mailer: RecordingMailer,
+    site: Site,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    ids = [await held(site, said) for said in (PART, OUTSIDE, PART + " Encore.")]
+    await a_moderator(session_factory)
+    async with api() as client:
+        await as_moderator(client, mailer)
+        first = (await client.get(PATH, params={"limit": 2})).json()
+        second = (
+            await client.get(PATH, params={"limit": 2, "cursor": first["next_cursor"]})
+        ).json()
+        bad = await client.get(PATH, params={"cursor": "pas-un-curseur"})
+
+    assert [each["id"] for each in first["items"]] == [str(ids[0]), str(ids[1])]
+    assert [each["id"] for each in second["items"]] == [str(ids[2])]
+    assert second["next_cursor"] is None
+    assert bad.status_code == 422, bad.text
+
+
+# S25-a48: an app whose registry of publishers cannot be read still starts; its moderation
+# answers 503 while the rest of the session works.
+async def test_moderation_answers_503_without_the_registry_and_the_api_still_starts(
+    api: Api,
+    mailer: RecordingMailer,
+    session_factory: async_sessionmaker[AsyncSession],
+    tmp_path: Path,
+) -> None:
+    await a_moderator(session_factory)
+    async with api(registry_dir=tmp_path / "absent") as client:
+        health = await client.get("/healthz")
+        await as_moderator(client, mailer)
+        account = await client.get("/v1/account")
+        answers = [await client.request(m, p, json=b) for m, p, b in routes(NOBODY)]
+
+    assert (health.status_code, account.status_code) == (200, 200)
+    assert {answer.status_code for answer in answers} == {503}
+
+
+# S25-a49, a51: a moderator's session leaves its decisions in the log by their IDs (web as on
+# the command line), and no address, token nor handle in the log, the audit or an error.
+async def test_no_personal_data_reaches_the_logs_or_the_audit_of_a_moderation_session(
+    api: Api,
+    mailer: RecordingMailer,
+    site: Site,
+    session_factory: async_sessionmaker[AsyncSession],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    part = await held(site, PART)
+    await a_moderator(session_factory)
+    capsys.readouterr()
+    answers: list[httpx.Response] = []
+
+    async def keep(response: httpx.Response) -> None:
+        await response.aread()
+        answers.append(response)
+
+    async with api(log_level="DEBUG") as client:
+        client.event_hooks["response"] = [keep]
+        token = await as_moderator(client, mailer)
+        cookie = client.cookies.get(COOKIE)
+        await client.get(PATH)
+        await client.get(f"{PATH}/{NOBODY}")
+        await client.post(f"{PATH}/{part}/preview")
+        await client.post(f"{PATH}/{part}/approval", json=APPROVAL | {"expected_text": PART})
+        await client.post(f"{PATH}/{part}/approval", json=APPROVAL)
+        structlog.get_logger("probe").debug("probe_line")
+    logged = capsys.readouterr()
+
+    secret = [
+        value.lower()
+        for value in (MODERATOR_EMAIL, "moderation-temoin", MODERATOR_HANDLE, HANDLE, token)
+    ]
+    assert cookie is not None
+    secret.append(cookie.lower())
+    events = await site.rows("SELECT action, details::text AS details FROM audit_event")
+    where = {
+        "log": (logged.out + logged.err).lower(),
+        "audit": " ".join(f"{event.action} {event.details}" for event in events).lower(),
+        "errors": " ".join(a.text for a in answers if a.status_code >= 400).lower(),
+    }
+    leaks = [
+        (place, value[:12]) for place, said in where.items() for value in secret if value in said
+    ]
+    assert leaks == []
+    assert "probe_line" in where["log"]
+    assert "moderation_decided" in where["log"]
+    assert str(part) in where["log"]
+    assert any(answer.status_code >= 400 for answer in answers)

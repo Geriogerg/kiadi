@@ -27,7 +27,11 @@ from paroles.api.errors import (
 )
 from paroles.api.intake import RAW
 from paroles.api.security import require_trusted_origin
-from paroles.application.contributions import Contributions, ContributionView
+from paroles.application.contributions import (
+    Contributions,
+    ContributionView,
+    ContributorDecision,
+)
 from paroles.domain.contribution import ContributionCursor
 from paroles.domain.contribution_entry import MediaSpan, StatementProposal
 from paroles.domain.entry_format import DEFAULT_MAX_TEXT_CHARS, PartialDateText
@@ -170,6 +174,32 @@ class CheckOut(BaseModel):
     code: PublicCheckCode | None
 
 
+class DecisionOut(BaseModel):
+    """A moderator's decision on the contribution (S25): what it did, the facts written for its
+    contributor (null when none were), the ground, when, and that a person took it."""
+
+    action: Literal["approve", "reject"]
+    facts: str | None
+    ground: str
+    decided_at: datetime
+    automated: bool
+
+
+def _decision_out(decision: ContributorDecision | None) -> DecisionOut | None:
+    if decision is None:
+        return None
+    action = decision.action.value
+    if action not in ("approve", "reject"):  # the decisions on a contribution
+        raise ValueError(action)
+    return DecisionOut(
+        action=action,
+        facts=decision.facts,
+        ground=decision.ground,
+        decided_at=decision.decided_at,
+        automated=decision.automated,
+    )
+
+
 class StatementContributionOut(BaseModel):
     """A proposed statement, as its contributor sees it: what it proposes, and where it
     stands."""
@@ -189,6 +219,7 @@ class StatementContributionOut(BaseModel):
     attempts: int | None  # while it waits for its checks: how many times they were tried
     checks: list[CheckOut]  # those of its last decision; none before it
     statement_id: UUID | None  # the statement it published
+    decision: DecisionOut | None  # a moderator's, if one decided it (S25)
 
 
 class ProposedPersonOut(BaseModel):
@@ -275,6 +306,7 @@ def _statement_out(view: ContributionView) -> StatementContributionOut:
             CheckOut(kind=check.kind, result=check.result, code=check.code) for check in view.checks
         ],
         statement_id=view.statement_id,
+        decision=_decision_out(view.decision),
     )
 
 

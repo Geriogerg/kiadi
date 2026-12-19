@@ -18,6 +18,7 @@ from paroles.application.entry_writer import EntryWriter
 from paroles.application.moderate_statement import is_moderator
 from paroles.application.notify_decisions import DecisionNotifier
 from paroles.application.verify_contributions import (
+    WorkLog,
     archive_copy,
     duplicate_finding,
     person_finding,
@@ -74,6 +75,12 @@ from paroles.ports.snapshots import KeptCopies, StagedCopy
 from paroles.ports.tweets import Tweet, TweetUnavailable
 
 QUEUE_PAGE = 50
+
+
+def _silent(event: str, /, **fields: str | int) -> None:
+    """A log that says nothing."""
+
+
 APPROVED = "approved by the moderation"  # the decision's and the revisions' fixed words
 REFUSED = "refused by the moderation"
 _KIND_ORDER = {kind: rank for rank, kind in enumerate(CheckKind)}
@@ -169,9 +176,11 @@ class ReviewContributions:
         engine_version: str,
         clock: Callable[[], datetime],
         notifier: DecisionNotifier | None = None,
+        log: WorkLog = _silent,
     ) -> None:
         self._uow_factory = uow_factory
         self._notifier = notifier
+        self._log = log
         self._copies = copies
         self._reader = reader
         self._publishers = publishers
@@ -375,8 +384,15 @@ class ReviewContributions:
         return ReviewDecision(rejected, None, decided)
 
     async def _tell(self, decided: ModerationAction) -> None:
-        """The contributor is told, once the decision is committed: a mail that does not leave
-        is sent again by the daily job, and changes nothing to the decision."""
+        """The decision in the log (by its IDs), then the contributor told, once it is
+        committed: a mail that does not leave is sent again by the daily job, and changes
+        nothing to the decision."""
+        self._log(
+            "moderation_decided",
+            action=decided.action.value,
+            contribution=str(decided.target_id),
+            decision=str(decided.id),
+        )
         if self._notifier is not None:
             await self._notifier.notify(decided.id)
 

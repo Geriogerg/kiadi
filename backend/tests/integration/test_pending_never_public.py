@@ -277,6 +277,17 @@ SESSION_ROUTES = frozenset(
         ("POST", "/v1/persons"),
     }
 )
+# The routes of a moderator's session (S25): what waits for a decision is read there, by a
+# moderator only (test_api_moderation.py).
+MODERATION_ROUTES = frozenset(
+    {
+        ("GET", "/v1/moderation/contributions"),
+        ("GET", "/v1/moderation/contributions/{contribution_id}"),
+        ("POST", "/v1/moderation/contributions/{contribution_id}/preview"),
+        ("POST", "/v1/moderation/contributions/{contribution_id}/approval"),
+        ("POST", "/v1/moderation/contributions/{contribution_id}/rejection"),
+    }
+)
 # No content: the API's own documentation, and the metrics (refused without their token).
 NO_CONTENT = frozenset(
     {
@@ -308,7 +319,9 @@ def test_every_route_is_classified() -> None:
         app_database_url="postgresql+psycopg://paroles_app:unused@localhost:1/unused",
     )
 
-    assert _routes(settings) == set(PUBLIC_READS) | TARGETED_WRITES | SESSION_ROUTES | NO_CONTENT
+    assert _routes(settings) == (
+        set(PUBLIC_READS) | TARGETED_WRITES | SESSION_ROUTES | MODERATION_ROUTES | NO_CONTENT
+    )
 
 
 # --- The sitting, and what then waits ---------------------------------------------------------

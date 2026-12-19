@@ -1,0 +1,463 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Moderation on the site (roadmap S25, ADR-0036): a moderator decides on the contributions the
+checks held.
+
+Only a moderator's session reaches these routes (401 without a session, 403 for any other
+account, or a moderator's demoted since it signed in); a decision comes only from the site's
+origin. A moderator reads everything the checks found, internal codes and the copy of the page
+included; no answer is stored by a cache nor indexed, nor is a refusal, and no refusal repeats
+what was sent.
+"""
+
+from datetime import datetime
+from http import HTTPStatus
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, ConfigDict, Field
+
+from paroles.api.accounts import signed_in
+from paroles.api.contributions import CONTRIBUTIONS_PAGE_MAX
+from paroles.api.deps import get_review, no_index, no_store
+from paroles.api.errors import problem_responses
+from paroles.api.intake import RAW
+from paroles.api.security import require_trusted_origin
+from paroles.application.review_contributions import (
+    QueueItem,
+    ReviewContributions,
+    ReviewDecision,
+)
+from paroles.domain.entities import Person, Statement, VerificationCheck
+from paroles.domain.entry_format import EntryV1
+from paroles.domain.enums import (
+    Attestation,
+    CheckKind,
+    CheckResult,
+    ContributionStatus,
+    ModerationActionKind,
+    SourceKind,
+    Visibility,
+)
+from paroles.domain.errors import (
+    AccountGoneError,
+    AttestationMissingError,
+    ChangedSincePreviewError,
+    CopyMissingError,
+    InvalidCursorError,
+    InvalidTransition,
+    InvariantViolationError,
+    ModerationRefusedError,
+    NotApprovableError,
+    NotFoundError,
+)
+from paroles.domain.ids import ContributionId
+from paroles.domain.moderation import REASON_MAX_CHARS, ModerationAction
+from paroles.domain.review import Approvable
+from paroles.ports.auth import SignedIn
+
+NOT_A_MODERATOR = "Only a moderator decides."
+NO_SUCH_CONTRIBUTION = "No such contribution to review."
+NOT_WAITING = "Only a contribution that waits for a moderator is decided."
+
+router = APIRouter(
+    prefix="/v1/moderation",
+    tags=["moderation"],
+    dependencies=[Depends(no_index), Depends(no_store)],
+)
+
+_READ = problem_responses(
+    HTTPStatus.UNAUTHORIZED,
+    HTTPStatus.FORBIDDEN,
+    HTTPStatus.NOT_FOUND,
+    HTTPStatus.UNPROCESSABLE_ENTITY,
+    HTTPStatus.SERVICE_UNAVAILABLE,
+)
+_DECIDE = problem_responses(
+    HTTPStatus.UNAUTHORIZED,
+    HTTPStatus.FORBIDDEN,
+    HTTPStatus.NOT_FOUND,
+    HTTPStatus.CONFLICT,
+    HTTPStatus.UNPROCESSABLE_ENTITY,
+    HTTPStatus.SERVICE_UNAVAILABLE,
+)
+
+
+class ReviewedPersonOut(BaseModel):
+    id: UUID
+    name: str
+
+
+class QueueItemOut(BaseModel):
+    """A held contribution in the queue: whose words, who sent them, and the codes of the checks
+    that held it."""
+
+    id: UUID
+    created_at: datetime
+    person: ReviewedPersonOut | None  # null if no person holds its Wikidata ID anymore
+    contributor_handle: str
+    account_deleted: bool
+    text: str
+    source_url: str
+    source_kind: SourceKind
+    held_for: list[str]
+
+
+class QueueOut(BaseModel):
+    """A page of the held contributions, oldest first, and what the queue does not show: the
+    held items of the imports (S37) and the requests for a right of reply (command line)."""
+
+    items: list[QueueItemOut]
+    next_cursor: str | None
+    held_imports: int
+    waiting_replies: int
+
+
+class EntryOut(BaseModel):
+    """The words as they were sent, with their source."""
+
+    text: str
+    language: str
+    source_url: str
+    source_kind: SourceKind
+    spoken_at: str | None
+    start_ms: int | None
+    end_ms: int | None
+
+
+class ReviewCheckOut(BaseModel):
+    """A check of the last decision, as a moderator reads it: its internal code and details."""
+
+    kind: CheckKind
+    result: CheckResult
+    code: str | None
+    details: dict[str, object]
+
+
+class OverlapOut(BaseModel):
+    """A statement the words overlap, whatever its visibility."""
+
+    id: UUID
+    text: str
+    visibility: Visibility
+
+
+class EvidenceOut(BaseModel):
+    """The copy of the page the checks read."""
+
+    final_url: str
+    captured_at: datetime
+    content_type: str | None
+
+
+class ReviewDecisionOut(BaseModel):
+    """A decision already taken on the contribution, with both its reasons."""
+
+    id: UUID
+    action: ModerationActionKind
+    facts: str
+    ground: str
+    attestations: list[Attestation]
+    decided_at: datetime | None
+
+
+class ReviewItemOut(BaseModel):
+    id: UUID
+    status: ContributionStatus
+    created_at: datetime
+    person: ReviewedPersonOut | None
+    contributor_handle: str
+    account_deleted: bool
+    entry: EntryOut
+    checks: list[ReviewCheckOut]
+    overlaps: list[OverlapOut]
+    evidence: EvidenceOut | None
+    decisions: list[ReviewDecisionOut]
+
+
+class FindingOut(BaseModel):
+    kind: CheckKind
+    result: CheckResult
+    code: str
+
+
+class BasisOut(BaseModel):
+    """What an approval would publish (``text``: the page's own characters when ``from_page``),
+    and what its moderator must attest; or why none can (``refusal``, a fixed word)."""
+
+    approvable: bool
+    text: str | None
+    from_page: bool | None
+    needs: list[Attestation]
+    refusal: str | None
+
+
+class PreviewOut(BaseModel):
+    """The checks run again on the kept copy, the copy as they read it (its paragraphs), and
+    what an approval would publish."""
+
+    findings: list[FindingOut]
+    basis: BasisOut
+    page: list[str]
+
+
+class _Reasons(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    facts: str = Field(max_length=RAW * REASON_MAX_CHARS)
+    ground: str = Field(max_length=RAW * REASON_MAX_CHARS)
+
+
+class ApprovalIn(_Reasons):
+    """An approval: both reasons, the words the preview showed, and what the moderator
+    attests."""
+
+    expected_text: str = Field(max_length=RAW * 20_000)
+    attestations: list[Attestation] = Field(max_length=len(Attestation))
+
+
+class RejectionIn(_Reasons):
+    """A refusal: both reasons; the facts are sent to the contributor."""
+
+
+class DecidedOut(BaseModel):
+    contribution_id: UUID
+    status: ContributionStatus
+    statement_id: UUID | None  # the statement an approval published
+    decision_id: UUID
+
+
+def _person(person: Person | None) -> ReviewedPersonOut | None:
+    return None if person is None else ReviewedPersonOut(id=person.id, name=person.display_name)
+
+
+def _queue_item(item: QueueItem) -> QueueItemOut:
+    entry = EntryV1.model_validate(item.contribution.payload)
+    return QueueItemOut(
+        id=item.contribution.id,
+        created_at=item.contribution.created_at,
+        person=_person(item.person),
+        contributor_handle=item.contributor_handle,
+        account_deleted=item.account_deleted,
+        text=entry.text,
+        source_url=entry.source.url,
+        source_kind=entry.source.kind,
+        held_for=list(item.held_for),
+    )
+
+
+def _check(check: VerificationCheck) -> ReviewCheckOut:
+    return ReviewCheckOut(
+        kind=check.kind, result=check.result, code=check.code, details=dict(check.details)
+    )
+
+
+def _overlap(statement: Statement) -> OverlapOut:
+    return OverlapOut(id=statement.id, text=statement.text, visibility=statement.visibility)
+
+
+def _decision(decision: ModerationAction) -> ReviewDecisionOut:
+    return ReviewDecisionOut(
+        id=decision.id,
+        action=decision.action,
+        facts=decision.facts_and_circumstances,
+        ground=decision.legal_or_policy_ground,
+        attestations=sorted(decision.attestations),
+        decided_at=decision.created_at,
+    )
+
+
+def _decided(decided: ReviewDecision) -> DecidedOut:
+    return DecidedOut(
+        contribution_id=decided.contribution.id,
+        status=decided.contribution.status,
+        statement_id=decided.statement_id,
+        decision_id=decided.action.id,
+    )
+
+
+# What a moderator may not do now, in fixed words; a subclass before its parent.
+_REFUSED: tuple[tuple[type[Exception], HTTPStatus, str], ...] = (
+    (ModerationRefusedError, HTTPStatus.FORBIDDEN, NOT_A_MODERATOR),
+    (NotFoundError, HTTPStatus.NOT_FOUND, NO_SUCH_CONTRIBUTION),
+    (InvalidTransition, HTTPStatus.CONFLICT, NOT_WAITING),
+    (
+        ChangedSincePreviewError,
+        HTTPStatus.CONFLICT,
+        "The words to publish changed since the preview.",
+    ),
+    (CopyMissingError, HTTPStatus.CONFLICT, "The copy of the page is gone."),
+    (AccountGoneError, HTTPStatus.CONFLICT, "Its account was deleted: it can only be refused."),
+    (AttestationMissingError, HTTPStatus.UNPROCESSABLE_ENTITY, "Attest what the words need."),
+    (InvariantViolationError, HTTPStatus.UNPROCESSABLE_ENTITY, "Write the facts and the ground."),
+)
+_REFUSALS: tuple[type[Exception], ...] = (
+    *(kind for kind, _, _ in _REFUSED),
+    NotApprovableError,
+)
+
+
+def _refused(error: Exception) -> HTTPException:
+    """The answer to what a moderator may not do now."""
+    if isinstance(error, NotApprovableError):  # its code is a fixed word (domain.review)
+        return HTTPException(
+            HTTPStatus.CONFLICT, detail=f"The checks refuse an approval: {error.code}."
+        )
+    for kind, status, detail in _REFUSED:
+        if isinstance(error, kind):
+            return HTTPException(status, detail=detail)
+    raise error
+
+
+@router.get("/contributions", responses=_READ)
+async def held_contributions(
+    session: Annotated[SignedIn, Depends(signed_in)],
+    review: Annotated[ReviewContributions, Depends(get_review)],
+    cursor: Annotated[str | None, Query(max_length=200)] = None,
+    limit: Annotated[int, Query(ge=1, le=CONTRIBUTIONS_PAGE_MAX)] = CONTRIBUTIONS_PAGE_MAX,
+) -> QueueOut:
+    """The contributions the checks held for a moderator, oldest first; ``cursor`` is the
+    ``next_cursor`` of the page before."""
+    try:
+        queue = await review.queue(session.user, cursor=cursor, limit=limit)
+    except InvalidCursorError:
+        raise HTTPException(
+            HTTPStatus.UNPROCESSABLE_ENTITY, detail="The cursor is not one of this server."
+        ) from None
+    except _REFUSALS as error:
+        raise _refused(error) from None
+    return QueueOut(
+        items=[_queue_item(item) for item in queue.items],
+        next_cursor=queue.next_cursor,
+        held_imports=queue.held_imports,
+        waiting_replies=queue.waiting_replies,
+    )
+
+
+@router.get("/contributions/{contribution_id}", responses=_READ)
+async def held_contribution(
+    contribution_id: UUID,
+    session: Annotated[SignedIn, Depends(signed_in)],
+    review: Annotated[ReviewContributions, Depends(get_review)],
+) -> ReviewItemOut:
+    """A held contribution as a moderator reads it: as it was sent, every check of its last
+    decision, the statements it overlaps, the copy its checks read, and the decisions taken."""
+    try:
+        item = await review.item(session.user, ContributionId(contribution_id))
+    except _REFUSALS as error:
+        raise _refused(error) from None
+    entry, locator = item.entry, item.entry.locator
+    return ReviewItemOut(
+        id=item.contribution.id,
+        status=item.contribution.status,
+        created_at=item.contribution.created_at,
+        person=_person(item.person),
+        contributor_handle=item.contributor_handle,
+        account_deleted=item.account_deleted,
+        entry=EntryOut(
+            text=entry.text,
+            language=entry.language,
+            source_url=entry.source.url,
+            source_kind=entry.source.kind,
+            spoken_at=None if entry.spoken_at is None else entry.spoken_at.written(),
+            start_ms=None if locator is None else locator.start_ms,
+            end_ms=None if locator is None else locator.end_ms,
+        ),
+        checks=[_check(check) for check in item.checks],
+        overlaps=[_overlap(statement) for statement in item.overlaps],
+        evidence=None
+        if item.evidence is None
+        else EvidenceOut(
+            final_url=item.evidence.final_url,
+            captured_at=item.evidence.captured_at,
+            content_type=item.evidence.content_type,
+        ),
+        decisions=[_decision(decision) for decision in item.decisions],
+    )
+
+
+@router.post(
+    "/contributions/{contribution_id}/preview",
+    dependencies=[Depends(require_trusted_origin)],
+    responses=_DECIDE,
+)
+async def preview_contribution(
+    contribution_id: UUID,
+    session: Annotated[SignedIn, Depends(signed_in)],
+    review: Annotated[ReviewContributions, Depends(get_review)],
+) -> PreviewOut:
+    """The checks of the held contribution run again on its kept copy, never on the page as it
+    is today, and what an approval would publish. Nothing is stored."""
+    try:
+        preview = await review.preview(session.user, ContributionId(contribution_id))
+    except _REFUSALS as error:
+        raise _refused(error) from None
+    basis = preview.basis
+    return PreviewOut(
+        findings=[
+            FindingOut(kind=finding.kind, result=finding.result, code=finding.code)
+            for finding in preview.findings
+        ],
+        basis=BasisOut(
+            approvable=True,
+            text=basis.text,
+            from_page=basis.from_page,
+            needs=sorted(basis.needs),
+            refusal=None,
+        )
+        if isinstance(basis, Approvable)
+        else BasisOut(
+            approvable=False, text=None, from_page=None, needs=[], refusal=basis.refusal.value
+        ),
+        page=list(preview.page),
+    )
+
+
+@router.post(
+    "/contributions/{contribution_id}/approval",
+    dependencies=[Depends(require_trusted_origin)],
+    responses=_DECIDE,
+)
+async def approve_contribution(
+    contribution_id: UUID,
+    body: ApprovalIn,
+    session: Annotated[SignedIn, Depends(signed_in)],
+    review: Annotated[ReviewContributions, Depends(get_review)],
+) -> DecidedOut:
+    """Publish the held contribution, human verified, with the words the preview showed
+    (``expected_text``; 409 if they changed since), once the moderator attests what they need
+    (422 otherwise). Its contributor is told by mail."""
+    try:
+        decided = await review.approve(
+            session.user,
+            ContributionId(contribution_id),
+            facts=body.facts,
+            ground=body.ground,
+            expected_text=body.expected_text,
+            attestations=frozenset(body.attestations),
+        )
+    except _REFUSALS as error:
+        raise _refused(error) from None
+    return _decided(decided)
+
+
+@router.post(
+    "/contributions/{contribution_id}/rejection",
+    dependencies=[Depends(require_trusted_origin)],
+    responses=_DECIDE,
+)
+async def reject_contribution(
+    contribution_id: UUID,
+    body: RejectionIn,
+    session: Annotated[SignedIn, Depends(signed_in)],
+    review: Annotated[ReviewContributions, Depends(get_review)],
+) -> DecidedOut:
+    """Refuse the held contribution with both reasons; its facts are sent to its contributor.
+    A deleted account's is refused too, and told to no one."""
+    try:
+        decided = await review.reject(
+            session.user, ContributionId(contribution_id), facts=body.facts, ground=body.ground
+        )
+    except _REFUSALS as error:
+        raise _refused(error) from None
+    return _decided(decided)

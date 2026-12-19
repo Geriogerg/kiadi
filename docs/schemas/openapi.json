@@ -2065,6 +2065,495 @@
         }
       }
     },
+    "/v1/moderation/contributions": {
+      "get": {
+        "tags": [
+          "moderation"
+        ],
+        "summary": "Held Contributions",
+        "description": "The contributions the checks held for a moderator, oldest first; ``cursor`` is the\n``next_cursor`` of the page before.",
+        "operationId": "held_contributions",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueueOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/moderation/contributions/{contribution_id}": {
+      "get": {
+        "tags": [
+          "moderation"
+        ],
+        "summary": "Held Contribution",
+        "description": "A held contribution as a moderator reads it: as it was sent, every check of its last\ndecision, the statements it overlaps, the copy its checks read, and the decisions taken.",
+        "operationId": "held_contribution",
+        "parameters": [
+          {
+            "name": "contribution_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Contribution Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewItemOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/moderation/contributions/{contribution_id}/preview": {
+      "post": {
+        "tags": [
+          "moderation"
+        ],
+        "summary": "Preview Contribution",
+        "description": "The checks of the held contribution run again on its kept copy, never on the page as it\nis today, and what an approval would publish. Nothing is stored.",
+        "operationId": "preview_contribution",
+        "parameters": [
+          {
+            "name": "contribution_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Contribution Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreviewOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/moderation/contributions/{contribution_id}/approval": {
+      "post": {
+        "tags": [
+          "moderation"
+        ],
+        "summary": "Approve Contribution",
+        "description": "Publish the held contribution, human verified, with the words the preview showed\n(``expected_text``; 409 if they changed since), once the moderator attests what they need\n(422 otherwise). Its contributor is told by mail.",
+        "operationId": "approve_contribution",
+        "parameters": [
+          {
+            "name": "contribution_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Contribution Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApprovalIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecidedOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/moderation/contributions/{contribution_id}/rejection": {
+      "post": {
+        "tags": [
+          "moderation"
+        ],
+        "summary": "Reject Contribution",
+        "description": "Refuse the held contribution with both reasons; its facts are sent to its contributor.\nA deleted account's is refused too, and told to no one.",
+        "operationId": "reject_contribution",
+        "parameters": [
+          {
+            "name": "contribution_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Contribution Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RejectionIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecidedOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/methodology": {
       "get": {
         "tags": [
@@ -2283,6 +2772,43 @@
         ],
         "title": "AffiliationOut"
       },
+      "ApprovalIn": {
+        "properties": {
+          "facts": {
+            "type": "string",
+            "maxLength": 20000,
+            "title": "Facts"
+          },
+          "ground": {
+            "type": "string",
+            "maxLength": 20000,
+            "title": "Ground"
+          },
+          "expected_text": {
+            "type": "string",
+            "maxLength": 80000,
+            "title": "Expected Text"
+          },
+          "attestations": {
+            "items": {
+              "$ref": "#/components/schemas/Attestation"
+            },
+            "type": "array",
+            "maxItems": 2,
+            "title": "Attestations"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "facts",
+          "ground",
+          "expected_text",
+          "attestations"
+        ],
+        "title": "ApprovalIn",
+        "description": "An approval: both reasons, the words the preview showed, and what the moderator\nattests."
+      },
       "ArchiveOut": {
         "properties": {
           "provider": {
@@ -2342,6 +2868,15 @@
         ],
         "title": "ArchiveStatus"
       },
+      "Attestation": {
+        "type": "string",
+        "enum": [
+          "read_at_source",
+          "persons_words"
+        ],
+        "title": "Attestation",
+        "description": "What a moderator who approves states they checked themselves (S25)."
+      },
       "AuthorOut": {
         "properties": {
           "handle": {
@@ -2371,6 +2906,64 @@
           "kind"
         ],
         "title": "AuthorOut"
+      },
+      "BasisOut": {
+        "properties": {
+          "approvable": {
+            "type": "boolean",
+            "title": "Approvable"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          },
+          "from_page": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Page"
+          },
+          "needs": {
+            "items": {
+              "$ref": "#/components/schemas/Attestation"
+            },
+            "type": "array",
+            "title": "Needs"
+          },
+          "refusal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refusal"
+          }
+        },
+        "type": "object",
+        "required": [
+          "approvable",
+          "text",
+          "from_page",
+          "needs",
+          "refusal"
+        ],
+        "title": "BasisOut",
+        "description": "What an approval would publish (``text``: the page's own characters when ``from_page``),\nand what its moderator must attest; or why none can (``refusal``, a fixed word)."
       },
       "CheckKind": {
         "type": "string",
@@ -3177,6 +3770,89 @@
         "title": "DataLayer",
         "description": "Who brought the data in: the platform's bulk imports, or user contributions (ADR-0009)."
       },
+      "DecidedOut": {
+        "properties": {
+          "contribution_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Contribution Id"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ContributionStatus"
+          },
+          "statement_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Statement Id"
+          },
+          "decision_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Decision Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "contribution_id",
+          "status",
+          "statement_id",
+          "decision_id"
+        ],
+        "title": "DecidedOut"
+      },
+      "DecisionOut": {
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "approve",
+              "reject"
+            ],
+            "title": "Action"
+          },
+          "facts": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Facts"
+          },
+          "ground": {
+            "type": "string",
+            "title": "Ground"
+          },
+          "decided_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Decided At"
+          },
+          "automated": {
+            "type": "boolean",
+            "title": "Automated"
+          }
+        },
+        "type": "object",
+        "required": [
+          "action",
+          "facts",
+          "ground",
+          "decided_at",
+          "automated"
+        ],
+        "title": "DecisionOut",
+        "description": "A moderator's decision on the contribution (S25): what it did, the facts written for its\ncontributor (null when none were), the ground, when, and that a person took it."
+      },
       "DeletionIn": {
         "properties": {
           "handle": {
@@ -3218,6 +3894,102 @@
           "text"
         ],
         "title": "DiffRunOut"
+      },
+      "EntryOut": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "language": {
+            "type": "string",
+            "title": "Language"
+          },
+          "source_url": {
+            "type": "string",
+            "title": "Source Url"
+          },
+          "source_kind": {
+            "$ref": "#/components/schemas/SourceKind"
+          },
+          "spoken_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spoken At"
+          },
+          "start_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Ms"
+          },
+          "end_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Ms"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text",
+          "language",
+          "source_url",
+          "source_kind",
+          "spoken_at",
+          "start_ms",
+          "end_ms"
+        ],
+        "title": "EntryOut",
+        "description": "The words as they were sent, with their source."
+      },
+      "EvidenceOut": {
+        "properties": {
+          "final_url": {
+            "type": "string",
+            "title": "Final Url"
+          },
+          "captured_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Captured At"
+          },
+          "content_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content Type"
+          }
+        },
+        "type": "object",
+        "required": [
+          "final_url",
+          "captured_at",
+          "content_type"
+        ],
+        "title": "EvidenceOut",
+        "description": "The copy of the page the checks read."
       },
       "ExcerptOut": {
         "properties": {
@@ -3620,6 +4392,27 @@
         "type": "object",
         "title": "FiltersIn"
       },
+      "FindingOut": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/CheckKind"
+          },
+          "result": {
+            "$ref": "#/components/schemas/CheckResult"
+          },
+          "code": {
+            "type": "string",
+            "title": "Code"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "result",
+          "code"
+        ],
+        "title": "FindingOut"
+      },
       "Health": {
         "properties": {
           "status": {
@@ -3852,6 +4645,45 @@
           "method"
         ],
         "title": "MethodologyOut"
+      },
+      "ModerationActionKind": {
+        "type": "string",
+        "enum": [
+          "hide",
+          "restore",
+          "remove_legal",
+          "relabel",
+          "correct_attribution",
+          "approve",
+          "reject",
+          "reject_report",
+          "uphold"
+        ],
+        "title": "ModerationActionKind"
+      },
+      "OverlapOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "visibility": {
+            "$ref": "#/components/schemas/Visibility"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "text",
+          "visibility"
+        ],
+        "title": "OverlapOut",
+        "description": "A statement the words overlap, whatever its visibility."
       },
       "PassageOut": {
         "properties": {
@@ -4236,6 +5068,35 @@
         ],
         "title": "PersonTopicsOut"
       },
+      "PreviewOut": {
+        "properties": {
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/FindingOut"
+            },
+            "type": "array",
+            "title": "Findings"
+          },
+          "basis": {
+            "$ref": "#/components/schemas/BasisOut"
+          },
+          "page": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Page"
+          }
+        },
+        "type": "object",
+        "required": [
+          "findings",
+          "basis",
+          "page"
+        ],
+        "title": "PreviewOut",
+        "description": "The checks run again on the kept copy, the copy as they read it (its paragraphs), and\nwhat an approval would publish."
+      },
       "ProposedPageIn": {
         "properties": {
           "url": {
@@ -4388,6 +5249,109 @@
         "title": "PublicCheckCode",
         "description": "The codes a contributor may read: why the words were found or not, what the page was,\nwhat its fetch met, who the person is. Any other code is shown as none (a check added later\nsays its codes here when it is built). The site says each in plain French (roadmap S24)."
       },
+      "QueueItemOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "person": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewedPersonOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "contributor_handle": {
+            "type": "string",
+            "title": "Contributor Handle"
+          },
+          "account_deleted": {
+            "type": "boolean",
+            "title": "Account Deleted"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "source_url": {
+            "type": "string",
+            "title": "Source Url"
+          },
+          "source_kind": {
+            "$ref": "#/components/schemas/SourceKind"
+          },
+          "held_for": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Held For"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "created_at",
+          "person",
+          "contributor_handle",
+          "account_deleted",
+          "text",
+          "source_url",
+          "source_kind",
+          "held_for"
+        ],
+        "title": "QueueItemOut",
+        "description": "A held contribution in the queue: whose words, who sent them, and the codes of the checks\nthat held it."
+      },
+      "QueueOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/QueueItemOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "held_imports": {
+            "type": "integer",
+            "title": "Held Imports"
+          },
+          "waiting_replies": {
+            "type": "integer",
+            "title": "Waiting Replies"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor",
+          "held_imports",
+          "waiting_replies"
+        ],
+        "title": "QueueOut",
+        "description": "A page of the held contributions, oldest first, and what the queue does not show: the\nheld items of the imports (S37) and the requests for a right of reply (command line)."
+      },
       "ReceiptOut": {
         "properties": {
           "reference": {
@@ -4405,6 +5369,28 @@
           "acknowledged"
         ],
         "title": "ReceiptOut"
+      },
+      "RejectionIn": {
+        "properties": {
+          "facts": {
+            "type": "string",
+            "maxLength": 20000,
+            "title": "Facts"
+          },
+          "ground": {
+            "type": "string",
+            "maxLength": 20000,
+            "title": "Ground"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "facts",
+          "ground"
+        ],
+        "title": "RejectionIn",
+        "description": "A refusal: both reasons; the facts are sent to the contributor."
       },
       "ReplyCapacity": {
         "type": "string",
@@ -4560,6 +5546,194 @@
         ],
         "title": "ReportTargetType",
         "description": "What a notice names: a whole statement, or one of its passages."
+      },
+      "ReviewCheckOut": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/CheckKind"
+          },
+          "result": {
+            "$ref": "#/components/schemas/CheckResult"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "details": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Details"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "result",
+          "code",
+          "details"
+        ],
+        "title": "ReviewCheckOut",
+        "description": "A check of the last decision, as a moderator reads it: its internal code and details."
+      },
+      "ReviewDecisionOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "action": {
+            "$ref": "#/components/schemas/ModerationActionKind"
+          },
+          "facts": {
+            "type": "string",
+            "title": "Facts"
+          },
+          "ground": {
+            "type": "string",
+            "title": "Ground"
+          },
+          "attestations": {
+            "items": {
+              "$ref": "#/components/schemas/Attestation"
+            },
+            "type": "array",
+            "title": "Attestations"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "action",
+          "facts",
+          "ground",
+          "attestations",
+          "decided_at"
+        ],
+        "title": "ReviewDecisionOut",
+        "description": "A decision already taken on the contribution, with both its reasons."
+      },
+      "ReviewItemOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ContributionStatus"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "person": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewedPersonOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "contributor_handle": {
+            "type": "string",
+            "title": "Contributor Handle"
+          },
+          "account_deleted": {
+            "type": "boolean",
+            "title": "Account Deleted"
+          },
+          "entry": {
+            "$ref": "#/components/schemas/EntryOut"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewCheckOut"
+            },
+            "type": "array",
+            "title": "Checks"
+          },
+          "overlaps": {
+            "items": {
+              "$ref": "#/components/schemas/OverlapOut"
+            },
+            "type": "array",
+            "title": "Overlaps"
+          },
+          "evidence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EvidenceOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "decisions": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewDecisionOut"
+            },
+            "type": "array",
+            "title": "Decisions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "created_at",
+          "person",
+          "contributor_handle",
+          "account_deleted",
+          "entry",
+          "checks",
+          "overlaps",
+          "evidence",
+          "decisions"
+        ],
+        "title": "ReviewItemOut"
+      },
+      "ReviewedPersonOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "ReviewedPersonOut"
       },
       "RevisionOut": {
         "properties": {
@@ -4965,6 +6139,16 @@
               }
             ],
             "title": "Statement Id"
+          },
+          "decision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DecisionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -4983,7 +6167,8 @@
           "timestamp",
           "attempts",
           "checks",
-          "statement_id"
+          "statement_id",
+          "decision"
         ],
         "title": "StatementContributionOut",
         "description": "A proposed statement, as its contributor sees it: what it proposes, and where it\nstands."
@@ -5435,6 +6620,16 @@
         ],
         "title": "VerificationLevel",
         "description": "How a statement was checked against its source. Shown as a label, never as a verdict."
+      },
+      "Visibility": {
+        "type": "string",
+        "enum": [
+          "public",
+          "hidden_pending",
+          "hidden_moderated",
+          "removed_legal"
+        ],
+        "title": "Visibility"
       },
       "XAccountOut": {
         "properties": {

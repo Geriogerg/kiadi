@@ -21,6 +21,8 @@ from paroles.domain.entry_format import EntryV1
 from paroles.domain.enums import (
     ContributionKind,
     ContributionStatus,
+    DecisionTarget,
+    ModerationActionKind,
     PersonStatus,
     UserKind,
 )
@@ -34,6 +36,7 @@ from paroles.domain.errors import (
     ProposalRefusedError,
 )
 from paroles.domain.ids import ContributionId, PersonId, StatementId, UserId, uuid7
+from paroles.domain.moderation import ModerationAction
 from paroles.domain.person_proposal import (
     PERSON_PROPOSAL_VERSION,
     PersonProposal,
@@ -129,6 +132,35 @@ class ContributionView:
     checks: tuple[PublicCheck, ...] = ()  # those of its last decision
     statement_id: StatementId | None = None  # the statement it published
     proposed_person: PersonProposal | None = None  # the person proposed (S24)
+    decision: "ContributorDecision | None" = None  # a moderator's, the last (S25)
+
+
+@dataclass(frozen=True, slots=True)
+class ContributorDecision:
+    """A moderator's decision on a contribution, as its contributor reads it (S25): the facts
+    only if they were written for them; the moderator is never named."""
+
+    action: ModerationActionKind
+    facts: str | None
+    ground: str
+    decided_at: datetime
+    automated: bool
+
+
+def _for_the_contributor(decision: ModerationAction) -> ContributorDecision:
+    if decision.created_at is None:  # read from the database: set
+        raise LookupError("a decision without its time")
+    return ContributorDecision(
+        action=decision.action,
+        facts=decision.facts_and_circumstances if decision.sent_to_author else None,
+        ground=decision.legal_or_policy_ground,
+        decided_at=decision.created_at,
+        automated=decision.automated,
+    )
+
+
+# A moderator decided these (S25): the others are decided by the checks, or not yet.
+_DECIDED_BY_A_MODERATOR = frozenset({ContributionStatus.PUBLISHED, ContributionStatus.REJECTED})
 
 
 def _entry(contribution: Contribution) -> EntryV1 | None:
@@ -176,9 +208,17 @@ async def _views(
                     written.get(each.id) if each.status is ContributionStatus.PUBLISHED else None
                 ),
                 proposed_person=_proposed_person(each),
+                decision=await _last_decision(uow, each),
             )
         )
     return views
+
+
+async def _last_decision(uow: UnitOfWork, contribution: Contribution) -> ContributorDecision | None:
+    if contribution.status not in _DECIDED_BY_A_MODERATOR:
+        return None
+    found = await uow.moderation_actions.on_target(DecisionTarget.CONTRIBUTION, contribution.id)
+    return _for_the_contributor(found[-1]) if found else None
 
 
 @dataclass(frozen=True, slots=True)

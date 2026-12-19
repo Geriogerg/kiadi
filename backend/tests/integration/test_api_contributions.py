@@ -292,6 +292,7 @@ async def test_a_signed_in_account_submits_a_statement(
         "attempts": 0,
         "checks": [],
         "statement_id": None,
+        "decision": None,  # a moderator's (S25)
     }
     [account] = await rows(session_factory, "SELECT id FROM app_user WHERE kind = 'human'")
     assert (row.contributor_id, row.kind, row.status) == (account.id, "add_statement", "submitted")
