@@ -26,10 +26,12 @@ from tests.integration.test_verify_contributions import (
     received,
 )
 
+from paroles.adapters.crypto import FernetCipher
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.adapters.snapshot_files import FileSnapshotStore
 from paroles.adapters.web.extraction import InProcessReader
 from paroles.application.accounts import DeleteAccount
+from paroles.application.add_moderator import add_moderator, seal_address
 from paroles.application.contributions import Contributions, ContributionView
 from paroles.application.entry_writer import EntryWriter
 from paroles.application.seed import seed_bot_users
@@ -57,9 +59,11 @@ from paroles.ports.repositories import ChangeContext
 from .conftest import (
     AUTH_SECRET,
     HANDLE,
+    PII_KEY,
     Api,
     account_api,
     an_account,
+    link_for,
     paused,
     signed_up,
     waiting_for_the_account,
@@ -407,6 +411,48 @@ async def test_an_account_on_older_terms_accepts_them_before_contributing(
     ]
     assert nothing == []
     assert accepted.status_code == 201, accepted.text
+
+
+# S25-a18: a moderator's account is the moderation's, never a contributor's (ADR-0036): it
+# neither accepts the CGU, nor proposes words or a person; nothing is written.
+async def test_a_moderator_account_does_not_contribute(
+    api: Api,
+    mailer: RecordingMailer,
+    persons: Persons,
+    session_factory: async_sessionmaker[AsyncSession],
+    uow_factory: Callable[[], SqlUnitOfWork],
+) -> None:
+    address = "moderatrice@example.org"
+    sealed = seal_address(address, cipher=FernetCipher(PII_KEY), key=AUTH_SECRET)
+    await add_moderator(
+        uow_factory(),
+        "modo-exemple",
+        now=lambda: datetime.now(UTC),
+        secret=AUTH_SECRET,
+        address=sealed,
+    )
+    page = "https://www.mairie-exemple.fr/la-maire"
+
+    async with api() as client:
+        token = await link_for(client, mailer, "/v1/auth/login-link", {"email": address})
+        assert (await client.post("/v1/auth/session", json={"token": token})).status_code == 200
+        answers = [
+            await client.post("/v1/account/terms", json={"terms_version": TERMS_VERSION}),
+            await client.post(PATH, json=proposal(persons.active)),
+            await client.post(
+                "/v1/persons",
+                json={"name": "Paule Exemple", "public_role": "Maire.", "source": {"url": page}},
+            ),
+        ]
+
+    for refused in answers:
+        assert refused.status_code == 403, refused.text
+        assert refused.headers["content-type"] == PROBLEM_JSON
+        assert refused.json()["detail"] == "A moderator account does not contribute."
+        assert refused.headers["cache-control"] == "no-store"
+    async with session_factory() as session:
+        assert (await session.scalar(text("SELECT count(*) FROM contribution"))) == 0
+        assert (await session.scalar(text("SELECT count(*) FROM terms_acceptance"))) == 0
 
 
 VIDEO = "https://video-exemple.fr/emission/12"

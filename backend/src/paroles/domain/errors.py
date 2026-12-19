@@ -102,6 +102,10 @@ class AccountGoneError(DomainError):
     """The account was deleted while a change of it waited: it is signed out (S20)."""
 
 
+class NotAContributorError(DomainError):
+    """An account that is not a person's (a moderator's) does not contribute (S25, ADR-0036)."""
+
+
 class LinkUnusableError(DomainError):
     """A link sent by mail is unknown, used, expired, or names an account that is gone
     (roadmap S19). The message never holds the token."""

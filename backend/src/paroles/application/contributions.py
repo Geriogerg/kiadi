@@ -22,10 +22,12 @@ from paroles.domain.enums import (
     ContributionKind,
     ContributionStatus,
     PersonStatus,
+    UserKind,
 )
 from paroles.domain.errors import (
     AccountGoneError,
     KnownPersonError,
+    NotAContributorError,
     NotFoundError,
     OutdatedTermsError,
     ProposalRefusal,
@@ -86,6 +88,12 @@ async def audit_transition(
         target_id=after.id,
         details={"from": before.status.value, "to": after.status.value},
     )
+
+
+def _a_contributor(account: AppUser) -> None:
+    """Only a person's account contributes: a moderator's is the moderation's (ADR-0036)."""
+    if account.kind is not UserKind.HUMAN:
+        raise NotAContributorError("A moderator account does not contribute.")
 
 
 async def withdraw_waiting(
@@ -214,7 +222,9 @@ class Contributions:
             RateLimitedError: If the account already sent the limit of its tier in the window.
             AccountGoneError: If the account was deleted while the submission waited for it.
             OutdatedTermsError: If the account has not accepted the current CGU.
+            NotAContributorError: If the account is not a person's.
         """
+        _a_contributor(contributor)
         now = self._clock()
         async with self._uow_factory() as uow:
             # The account first, then what is changed. Held, the account's contributions are
@@ -276,7 +286,9 @@ class Contributions:
             RateLimitedError: If the account already sent the limit of its tier in the window.
             AccountGoneError: If the account was deleted while the proposal waited for it.
             OutdatedTermsError: If the account has not accepted the current CGU.
+            NotAContributorError: If the account is not a person's.
         """
+        _a_contributor(contributor)
         now = self._clock()
         async with self._uow_factory() as uow:
             account = await _held(uow, contributor)

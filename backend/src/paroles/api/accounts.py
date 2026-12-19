@@ -36,6 +36,7 @@ from paroles.domain.errors import (
     HandleTakenError,
     InvariantViolationError,
     LinkUnusableError,
+    NotAContributorError,
     RateLimitedError,
     StaleTermsError,
 )
@@ -433,6 +434,8 @@ async def accept_terms(
         raise FieldConflictError(
             "The CGU changed: read them again.", field="terms_version", reason="stale"
         ) from None
+    except NotAContributorError as refused:
+        raise HTTPException(HTTPStatus.FORBIDDEN, detail=str(refused)) from None
     except AccountGoneError:
         raise HTTPException(HTTPStatus.UNAUTHORIZED, detail="Sign in first.") from None
 

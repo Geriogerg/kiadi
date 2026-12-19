@@ -42,6 +42,7 @@ from paroles.domain.errors import (
     InvalidCursorError,
     InvalidTransition,
     KnownPersonError,
+    NotAContributorError,
     NotFoundError,
     OutdatedTermsError,
     ProposalRefusedError,
@@ -323,6 +324,8 @@ async def submit_contribution(
         raise RetryLaterError(
             "Too many contributions were sent: try again later.", over.retry_after_s
         ) from None
+    except NotAContributorError as refused:
+        raise HTTPException(HTTPStatus.FORBIDDEN, detail=str(refused)) from None
     except AccountGoneError:
         raise HTTPException(HTTPStatus.UNAUTHORIZED, detail=SIGNED_OUT) from None
     except OutdatedTermsError:
@@ -461,6 +464,8 @@ async def propose_person(
         raise RetryLaterError(
             "Too many contributions were sent: try again later.", over.retry_after_s
         ) from None
+    except NotAContributorError as refused:
+        raise HTTPException(HTTPStatus.FORBIDDEN, detail=str(refused)) from None
     except AccountGoneError:
         raise HTTPException(HTTPStatus.UNAUTHORIZED, detail=SIGNED_OUT) from None
     except OutdatedTermsError:

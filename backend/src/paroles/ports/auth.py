@@ -144,6 +144,7 @@ class AuthService(Protocol):
         Raises:
             StaleTermsError: If ``version`` is not the current version of the CGU.
             AccountGoneError: If the account was deleted meanwhile.
+            NotAContributorError: If the account is not a person's (S25).
         """
         ...
 

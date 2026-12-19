@@ -40,6 +40,7 @@ from paroles.domain.errors import (
     LinkUnusableError,
     MailError,
     ModerationRefusedError,
+    NotAContributorError,
     NotFoundError,
     PiiCipherError,
     StaleTermsError,
@@ -394,6 +395,9 @@ class Accounts:
         )
 
     async def accept_terms(self, user: AppUser, *, version: str) -> None:
+        if user.kind is not UserKind.HUMAN:
+            # The CGU are a contributor's: a moderator's account does not contribute (S25).
+            raise NotAContributorError("A moderator account does not contribute.")
         if version != TERMS_VERSION:
             raise StaleTermsError("The CGU changed since they were shown.")
         async with self._uow_factory() as uow:
