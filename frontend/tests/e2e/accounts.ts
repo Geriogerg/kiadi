@@ -62,3 +62,16 @@ export async function open(page: Page, link: string): Promise<void> {
   await page.getByRole("button", { name: fr.account.link.submit }).click();
   await page.waitForURL(`${WEB}/compte`);
 }
+
+/** Sign in with an address that has an account, from the sign-in page and its mailed link. */
+export async function signIn(page: Page, request: APIRequestContext, email: string): Promise<void> {
+  const before = await request.get(`${API}/__e2e/outbox`, { params: { to: email } });
+  const previous = before.ok()
+    ? (((await before.json()) as { link: string | null }).link ?? "")
+    : "";
+  await page.goto("/connexion");
+  await page.getByRole("textbox", { name: fr.account.emailLabel }).fill(email);
+  await page.getByRole("button", { name: fr.account.login.submit }).click();
+  await expect(page.getByRole("main").getByRole("status")).toHaveText(onPage(fr.account.sent(15)));
+  await open(page, await mailedLink(request, email, previous));
+}

@@ -38,7 +38,10 @@ What the script decides, so that the pages have something of each kind to show:
   ``/e2e/resume/<any>`` one that has ``UNQUOTED`` outside them; any other address is not found.
   ``POST /__e2e/work`` runs the worker of the checks once, as ``make worker`` would. A test
   gives each proposal an address of its own: the same words on a new source are never a
-  duplicate, and the database outlives a run. That route exists in this script only too.
+  duplicate, and the database outlives a run. That route exists in this script only too;
+- held contributions are decided on the site (S25): the moderator account signs in with
+  ``MODERATOR_EMAIL`` (a fictional address); the moderation reads the copies the worker kept
+  and a registry of publishers written for this run, the fictional newspaper only.
 """
 
 import argparse
@@ -67,11 +70,11 @@ from paroles.adapters.db.models import SourceArchiveRow
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.adapters.ml.centroid_topics import CentroidTopicAssigner
 from paroles.adapters.snapshot_files import FileSnapshotStore
-from paroles.adapters.sources.registry_files import load_topics
+from paroles.adapters.sources.registry_files import PUBLISHERS_FILE, load_topics
 from paroles.adapters.web.extraction import InProcessReader
 from paroles.api.app import create_app
 from paroles.api.deps import ClaimModels
-from paroles.application.add_moderator import add_moderator
+from paroles.application.add_moderator import add_moderator, seal_address
 from paroles.application.assign_topics import AssignTopics
 from paroles.application.embed_passages import EmbedPassages
 from paroles.application.entry_writer import EntryWriter
@@ -121,6 +124,7 @@ UNDATED_EVERY = 20
 TOPIC_THRESHOLD = 0.1
 # The reply published on the first statement of the sitting: invented, as its speaker is.
 MODERATOR = "moderation-e2e"
+MODERATOR_EMAIL = "moderation-e2e@example.org"
 REPLY_TEXT = "Ce propos portait sur le calendrier de la réforme, pas sur son principe."
 # Every test sends its forms and its searches from the same address.
 RATE_LIMIT = 1000
@@ -234,15 +238,18 @@ async def publish_reply(
     assert settings.auth_secret is not None
     async with session_factory() as session:
         first = await session.scalar(text("SELECT id FROM statement ORDER BY start_ms LIMIT 1"))
+    cipher = FernetCipher(settings.pii_key.get_secret_value())
+    secret = settings.auth_secret.get_secret_value()
     await add_moderator(
         uow_factory(),
         MODERATOR,
         now=lambda: datetime.now(UTC),
-        secret=settings.auth_secret.get_secret_value(),
+        secret=secret,
+        address=seal_address(MODERATOR_EMAIL, cipher=cipher, key=secret),
     )
     request = RequestReply(
         uow_factory,
-        FernetCipher(settings.pii_key.get_secret_value()),
+        cipher,
         mailer,
         site_url=settings.public_site_url,
         rate_limit=1,
@@ -387,6 +394,19 @@ def add_outbox(app: FastAPI, mailer: Any) -> None:
     app.add_api_route("/__e2e/outbox", outbox, methods=["GET"], include_in_schema=False)
 
 
+def write_publishers(registry: Path) -> None:
+    """The registry of publishers of this run: the fictional newspaper, as the worker knows it."""
+    (registry / PUBLISHERS_FILE).write_text(
+        "publishers:\n"
+        f"  - domain: {NEWSPAPER.domain}\n"
+        f"    name: {NEWSPAPER.name}\n"
+        f"    kind: {NEWSPAPER.kind.value}\n"
+        f"    trust_tier: {NEWSPAPER.trust_tier.value}\n"
+        "    allowlisted_for_av: false\n",
+        encoding="utf-8",
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--port", type=int, default=8010)
@@ -398,7 +418,9 @@ def main() -> None:
     with (
         database.postgres_container(driver="psycopg") as container,
         tempfile.TemporaryDirectory(prefix="paroles-e2e-") as snapshots,
+        tempfile.TemporaryDirectory(prefix="paroles-e2e-registry-") as registry,
     ):
+        write_publishers(Path(registry))
         database.create_app_role(container)
         owner_url = container.get_connection_url()
         command.upgrade(database.alembic_config(owner_url), "head")
@@ -419,6 +441,9 @@ def main() -> None:
             link_address_hourly_limit=RATE_LIMIT,
             link_address_daily_limit=RATE_LIMIT,
             public_site_url=arguments.origin,
+            # The moderation reads what the worker kept, and the publishers of this run.
+            registry_dir=Path(registry),
+            snapshot_dir=Path(snapshots),
         )
         mailer = fakes.RecordingMailer()
         models = asyncio.run(prepare(app_url, settings, mailer))
