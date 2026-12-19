@@ -23,6 +23,8 @@ from types import MappingProxyType
 from uuid import UUID
 
 from paroles.domain.enums import (
+    Attestation,
+    DecisionTarget,
     ModerationActionKind,
     ReplyCapacity,
     ReplyStatus,
@@ -485,23 +487,47 @@ def visibility_after(action: ModerationActionKind, current: Visibility) -> Visib
         raise InvalidTransition(current, action) from None
 
 
+DECISIONS_ON: Mapping[DecisionTarget, frozenset[ModerationActionKind]] = MappingProxyType(
+    {
+        DecisionTarget.STATEMENT: frozenset(
+            {
+                ModerationActionKind.HIDE,
+                ModerationActionKind.RESTORE,
+                ModerationActionKind.REMOVE_LEGAL,
+                ModerationActionKind.UPHOLD,
+            }
+        ),
+        DecisionTarget.CONTRIBUTION: frozenset(
+            {ModerationActionKind.APPROVE, ModerationActionKind.REJECT}
+        ),
+        DecisionTarget.REPORT: frozenset({ModerationActionKind.REJECT_REPORT}),
+    }
+)
+"""The decisions a moderator may take on each kind of target."""
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ModerationAction:
-    """A decision about a statement, with its reasons: what was found (the facts and
-    circumstances) and the rule or the law it rests on (the ground). A person takes it and is
-    named; no decision is automated.
+    """A decision about a statement, a contribution or a report, with its reasons: what was
+    found (the facts and circumstances) and the rule or the law it rests on (the ground). A
+    person takes it and is named; no decision is automated.
 
     The reasons are kept with the decision and never public: the history of the statement
-    tells only that it was moderated.
+    tells only that it was moderated. ``sent_to_author`` says the facts were written to be sent
+    to the author of the content (S25); the ground is always a fixed text. ``attestations`` are
+    what the moderator states they checked when approving a contribution.
     """
 
     id: ModerationActionId
-    statement_id: StatementId
+    target_type: DecisionTarget
+    target_id: UUID
     action: ModerationActionKind
     facts_and_circumstances: str
     legal_or_policy_ground: str
     decided_by: UserId
     report_id: ReportId | None = None
+    sent_to_author: bool = False
+    attestations: frozenset[Attestation] = frozenset()
     automated: bool = False
     created_at: datetime | None = None  # set by the database
 
@@ -510,6 +536,14 @@ class ModerationAction:
         _check_reason("legal_or_policy_ground", self.legal_or_policy_ground)
         if self.automated:
             raise InvariantViolationError("No moderation action is automated: a person decides.")
+        if self.action not in DECISIONS_ON[self.target_type]:
+            raise InvariantViolationError(
+                f"A decision on a {self.target_type.value} cannot be {self.action.value}."
+            )
+        if self.attestations and self.action is not ModerationActionKind.APPROVE:
+            raise InvariantViolationError("Only an approval carries what its moderator attests.")
+        if self.report_id is not None and self.target_type is DecisionTarget.CONTRIBUTION:
+            raise InvariantViolationError("A decision on a contribution answers no report.")
 
 
 def clean_reasons(facts: str, ground: str) -> tuple[str, str]:

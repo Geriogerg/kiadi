@@ -6,6 +6,8 @@ from typing import Any
 import pytest
 
 from paroles.domain.enums import (
+    Attestation,
+    DecisionTarget,
     ModerationActionKind,
     ReplyCapacity,
     ReplyStatus,
@@ -14,7 +16,7 @@ from paroles.domain.enums import (
     Visibility,
 )
 from paroles.domain.errors import InvalidTransition, InvariantViolationError
-from paroles.domain.ids import ModerationActionId, StatementId, UserId, uuid7
+from paroles.domain.ids import ModerationActionId, ReportId, StatementId, UserId, uuid7
 from paroles.domain.moderation import (
     EXPLANATION_MAX_CHARS,
     EXPLANATION_MIN_CHARS,
@@ -195,7 +197,8 @@ def action(**changes: Any) -> ModerationAction:
     """A decision to hide a statement, with ``changes``."""
     fields: dict[str, Any] = {
         "id": ModerationActionId(uuid7()),
-        "statement_id": StatementId(uuid7()),
+        "target_type": DecisionTarget.STATEMENT,
+        "target_id": StatementId(uuid7()),
         "action": ModerationActionKind.HIDE,
         "facts_and_circumstances": FACTS,
         "legal_or_policy_ground": GROUND,
@@ -224,6 +227,57 @@ def test_a_moderation_action_needs_its_facts_and_its_ground(reason: str) -> None
 def test_a_moderation_action_is_never_automated() -> None:
     with pytest.raises(InvariantViolationError, match="automated"):
         action(automated=True)
+
+
+# S25-a4: a decision names what it is about; what each kind of target allows; what a moderator
+# attests goes with an approval only.
+@pytest.mark.parametrize(
+    ("target", "kind"),
+    [
+        (DecisionTarget.STATEMENT, ModerationActionKind.HIDE),
+        (DecisionTarget.STATEMENT, ModerationActionKind.RESTORE),
+        (DecisionTarget.STATEMENT, ModerationActionKind.REMOVE_LEGAL),
+        (DecisionTarget.STATEMENT, ModerationActionKind.UPHOLD),
+        (DecisionTarget.CONTRIBUTION, ModerationActionKind.APPROVE),
+        (DecisionTarget.CONTRIBUTION, ModerationActionKind.REJECT),
+        (DecisionTarget.REPORT, ModerationActionKind.REJECT_REPORT),
+    ],
+)
+def test_a_decision_names_its_target_and_keeps_both_reasons(
+    target: DecisionTarget, kind: ModerationActionKind
+) -> None:
+    decided = action(target_type=target, action=kind, sent_to_author=True)
+
+    assert (decided.target_type, decided.action, decided.sent_to_author) == (target, kind, True)
+    assert decided.attestations == frozenset()
+    others = set(DecisionTarget) - {target}
+    for other in others:
+        with pytest.raises(InvariantViolationError, match=kind.value):
+            action(target_type=other, action=kind)
+
+
+def test_only_an_approval_carries_what_its_moderator_attests() -> None:
+    attested = frozenset({Attestation.READ_AT_SOURCE, Attestation.PERSONS_WORDS})
+    approval = action(
+        target_type=DecisionTarget.CONTRIBUTION,
+        action=ModerationActionKind.APPROVE,
+        attestations=attested,
+    )
+    assert approval.attestations == attested
+    assert action().sent_to_author is False  # a decision of S15 was not written to be sent
+
+    with pytest.raises(InvariantViolationError, match="attest"):
+        action(
+            target_type=DecisionTarget.CONTRIBUTION,
+            action=ModerationActionKind.REJECT,
+            attestations=attested,
+        )
+    with pytest.raises(InvariantViolationError, match="report"):
+        action(
+            target_type=DecisionTarget.CONTRIBUTION,
+            action=ModerationActionKind.REJECT,
+            report_id=ReportId(uuid7()),
+        )
 
 
 # S15-B2

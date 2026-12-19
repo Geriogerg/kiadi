@@ -20,7 +20,6 @@ from paroles.adapters.db.models import (
     StatementRow,
 )
 from paroles.domain.enums import (
-    DecisionTarget,
     ReplyStatus,
     ReportCategory,
     ReportStatus,
@@ -205,12 +204,15 @@ class SqlModerationActionRepository:
             ModerationActionRow(
                 id=action.id,
                 report_id=action.report_id,
-                # A decision is about a whole statement: its passages follow it.
-                target_type=DecisionTarget.STATEMENT,
-                target_id=action.statement_id,
+                # A decision is about a whole statement (its passages follow it), a
+                # contribution or a report.
+                target_type=action.target_type,
+                target_id=action.target_id,
                 action=action.action,
                 facts_and_circumstances=action.facts_and_circumstances,
                 legal_or_policy_ground=action.legal_or_policy_ground,
+                sent_to_author=action.sent_to_author,
+                attestations=sorted(action.attestations),
                 automated=action.automated,
                 decided_by=action.decided_by,
             )

@@ -13,7 +13,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 
 from paroles.domain.entities import AppUser
-from paroles.domain.enums import ModerationActionKind, UserKind
+from paroles.domain.enums import DecisionTarget, ModerationActionKind, UserKind
 from paroles.domain.errors import ConflictError, ModerationRefusedError, NotFoundError
 from paroles.domain.ids import ModerationActionId, ReportId, StatementId, uuid7
 from paroles.domain.moderation import (
@@ -117,7 +117,8 @@ class ModerateStatement:
                 )
             decided = ModerationAction(
                 id=ModerationActionId(uuid7()),
-                statement_id=statement.id,
+                target_type=DecisionTarget.STATEMENT,
+                target_id=statement.id,
                 action=action,
                 facts_and_circumstances=facts,
                 legal_or_policy_ground=ground,
