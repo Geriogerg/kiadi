@@ -583,10 +583,14 @@ LOCK_WAIT_S = 10  # how long a change may take to reach the lock it waits for
 
 
 async def waiting_for_the_account(
-    session_factory: async_sessionmaker[AsyncSession], count: int
+    session_factory: async_sessionmaker[AsyncSession],
+    count: int,
+    *,
+    lock: str = "FOR NO KEY UPDATE",
 ) -> None:
     """Return once ``count`` sessions wait to hold an account (``users.hold``, the first lock of
-    a change to its contributions, ADR-0033); fail after LOCK_WAIT_S.
+    a change to its contributions, ADR-0033; ``lock="FOR UPDATE"``: to lock it, as its deletion
+    does); fail after LOCK_WAIT_S.
 
     A test of the lock rule waits on this, not on a delay, nor on any lock: a change that never
     reached the account, or that waits on something it locked before it, fails here, whatever
@@ -604,8 +608,9 @@ async def waiting_for_the_account(
                                 "SELECT count(*) FROM pg_stat_activity"
                                 " WHERE datname = current_database()"
                                 " AND wait_event_type = 'Lock'"
-                                " AND query LIKE '%FROM app_user%FOR NO KEY UPDATE%'"
-                            )
+                                " AND query LIKE :query"
+                            ),
+                            {"query": f"%FROM app_user%{lock}%"},
                         )
                         or 0
                     )

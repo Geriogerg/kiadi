@@ -21,6 +21,8 @@ from paroles.adapters.db.retention import purge_snapshot_rows
 from paroles.adapters.kept_copies import SnapshotCopies
 from paroles.adapters.snapshot_files import FileSnapshotStore
 from paroles.adapters.web.extraction import InProcessReader
+from paroles.application.accounts import DeleteAccount
+from paroles.application.contributions import Contributions
 from paroles.application.entry_writer import EntryWriter
 from paroles.application.moderate_statement import ModerateStatement
 from paroles.application.review_contributions import ReviewContributions
@@ -51,9 +53,11 @@ from paroles.domain.publishers import RegisteredPublishers
 from paroles.domain.review import Approvable
 from paroles.domain.verification_queue import ContributionEvidence
 from paroles.ports.fetch import FetchedPage
+from paroles.ports.repositories import UnitOfWork
 from paroles.ports.snapshots import KeptCopies
 from paroles.ports.tweets import Tweet, TweetUnavailable
 
+from .conftest import paused, waiting_for_the_account
 from .test_verify_contributions import (
     ENGINE_VERSION,
     KNOWN,
@@ -101,9 +105,14 @@ class Review:
     def copies(self) -> SnapshotCopies:
         return SnapshotCopies(FileSnapshotStore(self.site.folder))
 
-    def service(self, copies: KeptCopies | None = None) -> ReviewContributions:
+    def service(
+        self,
+        copies: KeptCopies | None = None,
+        *,
+        uow_factory: Callable[[], UnitOfWork] | None = None,
+    ) -> ReviewContributions:
         return ReviewContributions(
-            self.site.uow,
+            self.site.uow if uow_factory is None else uow_factory,
             copies=self.copies() if copies is None else copies,
             reader=InProcessReader(),
             publishers=RegisteredPublishers((MEDIA, X_PLATFORM)),
@@ -665,3 +674,68 @@ async def test_a_moderator_demoted_since_the_preview_decides_nothing(
 
     assert (await site.contribution(part)).status == "awaiting_review"
     assert not await site.rows("SELECT id FROM moderation_action")
+
+
+# S25-a33 (the lock rule, ADR-0033): a decision holds the contribution's account first, then the
+# contribution. A withdrawal or a deletion of that account waits for an approval, which wins;
+# an approval waits for a withdrawal, then finds the contribution withdrawn. None deadlocks.
+async def test_a_decision_and_the_contributors_changes_wait_for_each_other(
+    review: Review,
+) -> None:
+    site = review.site
+    first = await review.held(PART)
+    second = await review.held(OUTSIDE)
+    contributions = Contributions(site.uow, max_quote_chars=3000)
+
+    # A withdrawal holds the account: the approval waits, then finds it withdrawn.
+    withdrawing_uow, reached, go = paused(site.session_factory)
+    withdrawing = asyncio.create_task(
+        Contributions(withdrawing_uow, max_quote_chars=3000).withdraw(site.account, second)
+    )
+    await reached.wait()
+    late = asyncio.create_task(
+        review.service().approve(
+            review.moderator,
+            second,
+            facts=FACTS,
+            ground=GROUND,
+            expected_text=OUTSIDE,
+            attestations=frozenset({Attestation.PERSONS_WORDS}),
+        )
+    )
+    await waiting_for_the_account(site.session_factory, 1)
+    go.set()
+    withdrawn, refused = await asyncio.wait_for(
+        asyncio.gather(withdrawing, late, return_exceptions=True), timeout=30
+    )
+    assert not isinstance(withdrawn, BaseException), withdrawn
+    assert isinstance(refused, InvalidTransition), refused
+    assert (await site.contribution(second)).status == "withdrawn"
+
+    # An approval holds the account: a withdrawal and a deletion wait; the approval wins.
+    approving_uow, reached, go = paused(site.session_factory)
+    approving = asyncio.create_task(
+        review.service(uow_factory=approving_uow).approve(
+            review.moderator,
+            first,
+            facts=FACTS,
+            ground=GROUND,
+            expected_text=PAGE_PART,
+            attestations=frozenset(),
+        )
+    )
+    await reached.wait()
+    waiting = [asyncio.create_task(contributions.withdraw(site.account, first))]
+    await waiting_for_the_account(site.session_factory, 1)
+    deletion = DeleteAccount(site.uow, secret="secret-des-tests", clock=site.clock)
+    waiting.append(asyncio.create_task(deletion.run(site.account.id, by=site.account.id)))
+    await waiting_for_the_account(site.session_factory, 1, lock="FOR UPDATE")
+    go.set()
+    approved, too_late, deleted = await asyncio.wait_for(
+        asyncio.gather(approving, *waiting, return_exceptions=True), timeout=30
+    )
+    assert not isinstance(approved, BaseException), approved
+    assert isinstance(too_late, InvalidTransition), too_late
+    assert not isinstance(deleted, BaseException), deleted
+    assert (await site.contribution(first)).status == "published"
+    assert await site.rows("SELECT id FROM statement WHERE contribution_id = :id", id=first)
