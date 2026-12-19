@@ -347,6 +347,18 @@ class ContributionRepository(Protocol):
         """What the tier of an account is decided on, as committed now (ADR-0034 point 5)."""
         ...
 
+    async def held_for_review(
+        self, *, after: ContributionCursor | None, limit: int
+    ) -> Sequence[Contribution]:
+        """The proposals of statements by persons' accounts (deleted ones too) that the checks
+        held for a moderator, oldest first, from just after ``after`` (S25)."""
+        ...
+
+    async def held_imports(self) -> int:
+        """How many contributions of the import bots wait for a moderator (reviewed with their
+        batch, S37)."""
+        ...
+
     async def add(self, contribution: Contribution) -> Contribution: ...
     async def set_status(self, contribution: Contribution) -> Contribution:
         """Write the status and the decision of ``contribution``: what was sent never changes.

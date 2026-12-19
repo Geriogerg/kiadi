@@ -79,6 +79,7 @@ from paroles.domain.enums import (
     PersonStatus,
     PipelineStepStatus,
     SourceKind,
+    UserKind,
     VerificationLevel,
     Visibility,
 )
@@ -984,6 +985,42 @@ class SqlContributionRepository:
             query = query.where(ContributionRow.id.not_in(list(skip)))
         row = await self._session.scalar(query)
         return None if row is None else mappers.contribution_to_domain(row)
+
+    async def held_for_review(
+        self, *, after: ContributionCursor | None, limit: int
+    ) -> Sequence[Contribution]:
+        query = (
+            select(ContributionRow)
+            .join(AppUserRow, AppUserRow.id == ContributionRow.contributor_id)
+            .where(
+                ContributionRow.kind == ContributionKind.ADD_STATEMENT,
+                ContributionRow.status == ContributionStatus.AWAITING_REVIEW,
+                AppUserRow.kind == UserKind.HUMAN,
+            )
+        )
+        if after is not None:
+            query = query.where(
+                tuple_(ContributionRow.created_at, ContributionRow.id)
+                > tuple_(literal(after.created_at), literal(after.contribution_id))
+            )
+        rows = await self._session.scalars(
+            query.order_by(ContributionRow.created_at, ContributionRow.id).limit(
+                max(1, min(limit, MAX_PAGE_SIZE))
+            )
+        )
+        return [mappers.contribution_to_domain(row) for row in rows]
+
+    async def held_imports(self) -> int:
+        counted = await self._session.scalar(
+            select(func.count())
+            .select_from(ContributionRow)
+            .join(AppUserRow, AppUserRow.id == ContributionRow.contributor_id)
+            .where(
+                ContributionRow.status == ContributionStatus.AWAITING_REVIEW,
+                AppUserRow.kind == UserKind.BOT,
+            )
+        )
+        return int(counted or 0)
 
     async def record_of(self, contributor: AppUser) -> ContributorRecord:
         mine = ContributionRow.contributor_id == contributor.id
