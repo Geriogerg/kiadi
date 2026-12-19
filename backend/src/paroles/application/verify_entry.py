@@ -110,11 +110,15 @@ class EntryChecks:
     """The findings of the outside work, the trust tier of the page's publisher (unverified
     when there is none, or over plain http), and the entry a publication writes: the page's own
     words when they were found there, its final address, its title and its registered publisher
-    when it was read."""
+    when it was read.
+
+    ``found_text`` is the page's own characters of words found as they are but held for review
+    (S25): the entry keeps the words as they were typed, and a moderator approves these."""
 
     findings: tuple[Finding, ...]
     trust_tier: TrustTier
     entry: EntryV1
+    found_text: str | None = None
 
     @property
     def outcomes(self) -> tuple[CheckOutcome, ...]:
@@ -301,7 +305,7 @@ def _tweet(
     tier = (
         TrustTier.IDENTIFIED_MEDIA if speaker.result is CheckResult.PASS else TrustTier.UNVERIFIED
     )
-    return EntryChecks(findings, tier, EntryV1.model_validate(data))
+    return EntryChecks(findings, tier, EntryV1.model_validate(data), _held_text(text))
 
 
 def _as_tweet(entry: EntryV1, status_id: str, url: str) -> dict[str, Any]:
@@ -438,4 +442,9 @@ def _read(
         source.pop("publisher_domain", None)
     data["provenance"]["retrieved_at"] = fetched.fetched_at.isoformat()
     tier = match.trust_tier if match is not None else TrustTier.UNVERIFIED
-    return EntryChecks(findings, tier, EntryV1.model_validate(data))
+    return EntryChecks(findings, tier, EntryV1.model_validate(data), _held_text(text))
+
+
+def _held_text(text: TextMatch) -> str | None:
+    """The page's own characters of words found but held for review, else None."""
+    return text.text if text.result is CheckResult.NEEDS_REVIEW else None

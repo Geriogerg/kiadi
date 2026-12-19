@@ -248,6 +248,21 @@ def test_a_page_read_over_plain_http_gets_no_trust_and_no_waiver_of_quotation_ma
     assert plain.entry.source.publisher_domain is None
 
 
+# S25-a7: words found on the page but held for review: the entry keeps the words as they were
+# typed (the worker locks and compares duplicates on them); the page's own characters go beside
+# it, for a moderator to approve those. A published or contradicted entry carries none.
+def test_a_held_entry_carries_the_pages_words_beside_the_entry_as_typed() -> None:
+    http = "http://ministere-fictif.example/discours/7"
+    held = check(entry(source={"url": http}), fetched(http), reader=FakeReader(RECORD))
+    published = check(entry(), fetched())
+    contradicted = check(entry(), fetched(), reader=FakeReader(WITHOUT_THE_QUOTE))
+
+    assert found(held)[CheckKind.TEXT_MATCH] == (REVIEW, "outside_quotation_marks")
+    assert (held.entry.text, held.found_text) == (QUOTE, PAGE_WORDS)
+    assert (published.entry.text, published.found_text) == (PAGE_WORDS, None)
+    assert (contradicted.entry.text, contradicted.found_text) == (QUOTE, None)
+
+
 def test_a_quote_absent_from_a_page_read_in_full_is_contradicted_and_never_public() -> None:
     checks = check(entry(), fetched(), reader=FakeReader(WITHOUT_THE_QUOTE))
 
@@ -556,6 +571,7 @@ def test_words_a_checked_account_quotes_in_its_tweet_wait_for_review() -> None:
     for tier in ContributorTier:
         assert decided(checks, tier)[0] is ContributionStatus.AWAITING_REVIEW
     assert checks.entry.text == QUOTE  # the words as they were typed, until a moderator looks
+    assert checks.found_text == PAGE_WORDS  # the tweet's own characters, beside them
 
 
 def test_a_busy_oembed_is_tried_again_later() -> None:
