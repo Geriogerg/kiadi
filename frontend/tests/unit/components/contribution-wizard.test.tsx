@@ -245,6 +245,7 @@ describe("ContributionWizard", () => {
   it.each([
     [problem(429, { retry_after_s: 7200 }), wizard.errors.limited(120)],
     [problem(503), wizard.errors.unavailable],
+    [problem(403), wizard.errors.notAContributor],
     [new Response("boom", { status: 500 }), wizard.errors.other],
   ])("says what to do when the proposal is not taken (%#)", async (answer, message) => {
     api(answer);

@@ -96,8 +96,8 @@ export function ModerationQueue() {
       );
     } catch (caught) {
       const next = moderationFailure(caught, queue.error);
-      if (next.kind === "signed-out") {
-        setSession(null);
+      if (next.kind === "signed-out" || next.kind === "forbidden") {
+        if (next.kind === "signed-out") setSession(null);
         setState(next);
       } else {
         setMoreFailed(true);

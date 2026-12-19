@@ -805,6 +805,8 @@ export const fr = {
                 ? "Vous avez atteint la limite de propositions. Réessayez dans une heure."
                 : `Vous avez atteint la limite de propositions. Réessayez dans ${Math.ceil(minutes / 60)} heures.`,
         unavailable: "Les contributions ne sont pas disponibles sur ce serveur pour le moment.",
+        notAContributor:
+          "Ce compte est un compte de modération : il ne propose rien. Connectez-vous avec votre compte de contributeur.",
         other: "La proposition n’a pas pu être envoyée. Vérifiez votre connexion, puis réessayez.",
       },
     },
@@ -977,7 +979,7 @@ export const fr = {
       rejected: "Un relecteur a refusé la proposition, pour les raisons données plus bas.",
       under_dispute: "Ce propos publié est contesté ; la contestation est en cours d’examen.",
       hidden_moderated: "La modération a masqué ce propos : il n’est plus public.",
-      withdrawn: "Vous avez retiré cette proposition : elle ne sera pas vérifiée.",
+      withdrawn: "Vous avez retiré cette proposition : elle ne sera pas publiée.",
     },
     checks: {
       // What a check looked at.
@@ -1112,7 +1114,7 @@ export const fr = {
       notFound: "Cette contribution n’existe pas, ou ce n’est pas une proposition à décider.",
       proposedBy: (handle: string, day: string) => `Proposé par @${handle} le ${day}.`,
       proposal: "La proposition",
-      checks: "Vérifications de la dernière décision automatique",
+      checks: "Dernières vérifications automatiques",
       overlaps: "Propos déjà sur le site qu’elle recouvre",
       overlapLink: "Voir le propos",
       copy: "La copie gardée de la source",

@@ -88,6 +88,20 @@ describe("ModerationQueue", () => {
     ]);
   });
 
+  it("says the account is no longer a moderator's when the next page is refused", async () => {
+    stubFetch((request) =>
+      request.url.includes("cursor=")
+        ? problem(403)
+        : json({ items: [queueItem()], next_cursor: "c/2", held_imports: 0, waiting_replies: 0 }),
+    );
+    render(<ModerationQueue />);
+
+    fireEvent.click(await screen.findByRole("button", { name: queue.more }));
+
+    expect(await screen.findByText(moderation.forbidden)).toBeTruthy();
+    expect(screen.queryByText(queue.moreError)).toBeNull();
+  });
+
   it("asks to sign in when the session ended, and tells every reader", async () => {
     stubFetch(() => problem(401));
     render(

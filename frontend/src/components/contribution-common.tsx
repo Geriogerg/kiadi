@@ -71,6 +71,7 @@ export function notTaken(error: unknown): string {
     return wizard.errors.limited(Math.ceil((error.retryAfterS ?? 60) / 60));
   }
   if (error.status === 503) return wizard.errors.unavailable;
+  if (error.status === 403) return wizard.errors.notAContributor; // a moderation account
   return wizard.errors.other;
 }
 
