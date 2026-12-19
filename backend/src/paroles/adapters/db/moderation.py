@@ -20,12 +20,21 @@ from paroles.adapters.db.models import (
     StatementRow,
 )
 from paroles.domain.enums import (
+    Attestation,
+    DecisionTarget,
     ReplyStatus,
     ReportCategory,
     ReportStatus,
     ReportTargetType,
 )
-from paroles.domain.ids import PersonId, ReplyId, ReportId, StatementId, UserId
+from paroles.domain.ids import (
+    ModerationActionId,
+    PersonId,
+    ReplyId,
+    ReportId,
+    StatementId,
+    UserId,
+)
 from paroles.domain.moderation import (
     OPEN_STATUSES,
     PRIORITY_CATEGORIES,
@@ -218,6 +227,38 @@ class SqlModerationActionRepository:
             )
         )
         await self._session.flush()
+
+    async def on_target(
+        self, target_type: DecisionTarget, target_id: UUID
+    ) -> Sequence[ModerationAction]:
+        rows = await self._session.scalars(
+            select(ModerationActionRow)
+            .where(
+                ModerationActionRow.target_type == target_type,
+                ModerationActionRow.target_id == target_id,
+            )
+            .order_by(ModerationActionRow.created_at, ModerationActionRow.id)
+        )
+        return [_decision(row) for row in rows]
+
+
+def _decision(row: ModerationActionRow) -> ModerationAction:
+    if row.decided_by is None:  # every decision names its moderator (S15)
+        raise LookupError("a decision without its moderator")
+    return ModerationAction(
+        id=ModerationActionId(row.id),
+        target_type=row.target_type,
+        target_id=row.target_id,
+        action=row.action,
+        facts_and_circumstances=row.facts_and_circumstances,
+        legal_or_policy_ground=row.legal_or_policy_ground,
+        decided_by=UserId(row.decided_by),
+        report_id=None if row.report_id is None else ReportId(row.report_id),
+        sent_to_author=row.sent_to_author,
+        attestations=frozenset(Attestation(each) for each in row.attestations),
+        automated=row.automated,
+        created_at=row.created_at,
+    )
 
 
 def _check_to_json(check: IdentityCheck | None) -> dict[str, Any]:

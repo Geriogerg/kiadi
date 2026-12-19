@@ -10,15 +10,25 @@ moderator's account: one demoted or deleted since its session opened decides not
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from uuid import UUID
 
 from paroles.application.entry_writer import EntryWriter
 from paroles.application.moderate_statement import is_moderator
 from paroles.domain.contribution import ContributionCursor
-from paroles.domain.entities import AppUser, Contribution, Person, VerificationCheck
+from paroles.domain.entities import AppUser, Contribution, Person, Statement, VerificationCheck
 from paroles.domain.entry_format import EntryV1
-from paroles.domain.enums import CheckKind, CheckResult
-from paroles.domain.errors import ModerationRefusedError
+from paroles.domain.enums import (
+    CheckKind,
+    CheckResult,
+    ContributionKind,
+    DecisionTarget,
+    UserKind,
+)
+from paroles.domain.errors import ModerationRefusedError, NotFoundError
+from paroles.domain.ids import ContributionId, StatementId
+from paroles.domain.moderation import ModerationAction
 from paroles.domain.publishers import RegisteredPublishers
+from paroles.domain.verification_queue import ContributionEvidence
 from paroles.ports.page_reader import PageReader
 from paroles.ports.repositories import UnitOfWork
 from paroles.ports.snapshots import KeptCopies
@@ -37,6 +47,23 @@ class QueueItem:
     contributor_handle: str
     account_deleted: bool
     held_for: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class ReviewItem:
+    """A held contribution as a moderator reads it: as it was sent, every check of its last
+    decision (internal codes and details too), the statements it overlaps whatever their
+    visibility, the copy its checks read, and the decisions already taken on it."""
+
+    contribution: Contribution
+    entry: EntryV1
+    person: Person | None
+    contributor_handle: str
+    account_deleted: bool
+    checks: tuple[VerificationCheck, ...]
+    overlaps: tuple[Statement, ...]
+    evidence: ContributionEvidence | None
+    decisions: tuple[ModerationAction, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,7 +109,7 @@ class ReviewContributions:
             found = await uow.contributions.held_for_review(after=after, limit=limit + 1)
             shown = found[:limit]
             checks = await uow.checks.of_contributions([each.id for each in shown])
-            items = tuple([await _item(uow, each, checks) for each in shown])
+            items = tuple([await _queue_item(uow, each, checks) for each in shown])
             held_imports = await uow.contributions.held_imports()
             waiting_replies = len(await uow.replies.queue())
         last = shown[-1] if len(found) > limit else None
@@ -94,6 +121,75 @@ class ReviewContributions:
             held_imports=held_imports,
             waiting_replies=waiting_replies,
         )
+
+    async def item(self, moderator: AppUser, contribution_id: ContributionId) -> ReviewItem:
+        """The held contribution as a moderator reads it.
+
+        Raises:
+            ModerationRefusedError: If the account is not a moderator now.
+            NotFoundError: If there is no such proposal of a statement by a person's account.
+        """
+        async with self._uow_factory() as uow:
+            await _moderator(uow, moderator)
+            contribution = await _reviewable(uow, contribution_id)
+            checks = _last_decision(await uow.checks.of_contributions([contribution.id]))
+            shown = await _queue_item(uow, contribution, checks)
+            return ReviewItem(
+                contribution=contribution,
+                entry=EntryV1.model_validate(contribution.payload),
+                person=shown.person,
+                contributor_handle=shown.contributor_handle,
+                account_deleted=shown.account_deleted,
+                checks=checks,
+                overlaps=await _overlaps(uow, checks),
+                evidence=await uow.evidence.get(contribution.id),
+                decisions=tuple(
+                    await uow.moderation_actions.on_target(
+                        DecisionTarget.CONTRIBUTION, contribution.id
+                    )
+                ),
+            )
+
+
+async def _reviewable(uow: UnitOfWork, contribution_id: ContributionId) -> Contribution:
+    """A proposal of a statement by a person's account.
+
+    Raises:
+        NotFoundError: If there is none of this ID.
+    """
+    found = await uow.contributions.get(contribution_id)
+    if found is None or found.kind is not ContributionKind.ADD_STATEMENT:
+        raise NotFoundError("no such contribution to review")
+    contributor = await uow.users.get(found.contributor_id)
+    if contributor is None or contributor.kind is not UserKind.HUMAN:
+        raise NotFoundError("no such contribution to review")
+    return found
+
+
+def _last_decision(checks: Iterable[VerificationCheck]) -> tuple[VerificationCheck, ...]:
+    """The checks of the last decision, in the order of their kinds."""
+    found = tuple(checks)
+    if not found:
+        return ()
+    last = max(check.created_at for check in found)
+    return tuple(
+        sorted(
+            (check for check in found if check.created_at == last),
+            key=lambda check: _KIND_ORDER[check.kind],
+        )
+    )
+
+
+async def _overlaps(uow: UnitOfWork, checks: Iterable[VerificationCheck]) -> tuple[Statement, ...]:
+    """The statements the duplicate check rests on, whatever their visibility."""
+    found: list[Statement] = []
+    for check in checks:
+        ids = check.details.get("statements") if check.kind is CheckKind.DUPLICATE else None
+        for each in ids if isinstance(ids, list) else ():
+            statement = await uow.statements.get(StatementId(UUID(str(each))))
+            if statement is not None:
+                found.append(statement)
+    return tuple(found)
 
 
 async def _moderator(uow: UnitOfWork, moderator: AppUser) -> AppUser:
@@ -109,7 +205,7 @@ async def _moderator(uow: UnitOfWork, moderator: AppUser) -> AppUser:
     return found
 
 
-async def _item(
+async def _queue_item(
     uow: UnitOfWork, contribution: Contribution, checks: Sequence[VerificationCheck]
 ) -> QueueItem:
     entry = EntryV1.model_validate(contribution.payload)
@@ -129,18 +225,8 @@ async def _item(
 def _held_for(checks: Iterable[VerificationCheck]) -> tuple[str, ...]:
     """The codes of the checks of the last decision that did not pass, in the order of their
     kinds; the publisher's never holds anything."""
-    found = tuple(checks)
-    if not found:
-        return ()
-    last = max(check.created_at for check in found)
-    held = sorted(
-        (
-            check
-            for check in found
-            if check.created_at == last
-            and check.result is not CheckResult.PASS
-            and check.kind is not CheckKind.PUBLISHER_ALLOWLIST
-        ),
-        key=lambda check: _KIND_ORDER[check.kind],
+    return tuple(
+        check.code or ""
+        for check in _last_decision(checks)
+        if check.result is not CheckResult.PASS and check.kind is not CheckKind.PUBLISHER_ALLOWLIST
     )
-    return tuple(str(check.details.get("code", "")) for check in held)

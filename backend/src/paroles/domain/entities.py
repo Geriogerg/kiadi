@@ -579,6 +579,12 @@ class VerificationCheck:
         """The part of this check that the publication decision needs."""
         return CheckOutcome(self.kind, self.result)
 
+    @property
+    def code(self) -> str | None:
+        """The fixed code the check found (``details["code"]``), if it holds one."""
+        code = self.details.get("code")
+        return code if isinstance(code, str) else None
+
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class AppUser:

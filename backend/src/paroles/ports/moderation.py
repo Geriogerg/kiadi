@@ -8,7 +8,7 @@ from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
-from paroles.domain.enums import ReportCategory, ReportStatus
+from paroles.domain.enums import DecisionTarget, ReportCategory, ReportStatus
 from paroles.domain.ids import ReplyId, ReportId, StatementId
 from paroles.domain.moderation import ModerationAction, PublishedReply, Reply, Report
 
@@ -87,6 +87,12 @@ class ModerationActionRepository(Protocol):
     """Decisions are added, never rewritten nor deleted."""
 
     async def add(self, action: ModerationAction) -> None: ...
+
+    async def on_target(
+        self, target_type: DecisionTarget, target_id: UUID
+    ) -> Sequence[ModerationAction]:
+        """The decisions taken on this statement, contribution or report, oldest first."""
+        ...
 
 
 class ReplyRepository(ClientLog, AddressStore, Protocol):

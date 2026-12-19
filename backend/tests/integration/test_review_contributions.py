@@ -18,11 +18,20 @@ from paroles.adapters.kept_copies import SnapshotCopies
 from paroles.adapters.snapshot_files import FileSnapshotStore
 from paroles.adapters.web.extraction import InProcessReader
 from paroles.application.entry_writer import EntryWriter
+from paroles.application.moderate_statement import ModerateStatement
 from paroles.application.review_contributions import ReviewContributions
 from paroles.domain.entities import AppUser, Contribution
-from paroles.domain.enums import ContributionKind, ContributionStatus, UserKind
-from paroles.domain.errors import ModerationRefusedError
-from paroles.domain.ids import ContributionId, UserId, uuid7
+from paroles.domain.enums import (
+    CheckKind,
+    CheckResult,
+    ContributionKind,
+    ContributionStatus,
+    ModerationActionKind,
+    UserKind,
+    Visibility,
+)
+from paroles.domain.errors import ModerationRefusedError, NotFoundError
+from paroles.domain.ids import ContributionId, StatementId, UserId, uuid7
 from paroles.domain.publishers import RegisteredPublishers
 
 from .test_verify_contributions import (
@@ -30,6 +39,8 @@ from .test_verify_contributions import (
     KNOWN,
     MEDIA,
     NOW,
+    ON_THE_PAGE,
+    TYPED,
     X_PLATFORM,
     FakeFetcher,
     Site,
@@ -87,6 +98,25 @@ class Review:
         assert row.status == "awaiting_review", row
         self.site.clock.advance(minutes=1)
         return contribution_id
+
+    async def published(self, said: str = TYPED) -> StatementId:
+        """Words the worker published, as a statement of the site's person."""
+        contribution_id = await self.site.submit(KNOWN, said)
+        await self.site.worker(self.fetcher).run_once()
+        statement = await self.site.one(
+            "SELECT id FROM statement WHERE contribution_id = :id", id=contribution_id
+        )
+        self.site.clock.advance(minutes=1)
+        return StatementId(statement.id)
+
+    async def hidden(self, statement_id: StatementId) -> None:
+        await ModerateStatement(self.site.uow).run(
+            statement_id,
+            ModerationActionKind.HIDE,
+            facts="Des faits inventés pour le test.",
+            ground="Un motif inventé pour le test.",
+            moderator_handle=self.moderator.handle,
+        )
 
 
 @pytest.fixture
@@ -150,3 +180,44 @@ async def test_the_queue_lists_held_contributions_by_age_and_counts_what_it_does
         await uow.commit()
     with pytest.raises(ModerationRefusedError):
         await service.queue(review.moderator, cursor=None)
+
+
+# S25-a23: a moderator reads a held contribution as it was sent, with every check of its last
+# decision (internal codes and details too), the statements it overlaps (hidden ones too), the
+# copy its checks read, and the decisions already taken on it.
+async def test_the_item_shows_every_check_its_overlaps_and_its_copy(review: Review) -> None:
+    site = review.site
+    hidden = await review.published()
+    await review.hidden(hidden)
+    contribution_id = await review.held(PART)
+    service = review.service()
+
+    item = await service.item(review.moderator, contribution_id)
+
+    assert item.contribution.id == contribution_id
+    assert item.entry.text == PART  # as it was sent
+    assert item.person is not None
+    assert item.person.id == site.person.id
+    assert (item.contributor_handle, item.account_deleted) == ("camille-temoin", False)
+    found = {check.kind: check for check in item.checks}
+    assert (found[CheckKind.TEXT_MATCH].result, found[CheckKind.TEXT_MATCH].code) == (
+        CheckResult.NEEDS_REVIEW,
+        "partial_sentence",
+    )
+    duplicate = found[CheckKind.DUPLICATE]
+    assert (duplicate.result, duplicate.code) == (CheckResult.NEEDS_REVIEW, "overlap")
+    assert duplicate.details["reasons"] == ["moderated_overlap"]
+    [overlapped] = item.overlaps
+    assert (overlapped.id, overlapped.visibility, overlapped.text) == (
+        hidden,
+        Visibility.HIDDEN_MODERATED,
+        ON_THE_PAGE,
+    )
+    assert item.evidence is not None
+    assert item.evidence.final_url == KNOWN
+    assert (site.folder / item.evidence.storage_key).exists()
+    assert item.decisions == ()
+    with pytest.raises(NotFoundError):
+        await service.item(review.moderator, ContributionId(uuid7()))
+    with pytest.raises(ModerationRefusedError):
+        await service.item(site.account, contribution_id)
