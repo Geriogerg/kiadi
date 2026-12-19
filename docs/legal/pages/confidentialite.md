@@ -153,9 +153,10 @@ site au public. Cette page est la seule à les indiquer.
   déconnecté.
 - **Contribution** (les mots proposés, l’adresse de leur source, la date de l’envoi) : gardée avec les propos
   une fois publiés. Pour une contribution retirée ou refusée, la durée reste à fixer.
-- **Copie privée d’une page lue pour vérifier une contribution** : gardée 365 jours au plus. Celle d’une
+- **Copie privée d’une page lue pour vérifier une contribution** : gardée 365 jours après sa lecture. Celle d’une
   contribution retirée ou refusée par la vérification automatique est supprimée à la purge suivante ; celle d’une
-  contribution refusée par la modération, six mois après la décision, le temps de pouvoir la contester.
+  contribution refusée par la modération est gardée jusqu’à six mois après la décision, le temps de pouvoir la
+  contester, même au-delà de ces 365 jours.
 - **Compte** (adresse, pseudonyme, conditions acceptées) : gardé tant que vous ne le supprimez pas. À la
   suppression, l’adresse est effacée aussitôt et le pseudonyme remplacé par un pseudonyme anonyme ; seule une
   empreinte de l’ancien pseudonyme reste, sans limite de durée, pour qu’il ne soit jamais redonné. Aucune durée
