@@ -10,18 +10,20 @@ from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.exc import OperationalError, ProgrammingError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from testcontainers.community.postgres import PostgresContainer
-from typer.testing import CliRunner
+from typer.testing import CliRunner, Result
 
+from paroles.adapters.crypto import FernetCipher
 from paroles.adapters.db.models import Base
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.application.seed import BOT_HANDLES, seed_bot_users
 from paroles.cli.main import app as cli
+from paroles.domain.accounts import email_lookup_hash
 from paroles.domain.entities import Person, PersonAffiliation
 from paroles.domain.enums import DataLayer, PersonKind
 from paroles.domain.ids import uuid7
 from paroles.ports.repositories import ChangeContext
 
-from .conftest import APP_ROLE, as_app_role, create_app_role
+from .conftest import APP_ROLE, AUTH_SECRET, PII_KEY, as_app_role, create_app_role
 
 pytestmark = pytest.mark.integration
 
@@ -184,32 +186,52 @@ def test_cli_seed_is_idempotent(
         assert list(handles) == sorted(BOT_HANDLES)
 
 
-# S15-B14: accounts come later (S19); until then a moderator is added from the command line.
-def test_cli_adds_a_moderator_account(
+# S15-B14, S25-a16: a moderator is added from the command line, with the address it signs in
+# with (asked, never an argument: it would stay in the shell's history), stored as a sign-up
+# stores one: encrypted, and found by its keyed hash. Neither the address nor the handle is
+# printed back or audited.
+def test_cli_adds_a_moderator_with_an_address_asked_not_given(
     engine: Engine, commands_use_test_database: pytest.MonkeyPatch
 ) -> None:
     # As the application role: the owner's address leads nowhere here.
     commands_use_test_database.setenv(
         "PAROLES_DATABASE_URL", "postgresql+psycopg://owner:unused@127.0.0.1:1/nowhere"
     )
+    commands_use_test_database.setenv("PAROLES_PII_KEY", PII_KEY)
+    address = "moderatrice@example.org"
     with engine.begin() as connection:
-        connection.execute(text("INSERT INTO app_user (kind, handle) VALUES ('human', 'lectrice')"))
+        connection.execute(
+            text(
+                "INSERT INTO app_user (kind, handle, email_hash, email_encrypted)"
+                " VALUES ('human', 'lectrice', :hash, :stored)"
+            ),
+            {
+                "hash": email_lookup_hash("lectrice@example.org", key=AUTH_SECRET),
+                "stored": b"not-read-here",
+            },
+        )
     runner = CliRunner()
 
     def stored() -> tuple[list[Any], list[Any]]:
         with engine.connect() as connection:
             users = connection.execute(
                 # By handle: one account is dated by the database, the other by the command.
-                text("SELECT id, handle, kind, roles, deleted_at FROM app_user ORDER BY handle")
+                text(
+                    "SELECT id, handle, kind, roles, deleted_at, email_hash, email_encrypted"
+                    " FROM app_user ORDER BY handle"
+                )
             ).all()
             events = connection.execute(
                 text("SELECT action, actor_id, target_type, target_id, details FROM audit_event")
             ).all()
         return list(users), list(events)
 
-    first = runner.invoke(cli, ["admin", "add-moderator", "moderatrice-exemple"])
+    def add(handle: str, typed: str = f"  {address}\n") -> Result:
+        return runner.invoke(cli, ["admin", "add-moderator", handle], input=typed)
+
+    first = add("moderatrice-exemple")
     created = stored()
-    second = runner.invoke(cli, ["admin", "add-moderator", "moderatrice-exemple"])
+    second = add("moderatrice-exemple")
 
     assert first.exit_code == 0, first.output
     assert "moderatrice-exemple" in first.output
@@ -220,6 +242,8 @@ def test_cli_adds_a_moderator_account(
         ["moderator"],
         None,
     )
+    assert account.email_hash == email_lookup_hash(address, key=AUTH_SECRET)
+    assert FernetCipher(PII_KEY).decrypt(account.email_encrypted) == address
     assert (event.action, event.actor_id) == ("app_user.created", None)
     assert (event.target_type, event.target_id) == ("app_user", account.id)
     # Never the handle (ADR-0032): an account's deletion must not leave it behind.
@@ -228,17 +252,76 @@ def test_cli_adds_a_moderator_account(
         "roles": ["moderator"],
         "origin": "add-moderator",
     }
-    # Run again, it changes nothing.
+    # Run again with the same address, it changes nothing.
     assert second.exit_code == 0, second.output
     assert "Nothing to do" in second.output
     assert stored() == created
+    for answer in (first, second):
+        assert answer.output.count(address) <= 1  # the echo of what was typed, never more
 
-    # A handle that is taken by another kind of account, or that is not a handle, is refused.
-    for handle in ("lectrice", "bot:moderation", "Avec Espace"):
-        refused = runner.invoke(cli, ["admin", "add-moderator", handle])
+    # A handle that is taken by another kind of account, or that is not a handle; an address
+    # that is not one, that is another account's, or another than the moderator's: refused,
+    # in one line that never holds the address.
+    for handle, typed in (
+        ("lectrice", f"{address}\n"),
+        ("bot:moderation", f"{address}\n"),
+        ("Avec Espace", f"{address}\n"),
+        ("autre-moderatrice", "pas-une-adresse\n"),
+        ("autre-moderatrice", "lectrice@example.org\n"),
+        ("moderatrice-exemple", "autre@example.org\n"),
+    ):
+        refused = add(handle, typed)
         assert refused.exit_code == 1, refused.output
         assert len(refused.stderr.splitlines()) == 1
+        assert "@" not in refused.stderr
     assert stored() == created
+
+
+def test_cli_gives_an_address_to_a_moderator_made_without_one(
+    engine: Engine, commands_use_test_database: pytest.MonkeyPatch
+) -> None:
+    commands_use_test_database.setenv("PAROLES_PII_KEY", PII_KEY)
+    with engine.begin() as connection:
+        # As S15 made a moderator: no address, so no way to sign in.
+        connection.execute(
+            text(
+                "INSERT INTO app_user (kind, handle, roles)"
+                " VALUES ('admin', 'moderateur-ancien', ARRAY['moderator'])"
+            )
+        )
+
+    given = CliRunner().invoke(
+        cli, ["admin", "add-moderator", "moderateur-ancien"], input="ancien@example.org\n"
+    )
+
+    assert given.exit_code == 0, given.output
+    assert "moderateur-ancien" in given.output
+    with engine.connect() as connection:
+        account = connection.execute(
+            text("SELECT id, email_hash, email_encrypted FROM app_user")
+        ).one()
+        [event] = connection.execute(
+            text("SELECT action, target_id, details FROM audit_event")
+        ).all()
+    assert account.email_hash == email_lookup_hash("ancien@example.org", key=AUTH_SECRET)
+    assert FernetCipher(PII_KEY).decrypt(account.email_encrypted) == "ancien@example.org"
+    assert (event.action, event.target_id) == ("app_user.address_set", account.id)
+    assert event.details == {"origin": "add-moderator"}
+
+
+def test_cli_refuses_a_moderator_without_the_key_of_the_addresses(
+    engine: Engine, commands_use_test_database: pytest.MonkeyPatch
+) -> None:
+    commands_use_test_database.delenv("PAROLES_PII_KEY", raising=False)
+
+    refused = CliRunner().invoke(
+        cli, ["admin", "add-moderator", "moderatrice-exemple"], input="m@example.org\n"
+    )
+
+    assert refused.exit_code == 1, refused.output
+    assert "PAROLES_PII_KEY" in refused.stderr
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT count(*) FROM app_user")).scalar_one() == 0
 
 
 def test_fixtures_really_connect_as_the_application_role(

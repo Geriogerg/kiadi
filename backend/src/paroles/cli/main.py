@@ -10,11 +10,17 @@ from typing import Annotated
 
 import typer
 
+from paroles.adapters.crypto import settings_cipher
 from paroles.adapters.db.roles import APP_ROLE, app_role_password, enable_app_role
 from paroles.adapters.db.session import create_engine, create_session_factory
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.application.accounts import DeleteAccount, Deletion
-from paroles.application.add_moderator import add_moderator
+from paroles.application.add_moderator import (
+    ModeratorChange,
+    SealedAddress,
+    add_moderator,
+    seal_address,
+)
 from paroles.application.seed import seed_bot_users
 from paroles.cli.adapt import adapt_app
 from paroles.cli.contributions import contributions_app
@@ -100,34 +106,61 @@ def _auth_secret() -> str:
     return secret.get_secret_value()
 
 
-async def _add_moderator(handle: str, secret: str) -> bool:
+async def _add_moderator(handle: str, secret: str, address: SealedAddress) -> ModeratorChange:
     # As the application role: creating an account is ordinary work, not the owner's.
     engine = create_engine(get_settings())
     try:
         uow = SqlUnitOfWork(create_session_factory(engine))
-        return await add_moderator(uow, handle, now=lambda: datetime.now(UTC), secret=secret)
+        return await add_moderator(
+            uow, handle, now=lambda: datetime.now(UTC), secret=secret, address=address
+        )
     finally:
         await engine.dispose()
+
+
+_SAID = {
+    ModeratorChange.CREATED: "Created the moderator account {handle}: it signs in on the site"
+    " (/connexion) with the address given.",
+    ModeratorChange.ADDRESS_SET: "The moderator account {handle} now signs in on the site"
+    " (/connexion) with the address given.",
+    ModeratorChange.UNCHANGED: "Nothing to do: {handle} is already a moderator account with"
+    " this address.",
+}
 
 
 @admin_app.command("add-moderator")
 def add_moderator_command(
     handle: Annotated[str, typer.Argument(help="Handle of the account (a-z, 0-9, '_', '-').")],
 ) -> None:
-    """Create a moderator account: the only kind `paroles moderation` takes decisions from.
+    """Create a moderator account: the only kind `paroles moderation` and the moderation pages
+    of the site take decisions from. Asks for the address it signs in with (never an argument:
+    it would stay in the shell's history), stored encrypted.
 
-    Safe to run again. A handle taken by another kind of account is refused.
+    Safe to run again; gives an address to a moderator made without one. A handle taken by
+    another kind of account, or an address of another account, is refused.
     """
     secret = _auth_secret()
     try:
-        created = asyncio.run(_add_moderator(handle, secret))
+        cipher = settings_cipher(get_settings())
+    except ConfigurationError as exc:
+        typer.echo(f"Refused: {exc}", err=True)
+        raise typer.Exit(code=1) from None
+    if cipher is None:
+        typer.echo(
+            "Refused: PAROLES_PII_KEY is not set: the address a moderator signs in with is"
+            " stored encrypted under it",
+            err=True,
+        )
+        raise typer.Exit(code=1)
+    email = typer.prompt("Address the moderator signs in with")
+    try:
+        change = asyncio.run(
+            _add_moderator(handle, secret, seal_address(email, cipher=cipher, key=secret))
+        )
     except DomainError as exc:
         typer.echo(f"Refused: {exc}", err=True)
         raise typer.Exit(code=1) from None
-    if created:
-        typer.echo(f"Created the moderator account {handle}.")
-    else:
-        typer.echo(f"Nothing to do: {handle} is already a moderator account.")
+    typer.echo(_SAID[change].format(handle=handle))
 
 
 async def _delete_account(account: str, operator: str, secret: str) -> Deletion:

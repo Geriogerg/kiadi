@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.api.app import create_app
-from paroles.application.add_moderator import add_moderator
+from paroles.application.add_moderator import ModeratorChange, add_moderator
 from paroles.application.moderate_statement import ModerateStatement
 from paroles.domain.enums import DatePrecision, ModerationActionKind, PersonStatus, Visibility
 from paroles.domain.ids import uuid7
@@ -176,9 +176,11 @@ async def test_a_moderation_decision_is_signed_by_the_moderation_not_by_its_mode
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     statement_id = sitting["9000006"]
-    assert await add_moderator(
-        uow, "modo-exemple", now=lambda: datetime.now(UTC), secret="not-a-real-secret"
-    )
+    assert (
+        await add_moderator(
+            uow, "modo-exemple", now=lambda: datetime.now(UTC), secret="not-a-real-secret"
+        )
+    ) is ModeratorChange.CREATED
     moderate = ModerateStatement(lambda: SqlUnitOfWork(session_factory))
     for action in (ModerationActionKind.HIDE, ModerationActionKind.RESTORE):
         await moderate.run(

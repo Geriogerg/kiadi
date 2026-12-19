@@ -1182,6 +1182,16 @@ class SqlUserRepository:
         await _flush(self._session)
         return user
 
+    async def set_address(
+        self, user_id: UserId, *, email_hash: str, email_encrypted: bytes
+    ) -> None:
+        await _write(
+            self._session,
+            update(AppUserRow)
+            .where(AppUserRow.id == user_id)
+            .values(email_hash=email_hash, email_encrypted=email_encrypted),
+        )
+
     async def get_by_email_hash(self, email_hash: str) -> AppUser | None:
         row = await self._session.scalar(
             select(AppUserRow).where(

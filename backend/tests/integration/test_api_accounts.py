@@ -28,7 +28,7 @@ from paroles.adapters.db.retention import purge_expired
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.api.app import create_app
 from paroles.application.accounts import Accounts, DeleteAccount
-from paroles.application.add_moderator import add_moderator
+from paroles.application.add_moderator import ModeratorChange, add_moderator
 from paroles.application.moderate_statement import ModerateStatement
 from paroles.application.rotate_pii_key import RotatePiiKey
 from paroles.cli.main import app as cli
@@ -849,9 +849,11 @@ async def test_an_operator_deletes_an_account_from_the_command_line(
     commands_use_test_database: pytest.MonkeyPatch,
 ) -> None:
     owner = await an_account(session_factory)
-    assert await add_moderator(
-        uow_factory(), "modo-exemple", now=lambda: datetime.now(UTC), secret=AUTH_SECRET
-    )
+    assert (
+        await add_moderator(
+            uow_factory(), "modo-exemple", now=lambda: datetime.now(UTC), secret=AUTH_SECRET
+        )
+    ) is ModeratorChange.CREATED
 
     by_handle = await delete_account(HANDLE, "--as", "modo-exemple")
     again = await delete_account(str(owner.id), "--as", "modo-exemple")
@@ -891,9 +893,11 @@ async def test_the_command_line_deletion_leaves_the_line_a_restore_replays(
     commands_use_test_database: pytest.MonkeyPatch,
 ) -> None:
     owner = await an_account(session_factory)
-    assert await add_moderator(
-        uow_factory(), "modo-exemple", now=lambda: datetime.now(UTC), secret=AUTH_SECRET
-    )
+    assert (
+        await add_moderator(
+            uow_factory(), "modo-exemple", now=lambda: datetime.now(UTC), secret=AUTH_SECRET
+        )
+    ) is ModeratorChange.CREATED
     configured = structlog.get_config()
     structlog.reset_defaults()  # a fresh process: nothing has set up the logs yet
     try:
@@ -918,9 +922,11 @@ async def test_the_operator_names_an_account_as_its_owner_typed_it(
     commands_use_test_database: pytest.MonkeyPatch,
 ) -> None:
     await an_account(session_factory)
-    assert await add_moderator(
-        uow_factory(), "modo-exemple", now=lambda: datetime.now(UTC), secret=AUTH_SECRET
-    )
+    assert (
+        await add_moderator(
+            uow_factory(), "modo-exemple", now=lambda: datetime.now(UTC), secret=AUTH_SECRET
+        )
+    ) is ModeratorChange.CREATED
 
     done = await delete_account(" Camille-Temoin ", "--as", " Modo-Exemple")
 
@@ -954,7 +960,9 @@ async def test_a_deleted_moderator_still_signs_as_the_moderation(
     statement_id = (await load_an_sitting(session_factory))["9000006"]
     now = lambda: datetime.now(UTC)  # noqa: E731
     for handle in ("modo-exemple", "modo-autre"):
-        assert await add_moderator(uow_factory(), handle, now=now, secret=AUTH_SECRET)
+        assert (
+            await add_moderator(uow_factory(), handle, now=now, secret=AUTH_SECRET)
+        ) is ModeratorChange.CREATED
     moderate = ModerateStatement(uow_factory)
     for action in (ModerationActionKind.HIDE, ModerationActionKind.RESTORE):
         await moderate.run(
@@ -1715,9 +1723,11 @@ async def test_delete_account_refuses_to_run_without_the_auth_secret(
 ) -> None:
     commands_use_test_database.delenv("PAROLES_AUTH_SECRET", raising=False)
     await an_account(session_factory)
-    assert await add_moderator(
-        uow_factory(), "modo-exemple", now=lambda: datetime.now(UTC), secret=AUTH_SECRET
-    )
+    assert (
+        await add_moderator(
+            uow_factory(), "modo-exemple", now=lambda: datetime.now(UTC), secret=AUTH_SECRET
+        )
+    ) is ModeratorChange.CREATED
 
     refused = await delete_account(HANDLE, "--as", "modo-exemple")
     moderator = await asyncio.to_thread(

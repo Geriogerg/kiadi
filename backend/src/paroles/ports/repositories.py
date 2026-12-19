@@ -410,17 +410,28 @@ class UserRepository(AddressStore, Protocol):
         by. The address is never part of the entity (S19, ADR-0032)."""
         ...
 
+    async def set_address(
+        self, user_id: UserId, *, email_hash: str, email_encrypted: bytes
+    ) -> None:
+        """Give an address to an account made without one: a moderator of S15 (S25).
+
+        Raises:
+            ConflictError: If another account has this address.
+        """
+        ...
+
     async def get_by_email_hash(self, email_hash: str) -> AppUser | None:
         """The account found by this hash of its address, if it was not deleted."""
         ...
 
     async def address_of(self, user_id: UserId) -> bytes | None:
-        """The encrypted address of an account; None for a bot, a moderator or a deleted one."""
+        """The encrypted address of an account; None for a bot, a moderator without one or a
+        deleted account."""
         ...
 
     async def email_hash_of(self, user_id: UserId) -> str | None:
-        """The keyed hash of an account's address; None for a bot, a moderator or a deleted
-        one."""
+        """The keyed hash of an account's address; None for a bot, a moderator without one or
+        a deleted account."""
         ...
 
     async def lock(self, user_id: UserId) -> AppUser | None:
