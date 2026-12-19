@@ -18,6 +18,7 @@ import {
   type Contribution,
   type ContributionCheck,
   type ContributionStatus,
+  type ContributorDecision,
   type PersonContribution,
   type PublicCheckCode,
   type StatementContribution,
@@ -177,6 +178,51 @@ function Checks({ checks }: { checks: ContributionCheck[] }) {
   );
 }
 
+/** A moderator's decision on the contribution: what it did, its reasons, who took it and when. */
+function Decision({ decision }: { decision: ContributorDecision }) {
+  const id = useId();
+  const words = texts.panel.decision;
+  const rows: [string, ReactNode][] = [];
+  if (decision.facts !== null) {
+    rows.push([
+      words.facts,
+      <span key="facts" className="whitespace-pre-line">
+        {decision.facts}
+      </span>,
+    ]);
+  }
+  rows.push([
+    words.ground,
+    <span key="ground" className="whitespace-pre-line">
+      {decision.ground}
+    </span>,
+  ]);
+  return (
+    <section aria-labelledby={`${id}-title`} className={`${panel} flex flex-col gap-3`}>
+      <h2 id={`${id}-title`} className="text-xl font-semibold">
+        {words.title}
+      </h2>
+      <p className="font-medium">{words.actions[decision.action]}</p>
+      <Rows rows={rows} />
+      <p className={muted}>
+        {decision.automated ? words.automated : words.byPerson}{" "}
+        {words.on(formatDay(decision.decided_at))}
+      </p>
+      <p className={muted}>
+        {words.contest}{" "}
+        <Link href="/contact-dsa" className={link}>
+          {words.contestLink}
+        </Link>
+      </p>
+    </section>
+  );
+}
+
+/** Whether its contributor may still withdraw the contribution: nothing decided it yet. */
+function withdrawable(contribution: Contribution): boolean {
+  return contribution.status === "submitted" || contribution.status === "awaiting_review";
+}
+
 /** One contribution of the signed-in account, by its id. */
 export function ContributionPanel({
   contributionId,
@@ -286,13 +332,16 @@ export function ContributionPanel({
           <ProposedPerson proposal={contribution} />
         )}
       </section>
+      {contribution.kind === "add_statement" && contribution.decision !== null && (
+        <Decision decision={contribution.decision} />
+      )}
       {contribution.kind === "add_statement" && <Checks checks={contribution.checks} />}
       {error !== null && (
         <p role="alert" className="font-medium">
           {error}
         </p>
       )}
-      {contribution.status === "submitted" && (
+      {withdrawable(contribution) && (
         <div className="flex flex-col gap-2">
           <p className={muted}>{texts.panel.withdrawHint}</p>
           <div>

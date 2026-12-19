@@ -834,12 +834,30 @@ export const fr = {
       withdraw: "Retirer ma proposition",
       withdrawing: "Retrait…",
       withdrawHint:
-        "Tant que la vérification n’a pas commencé, vous pouvez retirer la proposition : elle ne sera ni vérifiée ni publiée.",
-      tooLate: "La vérification a déjà commencé : la proposition ne peut plus être retirée.",
+        "Tant que la vérification n’a pas commencé, ou qu’un relecteur ne l’a pas décidée, vous pouvez retirer la proposition : elle ne sera pas publiée.",
+      tooLate:
+        "La vérification ou un relecteur a déjà pris la proposition : elle ne peut plus être retirée.",
       withdrawFailed:
         "La proposition n’a pas pu être retirée. Vérifiez votre connexion, puis réessayez.",
       all: "Toutes mes contributions",
       another: "Proposer un autre propos",
+      // A moderator's decision (S25): what it did, the facts written for the contributor, the
+      // rule it applied, who took it and when.
+      decision: {
+        title: "Décision de la modération",
+        actions: {
+          approve: "Publiée après relecture.",
+          reject: "Refusée après relecture.",
+        },
+        facts: "Les faits",
+        ground: "La règle appliquée",
+        byPerson: "Décision prise par une personne de la modération, pas de façon automatique.",
+        automated: "Décision prise de façon automatique.",
+        on: (day: string) => `Le ${day}.`,
+        contest:
+          "Pour contester cette décision, écrivez à l’adresse de la page « Contact DSA ». Vous pouvez aussi saisir un organe de règlement extrajudiciaire des litiges ou le juge.",
+        contestLink: "Contact DSA",
+      },
     },
     // "Mes contributions": the account's proposals, newest first.
     mine: {
@@ -953,9 +971,9 @@ export const fr = {
       auto_rejected:
         "La vérification automatique a refusé la proposition, pour la raison donnée plus bas. Si cette raison se corrige (l’adresse, les mots), vous pouvez envoyer une nouvelle proposition.",
       awaiting_review:
-        "La vérification automatique n’a pas pu tout confirmer : un relecteur regardera la proposition. Elle n’est pas publique en attendant.",
+        "La vérification automatique n’a pas pu tout confirmer : un relecteur de la modération décidera. Elle n’est pas publique en attendant. La décision vous sera envoyée par courriel ; rechargez cette page pour la voir.",
       published: "La proposition est publiée sur le site.",
-      rejected: "Un relecteur a refusé la proposition.",
+      rejected: "Un relecteur a refusé la proposition, pour les raisons données plus bas.",
       under_dispute: "Ce propos publié est contesté ; la contestation est en cours d’examen.",
       hidden_moderated: "La modération a masqué ce propos : il n’est plus public.",
       withdrawn: "Vous avez retiré cette proposition : elle ne sera pas vérifiée.",

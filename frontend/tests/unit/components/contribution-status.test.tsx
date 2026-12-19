@@ -118,6 +118,96 @@ describe("ContributionPanel", () => {
     expect(screen.queryByRole("button", { name: contribution.panel.withdraw })).toBeNull();
   });
 
+  it("shows a moderator's refusal: its facts, its ground, that a person took it, and when", async () => {
+    api(
+      statementContribution({
+        status: "rejected",
+        decided_at: "2026-12-19T09:00:00Z",
+        checks: [{ kind: "text_match", result: "needs_review", code: "outside_quotation_marks" }],
+        decision: {
+          action: "reject",
+          facts: "La page cite ces mots comme ceux d’une autre personne.",
+          ground: "Règles de contribution, point 1 : les mots de la personne seulement.",
+          decided_at: "2026-12-19T09:00:00Z",
+          automated: false,
+        },
+      }),
+    );
+    render(<ContributionPanel contributionId={CONTRIBUTION_ID} />);
+
+    const decision = await screen.findByRole("region", { name: contribution.panel.decision.title });
+    const text = decision.textContent ?? "";
+    expect(text).toContain(contribution.panel.decision.actions.reject);
+    expect(text).toContain("La page cite ces mots comme ceux d’une autre personne.");
+    expect(text).toContain("Règles de contribution, point 1 : les mots de la personne seulement.");
+    expect(text).toContain(contribution.panel.decision.byPerson);
+    expect(text).toContain("19 décembre 2026");
+    expect(screen.getByText(contribution.statusHelp.rejected)).toBeTruthy();
+  });
+
+  it("shows an approval's ground without facts when none were sent", async () => {
+    api(
+      statementContribution({
+        status: "published",
+        statement_id: STATEMENT_ID,
+        decision: {
+          action: "approve",
+          facts: null,
+          ground: "Règles de contribution, point 2.",
+          decided_at: "2026-12-19T09:00:00Z",
+          automated: false,
+        },
+      }),
+    );
+    render(<ContributionPanel contributionId={CONTRIBUTION_ID} />);
+
+    const decision = await screen.findByRole("region", { name: contribution.panel.decision.title });
+    expect(decision.textContent).toContain(contribution.panel.decision.actions.approve);
+    expect(decision.textContent).toContain("Règles de contribution, point 2.");
+    expect(decision.textContent).not.toContain(contribution.panel.decision.facts);
+  });
+
+  it("never says a person took a decision the API marks automatic", async () => {
+    api(
+      statementContribution({
+        status: "rejected",
+        decision: {
+          action: "reject",
+          facts: null,
+          ground: "Règles de contribution, point 1.",
+          decided_at: "2026-12-19T09:00:00Z",
+          automated: true,
+        },
+      }),
+    );
+    render(<ContributionPanel contributionId={CONTRIBUTION_ID} />);
+
+    const decision = await screen.findByRole("region", { name: contribution.panel.decision.title });
+    expect(decision.textContent).toContain(contribution.panel.decision.automated);
+    expect(decision.textContent).not.toContain(contribution.panel.decision.byPerson);
+  });
+
+  it("shows no decision block when the checks decided alone", async () => {
+    api(statementContribution({ status: "published", statement_id: STATEMENT_ID }));
+    render(<ContributionPanel contributionId={CONTRIBUTION_ID} />);
+
+    await screen.findByRole("link", { name: contribution.panel.published });
+    expect(screen.queryByRole("region", { name: contribution.panel.decision.title })).toBeNull();
+  });
+
+  it("offers to withdraw a proposal that waits for a reviewer", async () => {
+    const sent = api(statementContribution({ status: "awaiting_review" }));
+    render(<ContributionPanel contributionId={CONTRIBUTION_ID} />);
+
+    expect(await screen.findByText(contribution.statusHelp.awaiting_review)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: contribution.panel.withdraw }));
+
+    expect(await screen.findByText(contribution.statusHelp.withdrawn)).toBeTruthy();
+    expect(sent.filter((request) => request.method === "POST").map((r) => r.url)).toEqual([
+      `http://api.test/v1/contributions/${CONTRIBUTION_ID}/withdrawal`,
+    ]);
+  });
+
   it("offers to withdraw a proposal only while it waits for its checks", async () => {
     const sent = api(statementContribution({ status: "submitted" }));
     render(<ContributionPanel contributionId={CONTRIBUTION_ID} />);
