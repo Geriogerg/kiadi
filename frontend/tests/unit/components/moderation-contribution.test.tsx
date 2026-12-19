@@ -184,6 +184,15 @@ describe("ModerationItem", () => {
     expect(posts(sent).map((request) => request.url)).toEqual([`${BASE}/preview`]);
   });
 
+  it("says the copy could not be read again when the reading fails", async () => {
+    stubFetch((request) => (request.method === "GET" ? json(reviewItem()) : problem(500)));
+    render(<ModerationItem contributionId={CONTRIBUTION_ID} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: texts.preview }));
+
+    expect((await screen.findByRole("alert")).textContent).toBe(texts.previewFailed);
+  });
+
   it("says in words why no approval can publish it, and offers only the refusal", async () => {
     api({
       preview: preview({

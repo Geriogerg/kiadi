@@ -332,7 +332,8 @@ export function ModerationItem({ contributionId }: { contributionId: string }) {
       setPreview(await previewContribution(contributionId));
       setAttested(new Set());
     } catch (caught) {
-      if (caught instanceof ApiError && caught.status !== 0 && caught.status !== 503) {
+      // Signed out, not a moderator, or the contribution changed: as for a decision.
+      if (caught instanceof ApiError && [401, 403, 404, 409].includes(caught.status)) {
         refused(caught);
       } else {
         setError(texts.previewFailed);
