@@ -154,11 +154,11 @@ PUBLISHER_REASON = "publisher of a checked page, from the registry"
 NOT_CHECKED = Finding(CheckKind.TEXT_MATCH, CheckResult.NEEDS_REVIEW, "could_not_be_checked")
 
 
-def _x_accounts(person: Person) -> XAccounts:
+def x_accounts_of(person: Person) -> XAccounts:
     return XAccounts(checked=person.x_accounts, wikidata=person.x_accounts_wikidata)
 
 
-def _person_finding(person: Person | None) -> Finding:
+def person_finding(person: Person | None) -> Finding:
     """A contribution names a person of the site, active now: else it is refused."""
     if person is None or person.status is not PersonStatus.ACTIVE:
         return Finding(CheckKind.PUBLIC_FIGURE, CheckResult.FAIL, "person_not_active")
@@ -406,7 +406,7 @@ class VerifyContributions:
             person = await uow.persons.get_by_wikidata_qid(entry.person.wikidata_qid)
         if person is None:
             return (), XAccounts()
-        return person.attribution_names(), _x_accounts(person)
+        return person.attribution_names(), x_accounts_of(person)
 
     def _rechecked(
         self, proposed: EntryV1, checks: EntryChecks, work: _Work, person: Person | None
@@ -415,7 +415,7 @@ class VerifyContributions:
         work (``registry sync``): an account taken out of persons.yaml stops publishing alone,
         one checked meanwhile publishes (ADR-0034 point 15). The tweet's words are read again,
         in this process: a few lines of HTML."""
-        if work.tweet is None or person is None or _x_accounts(person) == work.accounts:
+        if work.tweet is None or person is None or x_accounts_of(person) == work.accounts:
             return checks
         again = verify_entry(
             proposed,
@@ -424,7 +424,7 @@ class VerifyContributions:
             reader=self._reader,
             publishers=self._publishers,
             names=person.attribution_names(),
-            accounts=_x_accounts(person),
+            accounts=x_accounts_of(person),
         )
         if not isinstance(again, EntryChecks):  # what oEmbed answered always gives checks
             raise TypeError("the checks of a tweet read gave no findings")
@@ -482,7 +482,7 @@ class VerifyContributions:
             checks = self._rechecked(proposed, checks, work, person)
             checked = checks.entry
             urls = (proposed.source.url, checked.source.url)
-            findings = (*checks.findings, _person_finding(person))
+            findings = (*checks.findings, person_finding(person))
             if person is not None:
                 findings = (*findings, await duplicate_finding(uow, checked, person, urls=urls))
             tier = contributor_tier(

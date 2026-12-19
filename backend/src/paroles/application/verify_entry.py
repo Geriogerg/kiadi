@@ -119,6 +119,7 @@ class EntryChecks:
     trust_tier: TrustTier
     entry: EntryV1
     found_text: str | None = None
+    page: PageText | None = None  # the page or the tweet as the text check read it
 
     @property
     def outcomes(self) -> tuple[CheckOutcome, ...]:
@@ -154,6 +155,12 @@ def _is_x_address(entry: EntryV1) -> bool:
     """An address of X, or of a known copy of X (ADR-0034 point 13)."""
     host = urlsplit(entry.source.url).hostname
     return host is not None and (is_x_host(host) or is_x_copy(entry.source.url))
+
+
+def is_media(entry: EntryV1) -> bool:
+    """Whether ``entry`` is the words of an audio or a video, which no check reads: a moderator
+    listens at its moment (point 4)."""
+    return entry.source.kind in MEDIA_KINDS and not _is_x_address(entry)
 
 
 def needs_page(entry: EntryV1) -> bool:
@@ -261,9 +268,10 @@ def _tweet(
     if read.status_id != status_id:
         raise ValueError("oEmbed answered for another tweet")
     speaker = _speaker(read, accounts)
+    words = reader.read_tweet(read.html)
     text = match_quote(
         entry.text,
-        reader.read_tweet(read.html),
+        words,
         context=Context.AUTHOR_TEXT,
         publisher_kind=None,
         names=names,
@@ -305,7 +313,7 @@ def _tweet(
     tier = (
         TrustTier.IDENTIFIED_MEDIA if speaker.result is CheckResult.PASS else TrustTier.UNVERIFIED
     )
-    return EntryChecks(findings, tier, EntryV1.model_validate(data), _held_text(text))
+    return EntryChecks(findings, tier, EntryV1.model_validate(data), _held_text(text), words)
 
 
 def _as_tweet(entry: EntryV1, status_id: str, url: str) -> dict[str, Any]:
@@ -442,7 +450,7 @@ def _read(
         source.pop("publisher_domain", None)
     data["provenance"]["retrieved_at"] = fetched.fetched_at.isoformat()
     tier = match.trust_tier if match is not None else TrustTier.UNVERIFIED
-    return EntryChecks(findings, tier, EntryV1.model_validate(data), _held_text(text))
+    return EntryChecks(findings, tier, EntryV1.model_validate(data), _held_text(text), page)
 
 
 def _held_text(text: TextMatch) -> str | None:

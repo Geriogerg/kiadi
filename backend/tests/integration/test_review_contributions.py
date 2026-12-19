@@ -22,6 +22,7 @@ from paroles.application.moderate_statement import ModerateStatement
 from paroles.application.review_contributions import ReviewContributions
 from paroles.domain.entities import AppUser, Contribution
 from paroles.domain.enums import (
+    Attestation,
     CheckKind,
     CheckResult,
     ContributionKind,
@@ -30,9 +31,10 @@ from paroles.domain.enums import (
     UserKind,
     Visibility,
 )
-from paroles.domain.errors import ModerationRefusedError, NotFoundError
+from paroles.domain.errors import CopyMissingError, ModerationRefusedError, NotFoundError
 from paroles.domain.ids import ContributionId, StatementId, UserId, uuid7
 from paroles.domain.publishers import RegisteredPublishers
+from paroles.domain.review import Approvable
 
 from .test_verify_contributions import (
     ENGINE_VERSION,
@@ -221,3 +223,39 @@ async def test_the_item_shows_every_check_its_overlaps_and_its_copy(review: Revi
         await service.item(review.moderator, ContributionId(uuid7()))
     with pytest.raises(ModerationRefusedError):
         await service.item(site.account, contribution_id)
+
+
+# S25-a24: a preview runs the checks again on the kept copy, never on the page as it is today:
+# what they find, the copy as they read it, and what an approval would publish. Nothing is
+# stored.
+async def test_a_preview_shows_the_whole_copy_and_the_words_an_approval_would_publish(
+    review: Review,
+) -> None:
+    site = review.site
+    part = await review.held(PART)
+    outside = await review.held(OUTSIDE)
+    review.fetcher.answers[KNOWN] = received(KNOWN, article("Des mots changés depuis."))
+    service = review.service()
+    before = await site.rows("SELECT * FROM verification_check ORDER BY id")
+
+    of_part = await service.preview(review.moderator, part)
+    of_outside = await service.preview(review.moderator, outside)
+
+    assert of_part.basis == Approvable(text=PAGE_PART, from_page=True, needs=frozenset())
+    assert of_outside.basis == Approvable(
+        text=OUTSIDE, from_page=True, needs=frozenset({Attestation.PERSONS_WORDS})
+    )
+    found = {finding.kind: (finding.result, finding.code) for finding in of_part.findings}
+    assert found[CheckKind.TEXT_MATCH] == (CheckResult.NEEDS_REVIEW, "partial_sentence")
+    assert found[CheckKind.PUBLIC_FIGURE] == (CheckResult.PASS, "active_person")
+    assert found[CheckKind.DUPLICATE] == (CheckResult.PASS, "no_duplicate")
+    assert any(ON_THE_PAGE in paragraph for paragraph in of_part.page)
+    assert not any("changés" in paragraph for paragraph in of_part.page)  # the copy, not today
+    assert review.fetcher.calls == [KNOWN, KNOWN]  # the worker's two readings, none since
+    assert await site.rows("SELECT * FROM verification_check ORDER BY id") == before
+    assert (await site.contribution(part)).status == "awaiting_review"
+
+    evidence = await site.one("SELECT storage_key FROM contribution_evidence LIMIT 1")
+    (site.folder / evidence.storage_key).unlink()  # purged meanwhile
+    with pytest.raises(CopyMissingError):
+        await service.preview(review.moderator, part)
