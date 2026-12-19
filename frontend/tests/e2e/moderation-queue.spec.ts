@@ -70,7 +70,7 @@ test("a moderator approves a held contribution; its contributor reads the decisi
   const { desk, watched } = await moderatorDesk(browser, request, who.handle);
   await desk.getByRole("button", { name: moderation.item.preview }).click();
   const toPublish = desk.getByRole("region", { name: moderation.item.toPublish });
-  // The page's own characters: its apostrophes, as the newspaper wrote them.
+  // The words found on the kept copy, outside its quotation marks: the page's own characters.
   await expect(toPublish).toContainText("Les petites pensions suivront les prix chaque année");
   await expect(toPublish).toContainText(onPage(moderation.item.fromPage));
   await accessible(desk);

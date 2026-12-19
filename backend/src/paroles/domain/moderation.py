@@ -517,8 +517,9 @@ class ModerationAction:
 
     The reasons are kept with the decision and never public: the history of the statement
     tells only that it was moderated. ``sent_to_author`` says the facts were written to be sent
-    to the author of the content (S25); the ground is always a fixed text. ``attestations`` are
-    what the moderator states they checked when approving a contribution.
+    to the author of the content (S25): a contribution's contributor, who reads the facts and
+    the ground. ``attestations`` are what the moderator states they checked when approving a
+    contribution.
     """
 
     id: ModerationActionId

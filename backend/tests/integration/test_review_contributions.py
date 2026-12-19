@@ -519,6 +519,56 @@ async def test_a_tweet_x_does_not_show_cannot_be_approved(review: Review) -> Non
     assert preview.basis == NotApprovable(ApprovalRefusal.UNREACHABLE)
 
 
+# Review of S25a: only a person's proposal of a statement is decided here. A held item of an
+# import (S37) and a proposed person (S25b) are not found: not read, not previewed, not decided.
+async def test_only_a_persons_proposal_of_a_statement_is_reviewed_here(review: Review) -> None:
+    site = review.site
+    async with site.uow() as uow:
+        bot = await uow.users.get_by_handle("bot:an")
+        assert bot is not None
+        others = (
+            Contribution(
+                id=ContributionId(uuid7()),
+                contributor_id=bot.id,
+                kind=ContributionKind.ADD_STATEMENT,
+                payload={"held": "an item of an import, reviewed with its batch (S37)"},
+                created_at=site.clock(),
+                status=ContributionStatus.AWAITING_REVIEW,
+            ),
+            Contribution(
+                id=ContributionId(uuid7()),
+                contributor_id=site.account.id,
+                kind=ContributionKind.ADD_PERSON,
+                payload={"held": "a person proposed, reviewed in S25b"},
+                created_at=site.clock(),
+                status=ContributionStatus.AWAITING_REVIEW,
+            ),
+        )
+        for other in others:
+            await uow.contributions.add(other)
+        await uow.commit()
+    service = review.service()
+
+    for other in others:
+        with pytest.raises(NotFoundError):
+            await service.item(review.moderator, other.id)
+        with pytest.raises(NotFoundError):
+            await service.preview(review.moderator, other.id)
+        with pytest.raises(NotFoundError):
+            await service.approve(
+                review.moderator,
+                other.id,
+                facts=FACTS,
+                ground=GROUND,
+                expected_text=TYPED,
+                attestations=frozenset(),
+            )
+        with pytest.raises(NotFoundError):
+            await service.reject(review.moderator, other.id, facts=FACTS, ground=GROUND)
+        assert (await site.contribution(other.id)).status == "awaiting_review"
+    assert not await site.rows("SELECT id FROM moderation_action")
+
+
 class PurgedOnceRead:
     """The kept copies, whose rows the purge deletes once a page is read: between the reading
     of an approval and its decision."""
