@@ -79,8 +79,9 @@ Contraintes :
    les mots que la relecture a montrés (`expected_text`) : s'ils ont changé depuis (la copie a été purgée, une autre
    décision est passée), elle est refusée (409) et la page relit la contribution.
 4. **Ce qu'une approbation publie** (option 3a) : les caractères de la page quand les mots y ont été retrouvés ; les
-   mots du contributeur, avec l'attestation « lu tel quel à la source » (`read_at_source`), pour un son, une vidéo ou
-   une copie qui ne montre pas les mots ; l'attestation « ce sont les mots de la personne » (`persons_words`) pour des
+   mots du contributeur, avec l'attestation « lu tel quel à la source » (`read_at_source`) **et** l'attestation
+   `persons_words` (aucun contrôle n'a lu les mots à la source : leurs guillemets, la voix qui les dit), pour un son,
+   une vidéo ou une copie qui ne montre pas les mots ; l'attestation « ce sont les mots de la personne » (`persons_words`) pour des
    mots hors guillemets, le tweet d'un compte non vérifié ou des mots qu'un tweet cite (la règle lit toutes les
    raisons du contrôle des mots, pas seulement la première : des mots coupés et hors guillemets demandent aussi
    l'attestation). **Aucune approbation** pour
@@ -139,4 +140,7 @@ Contraintes :
   - un deuxième modérateur : lier un compte de modération au compte de la personne qui le tient, pour qu'elle ne
     décide pas ses propres contributions ;
   - S22 : quand la transcription sera branchée, un son ou une vidéo ne demandera plus l'attestation « lu tel quel à la
-    source » seule.
+    source ».
+  - Écart à la décision Q5 du plan (relecture de S25a) : les mots du contributeur demandent aussi `persons_words`.
+    Q5 ne demandait que `read_at_source` ; or, lus à la source par la seule personne de l'équipe, rien ne dit qu'ils
+    étaient entre guillemets, ni que la voix entendue était celle de la personne.

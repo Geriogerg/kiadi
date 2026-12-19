@@ -98,7 +98,7 @@ def approval_basis(
     persons_words = frozenset({Attestation.PERSONS_WORDS}) if unchecked else frozenset()
     if media:
         # Heard by the moderator at the moment the contribution gives, until transcription.
-        return _contributors(typed_text, persons_words)
+        return _contributors(typed_text)
     text = by_kind.get(CheckKind.TEXT_MATCH)
     if not has_copy or text is None:
         reached = by_kind.get(CheckKind.URL_REACHABLE)
@@ -135,7 +135,7 @@ def _on_the_copy(
         return NotApprovable(ApprovalRefusal.CONTRADICTED)
     if found_text is None:
         if text.code in _COPY_SILENT:
-            return _contributors(typed_text, persons_words)
+            return _contributors(typed_text)
         return NotApprovable(ApprovalRefusal.WORDS_DIFFER)
     codes = {text.code, *text.also}  # a cut quote may also be outside quotation marks
     if codes & _OTHERS_WORDS:
@@ -145,8 +145,12 @@ def _on_the_copy(
     return Approvable(text=found_text, from_page=True, needs=persons_words)
 
 
-def _contributors(typed_text: str, also: frozenset[Attestation]) -> Approvable:
-    """The contributor's words, which the moderator read or heard at the source."""
+def _contributors(typed_text: str) -> Approvable:
+    """The contributor's words, which the moderator read or heard at the source: no check read
+    them there, so the moderator attests both that they are there as typed and that they are the
+    person's (between quotation marks, in the person's voice)."""
     return Approvable(
-        text=typed_text, from_page=False, needs=frozenset({Attestation.READ_AT_SOURCE}) | also
+        text=typed_text,
+        from_page=False,
+        needs=frozenset({Attestation.READ_AT_SOURCE, Attestation.PERSONS_WORDS}),
     )

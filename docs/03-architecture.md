@@ -558,7 +558,8 @@ sequenceDiagram
   (`KeptCopies`, `SnapshotStore.read`), jamais sur la page du jour. Ce qu'une approbation publierait : les caractères
   de la page quand les mots y sont (`found_text`) ; ceux du contributeur pour un son, une vidéo ou une copie qui ne
   peut pas les montrer (`paywalled`, `unreadable`, `no_text`, `not_found_partial_page`, `outside_article`), avec
-  l'attestation `read_at_source` ; l'attestation `persons_words` pour des mots hors guillemets, des mots qu'un tweet
+  les attestations `read_at_source` et `persons_words` (aucun contrôle ne les a lus) ; l'attestation `persons_words`
+  pour des mots hors guillemets, des mots qu'un tweet
   cite, ou le tweet d'un compte non vérifié. Sinon un refus d'une liste fermée (`ApprovalRefusal`, dans le
   contrat) : `removed_legal`, `moderated`, `refused_check`, `unreachable`, `no_copy`, `try_again`, `contradicted`,
   `not_the_persons_words`, `words_differ`. La règle lit **toutes** les raisons du contrôle des mots : son code (la

@@ -582,26 +582,26 @@ async def test_an_audio_or_video_is_approved_with_the_contributors_words_once_he
 
     preview = await service.preview(review.moderator, held)
 
-    assert preview.basis == Approvable(
-        text=TYPED, from_page=False, needs=frozenset({Attestation.READ_AT_SOURCE})
-    )
+    both = frozenset({Attestation.READ_AT_SOURCE, Attestation.PERSONS_WORDS})
+    assert preview.basis == Approvable(text=TYPED, from_page=False, needs=both)
     assert preview.page == ()
-    with pytest.raises(AttestationMissingError):
-        await service.approve(
-            review.moderator,
-            held,
-            facts=FACTS,
-            ground=GROUND,
-            expected_text=TYPED,
-            attestations=frozenset(),
-        )
+    for missing in (frozenset(), frozenset({Attestation.READ_AT_SOURCE})):
+        with pytest.raises(AttestationMissingError):
+            await service.approve(
+                review.moderator,
+                held,
+                facts=FACTS,
+                ground=GROUND,
+                expected_text=TYPED,
+                attestations=missing,
+            )
     await service.approve(
         review.moderator,
         held,
         facts=FACTS,
         ground=GROUND,
         expected_text=TYPED,
-        attestations=frozenset({Attestation.READ_AT_SOURCE}),
+        attestations=both,
     )
     statement = await site.one("SELECT * FROM statement WHERE contribution_id = :id", id=held)
     assert (statement.text, statement.start_ms, statement.end_ms) == (TYPED, 61_000, 75_000)
@@ -610,7 +610,7 @@ async def test_an_audio_or_video_is_approved_with_the_contributors_words_once_he
         "SELECT id FROM source_archive WHERE source_id = :id", id=statement.source_id
     )
     decision = await site.one("SELECT attestations FROM moderation_action")
-    assert decision.attestations == ["read_at_source"]
+    assert decision.attestations == ["persons_words", "read_at_source"]
 
 
 REFUSED_FACTS = "Les mots envoyés ne sont pas ceux de la page : une autre phrase y est écrite."

@@ -169,7 +169,8 @@ relance ses contrôles sur cette copie et dit ce qu’une publication montrerait
 - les mots **tels que la page les écrit**, quand ils y sont retrouvés ;
 - les mots tapés par le contributeur seulement quand la copie ne peut pas les montrer (page réservée aux abonnés,
   page lue en partie) ou pour une vidéo ou un enregistrement sonore : la personne atteste alors les avoir lus ou
-  entendus tels quels à la source ;
+  entendus tels quels à la source, et que ce sont bien les mots de la personnalité (entre guillemets, ou dits de sa
+  voix) ;
 - pour des mots hors des guillemets, des mots qu’un tweet cite, ou le tweet d’un compte que nous n’avons pas
   vérifié, la personne atteste que ce sont bien les mots de la personnalité, pas ceux d’un journaliste ou d’un
   autre compte.

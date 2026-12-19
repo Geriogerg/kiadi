@@ -4,10 +4,11 @@ the plan). Pure, no I/O.
 
 The page's own characters whenever the words were found on the kept copy; the contributor's
 words only for an audio or a video, or when the copy could not show them, read at the source by
-the moderator; words outside quotation marks or from an account that is not a checked one need
-the moderator to attest they are the person's. Contradicted or differing words, words that are
-not the person's, a failed refusal check, a dead link, no copy, an overlap with a statement that
-moderation hid or removed: never approved. A reading that timed out is tried again.
+the moderator, who attests too that they are the person's; words outside quotation marks or
+from an account that is not a checked one need the moderator to attest they are the person's.
+Contradicted or differing words, words that are not the person's, a failed refusal check, a
+dead link, no copy, an overlap with a statement that moderation hid or removed: never approved.
+A reading that timed out is tried again.
 
 Synthetic words of fictional persons.
 """
@@ -26,6 +27,7 @@ from paroles.domain.review import (
 
 TYPED = "nous ouvrirons douze classes l'an prochain"
 PAGE = "Nous ouvrirons douze classes l’an prochain."
+BOTH = frozenset({Attestation.READ_AT_SOURCE, Attestation.PERSONS_WORDS})
 PASS, FAIL, REVIEW, ERROR = (
     CheckResult.PASS,
     CheckResult.FAIL,
@@ -102,9 +104,9 @@ def test_the_pages_words_are_approved_when_they_were_found_on_the_copy(
 def test_the_contributors_words_need_reading_at_the_source_only_when_the_copy_is_silent(
     result: CheckResult, code: str
 ) -> None:
-    assert basis(read(result, code)) == Approvable(
-        text=TYPED, from_page=False, needs=frozenset({Attestation.READ_AT_SOURCE})
-    )
+    # Read at the source by the moderator, never by the checks: whether they are the person's
+    # (between quotation marks, not the journalist's) is the moderator's to attest too.
+    assert basis(read(result, code)) == Approvable(text=TYPED, from_page=False, needs=BOTH)
     # Words the copy shows are the page's, whatever the code says.
     assert basis(read(PASS, "verbatim"), found_text=PAGE) == Approvable(
         text=PAGE, from_page=True, needs=frozenset()
@@ -119,8 +121,9 @@ def test_an_audio_or_a_video_publishes_the_words_its_moderator_heard_at_the_mome
         CheckFound(CheckKind.DUPLICATE, PASS, "no_duplicate"),
     )
 
+    # Whose voice it is at that moment is the moderator's to attest too.
     assert basis(heard, media=True, has_copy=False) == Approvable(
-        text=TYPED, from_page=False, needs=frozenset({Attestation.READ_AT_SOURCE})
+        text=TYPED, from_page=False, needs=BOTH
     )
 
 
@@ -172,11 +175,7 @@ def test_a_tweet_that_shows_no_words_from_an_unchecked_account_needs_both_attest
         read(REVIEW, "no_text"), CheckFound(CheckKind.SPEAKER_IDENTITY, REVIEW, "other_account")
     )
 
-    assert basis(findings) == Approvable(
-        text=TYPED,
-        from_page=False,
-        needs=frozenset({Attestation.READ_AT_SOURCE, Attestation.PERSONS_WORDS}),
-    )
+    assert basis(findings) == Approvable(text=TYPED, from_page=False, needs=BOTH)
 
 
 # S25-a12

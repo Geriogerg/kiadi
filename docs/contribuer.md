@@ -42,7 +42,7 @@ Un programme lit la page indiquée et cherche les mots. Ensuite :
   la copie de la page que le site a gardée au moment de la vérification (jamais la page telle qu’elle est devenue
   depuis), puis publie le propos ou le refuse. Publié, il porte les mots tels que la page les écrit ; si la page ne
   peut pas les montrer (page réservée aux abonnés, audio, vidéo), la personne atteste les avoir lus ou entendus à la
-  source. Vous recevez sa décision par courriel, avec les faits constatés et la règle appliquée, et vous la lisez sur
+  source, et que ce sont bien les mots de la personnalité. Vous recevez sa décision par courriel, avec les faits constatés et la règle appliquée, et vous la lisez sur
   la page de la proposition ;
 - **la page lue en entier ne contient pas ces mots** : le propos n’est pas publié, et le site dit pourquoi.
 
