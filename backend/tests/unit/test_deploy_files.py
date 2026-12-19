@@ -233,6 +233,18 @@ def test_the_full_profile_passes_the_notice_and_mail_settings() -> None:
         assert backend[key] == f"${{{key}:-}}", key
 
 
+# S25: the moderation of the API reads the registry of publishers and the copies the worker
+# kept; it writes neither.
+def test_the_full_profile_api_reads_the_registry_and_the_workers_copies() -> None:
+    services = _compose("docker-compose.yml")["services"]
+
+    assert services["api"]["volumes"] == [
+        "./data/registry:/data/registry:ro",
+        "snapshots:/data/snapshots:ro",
+    ]
+    assert "snapshots:/data/snapshots" in services["worker"]["volumes"]
+
+
 # A dump of the database, plain or encrypted, never enters git (the repository is public), and
 # no image is built from the root of the repository, where .env and data/ live.
 def test_no_dump_or_secret_reaches_git_or_an_image() -> None:

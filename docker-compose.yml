@@ -61,6 +61,11 @@ services:
       interval: 10s
       timeout: 5s
       retries: 6
+    # The moderation (S25) reads the registry of publishers and the copies the worker kept, to
+    # read them again before a decision; it writes neither.
+    volumes:
+      - ./data/registry:/data/registry:ro
+      - snapshots:/data/snapshots:ro
 
   worker:
     <<: *backend
