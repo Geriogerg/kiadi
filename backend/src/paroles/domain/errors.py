@@ -106,6 +106,11 @@ class NotAContributorError(DomainError):
     """An account that is not a person's (a moderator's) does not contribute (S25, ADR-0036)."""
 
 
+class CopyMissingError(DomainError):
+    """The kept copy of a source is gone, or is not the one its row names (S25): no decision
+    rests on it."""
+
+
 class LinkUnusableError(DomainError):
     """A link sent by mail is unknown, used, expired, or names an account that is gone
     (roadmap S19). The message never holds the token."""

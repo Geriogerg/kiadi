@@ -34,3 +34,11 @@ class SnapshotStore(Protocol):
     def discard(self, staged: StagedCopy) -> None:
         """Remove the copy set aside; nothing happens if it is gone already."""
         ...
+
+    def read(self, storage_key: str, *, sha256: str) -> bytes:
+        """The body of a kept copy as it was received, for a moderator to decide on (S25).
+
+        Raises:
+            CopyMissingError: If it is gone, or does not hold what ``sha256`` names.
+        """
+        ...

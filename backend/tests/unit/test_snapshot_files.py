@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from paroles.adapters.snapshot_files import FilePurge, FileSnapshotStore
+from paroles.domain.errors import CopyMissingError
 from paroles.ports.snapshots import StagedCopy
 
 BODY = "<html><body><p>Une page fictive, reçue telle quelle.</p></body></html>".encode()
@@ -70,6 +71,41 @@ def test_a_kept_copy_is_named_by_the_digest_of_what_it_holds(tmp_path: Path) -> 
 
     with pytest.raises(ValueError, match="sha256"):
         store.keep(StagedCopy(staged.storage_key, "0" * 64))
+
+
+# S25-a19: a moderator reads the copy a contribution was checked on; the copy is read back as it
+# was received, and only if it is the one the contribution's row names.
+def test_a_kept_copy_is_read_back_as_it_was_received(tmp_path: Path) -> None:
+    store = FileSnapshotStore(tmp_path)
+    kept = store.keep(store.stage(BODY, name="c-1"))
+
+    assert store.read(kept, sha256=SHA) == BODY
+
+
+def test_a_copy_gone_or_changed_is_missing(tmp_path: Path) -> None:
+    store = FileSnapshotStore(tmp_path)
+    kept = store.keep(store.stage(BODY, name="c-1"))
+    other = hashlib.sha256(b"une autre page").hexdigest()
+
+    with pytest.raises(CopyMissingError):
+        store.read(kept, sha256=other)  # the row names another content
+    with pytest.raises(CopyMissingError):
+        store.read(f"kept/{other}.gz", sha256=other)  # purged, or never kept
+    (tmp_path / kept).write_bytes(gzip.compress(b"autre chose"))
+    with pytest.raises(CopyMissingError):
+        store.read(kept, sha256=SHA)  # changed on the disk
+    (tmp_path / kept).write_bytes(b"pas du gzip")
+    with pytest.raises(CopyMissingError):
+        store.read(kept, sha256=SHA)
+
+
+@pytest.mark.parametrize("key", ["staging/c-1.gz", "kept/../staging/c-1.gz", "/etc/passwd"])
+def test_only_a_kept_copy_is_read(tmp_path: Path, key: str) -> None:
+    store = FileSnapshotStore(tmp_path)
+    store.stage(BODY, name="c-1")
+
+    with pytest.raises(ValueError, match="storage key"):
+        store.read(key, sha256=SHA)
 
 
 DAY = 24 * 3600

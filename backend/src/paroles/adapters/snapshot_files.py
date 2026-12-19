@@ -15,11 +15,13 @@ import hashlib
 import os
 import re
 import tempfile
+import zlib
 from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+from paroles.domain.errors import CopyMissingError
 from paroles.ports.snapshots import StagedCopy
 
 STAGING = "staging"
@@ -70,6 +72,18 @@ class FileSnapshotStore:
 
     def discard(self, staged: StagedCopy) -> None:
         self._staged_path(staged).unlink(missing_ok=True)
+
+    def read(self, storage_key: str, *, sha256: str) -> bytes:
+        if not storage_key.startswith(f"{KEPT}/"):
+            raise ValueError("not the storage key of a kept copy")
+        path = self._path(storage_key)
+        try:
+            body = gzip.decompress(path.read_bytes())
+        except (FileNotFoundError, gzip.BadGzipFile, EOFError, zlib.error):
+            raise CopyMissingError("the kept copy is gone or unreadable") from None
+        if hashlib.sha256(body).hexdigest() != sha256:
+            raise CopyMissingError("the kept copy is not the one its row names")
+        return body
 
     def purge(
         self, *, referenced: Collection[str], before: datetime, dry_run: bool = False
