@@ -29,7 +29,7 @@ from paroles.application.review_contributions import (
     ReviewDecision,
 )
 from paroles.domain.entities import Person, Statement, VerificationCheck
-from paroles.domain.entry_format import EntryV1
+from paroles.domain.entry_format import DEFAULT_MAX_TEXT_CHARS, EntryV1
 from paroles.domain.enums import (
     Attestation,
     CheckKind,
@@ -216,7 +216,7 @@ class ApprovalIn(_Reasons):
     """An approval: both reasons, the words the preview showed, and what the moderator
     attests."""
 
-    expected_text: str = Field(max_length=RAW * 20_000)
+    expected_text: str = Field(max_length=RAW * DEFAULT_MAX_TEXT_CHARS)
     attestations: list[Attestation] = Field(max_length=len(Attestation))
 
 

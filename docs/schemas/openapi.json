@@ -2776,7 +2776,7 @@
           },
           "expected_text": {
             "type": "string",
-            "maxLength": 80000,
+            "maxLength": 400000,
             "title": "Expected Text"
           },
           "attestations": {

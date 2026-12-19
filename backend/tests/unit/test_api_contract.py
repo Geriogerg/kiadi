@@ -20,6 +20,7 @@ from paroles.api.contract import openapi_document
 from paroles.api.deps import get_search_claim
 from paroles.api.errors import Problem
 from paroles.application.search_claim import Progress
+from paroles.domain.entry_format import DEFAULT_MAX_TEXT_CHARS
 from paroles.domain.errors import ProposalRefusal, RateLimitedError
 from paroles.domain.public_checks import PUBLIC_CODES
 from paroles.settings import Settings
@@ -367,6 +368,18 @@ def test_the_refusals_and_the_check_codes_of_a_contribution_are_closed_lists(
 
 
 CONTRACT = Path(__file__).parents[3] / "docs" / "schemas" / "openapi.json"
+
+
+# Review of S25a: an approval sends back the words to publish; the longest a contribution may
+# hold must fit, with the page's own characters around them.
+def test_an_approval_takes_the_longest_words_a_contribution_may_hold(
+    document: dict[str, Any],
+) -> None:
+    approval = document["components"]["schemas"]["ApprovalIn"]["properties"]
+    proposal = document["components"]["schemas"]["ContributionIn"]["properties"]
+
+    assert proposal["text"]["maxLength"] == DEFAULT_MAX_TEXT_CHARS
+    assert approval["expected_text"]["maxLength"] > DEFAULT_MAX_TEXT_CHARS
 
 
 def test_the_openapi_document_matches_its_snapshot() -> None:
