@@ -898,12 +898,14 @@ class SqlContributionRepository:
         )
         return [mappers.contribution_to_domain(row) for row in rows]
 
-    async def lock_submitted(self, contributor_id: UserId) -> Sequence[Contribution]:
+    async def lock_waiting(self, contributor_id: UserId) -> Sequence[Contribution]:
         rows = await self._session.scalars(
             select(ContributionRow)
             .where(
                 ContributionRow.contributor_id == contributor_id,
-                ContributionRow.status == ContributionStatus.SUBMITTED,
+                ContributionRow.status.in_(
+                    (ContributionStatus.SUBMITTED, ContributionStatus.AWAITING_REVIEW)
+                ),
             )
             .order_by(ContributionRow.id)
             .with_for_update()

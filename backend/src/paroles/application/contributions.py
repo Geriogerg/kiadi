@@ -99,13 +99,14 @@ def _a_contributor(account: AppUser) -> None:
 async def withdraw_waiting(
     uow: UnitOfWork, contributor_id: UserId, *, now: datetime, by: UserId
 ) -> None:
-    """Withdraw the contributions of a deleted account that wait for their checks: it sends
-    nothing more to be checked. Those the checks took stay as they are (ADR-0032, 12).
+    """Withdraw the contributions of a deleted account that wait for their checks or for a
+    moderator (S25): it sends nothing more to be checked or decided. Those the checks took stay
+    as they are (ADR-0032, 12).
 
     Called by the deletion (``by``: who asked for it), which holds the account first (the lock
     rule, ADR-0033).
     """
-    for waiting in await uow.contributions.lock_submitted(contributor_id):
+    for waiting in await uow.contributions.lock_waiting(contributor_id):
         withdrawn = replace(
             waiting.apply(ContributionEvent.WITHDRAW),
             decided_at=now,

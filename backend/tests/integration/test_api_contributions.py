@@ -824,9 +824,10 @@ async def test_a_regular_account_has_a_higher_quota(
 BY_DELETION = "withdrawn: its account was deleted"
 
 
-# S20-T18 (ADR-0032, 12): a deleted account sends nothing more to be checked. What still waits is
-# withdrawn; what its checks already took stays, under the anonymous handle, as it is.
-async def test_deleting_an_account_withdraws_its_submitted_contributions(
+# S20-T18 (ADR-0032, 12), S25-a35: a deleted account sends nothing more to be checked, nor to
+# be decided by a moderator. What still waits for its checks or for a moderator is withdrawn;
+# what its checks already took stays, under the anonymous handle, as it is.
+async def test_deleting_an_account_withdraws_what_waits_for_checks_or_a_moderator(
     api: Api,
     mailer: RecordingMailer,
     persons: Persons,
@@ -836,11 +837,14 @@ async def test_deleting_an_account_withdraws_its_submitted_contributions(
         await signed_up(client, mailer)
         waiting = [await submitted(client, persons, f"Mots qui attendent, {n}.") for n in (1, 2)]
         checking = await submitted(client, persons, "Mots que les vérifications ont pris.")
+        held = await submitted(client, persons, "Mots qui attendent un modérateur.")
+        waiting.append(held)
         async with session_factory() as session:
-            await session.execute(
-                text("UPDATE contribution SET status = 'auto_checking' WHERE id = :id"),
-                {"id": checking["id"]},
-            )
+            for each, status in ((checking, "auto_checking"), (held, "awaiting_review")):
+                await session.execute(
+                    text("UPDATE contribution SET status = :status WHERE id = :id"),
+                    {"id": each["id"], "status": status},
+                )
             await session.commit()
         before = {row.id: row for row in await contributions_of_people(session_factory)}
         deleted = await client.post("/v1/account/deletion", json={"handle": HANDLE})

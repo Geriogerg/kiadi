@@ -316,9 +316,9 @@ class ContributionRepository(Protocol):
         """Every contribution of an account, oldest first: its export (S24)."""
         ...
 
-    async def lock_submitted(self, contributor_id: UserId) -> Sequence[Contribution]:
-        """The contributions of the account that wait for their checks, in the order of their
-        IDs, locked until the end of the transaction."""
+    async def lock_waiting(self, contributor_id: UserId) -> Sequence[Contribution]:
+        """The contributions of the account that wait for their checks or for a moderator, in
+        the order of their IDs, locked until the end of the transaction."""
         ...
 
     async def recent(
