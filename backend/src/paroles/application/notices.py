@@ -1,17 +1,22 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """The messages the site sends about a notice or a request for a right of reply (roadmap
-S15). French, plain text.
+S15), and about a moderator's decision on a contribution (S25). French, plain text.
 
 A message holds nothing its recipient wrote in the form (no explanation, no name, no reply):
-the site never relays the words of a stranger to an address a stranger chose.
+the site never relays the words of a stranger to an address a stranger chose. A decision's
+message holds what its moderator wrote for the author, never the words of the contribution nor
+the name of the moderator.
 """
 
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from types import MappingProxyType
+from uuid import UUID
 
-from paroles.domain.enums import ReportCategory
+from paroles.domain.enums import ModerationActionKind, ReportCategory
+from paroles.domain.errors import InvariantViolationError
 from paroles.domain.ids import StatementId
+from paroles.domain.moderation import ModerationAction
 from paroles.ports.mail import Mail
 
 CATEGORY_LABELS: Mapping[ReportCategory, str] = MappingProxyType(
@@ -129,3 +134,72 @@ réponse. Si vous n'avez rien demandé, vous pouvez l'ignorer.
     return Mail(
         to=to, subject=f"Demande de droit de réponse reçue (référence {reference})", body=body
     )
+
+
+# What a decision on a contribution does, and what is visible of it now: fixed words.
+_DECIDED: Mapping[ModerationActionKind, str] = MappingProxyType(
+    {
+        ModerationActionKind.APPROVE: (
+            "Décision : votre contribution est publiée, vérifiée par une personne.\n"
+            "Elle est visible sur le site :"
+        ),
+        ModerationActionKind.REJECT: (
+            "Décision : votre contribution n'est pas publiée.\n"
+            "Elle n'est visible que de vous, dans votre compte."
+        ),
+    }
+)
+
+
+def contribution_url(site_url: str, contribution_id: UUID) -> str:
+    return f"{site_url.rstrip('/')}/compte/contributions/{contribution_id}"
+
+
+def decision_mail(
+    to: str,
+    *,
+    decision: ModerationAction,
+    statement_id: StatementId | None,
+    site_url: str,
+) -> Mail:
+    """The message that tells a contributor a moderator's decision on their contribution: the
+    decision in fixed words, the facts written for them and the ground, who took it, and how to
+    contest it. ``statement_id``: the statement an approval published.
+
+    Raises:
+        InvariantViolationError: If the facts of the decision were not written for its author,
+            or it is no decision on a contribution with words for it.
+    """
+    if not decision.sent_to_author:
+        raise InvariantViolationError("the facts of this decision were not written for its author")
+    said = _DECIDED.get(decision.action)
+    if said is None or decision.created_at is None:
+        raise InvariantViolationError("no message for this decision")
+    shown = "" if statement_id is None else f"\n{statement_url(site_url, statement_id)}"
+    body = f"""Bonjour,
+
+Une décision a été prise sur votre contribution.
+
+Référence de la décision : {decision.id}
+Décision prise le {french_moment(decision.created_at)}
+Contribution concernée :
+{contribution_url(site_url, decision.target_id)}
+
+{said}{shown}
+
+Faits et circonstances :
+{decision.facts_and_circumstances}
+
+Motif :
+{decision.legal_or_policy_ground}
+
+Cette décision a été prise par une personne de la modération, pas de façon automatique.
+
+Pour contester cette décision, la procédure et la façon de nous joindre sont décrites ici :
+{_contact(site_url)}
+Vous pouvez aussi saisir un organisme certifié de règlement extrajudiciaire des litiges, ou
+le juge.
+
+Ce message est envoyé automatiquement à l'adresse de votre compte.
+"""
+    return Mail(to=to, subject=f"Décision de modération (référence {decision.id})", body=body)
