@@ -35,6 +35,7 @@ from paroles.domain.errors import (
     AttestationMissingError,
     CopyMissingError,
     ModerationRefusedError,
+    NotApprovableError,
     NotFoundError,
 )
 from paroles.domain.ids import ContributionId, StatementId, UserId, uuid7
@@ -117,10 +118,12 @@ class Review:
         self.site.clock.advance(minutes=1)
         return StatementId(statement.id)
 
-    async def hidden(self, statement_id: StatementId) -> None:
+    async def hidden(
+        self, statement_id: StatementId, action: ModerationActionKind = ModerationActionKind.HIDE
+    ) -> None:
         await ModerateStatement(self.site.uow).run(
             statement_id,
-            ModerationActionKind.HIDE,
+            action,
             facts="Des faits inventés pour le test.",
             ground="Un motif inventé pour le test.",
             moderator_handle=self.moderator.handle,
@@ -377,3 +380,42 @@ async def test_an_approved_contribution_is_published_with_the_pages_words_like_a
         "SELECT attestations FROM moderation_action WHERE target_id = :id", id=outside
     )
     assert attested.attestations == ["persons_words"]
+
+
+# S25-a26, a27 (AC3): words that overlap a statement moderation hid, or removed for a legal
+# reason, since the preview are never published: the approval runs the duplicate check again,
+# under the decision's locks.
+@pytest.mark.parametrize(
+    ("action", "refusal"),
+    [
+        (ModerationActionKind.REMOVE_LEGAL, "removed_legal"),
+        (ModerationActionKind.HIDE, "moderated"),
+    ],
+)
+async def test_an_approval_overlapping_a_moderated_statement_is_refused(
+    review: Review, action: ModerationActionKind, refusal: str
+) -> None:
+    site = review.site
+    part = await review.held(PART)
+    service = review.service()
+    preview = await service.preview(review.moderator, part)
+    assert isinstance(preview.basis, Approvable)
+    overlapping = await review.published()
+    await review.hidden(overlapping, action)
+
+    with pytest.raises(NotApprovableError) as refused:
+        await service.approve(
+            review.moderator,
+            part,
+            facts=FACTS,
+            ground=GROUND,
+            expected_text=preview.basis.text,
+            attestations=frozenset(),
+        )
+
+    assert refused.value.code == refusal
+    assert (await site.contribution(part)).status == "awaiting_review"
+    assert not await site.rows("SELECT id FROM statement WHERE contribution_id = :id", id=part)
+    assert not await site.rows(
+        "SELECT id FROM moderation_action WHERE target_type = 'contribution'"
+    )
