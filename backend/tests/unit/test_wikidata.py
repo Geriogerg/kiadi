@@ -298,6 +298,19 @@ def test_x_accounts_are_read_from_p2002_without_ended_ones() -> None:
     assert _parse(_fact("label", "Personne Exemple", **{"xml:lang": "fr"})).x_accounts == ()
 
 
+def test_an_item_says_whether_it_is_a_human() -> None:
+    # S25 (ADR-0036): a person a moderator accepts is a human being, P31 "instance of" Q5
+    # "human" (https://www.wikidata.org/wiki/Q5), never a place, a party or a work that has a
+    # label too; a fictional character is an instance of another item. A made-up item.
+    query = build_query(["Q1"])
+    label = _fact("label", "Personne Exemple", **{"xml:lang": "fr"})
+    human = {"person": {"type": "uri", "value": f"{ENTITY}{PERSON}"}, "kind": _literal("human")}
+
+    assert "?person wdt:P31 wd:Q5 ." in query
+    assert _parse(label, human).is_human
+    assert not _parse(label).is_human
+
+
 def test_parser_returns_nothing_for_an_empty_result() -> None:
     assert parse_response({"head": {"vars": []}, "results": {"bindings": []}}) == {}
 

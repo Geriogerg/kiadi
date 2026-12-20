@@ -14,6 +14,9 @@ Properties used (checked on wikidata.org, 2026-12-01):
   (format constraint ``[1-9]\\d*``) and its formatter URL is
   ``https://www.assemblee-nationale.fr/dyn/deputes/PA$1``: the Assembly's own reference is
   "PA" followed by the value. Source: https://www.wikidata.org/wiki/Property:P4123
+- P31 "instance of" Q5 "human" (https://www.wikidata.org/wiki/Q5), directly: a person a
+  moderator accepts is a human being (S25, ADR-0036), never a place, a party, a work or a
+  fictional character (an instance of another item);
 - P2002 "X username" (formerly "Twitter username"; https://www.wikidata.org/wiki/Property:P2002):
   only its statements of the best rank (``wikibase:BestRank``: preferred ones if there are
   any, else normal ones, never deprecated ones) and without the qualifier P582 "end time" (an
@@ -115,6 +118,10 @@ WHERE {{
   UNION {{
     ?person wdt:P4123 ?value .
     BIND("an_member_id" AS ?kind)
+  }}
+  UNION {{
+    ?person wdt:P31 wd:Q5 .
+    BIND("human" AS ?kind)
   }}
   UNION {{
     ?person p:P2002 ?accountStatement .
@@ -235,10 +242,13 @@ class _Facts:
         self.an_member_ids: set[str] = set()
         self.x_accounts: dict[str, set[str]] = {}  # casefolded -> as written
         self.statements: dict[tuple[str, str], _Statement] = {}
+        self.is_human = False
 
     def add(self, kind: str | None, row: Mapping[str, Any]) -> None:
         value = _text(row.get("value"))
-        if kind == "label" and value:
+        if kind == "human":
+            self.is_human = True
+        elif kind == "label" and value:
             self.labels[str(row["value"].get("xml:lang", ""))] = value
         elif kind == "alias" and value:
             self.aliases.add(value)
@@ -281,6 +291,7 @@ class _Facts:
             # One account written in two cases is one account: the same form whatever the order
             # of the rows.
             x_accounts=tuple(min(self.x_accounts[key]) for key in sorted(self.x_accounts)),
+            is_human=self.is_human,
         )
 
 

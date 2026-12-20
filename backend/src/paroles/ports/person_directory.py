@@ -42,6 +42,9 @@ class DirectoryPerson:
     # The person's accounts on X by the directory (Wikidata P2002, without its @), never
     # checked: they attribute nothing until the maintainer checks them (ADR-0034 point 15).
     x_accounts: tuple[str, ...] = ()
+    # An instance of "human" (Wikidata P31 Q5): only a human being is accepted as a proposed
+    # person (S25, ADR-0036).
+    is_human: bool = False
 
 
 class PersonDirectory(Protocol):

@@ -21,8 +21,9 @@ nothing on behalf of the project.
 Cases the recorded response does not hold (unknown values, an organisation without a label, a
 statement returned on several rows, a date coarser than the year) are built by hand in
 `tests/unit/test_wikidata.py`, with made-up identifiers. The response was recorded before the
-query read X accounts (P2002, S21): it holds none, and the X accounts of the tests are invented
-handles, built by hand the same way.
+query read X accounts (P2002, S21) and "instance of human" (P31 Q5, S25): it holds neither, and
+the X accounts and the human rows of the tests are built by hand the same way (invented handles,
+made-up items).
 
 To record it again after a change of the query, fetch the same three items through
 `WikidataPersonDirectory` with a cache directory and copy the cached file here. The expected
