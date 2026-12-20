@@ -14,7 +14,6 @@ import { formatDay, formatSpoken, sourceKindLabel } from "@/lib/format";
 import {
   alsoOf,
   moderationFailure,
-  REASON_MAX_CHARS,
   reasonsInWords,
   type ModerationFailure,
 } from "@/lib/moderation";
@@ -29,15 +28,15 @@ import {
   type CheckKind,
   type CheckResult,
   type HeldContribution,
-  type ModerationActionKind,
   type Preview,
   type Visibility,
 } from "@/lib/paroles";
 import { setSession } from "@/lib/session";
 import { Rows, SourceLink } from "@/components/definition-rows";
 import { NoScript, useInBrowser } from "@/components/intake";
+import { Decisions, ReasonFields, Section } from "@/components/moderation-parts";
 import { ModerationRefused } from "@/components/moderation-refused";
-import { button, control, link, muted, panel, quietButton } from "@/components/styles";
+import { button, link, muted, panel, quietButton } from "@/components/styles";
 
 const { moderation } = fr;
 const { item: texts } = moderation;
@@ -45,7 +44,6 @@ const KINDS: Record<CheckKind, string> = fr.contribution.checks.kinds;
 const RESULTS: Record<CheckResult, string> = fr.contribution.checks.results;
 const ATTESTATIONS: Record<Attestation, string> = moderation.attestations;
 const REFUSALS: Record<ApprovalRefusal, string> = moderation.refusals;
-const ACTIONS: Record<ModerationActionKind, string> = moderation.actions;
 const VISIBILITIES: Record<Visibility, string> = moderation.visibilities;
 
 type State = { kind: "loading" } | ModerationFailure | { kind: "ready"; item: HeldContribution };
@@ -53,18 +51,6 @@ type State = { kind: "loading" } | ModerationFailure | { kind: "ready"; item: He
 /** What the last decision sent from this page became. */
 type Outcome =
   { kind: "approved"; statementId: string | null } | { kind: "rejected" } | { kind: "conflict" };
-
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  const id = useId();
-  return (
-    <section aria-labelledby={`${id}-title`} className="flex flex-col gap-3">
-      <h2 id={`${id}-title`} className="text-xl font-semibold">
-        {title}
-      </h2>
-      {children}
-    </section>
-  );
-}
 
 function Proposal({ item }: { item: HeldContribution }) {
   const { rows } = fr.contribution.panel;
@@ -165,51 +151,6 @@ function Copy({ item }: { item: HeldContribution }) {
   );
 }
 
-function Decisions({ item }: { item: HeldContribution }) {
-  if (item.decisions.length === 0) return null;
-  return (
-    <Section title={texts.decisions}>
-      <ul className="flex list-none flex-col gap-3">
-        {item.decisions.map((decision) => {
-          const rows: [string, ReactNode][] = [
-            [
-              fr.contribution.panel.decision.facts,
-              <span key="facts" className="whitespace-pre-line">
-                {decision.facts}
-              </span>,
-            ],
-            [
-              fr.contribution.panel.decision.ground,
-              <span key="ground" className="whitespace-pre-line">
-                {decision.ground}
-              </span>,
-            ],
-          ];
-          if (decision.attestations.length > 0) {
-            rows.push([
-              texts.attested,
-              <ul key="attested" className="list-disc pl-6">
-                {decision.attestations.map((attestation) => (
-                  <li key={attestation}>{ATTESTATIONS[attestation]}</li>
-                ))}
-              </ul>,
-            ]);
-          }
-          return (
-            <li key={decision.id} className={`${panel} flex flex-col gap-2`}>
-              <p className="font-medium">
-                {ACTIONS[decision.action]}
-                {decision.decided_at !== null && `${fr.separator}${formatDay(decision.decided_at)}`}
-              </p>
-              <Rows rows={rows} />
-            </li>
-          );
-        })}
-      </ul>
-    </Section>
-  );
-}
-
 /** What the reading of the copy found, and what an approval would publish. */
 function Reading({
   preview,
@@ -284,7 +225,6 @@ function Reading({
 
 /** One held contribution, by its id. */
 export function ModerationItem({ contributionId }: { contributionId: string }) {
-  const id = useId();
   const inBrowser = useInBrowser();
   const [state, setState] = useState<State>({ kind: "loading" });
   const [round, setRound] = useState(0);
@@ -465,7 +405,7 @@ export function ModerationItem({ contributionId }: { contributionId: string }) {
       <Checks item={item} />
       <Overlaps item={item} />
       <Copy item={item} />
-      <Decisions item={item} />
+      <Decisions decisions={item.decisions} />
       {!waiting ? (
         <p className="font-medium">{texts.notWaiting}</p>
       ) : (
@@ -488,42 +428,7 @@ export function ModerationItem({ contributionId }: { contributionId: string }) {
           {preview !== null && !item.account_deleted && (
             <Reading preview={preview} attested={attested} onAttest={attest} />
           )}
-          <div className="flex flex-col gap-1">
-            <label htmlFor={`${id}-facts`} className="font-medium">
-              {texts.facts}
-            </label>
-            <p id={`${id}-facts-hint`} className={muted}>
-              {texts.factsHint}
-            </p>
-            <textarea
-              id={`${id}-facts`}
-              className={control}
-              rows={4}
-              maxLength={REASON_MAX_CHARS}
-              aria-required
-              aria-describedby={`${id}-facts-hint`}
-              value={facts}
-              onChange={(event) => setFacts(event.target.value)}
-            />
-          </div>
-          <div className="flex flex-col gap-1">
-            <label htmlFor={`${id}-ground`} className="font-medium">
-              {texts.ground}
-            </label>
-            <p id={`${id}-ground-hint`} className={muted}>
-              {texts.groundHint}
-            </p>
-            <textarea
-              id={`${id}-ground`}
-              className={control}
-              rows={2}
-              maxLength={REASON_MAX_CHARS}
-              aria-required
-              aria-describedby={`${id}-ground-hint`}
-              value={ground}
-              onChange={(event) => setGround(event.target.value)}
-            />
-          </div>
+          <ReasonFields facts={facts} ground={ground} onFacts={setFacts} onGround={setGround} />
           {error !== null && (
             <p role="alert" className="font-medium">
               {error}

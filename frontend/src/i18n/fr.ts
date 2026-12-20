@@ -929,6 +929,12 @@ export const fr = {
       waiting: "En attente de relecture",
       waitingHelp:
         "Un relecteur examinera la personne proposée. Elle n’est pas présentée sur le site en attendant.",
+      // S25: what a moderator's decision did with the person.
+      publishedHelp:
+        "La personne est ajoutée au site : on peut la chercher et proposer ses propos.",
+      rejectedHelp:
+        "Un relecteur a refusé la personne, pour les raisons données plus bas. Rien n’est publié à son sujet.",
+      seePerson: "Voir la page de la personne",
       rows: {
         name: "Nom",
         role: "Rôle public",
@@ -1127,6 +1133,57 @@ export const fr = {
       qid: (qid: string) => `Élément Wikidata proposé : ${qid}`,
       noQid: "Aucun élément Wikidata proposé.",
       known: (name: string) => `Cet élément Wikidata est déjà celui de ${name}, sur le site.`,
+    },
+    // A proposed person, decided on the Wikidata item a moderator reads (S25, ADR-0036).
+    person: {
+      title: "Personne proposée à décider",
+      loading: "Chargement de la proposition…",
+      error:
+        "La proposition n’a pas pu être chargée. Vérifiez votre connexion, puis rechargez la page.",
+      notFound: "Cette proposition n’existe pas, ou ce n’est pas une personne proposée à décider.",
+      qid: "Élément Wikidata",
+      qidHint:
+        "L’identifiant de l’élément qui décrit la personne, de la forme Q123. La personne n’est ajoutée que si cet élément est celui d’un être humain.",
+      badQid: "Indiquez un identifiant Wikidata de la forme Q123.",
+      read: "Lire l’élément Wikidata",
+      reading: "Lecture de Wikidata…",
+      readHint: "Wikidata est lu maintenant. Rien n’est enregistré.",
+      readFailed: "L’élément n’a pas pu être lu. Vérifiez votre connexion, puis réessayez.",
+      unreachable: "Wikidata ne répond pas pour le moment : réessayez plus tard.",
+      item: "Ce que Wikidata en dit",
+      wikidataLink: "Fiche Wikidata",
+      notInWikidata: "Cet identifiant n’existe pas dans Wikidata.",
+      notHuman:
+        "Cet élément n’est pas celui d’un être humain : il ne peut pas être ajouté comme personne.",
+      knownOnSite: "Cet élément est déjà celui d’une personne du site :",
+      aliases: "Autres noms dans Wikidata (servent à la recherche, jamais à l’attribution)",
+      countries: "Pays",
+      noAffiliation: "Wikidata ne connaît aucun parti ni aucune fonction à cet élément.",
+      displayName: "Nom affiché sur le site",
+      displayNameHint: "Un des noms que Wikidata donne à cet élément.",
+      kind: "Type de personne",
+      kinds: {
+        politician: "Personnalité politique",
+        scientist: "Scientifique",
+        intellectual: "Intellectuelle ou intellectuel",
+        other: "Autre personnalité publique",
+      },
+      missingChoice: "Choisissez le nom affiché et le type de personne.",
+      accept: "Ajouter la personne au site",
+      accepting: "Ajout…",
+      accepted:
+        "Ajoutée. La personne contributrice reçoit la décision par courriel, si son compte existe encore.",
+      seePerson: "Voir la page de la personne",
+      refused:
+        "La décision a été refusée : vérifiez l’élément, le nom, le type et les deux raisons.",
+      // Why an acceptance is refused (PersonRefusal), in words.
+      refusals: {
+        not_in_wikidata: "Cet identifiant n’existe pas dans Wikidata.",
+        not_a_human:
+          "Cet élément n’est pas celui d’un être humain : il ne peut pas être ajouté comme personne.",
+        not_a_wikidata_label:
+          "Ce nom n’est pas un des noms que Wikidata donne à l’élément : choisissez-en un dans la liste, après l’avoir lue de nouveau.",
+      },
     },
     item: {
       title: "Contribution à décider",

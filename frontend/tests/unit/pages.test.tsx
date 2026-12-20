@@ -23,6 +23,7 @@ import RulesPage, * as rulesPage from "@/app/contribuer/regles/page";
 import PersonProposalPage, * as personProposalPage from "@/app/contribuer/personne/page";
 import ModerationPage, * as moderationPage from "@/app/moderation/page";
 import * as moderationItemPage from "@/app/moderation/contribution/[id]/page";
+import * as moderationPersonPage from "@/app/moderation/personne/[id]/page";
 import { ContributionWizard } from "@/components/contribution-wizard";
 import { PersonProposalForm } from "@/components/person-proposal-form";
 import { fr } from "@/i18n/fr";
@@ -286,6 +287,7 @@ describe("the moderation pages", () => {
   it.each([
     ["/moderation", moderationPage, fr.moderation.title],
     ["/moderation/contribution/[id]", moderationItemPage, fr.moderation.item.title],
+    ["/moderation/personne/[id]", moderationPersonPage, fr.moderation.person.title],
   ] as const)("%s has a fixed title", (_, module, title) => {
     expect(module.metadata.title).toBe(title);
     expect("generateMetadata" in module).toBe(false);
