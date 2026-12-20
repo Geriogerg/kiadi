@@ -291,7 +291,7 @@ describe("the moderation pages", () => {
     expect("generateMetadata" in module).toBe(false);
   });
 
-  it("the moderation page asks for the held contributions", async () => {
+  it("the moderation page asks for the held contributions and the proposed persons", async () => {
     const sent = stubFetch(() =>
       json({ items: [], next_cursor: null, held_imports: 0, waiting_replies: 0 }),
     );
@@ -301,6 +301,7 @@ describe("the moderation pages", () => {
     expect(await screen.findByText(fr.moderation.queue.empty)).toBeDefined();
     expect(sent.map((request) => request.url)).toEqual([
       "http://api.test/v1/moderation/contributions",
+      "http://api.test/v1/moderation/persons",
     ]);
   });
 });

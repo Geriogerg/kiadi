@@ -444,3 +444,53 @@ export function preview(changes: Partial<Schemas["PreviewOut"]> = {}): Schemas["
     ...changes,
   };
 }
+
+export const PROPOSED_PERSON_ID = "55555555-5555-4555-8555-555555555555";
+export const PROPOSED_QID = "Q100000002";
+
+/** A proposed person as a moderator reads it (S25): a fictional mayor, with its Wikidata item. */
+export function proposedPerson(
+  changes: Partial<Schemas["ProposedPersonItemOut"]> = {},
+): Schemas["ProposedPersonItemOut"] {
+  return {
+    id: PROPOSED_PERSON_ID,
+    status: "submitted",
+    created_at: "2026-12-18T11:00:00Z",
+    contributor_handle: CONTRIBUTOR,
+    account_deleted: false,
+    proposed_person: {
+      name: "Personne B",
+      public_role: "Maire d’une commune fictive.",
+      source_url: "https://commune.example/maire",
+      wikidata_qid: PROPOSED_QID,
+    },
+    known: null,
+    decisions: [],
+    ...changes,
+  };
+}
+
+/** What Wikidata says of `PROPOSED_QID`: a human, with two labels and a fictional party. */
+export function personPreview(
+  changes: Partial<Schemas["PersonPreviewOut"]> = {},
+): Schemas["PersonPreviewOut"] {
+  return {
+    wikidata_qid: PROPOSED_QID,
+    in_wikidata: true,
+    human: true,
+    names: ["Personne B", "Personne B. Exemple"],
+    aliases: ["P. B."],
+    country_codes: ["FR"],
+    affiliations: [
+      {
+        org_wikidata_qid: "Q100000099",
+        org_label: "Parti fictif",
+        role: "member",
+        start: "2016",
+        end: null,
+      },
+    ],
+    known: null,
+    ...changes,
+  };
+}

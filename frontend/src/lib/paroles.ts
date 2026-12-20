@@ -65,6 +65,14 @@ export type Visibility = Schemas["Visibility"];
 export type Approval = Schemas["ApprovalIn"];
 export type Rejection = Schemas["RejectionIn"];
 export type Decided = Schemas["DecidedOut"];
+export type ProposedPersonQueue = Schemas["ProposedPersonsOut"];
+export type ProposedPerson = Schemas["ProposedPersonItemOut"];
+export type PersonPreview = Schemas["PersonPreviewOut"];
+export type WikidataAffiliation = Schemas["WikidataAffiliationOut"];
+export type PersonAcceptance = Schemas["AcceptanceIn"];
+export type PersonKind = Schemas["PersonKind"];
+export type PersonRefusal = Schemas["PersonRefusal"];
+export type PersonDecided = Schemas["PersonDecidedOut"];
 
 /**
  * A request the API refused, or that never reached it (`status` 0). `problem` is the body of
@@ -365,6 +373,11 @@ export async function deleteAccount(handle: string): Promise<void> {
   await post("/v1/account/deletion", { handle }, "include");
 }
 
+/** Show or hide the account's public profile (`/contributeur/HANDLE`). */
+export async function setPublicProfile(publicProfile: boolean): Promise<void> {
+  await post("/v1/account/profile", { public_profile: publicProfile }, "include");
+}
+
 /** Accept the CGU the page showed: the version the API asks for before a contribution. */
 export async function acceptTerms(termsVersion: string): Promise<void> {
   await post("/v1/account/terms", { terms_version: termsVersion }, "include");
@@ -460,4 +473,48 @@ export async function rejectContribution(
 ): Promise<Decided> {
   const path = `${HELD}/${encodeURIComponent(contributionId)}/rejection`;
   return (await (await post(path, rejection, "include")).json()) as Decided;
+}
+
+// S25: the persons a contributor proposed wait for a moderator, who checks their Wikidata item.
+const PROPOSED = "/v1/moderation/persons";
+
+/** A page of the proposed persons that wait for a decision, oldest first. */
+export async function listProposedPersons(cursor?: string | null): Promise<ProposedPersonQueue> {
+  const suffix = cursor ? `?${new URLSearchParams({ cursor })}` : "";
+  const response = await request(`${PROPOSED}${suffix}`, {}, "include");
+  return (await response.json()) as ProposedPersonQueue;
+}
+
+/** A proposed person as a moderator reads it: the proposal, the person known, the decisions. */
+export async function getProposedPerson(
+  contributionId: string,
+  signal?: AbortSignal,
+): Promise<ProposedPerson> {
+  const path = `${PROPOSED}/${encodeURIComponent(contributionId)}`;
+  const response = await request(path, signal ? { signal } : {}, "include");
+  return (await response.json()) as ProposedPerson;
+}
+
+/** What Wikidata says of an item, read now: its labels, whether it is a human, who holds it. */
+export async function previewPerson(contributionId: string, qid: string): Promise<PersonPreview> {
+  const path = `${PROPOSED}/${encodeURIComponent(contributionId)}/preview`;
+  return (await (await post(path, { wikidata_qid: qid }, "include")).json()) as PersonPreview;
+}
+
+/** Add the proposed person to the site, under one of its Wikidata labels. */
+export async function acceptPerson(
+  contributionId: string,
+  acceptance: PersonAcceptance,
+): Promise<PersonDecided> {
+  const path = `${PROPOSED}/${encodeURIComponent(contributionId)}/acceptance`;
+  return (await (await post(path, acceptance, "include")).json()) as PersonDecided;
+}
+
+/** Refuse a proposed person: nothing is written about them; the facts go to the contributor. */
+export async function rejectPerson(
+  contributionId: string,
+  rejection: Rejection,
+): Promise<PersonDecided> {
+  const path = `${PROPOSED}/${encodeURIComponent(contributionId)}/rejection`;
+  return (await (await post(path, rejection, "include")).json()) as PersonDecided;
 }

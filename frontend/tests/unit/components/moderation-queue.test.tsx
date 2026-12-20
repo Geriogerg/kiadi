@@ -3,11 +3,21 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ModerationQueue } from "@/components/moderation-queue";
 import { fr } from "@/i18n/fr";
 import { forgetSession, useSession } from "@/lib/session";
-import { CONTRIBUTION_ID, CONTRIBUTOR, json, problem, queueItem } from "../support/fixtures";
-import { stubFetch } from "../support/fetch";
+import {
+  CONTRIBUTION_ID,
+  CONTRIBUTOR,
+  json,
+  PERSON_ID,
+  problem,
+  PROPOSED_PERSON_ID,
+  PROPOSED_QID,
+  proposedPerson,
+  queueItem,
+} from "../support/fixtures";
+import { stubFetch, type Sent } from "../support/fetch";
 
 const { moderation } = fr;
-const { queue } = moderation;
+const { queue, persons } = moderation;
 const OTHER_ID = "77777777-7777-4777-8777-777777777777";
 
 afterEach(() => {
@@ -20,13 +30,29 @@ function page(items: ReturnType<typeof queueItem>[], extra: Record<string, unkno
   return json({ items, next_cursor: null, held_imports: 0, waiting_replies: 0, ...extra });
 }
 
+function personsPage(items: ReturnType<typeof proposedPerson>[], next: string | null = null) {
+  return json({ items, next_cursor: next });
+}
+
+const PERSONS = "/v1/moderation/persons";
+
+/** The held contributions answer `held`; the proposed persons, `proposed` (none by default). */
+function lists(
+  held: (request: Sent) => Response,
+  proposed: (request: Sent) => Response = () => personsPage([]),
+) {
+  return stubFetch((request) =>
+    request.url.includes(PERSONS) ? proposed(request) : held(request),
+  );
+}
+
 function SessionProbe() {
   return <output>{useSession().status}</output>;
 }
 
 describe("ModerationQueue", () => {
   it("lists the held contributions, oldest first, each with why the checks held it", async () => {
-    stubFetch(() =>
+    lists(() =>
       page([
         queueItem(),
         queueItem({
@@ -57,7 +83,7 @@ describe("ModerationQueue", () => {
   });
 
   it("says what the queue does not show: the held imports and the replies", async () => {
-    stubFetch(() => page([], { held_imports: 2, waiting_replies: 1 }));
+    lists(() => page([], { held_imports: 2, waiting_replies: 1 }));
     render(<ModerationQueue />);
 
     expect(await screen.findByText(queue.empty)).toBeTruthy();
@@ -66,7 +92,7 @@ describe("ModerationQueue", () => {
   });
 
   it("reads the next page when asked, and adds it under the first", async () => {
-    const sent = stubFetch((request) =>
+    const sent = lists((request) =>
       request.url.includes("cursor=")
         ? page([queueItem({ id: OTHER_ID })])
         : json({
@@ -82,14 +108,14 @@ describe("ModerationQueue", () => {
 
     const list = screen.getByRole("list", { name: queue.title });
     await vi.waitFor(() => expect(list.querySelectorAll(":scope > li")).toHaveLength(2));
-    expect(sent.map((request) => request.url)).toEqual([
+    expect(sent.map((request) => request.url).filter((url) => !url.includes(PERSONS))).toEqual([
       "http://api.test/v1/moderation/contributions",
       "http://api.test/v1/moderation/contributions?cursor=c%2F2",
     ]);
   });
 
   it("says the account is no longer a moderator's when the next page is refused", async () => {
-    stubFetch((request) =>
+    lists((request) =>
       request.url.includes("cursor=")
         ? problem(403)
         : json({ items: [queueItem()], next_cursor: "c/2", held_imports: 0, waiting_replies: 0 }),
@@ -100,6 +126,73 @@ describe("ModerationQueue", () => {
 
     expect(await screen.findByText(moderation.forbidden)).toBeTruthy();
     expect(screen.queryByText(queue.moreError)).toBeNull();
+  });
+
+  // S25: the persons a contributor proposed wait in their own list, decided on their own page.
+  it("lists the proposed persons, oldest first, each with its Wikidata item", async () => {
+    lists(
+      () => page([]),
+      () =>
+        personsPage([
+          proposedPerson(),
+          proposedPerson({
+            id: OTHER_ID,
+            account_deleted: true,
+            proposed_person: {
+              name: "Personne C",
+              public_role: "Chercheuse fictive.",
+              source_url: "https://labo.example/equipe",
+              wikidata_qid: null,
+            },
+            known: { id: PERSON_ID, name: "Personne A" },
+          }),
+        ]),
+    );
+    render(<ModerationQueue />);
+
+    const list = await screen.findByRole("list", { name: persons.title });
+    const [first, second] = [...list.querySelectorAll<HTMLElement>(":scope > li")];
+    const link = within(first!).getByRole("link", { name: persons.name("Personne B") });
+    expect(link.getAttribute("href")).toBe(`/moderation/personne/${PROPOSED_PERSON_ID}`);
+    expect(first!.textContent).toContain(`@${CONTRIBUTOR}`);
+    expect(first!.textContent).toContain(queue.proposedOn("18 décembre 2026"));
+    expect(first!.textContent).toContain("Maire d’une commune fictive.");
+    expect(first!.textContent).toContain(persons.qid(PROPOSED_QID));
+    expect(within(second!).getByRole("link", { name: persons.name("Personne C") })).toBeTruthy();
+    expect(second!.textContent).toContain(persons.noQid);
+    expect(second!.textContent).toContain(queue.accountDeleted);
+    expect(second!.textContent).toContain(persons.known("Personne A"));
+    // The held contributions keep their own list, empty here.
+    expect(screen.getByText(queue.empty)).toBeTruthy();
+  });
+
+  it("says no person waits, and reads the next page of persons when asked", async () => {
+    const sent = lists(
+      () => page([]),
+      (request) =>
+        request.url.includes("cursor=")
+          ? personsPage([proposedPerson({ id: OTHER_ID })])
+          : personsPage([proposedPerson()], "p/2"),
+    );
+    render(<ModerationQueue />);
+
+    const list = await screen.findByRole("list", { name: persons.title });
+    fireEvent.click(screen.getByRole("button", { name: queue.more }));
+
+    await vi.waitFor(() => expect(list.querySelectorAll(":scope > li")).toHaveLength(2));
+    expect(sent.map((request) => request.url).filter((url) => url.includes(PERSONS))).toEqual([
+      `http://api.test${PERSONS}`,
+      `http://api.test${PERSONS}?cursor=p%2F2`,
+    ]);
+    expect(screen.queryByRole("button", { name: queue.more })).toBeNull();
+  });
+
+  it("says when no person waits for a decision", async () => {
+    lists(() => page([queueItem()]));
+    render(<ModerationQueue />);
+
+    expect(await screen.findByText(persons.empty)).toBeTruthy();
+    expect(screen.queryByRole("list", { name: persons.title })).toBeNull();
   });
 
   it("asks to sign in when the session ended, and tells every reader", async () => {

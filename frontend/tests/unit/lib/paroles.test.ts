@@ -7,6 +7,12 @@ import {
   listHeldContributions,
   previewContribution,
   rejectContribution,
+  acceptPerson,
+  getProposedPerson,
+  listProposedPersons,
+  previewPerson,
+  rejectPerson,
+  setPublicProfile,
   deleteAccount,
   getContribution,
   getContributor,
@@ -44,7 +50,11 @@ import {
   eventStream,
   PAGE_URL,
   personContribution,
+  personPreview,
   preview,
+  PROPOSED_PERSON_ID,
+  PROPOSED_QID,
+  proposedPerson,
   queueItem,
   reviewItem,
   statementContribution,
@@ -467,6 +477,17 @@ describe("the session cookie", () => {
     );
   });
 
+  it("the profile setting carries the session cookie and sends the choice", async () => {
+    const mock = fetchAnswers(new Response(null, { status: 204 }));
+
+    await setPublicProfile(false);
+
+    expect(credentialsOf(mock)).toEqual(["include"]);
+    const [url, init] = mock.mock.calls[0]!;
+    expect(`${init?.method} ${String(url)}`).toBe("POST http://api.test/v1/account/profile");
+    expect(JSON.parse(String(init?.body))).toEqual({ public_profile: false });
+  });
+
   it("a refused account call throws its problem", async () => {
     fetchAnswers(
       problem(409, { errors: [{ loc: ["body", "handle"], msg: "taken", type: "taken" }] }),
@@ -665,6 +686,53 @@ describe("the calls of the moderation", () => {
         credentials: "include",
         body: rejection,
       },
+    ]);
+  });
+
+  it("on proposed persons carry the session cookie, and send what the contract types", async () => {
+    const decidedPerson = {
+      contribution_id: PROPOSED_PERSON_ID,
+      status: "published",
+      person_id: PERSON_ID,
+      decision_id: "66666666-6666-4666-8666-666666666666",
+    };
+    const mock = fetchAnswers(
+      json({ items: [proposedPerson()], next_cursor: "c2" }),
+      json({ items: [], next_cursor: null }),
+      json(proposedPerson()),
+      json(personPreview()),
+      json(decidedPerson),
+      json({ ...decidedPerson, status: "rejected", person_id: null }),
+    );
+    const acceptance = {
+      facts: "L’élément Wikidata est celui d’une maire, nommée ainsi sur la page.",
+      ground: "Les règles de contribution, point 4.",
+      wikidata_qid: PROPOSED_QID,
+      display_name: "Personne B",
+      kind: "politician",
+    } as const;
+    const rejection = { facts: "Aucune source ne la montre.", ground: "Les règles, point 4." };
+
+    expect((await listProposedPersons()).next_cursor).toBe("c2");
+    await listProposedPersons("c/2");
+    expect((await getProposedPerson(PROPOSED_PERSON_ID)).status).toBe("submitted");
+    expect((await previewPerson(PROPOSED_PERSON_ID, PROPOSED_QID)).human).toBe(true);
+    expect((await acceptPerson(PROPOSED_PERSON_ID, acceptance)).person_id).toBe(PERSON_ID);
+    expect((await rejectPerson(PROPOSED_PERSON_ID, rejection)).status).toBe("rejected");
+
+    const base = `http://api.test/v1/moderation/persons`;
+    const item = `${base}/${PROPOSED_PERSON_ID}`;
+    expect(sentBy(mock)).toEqual([
+      { request: `GET ${base}`, credentials: "include", body: null },
+      { request: `GET ${base}?cursor=c%2F2`, credentials: "include", body: null },
+      { request: `GET ${item}`, credentials: "include", body: null },
+      {
+        request: `POST ${item}/preview`,
+        credentials: "include",
+        body: { wikidata_qid: PROPOSED_QID },
+      },
+      { request: `POST ${item}/acceptance`, credentials: "include", body: acceptance },
+      { request: `POST ${item}/rejection`, credentials: "include", body: rejection },
     ]);
   });
 });

@@ -1,7 +1,7 @@
 "use client";
 
-// "Mon compte" (S19): what the account holds, its export, signing out, and its deletion once
-// its handle is typed again. Read in the browser: the session cookie never reaches the server
+// "Mon compte" (S19): what the account holds, its export, signing out, whether its profile is
+// public (S25), and its deletion once its handle is typed again. Read in the browser: the session cookie never reaches the server
 // that renders the site.
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -14,10 +14,12 @@ import {
   exportAccount,
   getAccount,
   logout,
+  setPublicProfile,
   type AccountDetails,
 } from "@/lib/paroles";
 import { setSession } from "@/lib/session";
-import { cleanHandle, HANDLE_MAX_CHARS } from "@/components/account-common";
+import { cleanHandle, HANDLE_MAX_CHARS, MODERATOR_ROLE } from "@/components/account-common";
+import { contributorHref } from "@/components/contributor-profile";
 import { focusControl, NoScript, useInBrowser } from "@/components/intake";
 import { button, control, link, muted, panel, quietButton } from "@/components/styles";
 
@@ -27,6 +29,10 @@ type State =
   | { kind: "failed"; message: string }
   | { kind: "ready"; account: AccountDetails }
   | { kind: "deleted" };
+
+type Action = "export" | "logout" | "profile" | "delete";
+/** Where a failure is shown: under the buttons, with the typed handle, with the profile's box. */
+type Place = "actions" | "confirm" | "profile";
 
 function failure(error: unknown): State {
   if (error instanceof ApiError && error.status === 401) return { kind: "signed-out" };
@@ -93,10 +99,13 @@ export function AccountPanel() {
   const inBrowser = useInBrowser();
   const router = useRouter();
   const [state, setState] = useState<State>({ kind: "loading" });
-  const [busy, setBusy] = useState<"export" | "logout" | "delete" | null>(null);
+  const [busy, setBusy] = useState<Action | null>(null);
   const [typed, setTyped] = useState("");
-  // A failure of an action, or the refusal of the typed handle (shown with its field).
-  const [error, setError] = useState<{ message: string; onConfirm: boolean } | null>(null);
+  // A failure of an action, shown where it was asked: the refusal of the typed handle with its
+  // field, a failed change of the profile with its box.
+  const [error, setError] = useState<{ message: string; at: Place } | null>(null);
+  // What the last change of the profile did.
+  const [profileNotice, setProfileNotice] = useState<string | null>(null);
 
   useEffect(() => {
     let current = true;
@@ -119,10 +128,11 @@ export function AccountPanel() {
     };
   }, []);
 
-  async function act(what: "export" | "logout" | "delete", run: () => Promise<void>) {
+  async function act(what: Action, run: () => Promise<void>) {
     if (busy !== null) return;
     setBusy(what);
     setError(null);
+    setProfileNotice(null);
     try {
       await run();
     } catch (caught) {
@@ -131,7 +141,7 @@ export function AccountPanel() {
         setSession(null);
         setState(next);
       } else if (next.kind === "failed") {
-        setError({ message: next.message, onConfirm: false });
+        setError({ message: next.message, at: what === "profile" ? "profile" : "actions" });
       }
     } finally {
       setBusy(null);
@@ -204,10 +214,53 @@ export function AccountPanel() {
           </button>
         </div>
       </div>
-      {error !== null && !error.onConfirm && (
+      {error?.at === "actions" && (
         <p role="alert" className="font-medium">
           {error.message}
         </p>
+      )}
+      {!account.roles.includes(MODERATOR_ROLE) && (
+        <section aria-labelledby={`${id}-profile`} className="flex flex-col gap-3">
+          <h2 id={`${id}-profile`} className="text-xl font-semibold">
+            {fr.account.page.profile.title}
+          </h2>
+          <p>{fr.account.page.profile.explanation}</p>
+          <label className="flex items-start gap-2">
+            <input
+              type="checkbox"
+              className="mt-1"
+              checked={account.public_profile}
+              aria-disabled={busy !== null}
+              aria-describedby={error?.at === "profile" ? `${id}-profile-error` : undefined}
+              onChange={(event) => {
+                const shown = event.target.checked;
+                void act("profile", async () => {
+                  await setPublicProfile(shown);
+                  setState({ kind: "ready", account: { ...account, public_profile: shown } });
+                  setProfileNotice(
+                    shown ? fr.account.page.profile.shown : fr.account.page.profile.hidden,
+                  );
+                });
+              }}
+            />
+            <span className="font-medium">{fr.account.page.profile.label}</span>
+          </label>
+          <p aria-live="polite" className={muted}>
+            {busy === "profile" ? fr.account.page.profile.saving : profileNotice}
+          </p>
+          {error?.at === "profile" && (
+            <p id={`${id}-profile-error`} role="alert" className="font-medium">
+              {error.message}
+            </p>
+          )}
+          {account.public_profile && (
+            <p>
+              <Link href={contributorHref(account.handle)} className={link}>
+                {fr.account.page.profile.see}
+              </Link>
+            </p>
+          )}
+        </section>
       )}
       <section aria-labelledby={`${id}-deletion`} className={`${panel} flex flex-col gap-3`}>
         <h2 id={`${id}-deletion`} className="text-xl font-semibold">
@@ -225,12 +278,12 @@ export function AccountPanel() {
           autoCapitalize="none"
           spellCheck={false}
           maxLength={HANDLE_MAX_CHARS + 4}
-          aria-invalid={error?.onConfirm === true ? true : undefined}
-          aria-describedby={error?.onConfirm === true ? `${id}-confirm-error` : undefined}
+          aria-invalid={error?.at === "confirm" ? true : undefined}
+          aria-describedby={error?.at === "confirm" ? `${id}-confirm-error` : undefined}
           value={typed}
           onChange={(event) => setTyped(event.target.value)}
         />
-        {error?.onConfirm === true && (
+        {error?.at === "confirm" && (
           <p id={`${id}-confirm-error`} role="alert" className="font-medium">
             {error.message}
           </p>
@@ -242,7 +295,7 @@ export function AccountPanel() {
             aria-disabled={!confirmed || busy !== null}
             onClick={() => {
               if (!confirmed) {
-                setError({ message: fr.account.page.errors.mismatch, onConfirm: true });
+                setError({ message: fr.account.page.errors.mismatch, at: "confirm" });
                 focusControl(`${id}-confirm`);
                 return;
               }

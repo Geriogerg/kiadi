@@ -27,6 +27,7 @@ const DETAILS = {
   created_at: "2026-12-16T09:30:00Z",
   roles: [],
   terms_version: TERMS,
+  public_profile: true,
 };
 
 beforeEach(() => push.mockReset());
@@ -533,6 +534,67 @@ describe("AccountPanel", () => {
     expect(field.getAttribute("aria-describedby")).toBe(error.id);
     expect(document.activeElement).toBe(field);
     expect(sent).toHaveLength(1);
+  });
+
+  // S25: the profile (/contributeur/HANDLE) is public by default; the contributor may hide it.
+  it("hides the public profile when asked, and says so", async () => {
+    const sent = stubFetch((request) =>
+      request.url.endsWith("/profile") ? new Response(null, { status: 204 }) : json(DETAILS),
+    );
+    render(<AccountPanel />);
+    const shown = await screen.findByRole("checkbox", { name: fr.account.page.profile.label });
+    expect((shown as HTMLInputElement).checked).toBe(true);
+    expect(
+      screen.getByRole("link", { name: fr.account.page.profile.see }).getAttribute("href"),
+    ).toBe(`/contributeur/${HANDLE}`);
+
+    fireEvent.click(shown);
+
+    expect(await screen.findByText(fr.account.page.profile.hidden)).toBeTruthy();
+    expect((shown as HTMLInputElement).checked).toBe(false);
+    expect(screen.queryByRole("link", { name: fr.account.page.profile.see })).toBeNull();
+    expect(sent.at(-1)).toEqual({
+      url: "http://api.test/v1/account/profile",
+      method: "POST",
+      body: { public_profile: false },
+    });
+  });
+
+  it("shows a hidden profile again", async () => {
+    const sent = stubFetch((request) =>
+      request.url.endsWith("/profile")
+        ? new Response(null, { status: 204 })
+        : json({ ...DETAILS, public_profile: false }),
+    );
+    render(<AccountPanel />);
+    const shown = await screen.findByRole("checkbox", { name: fr.account.page.profile.label });
+    expect((shown as HTMLInputElement).checked).toBe(false);
+
+    fireEvent.click(shown);
+
+    expect(await screen.findByText(fr.account.page.profile.shown)).toBeTruthy();
+    expect((shown as HTMLInputElement).checked).toBe(true);
+    expect(sent.at(-1)?.body).toEqual({ public_profile: true });
+  });
+
+  it("keeps the profile as it was when the change fails, and says so", async () => {
+    stubFetch((request) => (request.url.endsWith("/profile") ? problem(500) : json(DETAILS)));
+    render(<AccountPanel />);
+    const shown = await screen.findByRole("checkbox", { name: fr.account.page.profile.label });
+
+    fireEvent.click(shown);
+
+    expect(await screen.findByText(fr.account.page.errors.other)).toBeTruthy();
+    expect((shown as HTMLInputElement).checked).toBe(true);
+  });
+
+  it("has no profile setting for a moderator's account, which contributes nothing", async () => {
+    stubFetch(() => json({ ...DETAILS, roles: ["moderator"], public_profile: false }));
+    render(<AccountPanel />);
+
+    await screen.findByRole("definition", { name: fr.account.page.email });
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.queryByText(fr.account.page.profile.title)).toBeNull();
   });
 
   it("deletes the account only once its handle is typed", async () => {

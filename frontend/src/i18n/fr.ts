@@ -669,6 +669,17 @@ export const fr = {
       exporting: "Préparation du fichier…",
       exportFile: "compte-paroles.json",
       logout: "Se déconnecter",
+      // S25: the profile is public by default (ADR-0035); a contributor may hide it.
+      profile: {
+        title: "Profil public",
+        explanation:
+          "Votre profil public montre votre pseudonyme, le mois de votre inscription et les propos que vous avez fait publier. Masqué, il n’est plus montré à personne. Vos propos publiés restent sur le site et nomment toujours votre pseudonyme : un propos est publié avec la personne qui l’a proposé.",
+        label: "Montrer mon profil public",
+        see: "Voir mon profil public",
+        saving: "Enregistrement…",
+        shown: "Votre profil public est affiché.",
+        hidden: "Votre profil public est masqué.",
+      },
       deletion: {
         title: "Supprimer mon compte",
         explanation:
@@ -1105,6 +1116,17 @@ export const fr = {
       more: "Afficher les suivantes",
       loadingMore: "Chargement…",
       moreError: "La suite n’a pas pu être chargée. Vérifiez votre connexion, puis réessayez.",
+    },
+    // S25: the persons contributors proposed, decided on their Wikidata item.
+    persons: {
+      title: "Personnes proposées",
+      intro:
+        "Les personnes qu’un contributeur propose d’ajouter au site, les plus anciennes d’abord. Aucune n’est ajoutée sans la décision d’une personne de la modération.",
+      empty: "Aucune personne proposée n’attend de décision.",
+      name: (name: string) => `Personne proposée : ${name}`,
+      qid: (qid: string) => `Élément Wikidata proposé : ${qid}`,
+      noQid: "Aucun élément Wikidata proposé.",
+      known: (name: string) => `Cet élément Wikidata est déjà celui de ${name}, sur le site.`,
     },
     item: {
       title: "Contribution à décider",

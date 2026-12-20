@@ -8,13 +8,11 @@ import Link from "next/link";
 import { useEffect } from "react";
 import { fr } from "@/i18n/fr";
 import { refreshSession, useSession, type SessionState } from "@/lib/session";
+import { MODERATOR_ROLE } from "@/components/account-common";
 import { link } from "@/components/styles";
 
-/** The role the API gives the accounts that decide the contributions. */
-const MODERATOR = "moderator";
-
 function isModerator(session: SessionState): boolean {
-  return session.status === "signed-in" && session.account.roles.includes(MODERATOR);
+  return session.status === "signed-in" && session.account.roles.includes(MODERATOR_ROLE);
 }
 
 /** "Contribuer", for anyone but a moderator; shown before the browser knows who is signed in. */

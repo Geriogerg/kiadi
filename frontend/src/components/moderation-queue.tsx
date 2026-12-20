@@ -1,30 +1,46 @@
 "use client";
 
 // The moderation queue (S25): the contributions the checks held for a person, oldest first,
-// each with the codes of the checks that held it. Read with the session cookie of a moderator:
-// the page itself is static.
+// each with the codes of the checks that held it; then the persons contributors proposed, each
+// with the Wikidata item it names. Read with the session cookie of a moderator: the page itself
+// is static.
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useId, useState, type ReactNode } from "react";
 import { fr } from "@/i18n/fr";
 import { formatDay } from "@/lib/format";
 import { codeInWords, moderationFailure, type ModerationFailure } from "@/lib/moderation";
-import { listHeldContributions, type HeldItem } from "@/lib/paroles";
+import {
+  listHeldContributions,
+  listProposedPersons,
+  type HeldItem,
+  type HeldQueue,
+  type ProposedPerson,
+  type ProposedPersonQueue,
+} from "@/lib/paroles";
 import { setSession } from "@/lib/session";
 import { NoScript, useInBrowser } from "@/components/intake";
 import { ModerationRefused } from "@/components/moderation-refused";
 import { link, muted, panel, quietButton } from "@/components/styles";
 
-const { queue } = fr.moderation;
+const { queue, persons } = fr.moderation;
 // The words of a proposal, as long as the list shows them.
 const EXCERPT_MAX_CHARS = 200;
 
 type State =
   | { kind: "loading" }
   | ModerationFailure
-  | { kind: "ready"; items: HeldItem[]; next: string | null; imports: number; replies: number };
+  | { kind: "ready"; held: HeldQueue; proposed: ProposedPersonQueue };
 
 function excerpt(text: string): string {
   return text.length <= EXCERPT_MAX_CHARS ? text : `${text.slice(0, EXCERPT_MAX_CHARS).trimEnd()}…`;
+}
+
+function Proposed({ handle, createdAt }: { handle: string; createdAt: string }) {
+  return (
+    <p className={muted}>
+      {queue.proposedOn(formatDay(createdAt))} {queue.by(handle)}
+    </p>
+  );
 }
 
 function Item({ item }: { item: HeldItem }) {
@@ -33,9 +49,7 @@ function Item({ item }: { item: HeldItem }) {
       <Link href={`/moderation/contribution/${item.id}`} className={`${link} font-medium`}>
         {item.person === null ? queue.statementNoPerson : queue.statement(item.person.name)}
       </Link>
-      <p className={muted}>
-        {queue.proposedOn(formatDay(item.created_at))} {queue.by(item.contributor_handle)}
-      </p>
+      <Proposed handle={item.contributor_handle} createdAt={item.created_at} />
       {item.account_deleted && <p className="font-medium">{queue.accountDeleted}</p>}
       <blockquote className="border-l-4 border-border pl-3 [overflow-wrap:anywhere]">
         {excerpt(item.text)}
@@ -52,74 +66,71 @@ function Item({ item }: { item: HeldItem }) {
   );
 }
 
-export function ModerationQueue() {
-  const inBrowser = useInBrowser();
-  const [state, setState] = useState<State>({ kind: "loading" });
+function PersonItem({ item }: { item: ProposedPerson }) {
+  const { proposed_person: proposal } = item;
+  return (
+    <li className={`${panel} flex flex-col gap-2`}>
+      <Link href={`/moderation/personne/${item.id}`} className={`${link} font-medium`}>
+        {persons.name(proposal.name)}
+      </Link>
+      <Proposed handle={item.contributor_handle} createdAt={item.created_at} />
+      {item.account_deleted && <p className="font-medium">{queue.accountDeleted}</p>}
+      <p className="[overflow-wrap:anywhere]">{proposal.public_role}</p>
+      <p>{proposal.wikidata_qid === null ? persons.noQid : persons.qid(proposal.wikidata_qid)}</p>
+      {item.known !== null && <p className="font-medium">{persons.known(item.known.name)}</p>}
+    </li>
+  );
+}
+
+/**
+ * A list read page by page: the first page comes with the others, the next ones when asked. A
+ * next page the account may no longer read takes the place of the whole queue (`onRefused`).
+ */
+function Pages<T extends { id: string }>({
+  label,
+  empty,
+  first,
+  load,
+  onRefused,
+  render,
+}: {
+  label: string;
+  empty: string;
+  first: { items: T[]; next_cursor: string | null };
+  load: (cursor: string) => Promise<{ items: T[]; next_cursor: string | null }>;
+  onRefused: (failure: ModerationFailure) => void;
+  render: (item: T) => ReactNode;
+}) {
+  const [items, setItems] = useState(first.items);
+  const [next, setNext] = useState(first.next_cursor);
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreFailed, setMoreFailed] = useState(false);
-
-  useEffect(() => {
-    let current = true;
-    listHeldContributions().then(
-      (page) => {
-        if (!current) return;
-        setState({
-          kind: "ready",
-          items: page.items,
-          next: page.next_cursor,
-          imports: page.held_imports,
-          replies: page.waiting_replies,
-        });
-      },
-      (caught: unknown) => {
-        if (!current) return;
-        const next = moderationFailure(caught, queue.error);
-        if (next.kind === "signed-out") setSession(null);
-        setState(next);
-      },
-    );
-    return () => {
-      current = false;
-    };
-  }, []);
 
   async function more(cursor: string): Promise<void> {
     if (loadingMore) return;
     setLoadingMore(true);
     setMoreFailed(false);
     try {
-      const page = await listHeldContributions(cursor);
-      setState((shown) =>
-        shown.kind === "ready"
-          ? { ...shown, items: [...shown.items, ...page.items], next: page.next_cursor }
-          : shown,
-      );
+      const page = await load(cursor);
+      setItems((shown) => [...shown, ...page.items]);
+      setNext(page.next_cursor);
     } catch (caught) {
-      const next = moderationFailure(caught, queue.error);
-      if (next.kind === "signed-out" || next.kind === "forbidden") {
-        if (next.kind === "signed-out") setSession(null);
-        setState(next);
-      } else {
-        setMoreFailed(true);
-      }
+      const failure = moderationFailure(caught, queue.error);
+      if (failure.kind === "signed-out" || failure.kind === "forbidden") onRefused(failure);
+      else setMoreFailed(true);
     } finally {
       setLoadingMore(false);
     }
   }
 
-  if (!inBrowser) return <NoScript />;
-  if (state.kind === "loading") return <p className={muted}>{queue.loading}</p>;
-  if (state.kind !== "ready") return <ModerationRefused failure={state} />;
-  const { next } = state;
   return (
-    <div className="flex flex-col gap-6">
-      <p>{queue.intro}</p>
-      {state.items.length === 0 ? (
-        <p>{queue.empty}</p>
+    <>
+      {items.length === 0 ? (
+        <p>{empty}</p>
       ) : (
-        <ul aria-label={queue.title} className="flex list-none flex-col gap-4">
-          {state.items.map((item) => (
-            <Item key={item.id} item={item} />
+        <ul aria-label={label} className="flex list-none flex-col gap-4">
+          {items.map((item) => (
+            <Fragment key={item.id}>{render(item)}</Fragment>
           ))}
         </ul>
       )}
@@ -136,12 +147,76 @@ export function ModerationQueue() {
           </button>
         </div>
       )}
-      {(state.imports > 0 || state.replies > 0) && (
-        <div className={muted}>
-          {state.imports > 0 && <p>{queue.heldImports(state.imports)}</p>}
-          {state.replies > 0 && <p>{queue.waitingReplies(state.replies)}</p>}
-        </div>
-      )}
+    </>
+  );
+}
+
+export function ModerationQueue() {
+  const id = useId();
+  const inBrowser = useInBrowser();
+  const [state, setState] = useState<State>({ kind: "loading" });
+
+  useEffect(() => {
+    let current = true;
+    Promise.all([listHeldContributions(), listProposedPersons()]).then(
+      ([held, proposed]) => {
+        if (current) setState({ kind: "ready", held, proposed });
+      },
+      (caught: unknown) => {
+        if (!current) return;
+        refused(moderationFailure(caught, queue.error));
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, []);
+
+  function refused(failure: ModerationFailure): void {
+    if (failure.kind === "signed-out") setSession(null);
+    setState(failure);
+  }
+
+  if (!inBrowser) return <NoScript />;
+  if (state.kind === "loading") return <p className={muted}>{queue.loading}</p>;
+  if (state.kind !== "ready") return <ModerationRefused failure={state} />;
+  const { held, proposed } = state;
+  return (
+    <div className="flex flex-col gap-10">
+      <section aria-labelledby={`${id}-held`} className="flex flex-col gap-6">
+        <h2 id={`${id}-held`} className="text-xl font-semibold">
+          {queue.title}
+        </h2>
+        <p>{queue.intro}</p>
+        <Pages
+          label={queue.title}
+          empty={queue.empty}
+          first={held}
+          load={listHeldContributions}
+          onRefused={refused}
+          render={(item) => <Item item={item} />}
+        />
+        {(held.held_imports > 0 || held.waiting_replies > 0) && (
+          <div className={muted}>
+            {held.held_imports > 0 && <p>{queue.heldImports(held.held_imports)}</p>}
+            {held.waiting_replies > 0 && <p>{queue.waitingReplies(held.waiting_replies)}</p>}
+          </div>
+        )}
+      </section>
+      <section aria-labelledby={`${id}-persons`} className="flex flex-col gap-6">
+        <h2 id={`${id}-persons`} className="text-xl font-semibold">
+          {persons.title}
+        </h2>
+        <p>{persons.intro}</p>
+        <Pages
+          label={persons.title}
+          empty={persons.empty}
+          first={proposed}
+          load={listProposedPersons}
+          onRefused={refused}
+          render={(item) => <PersonItem item={item} />}
+        />
+      </section>
     </div>
   );
 }

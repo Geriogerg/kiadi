@@ -19,6 +19,9 @@ const HANDLE = /^[a-z0-9][a-z0-9_-]{1,30}$/;
 // (domain/accounts.py RESERVED_HANDLES, ANONYMOUS_HANDLE_PREFIX).
 const RESERVED_HANDLES = new Set(["admin", "moderation", "paroles"]);
 const ANONYMOUS_HANDLE_PREFIX = "deleted-user-";
+/** The role the API gives the accounts that decide the contributions (S25). */
+export const MODERATOR_ROLE = "moderator";
+
 export const EMAIL_MAX_CHARS = 254;
 export const HANDLE_MAX_CHARS = 31;
 
