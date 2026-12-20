@@ -32,7 +32,14 @@ from paroles.domain.enums import (
     SourceKind,
     UserKind,
 )
-from paroles.domain.errors import KnownPersonError, PersonNotAcceptableError, PersonRefusal
+from paroles.domain.errors import (
+    DirectoryError,
+    KnownPersonError,
+    ModerationRefusedError,
+    NotFoundError,
+    PersonNotAcceptableError,
+    PersonRefusal,
+)
 from paroles.domain.ids import ContributionId, PersonId, UserId, uuid7
 from paroles.domain.person_proposal import PersonProposal
 from paroles.ports.person_directory import (
@@ -425,3 +432,51 @@ async def test_a_qid_already_active_is_answered_with_its_id_and_a_proposed_or_re
         ),
         (2, desk.moderator.id, other, ACCEPTED),
     ]
+
+
+# S25-b8: Wikidata out of reach, nothing is read nor written: the moderator tries again later.
+async def test_a_directory_failure_writes_nothing(desk: Desk) -> None:
+    proposal = await desk.proposed()
+    service = desk.service(FakeDirectory(error=DirectoryError("Wikidata could not be reached")))
+
+    with pytest.raises(DirectoryError):
+        await service.preview(desk.moderator, proposal, qid=QID)
+    with pytest.raises(DirectoryError):
+        await service.accept(
+            desk.moderator,
+            proposal,
+            qid=QID,
+            display_name="Paule Exemple",
+            kind=PersonKind.POLITICIAN,
+            facts=FACTS,
+            ground=GROUND,
+        )
+
+    assert await desk.rows("SELECT id FROM person") == []
+    assert await desk.rows("SELECT id FROM moderation_action") == []
+    assert await desk.rows("SELECT action FROM audit_event WHERE action LIKE 'moderation.%'") == []
+    assert await desk.rows("SELECT status FROM contribution WHERE id = :id", id=proposal) == [
+        ("submitted",)
+    ]
+
+
+# S25: before accepting, the moderator reads the item as an acceptance would (whether it is a
+# human's, its labels to choose the name from, its other names, citizenship and parties) and
+# the person of the site who already holds it, if any. Nothing is stored.
+async def test_a_preview_shows_the_item_and_the_person_who_already_holds_it(desk: Desk) -> None:
+    proposal = await desk.proposed()
+    service = desk.service(FakeDirectory(item(), item(OTHER_QID, human=False)))
+
+    preview = await service.preview(desk.moderator, proposal, qid=QID)
+    known = await a_person(desk, OTHER_QID, status=PersonStatus.ACTIVE, name="Lieu Exemple")
+    other = await service.preview(desk.moderator, proposal, qid=OTHER_QID)
+    missing = await service.preview(desk.moderator, proposal, qid="Q987654303")
+
+    assert (preview.qid, preview.item, preview.known) == (QID, item(), None)
+    assert (other.item, other.known) == (item(OTHER_QID, human=False), known)
+    assert (missing.item, missing.known) == (None, None)
+    assert await desk.rows("SELECT id FROM moderation_action") == []
+    with pytest.raises(ModerationRefusedError):
+        await service.preview(desk.contributor, proposal, qid=QID)
+    with pytest.raises(NotFoundError):
+        await service.preview(desk.moderator, ContributionId(uuid7()), qid=QID)

@@ -23,7 +23,7 @@ from paroles.application.review_contributions import (
 )
 from paroles.application.verify_contributions import WorkLog
 from paroles.domain.contribution import ContributionEvent
-from paroles.domain.entities import AppUser, Contribution
+from paroles.domain.entities import AppUser, Contribution, Person
 from paroles.domain.enums import (
     ContributionKind,
     DataLayer,
@@ -63,6 +63,16 @@ class PersonDecision:
     action: ModerationAction
 
 
+@dataclass(frozen=True, slots=True)
+class PersonPreview:
+    """A Wikidata item as an acceptance would read it (None: Wikidata has no such item), and
+    the person of the site who already holds it. Nothing of it is stored."""
+
+    qid: str
+    item: DirectoryPerson | None
+    known: Person | None
+
+
 class DecidePersons:
     def __init__(
         self,
@@ -78,6 +88,28 @@ class DecidePersons:
         self._clock = clock
         self._notifier = notifier
         self._log = log
+
+    async def preview(
+        self, moderator: AppUser, contribution_id: ContributionId, *, qid: str
+    ) -> PersonPreview:
+        """The item ``qid`` as an acceptance of the proposed person would read it.
+
+        Raises:
+            ModerationRefusedError: If the account is not a moderator now.
+            NotFoundError: If there is no such person proposed by a person's account.
+            DirectoryError: If Wikidata cannot be read.
+        """
+        async with self._uow_factory() as uow:
+            await current_moderator(uow, moderator)
+            await _proposed(uow, contribution_id)
+        found = (await self._directory.fetch([qid])).get(qid)
+        async with self._uow_factory() as uow:
+            known = await uow.persons.get_by_wikidata_qid(qid)
+        return PersonPreview(
+            qid=qid,
+            item=found,
+            known=known if known is not None and known.status is PersonStatus.ACTIVE else None,
+        )
 
     async def accept(
         self,
