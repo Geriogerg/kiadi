@@ -119,6 +119,24 @@ class NotApprovableError(DomainError):
         self.code = code
 
 
+class PersonRefusal(StrEnum):
+    """Why a proposed person cannot be accepted on a Wikidata item under a name (S25), in a
+    fixed word: the site says it in plain French."""
+
+    NOT_IN_WIKIDATA = "not_in_wikidata"  # Wikidata has no such item (deleted, merged)
+    NOT_A_HUMAN = "not_a_human"  # the item is not an instance of human (P31 Q5)
+    NOT_A_LABEL = "not_a_wikidata_label"  # the name is none of the item's labels
+
+
+class PersonNotAcceptableError(DomainError):
+    """A proposed person cannot be accepted on this Wikidata item under this name (S25):
+    ``code`` says why."""
+
+    def __init__(self, code: PersonRefusal) -> None:
+        super().__init__(f"the person cannot be accepted: {code.value}")
+        self.code = code
+
+
 class ChangedSincePreviewError(ConflictError):
     """What an approval would publish is no longer what its moderator read (S25)."""
 

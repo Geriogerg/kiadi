@@ -31,6 +31,7 @@ from paroles.domain.enums import (
     SourceKind,
     UserKind,
 )
+from paroles.domain.errors import PersonNotAcceptableError, PersonRefusal
 from paroles.domain.ids import ContributionId, PersonId, UserId, uuid7
 from paroles.domain.person_proposal import PersonProposal
 from paroles.ports.person_directory import (
@@ -304,3 +305,40 @@ async def test_a_refused_person_is_never_findable_and_writes_no_person(desk: Des
     ]
     again = await desk.proposed()
     assert again != proposal
+
+
+# S25-b6: a person is accepted only on the item of a human being (Wikidata P31 Q5), and only
+# under one of its labels: a name typed by hand, an alias, a namesake's item or a place never
+# becomes a name the checks attribute words by. Nothing is written; the proposal still waits.
+@pytest.mark.parametrize(
+    ("found", "name", "refusal"),
+    [
+        (item(), "Paule Exemplaire", PersonRefusal.NOT_A_LABEL),  # typed, not a label
+        (item(), "P. Exemple", PersonRefusal.NOT_A_LABEL),  # an alias: search only
+        (item(), "paule exemple", PersonRefusal.NOT_A_LABEL),  # a label is taken as written
+        (item(human=False), "Paule Exemple", PersonRefusal.NOT_A_HUMAN),
+        (item(OTHER_QID), "Paule Exemple", PersonRefusal.NOT_IN_WIKIDATA),  # no such item
+    ],
+)
+async def test_the_display_name_must_be_a_wikidata_label_of_a_human_item(
+    desk: Desk, found: DirectoryPerson, name: str, refusal: PersonRefusal
+) -> None:
+    proposal = await desk.proposed()
+
+    with pytest.raises(PersonNotAcceptableError) as refused:
+        await desk.service(FakeDirectory(found)).accept(
+            desk.moderator,
+            proposal,
+            qid=QID,
+            display_name=name,
+            kind=PersonKind.POLITICIAN,
+            facts=FACTS,
+            ground=GROUND,
+        )
+
+    assert refused.value.code is refusal
+    assert await desk.rows("SELECT id FROM person") == []
+    assert await desk.rows("SELECT id FROM moderation_action") == []
+    assert await desk.rows("SELECT status FROM contribution WHERE id = :id", id=proposal) == [
+        ("submitted",)
+    ]

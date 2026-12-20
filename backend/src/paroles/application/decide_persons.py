@@ -32,10 +32,10 @@ from paroles.domain.enums import (
     PersonKind,
     UserKind,
 )
-from paroles.domain.errors import NotFoundError
+from paroles.domain.errors import NotFoundError, PersonNotAcceptableError, PersonRefusal
 from paroles.domain.ids import ContributionId, ModerationActionId, PersonId, uuid7
 from paroles.domain.moderation import ModerationAction, clean_reasons
-from paroles.ports.person_directory import PersonDirectory
+from paroles.ports.person_directory import DirectoryPerson, PersonDirectory
 from paroles.ports.repositories import ChangeContext, UnitOfWork
 
 ACCEPTED = "accepted by the moderation"  # the decision's and the first version's fixed words
@@ -92,6 +92,8 @@ class DecidePersons:
             ModerationRefusedError: If the account is not a moderator now.
             NotFoundError: If there is no such person proposed by a person's account.
             DirectoryError: If Wikidata cannot be read (nothing is written).
+            PersonNotAcceptableError: If ``qid`` is no item of a human being, or
+                ``display_name`` none of its labels.
             InvalidTransition: If the proposal no longer waits for a moderator.
             AccountGoneError: If its account was deleted.
         """
@@ -99,7 +101,7 @@ class DecidePersons:
         async with self._uow_factory() as uow:
             await current_moderator(uow, moderator)
             await _proposed(uow, contribution_id)
-        found = (await self._directory.fetch([qid]))[qid]
+        found = _acceptable((await self._directory.fetch([qid])).get(qid), display_name)
         now = self._clock()
         async with self._uow_factory() as uow:
             decider = await current_moderator(uow, moderator)
@@ -183,6 +185,21 @@ class DecidePersons:
             )
             await uow.commit()
         return PersonDecision(refused, None, decided)
+
+
+def _acceptable(found: DirectoryPerson | None, display_name: str) -> DirectoryPerson:
+    """The item of a human being, of which ``display_name`` is a label (as written).
+
+    Raises:
+        PersonNotAcceptableError: If it is not.
+    """
+    if found is None:
+        raise PersonNotAcceptableError(PersonRefusal.NOT_IN_WIKIDATA)
+    if not found.is_human:
+        raise PersonNotAcceptableError(PersonRefusal.NOT_A_HUMAN)
+    if display_name not in found.labels.values():
+        raise PersonNotAcceptableError(PersonRefusal.NOT_A_LABEL)
+    return found
 
 
 async def _proposed(uow: UnitOfWork, contribution_id: ContributionId) -> Contribution:
