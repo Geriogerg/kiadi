@@ -21,6 +21,7 @@ from paroles.domain.contributor_tier import ContributorTier
 from paroles.domain.enums import (
     CheckKind,
     CheckResult,
+    ContributionKind,
     ContributionStatus,
     DataLayer,
     TrustTier,
@@ -67,26 +68,53 @@ TRANSITIONS: Mapping[tuple[ContributionStatus, ContributionEvent], ContributionS
     )
 )
 
+# A person proposed by a contributor waits for a moderator from the start: nothing checks it on
+# its own, a moderator accepts or refuses it (S25, ADR-0036). No other kind is decided before
+# its automatic checks; the registry's persons go through them (application/registry.py).
+PERSON_TRANSITIONS: Mapping[tuple[ContributionStatus, ContributionEvent], ContributionStatus] = (
+    MappingProxyType(
+        {
+            **TRANSITIONS,
+            (_S.SUBMITTED, _E.APPROVE): _S.PUBLISHED,
+            (_S.SUBMITTED, _E.REJECT): _S.REJECTED,
+        }
+    )
+)
+
 TERMINAL_STATUSES: frozenset[ContributionStatus] = frozenset(ContributionStatus) - {
-    status for status, _ in TRANSITIONS
+    status for status, _ in PERSON_TRANSITIONS
 }
 
 
-def transition(status: ContributionStatus, event: ContributionEvent) -> ContributionStatus:
-    """Return the status reached by applying ``event`` to ``status``.
+def _arrows(
+    kind: ContributionKind | None,
+) -> Mapping[tuple[ContributionStatus, ContributionEvent], ContributionStatus]:
+    return PERSON_TRANSITIONS if kind is ContributionKind.ADD_PERSON else TRANSITIONS
+
+
+def transition(
+    status: ContributionStatus,
+    event: ContributionEvent,
+    *,
+    kind: ContributionKind | None = None,
+) -> ContributionStatus:
+    """Return the status reached by applying ``event`` to ``status``, for a contribution of
+    ``kind`` (None: the arrows every kind has).
 
     Raises:
         InvalidTransition: If the diagram has no such arrow.
     """
     try:
-        return TRANSITIONS[(status, event)]
+        return _arrows(kind)[(status, event)]
     except KeyError:
         raise InvalidTransition(status, event) from None
 
 
-def allowed_events(status: ContributionStatus) -> frozenset[ContributionEvent]:
-    """Return the events that ``status`` accepts."""
-    return frozenset(event for (source, event) in TRANSITIONS if source is status)
+def allowed_events(
+    status: ContributionStatus, *, kind: ContributionKind | None = None
+) -> frozenset[ContributionEvent]:
+    """Return the events that ``status`` accepts, for a contribution of ``kind``."""
+    return frozenset(event for (source, event) in _arrows(kind) if source is status)
 
 
 # --- Publication decision (ADR-0009) -----------------------------------------------------------

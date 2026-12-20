@@ -1,4 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
+from datetime import UTC, datetime
+from uuid import uuid4
+
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
@@ -10,8 +13,11 @@ from paroles.domain.contribution import (
     allowed_events,
     transition,
 )
+from paroles.domain.entities import Contribution
+from paroles.domain.enums import ContributionKind as K
 from paroles.domain.enums import ContributionStatus as S
 from paroles.domain.errors import DomainError, InvalidTransition
+from paroles.domain.ids import ContributionId, UserId
 
 E = ContributionEvent
 
@@ -30,8 +36,16 @@ EXPECTED = {
     (S.UNDER_DISPUTE, E.HIDE): S.HIDDEN_MODERATED,
 }
 
+# S25 (ADR-0036): a person proposal waits for a moderator from the start (nothing checks it on
+# its own), who accepts or refuses it. No other kind is decided before its automatic checks.
+PERSON_DECISIONS = {
+    (S.SUBMITTED, E.APPROVE): S.PUBLISHED,
+    (S.SUBMITTED, E.REJECT): S.REJECTED,
+}
+
 statuses = st.sampled_from(list(S))
 events = st.sampled_from(list(E))
+kinds = st.sampled_from(list(K))
 
 
 def test_transition_table_matches_the_documented_diagram() -> None:
@@ -91,18 +105,50 @@ def test_every_status_is_reachable_from_submitted() -> None:
     assert reached == set(S)
 
 
-@given(sequence=st.lists(events, max_size=30))
-def test_any_event_sequence_keeps_the_status_consistent(sequence: list[E]) -> None:
+@pytest.mark.parametrize("kind", list(K))
+def test_a_person_proposal_is_decided_by_a_person_only(kind: K) -> None:
+    expected = {**EXPECTED, **PERSON_DECISIONS} if kind is K.ADD_PERSON else EXPECTED
+    proposal = Contribution(
+        id=ContributionId(uuid4()),
+        contributor_id=UserId(uuid4()),
+        kind=kind,
+        payload={},
+        created_at=datetime(2026, 12, 20, tzinfo=UTC),
+        target_type="statement" if kind is not K.ADD_PERSON else None,
+        target_id=uuid4() if kind is not K.ADD_PERSON else None,
+    )
+
+    for status in S:
+        for event in E:
+            if (status, event) in expected:
+                assert transition(status, event, kind=kind) is expected[(status, event)]
+            else:
+                with pytest.raises(InvalidTransition):
+                    transition(status, event, kind=kind)
+        assert allowed_events(status, kind=kind) == {e for (s, e) in expected if s is status}
+    for event, reached in ((E.APPROVE, S.PUBLISHED), (E.REJECT, S.REJECTED)):
+        if kind is K.ADD_PERSON:
+            assert proposal.apply(event).status is reached
+        else:
+            with pytest.raises(InvalidTransition):
+                proposal.apply(event)
+
+
+@given(kind=kinds, sequence=st.lists(events, max_size=30))
+def test_any_event_sequence_keeps_the_status_consistent(kind: K, sequence: list[E]) -> None:
     status = S.SUBMITTED
+    checked = False
     published_before = False
     for event in sequence:
         try:
-            status = transition(status, event)
+            status = transition(status, event, kind=kind)
         except InvalidTransition:
             continue
-        # Nothing reaches publication without going through the automatic checks.
+        checked = checked or status is S.AUTO_CHECKING
+        # Nothing reaches publication without going through the automatic checks, but a person
+        # proposal a moderator accepts (S25).
         if status is S.PUBLISHED and not published_before:
-            assert event in {E.AUTO_PUBLISH, E.APPROVE}
+            assert checked or (kind is K.ADD_PERSON and event is E.APPROVE)
             published_before = True
         # A withdrawn contribution was never published: it is taken back before its checks or
         # while it waits for a moderator (S25), never once decided.

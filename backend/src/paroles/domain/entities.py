@@ -550,7 +550,7 @@ class Contribution:
         Raises:
             InvalidTransition: If the current status does not accept the event.
         """
-        return replace(self, status=transition(self.status, event))
+        return replace(self, status=transition(self.status, event, kind=self.kind))
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
