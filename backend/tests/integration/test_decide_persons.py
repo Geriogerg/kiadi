@@ -744,3 +744,60 @@ async def test_a_person_decision_and_the_deletion_of_the_account_wait_for_each_o
         ("withdrawn",)
     ]
     assert await desk.rows("SELECT id FROM person WHERE wikidata_qid = :qid", qid=OTHER_QID) == []
+
+
+async def waiting_on_a_lock(desk: Desk) -> None:
+    """Return once a session waits for a lock (a row, a key, an advisory lock); fail after 10 s."""
+    waiting: list[Any] = []
+    async with asyncio.timeout(10):
+        while not waiting:
+            await asyncio.sleep(0.02)
+            waiting = await desk.rows(
+                "SELECT 1 FROM pg_stat_activity"
+                " WHERE datname = current_database() AND wait_event_type = 'Lock'"
+            )
+
+
+# Review of S25b: two proposals of one new item, accepted at the same moment by two moderators
+# (or twice by one). The second waits for the first, then is told the person is on the site,
+# with their ID, as for any known item: never a bare conflict of the database.
+async def test_two_acceptances_of_one_item_at_once_answer_the_second_with_the_person(
+    desk: Desk,
+) -> None:
+    first = await desk.proposed()
+    other = AppUser(
+        id=UserId(uuid7()), kind=UserKind.HUMAN, handle="dominique-exemple", created_at=NOW
+    )
+    async with desk.uow() as uow:
+        await uow.users.add(other)
+        await uow.terms.accept(other.id, TERMS_VERSION, at=NOW)
+        await uow.commit()
+    second = await desk.proposed(account=other)
+
+    def accepting(uow_factory: Callable[[], UnitOfWork], proposal: ContributionId) -> Any:
+        return desk.service(uow_factory=uow_factory).accept(
+            desk.moderator,
+            proposal,
+            qid=QID,
+            display_name="Paule Exemple",
+            kind=PersonKind.POLITICIAN,
+            facts=FACTS,
+            ground=GROUND,
+        )
+
+    held_uow, reached, go = paused(desk.session_factory)
+    winning = asyncio.create_task(accepting(held_uow, first))
+    await reached.wait()  # the person is written, not yet committed
+    late = asyncio.create_task(accepting(desk.uow, second))
+    await waiting_on_a_lock(desk)
+    go.set()
+    won, lost = await asyncio.wait_for(
+        asyncio.gather(winning, late, return_exceptions=True), timeout=30
+    )
+
+    assert not isinstance(won, BaseException), won
+    assert isinstance(lost, KnownPersonError), lost
+    assert lost.person_id == won.person_id
+    assert await desk.rows("SELECT status FROM contribution WHERE id = :id", id=second) == [
+        ("submitted",)
+    ]

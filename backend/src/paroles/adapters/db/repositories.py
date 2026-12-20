@@ -305,9 +305,9 @@ class SqlPersonRepository(_VersionedRepository[Person, PersonRow]):
             )
         )
         return {
-            ContributionId(made_by): PersonId(found)
-            for made_by, found in rows
-            if made_by is not None  # the filter keeps none: for the type
+            ContributionId(contribution_id): PersonId(person_id)
+            for contribution_id, person_id in rows
+            if contribution_id is not None  # never, by the filter: it narrows the column's type
         }
 
     async def add(self, person: Person, context: ChangeContext) -> Person:

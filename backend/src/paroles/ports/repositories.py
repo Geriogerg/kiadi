@@ -103,7 +103,8 @@ class PersonRepository(Protocol):
         self, contribution_ids: Collection[ContributionId]
     ) -> Mapping[ContributionId, PersonId]:
         """The person each of these contributions wrote (a version of theirs points to it),
-        for those that wrote one: an accepted proposal, a change by the registry."""
+        for those that wrote one: an accepted proposal, a change by the registry. Each writes
+        one person only."""
         ...
 
     async def add(self, person: Person, context: ChangeContext) -> Person: ...

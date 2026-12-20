@@ -207,6 +207,9 @@ class DecidePersons:
             decider = await current_moderator(uow, moderator)
             proposal = await _proposed(uow, contribution_id)
             _, contribution = await held_for_decision(uow, proposal, ContributionEvent.APPROVE)
+            # After the account and the proposal: another acceptance of the item waits here,
+            # then finds the person this one writes.
+            await uow.locks.hold((item_lock(qid),))
             existing = await uow.persons.get_by_wikidata_qid(qid)
             if existing is not None and existing.status is PersonStatus.ACTIVE:
                 raise KnownPersonError(existing.id)
@@ -304,6 +307,11 @@ class DecidePersons:
         )
         if self._notifier is not None:
             await self._notifier.notify(decided.id)
+
+
+def item_lock(qid: str) -> str:
+    """The key of the advisory lock an acceptance holds on the Wikidata item it writes."""
+    return f"person-item:{qid}"
 
 
 async def _read(uow: UnitOfWork, contribution: Contribution) -> ProposedPerson:
