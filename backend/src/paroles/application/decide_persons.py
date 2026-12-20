@@ -188,6 +188,7 @@ class DecidePersons:
                 ),
             )
             await uow.commit()
+        await self._tell(decided)
         return PersonDecision(accepted, person.id, decided)
 
     async def reject(
@@ -229,7 +230,20 @@ class DecidePersons:
                 ),
             )
             await uow.commit()
+        await self._tell(decided)
         return PersonDecision(refused, None, decided)
+
+    async def _tell(self, decided: ModerationAction) -> None:
+        """The decision in the log (by its IDs), then the contributor told, once it is
+        committed: a mail that does not leave is sent again by the daily job."""
+        self._log(
+            "moderation_decided",
+            action=decided.action.value,
+            contribution=str(decided.target_id),
+            decision=str(decided.id),
+        )
+        if self._notifier is not None:
+            await self._notifier.notify(decided.id)
 
 
 def _acceptable(found: DirectoryPerson | None, display_name: str) -> DirectoryPerson:

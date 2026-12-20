@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Tell a contributor the decision a moderator took on their contribution (roadmap S25, AC1).
+"""Tell a contributor the decision a moderator took on their contribution, words or a person
+proposed (roadmap S25, AC1).
 
 The mail leaves once the decision is committed, to the address of the account, then the
 decision is marked as told (``notified_at``). The transaction that tells it holds its row from
@@ -18,7 +19,7 @@ from enum import StrEnum
 from paroles.application.acknowledge_reports import PendingOutcome
 from paroles.application.notices import decision_mail
 from paroles.application.verify_contributions import WorkLog
-from paroles.domain.enums import ContributionStatus, DecisionTarget, UserKind
+from paroles.domain.enums import ContributionKind, ContributionStatus, DecisionTarget, UserKind
 from paroles.domain.errors import MailError, PiiCipherError
 from paroles.domain.ids import ContributionId, ModerationActionId
 from paroles.ports.crypto import PiiCipher
@@ -102,10 +103,15 @@ class DecisionNotifier:
         encrypted = await uow.users.address_of(account.id)
         if encrypted is None:
             return None
+        proposed_person = contribution.kind is ContributionKind.ADD_PERSON
+        published = contribution.status is ContributionStatus.PUBLISHED
         written = (
             await uow.statements.written_by([contribution.id])
-            if contribution.status is ContributionStatus.PUBLISHED
+            if published and not proposed_person
             else {}
+        )
+        person = (
+            await uow.persons.written_by([contribution.id]) if published and proposed_person else {}
         )
         try:
             address = self._cipher.decrypt(encrypted)
@@ -116,6 +122,8 @@ class DecisionNotifier:
             decision=decision,
             statement_id=written.get(contribution.id),
             site_url=self._site_url,
+            proposed_person=proposed_person,
+            person_id=person.get(contribution.id),
         )
 
 

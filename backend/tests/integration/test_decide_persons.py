@@ -16,14 +16,17 @@ from typing import Any
 import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from tests.conftest import RecordingMailer
 
+from paroles.adapters.crypto import FernetCipher
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.application.contributions import Contributions
 from paroles.application.decide_persons import ACCEPTED, REFUSED, DecidePersons
 from paroles.application.find_persons import FindPersons
+from paroles.application.notify_decisions import DecisionNotifier
 from paroles.application.registry import SyncAction, sync_registry
 from paroles.application.seed import seed_bot_users
-from paroles.domain.accounts import TERMS_VERSION
+from paroles.domain.accounts import TERMS_VERSION, email_lookup_hash
 from paroles.domain.contribution_entry import StatementProposal
 from paroles.domain.entities import AppUser, Person, PersonAffiliation
 from paroles.domain.enums import (
@@ -51,6 +54,8 @@ from paroles.ports.person_directory import (
     DirectoryPerson,
 )
 from paroles.ports.repositories import ChangeContext, UnitOfWork
+
+from .conftest import AUTH_SECRET, PII_KEY
 
 pytestmark = pytest.mark.integration
 
@@ -544,3 +549,70 @@ async def test_registry_sync_leaves_an_accepted_person_and_adopts_it_when_listed
             id=accepted.id,
         )
     ] == [(1, desk.moderator.handle), (2, "bot:registry")]
+
+
+ADDRESS = "camille@example.org"
+SITE_URL = "https://paroles.example"
+
+
+# S25-b10 (AC1): each decision on a proposed person is mailed to its contributor once committed,
+# in words about a person: an acceptance links to the person's page. Then it is marked as told.
+async def test_a_person_decision_is_notified(desk: Desk) -> None:
+    async with desk.uow() as uow:
+        await uow.users.set_address(
+            desk.contributor.id,
+            email_hash=email_lookup_hash(ADDRESS, key=AUTH_SECRET),
+            email_encrypted=FernetCipher(PII_KEY).encrypt(ADDRESS),
+        )
+        await uow.commit()
+    mailer = RecordingMailer()
+    logged: list[tuple[str, dict[str, Any]]] = []
+    service = desk.service(
+        FakeDirectory(item()),
+        notifier=DecisionNotifier(
+            desk.uow, FernetCipher(PII_KEY), mailer, site_url=SITE_URL, clock=desk.clock
+        ),
+        log=lambda event, **fields: logged.append((event, fields)),
+    )
+    first = await desk.proposed()
+    second = await desk.proposed(OTHER_QID, name="Dominique Exemple")
+
+    accepted = await service.accept(
+        desk.moderator,
+        first,
+        qid=QID,
+        display_name="Paule Exemple",
+        kind=PersonKind.POLITICIAN,
+        facts=FACTS,
+        ground=GROUND,
+    )
+    refused = await service.reject(
+        desk.moderator, second, facts=REFUSED_FACTS, ground=REFUSED_GROUND
+    )
+
+    told, other = mailer.sent
+    assert (told.to, other.to) == (ADDRESS, ADDRESS)
+    assert told.subject == f"Décision de modération (référence {accepted.action.id})"
+    assert "Décision : la personne que vous avez proposée est ajoutée au site." in told.body
+    assert f"\n{SITE_URL}/personne/{accepted.person_id}\n" in told.body
+    assert f"{SITE_URL}/compte/contributions/{first}\n" in told.body
+    assert (FACTS in told.body, GROUND in told.body) == (True, True)
+    assert "votre contribution est publiée" not in told.body
+    assert other.subject == f"Décision de modération (référence {refused.action.id})"
+    assert "Décision : la personne que vous avez proposée n'est pas ajoutée au site." in other.body
+    assert "/personne/" not in other.body
+    assert (REFUSED_FACTS in other.body, REFUSED_GROUND in other.body) == (True, True)
+    assert await desk.rows("SELECT notified_at FROM moderation_action") == [
+        (desk.clock(),),
+        (desk.clock(),),
+    ]
+    assert logged == [
+        (
+            "moderation_decided",
+            {"action": "approve", "contribution": str(first), "decision": str(accepted.action.id)},
+        ),
+        (
+            "moderation_decided",
+            {"action": "reject", "contribution": str(second), "decision": str(refused.action.id)},
+        ),
+    ]

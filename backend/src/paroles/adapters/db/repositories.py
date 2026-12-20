@@ -43,6 +43,7 @@ from paroles.adapters.db.models import (
     PersonRow,
     PipelineStepRow,
     PublisherRow,
+    RevisionRow,
     SourceArchiveRow,
     SourceRow,
     SpeakerAttributionRow,
@@ -293,6 +294,21 @@ class SqlPersonRepository(_VersionedRepository[Person, PersonRow]):
             )
         )
         return {row.an_actor_ref: self._to_domain(row) for row in rows if row.an_actor_ref}
+
+    async def written_by(
+        self, contribution_ids: Collection[ContributionId]
+    ) -> Mapping[ContributionId, PersonId]:
+        rows = await self._session.execute(
+            select(RevisionRow.contribution_id, RevisionRow.entity_id).where(
+                RevisionRow.entity_type == "person",
+                RevisionRow.contribution_id.in_(list(contribution_ids)),
+            )
+        )
+        return {
+            ContributionId(made_by): PersonId(found)
+            for made_by, found in rows
+            if made_by is not None  # the filter keeps none: for the type
+        }
 
     async def add(self, person: Person, context: ChangeContext) -> Person:
         return await self._add(person, person.id, context)

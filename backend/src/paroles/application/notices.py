@@ -15,7 +15,7 @@ from uuid import UUID
 
 from paroles.domain.enums import ModerationActionKind, ReportCategory
 from paroles.domain.errors import InvariantViolationError
-from paroles.domain.ids import StatementId
+from paroles.domain.ids import PersonId, StatementId
 from paroles.domain.moderation import ModerationAction
 from paroles.ports.mail import Mail
 
@@ -151,6 +151,26 @@ _DECIDED: Mapping[ModerationActionKind, str] = MappingProxyType(
 )
 
 
+# What a decision on a proposed person does: fixed words (S25).
+_DECIDED_ON_PERSON: Mapping[ModerationActionKind, str] = MappingProxyType(
+    {
+        ModerationActionKind.APPROVE: (
+            "Décision : la personne que vous avez proposée est ajoutée au site.\n"
+            "On peut désormais la chercher et proposer ses propos. Sa page :"
+        ),
+        ModerationActionKind.REJECT: (
+            "Décision : la personne que vous avez proposée n'est pas ajoutée au site.\n"
+            "Rien n'est écrit à son sujet ; votre proposition n'est visible que de vous, dans "
+            "votre compte."
+        ),
+    }
+)
+
+
+def person_url(site_url: str, person_id: UUID) -> str:
+    return f"{site_url.rstrip('/')}/personne/{person_id}"
+
+
 def contribution_url(site_url: str, contribution_id: UUID) -> str:
     return f"{site_url.rstrip('/')}/compte/contributions/{contribution_id}"
 
@@ -161,10 +181,13 @@ def decision_mail(
     decision: ModerationAction,
     statement_id: StatementId | None,
     site_url: str,
+    proposed_person: bool = False,
+    person_id: PersonId | None = None,
 ) -> Mail:
     """The message that tells a contributor a moderator's decision on their contribution: the
     decision in fixed words, the facts written for them and the ground, who took it, and how to
-    contest it. ``statement_id``: the statement an approval published.
+    contest it. ``statement_id``: the statement an approval published; ``proposed_person``: the
+    contribution proposed a person (S25), whom an acceptance wrote (``person_id``).
 
     Raises:
         InvariantViolationError: If the facts of the decision were not written for its author,
@@ -172,10 +195,12 @@ def decision_mail(
     """
     if not decision.sent_to_author:
         raise InvariantViolationError("the facts of this decision were not written for its author")
-    said = _DECIDED.get(decision.action)
+    said = (_DECIDED_ON_PERSON if proposed_person else _DECIDED).get(decision.action)
     if said is None or decision.created_at is None:
         raise InvariantViolationError("no message for this decision")
     shown = "" if statement_id is None else f"\n{statement_url(site_url, statement_id)}"
+    if person_id is not None:
+        shown = f"\n{person_url(site_url, person_id)}"
     body = f"""Bonjour,
 
 Une décision a été prise sur votre contribution.

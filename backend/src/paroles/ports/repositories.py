@@ -99,6 +99,13 @@ class PersonRepository(Protocol):
         of Assemblée nationale records may attribute a speech to."""
         ...
 
+    async def written_by(
+        self, contribution_ids: Collection[ContributionId]
+    ) -> Mapping[ContributionId, PersonId]:
+        """The person each of these contributions wrote (a version of theirs points to it),
+        for those that wrote one: an accepted proposal, a change by the registry."""
+        ...
+
     async def add(self, person: Person, context: ChangeContext) -> Person: ...
     async def update(self, person: Person, context: ChangeContext) -> Person:
         """Store the new state; writes a revision only if something changed.
