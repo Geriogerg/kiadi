@@ -1306,6 +1306,12 @@ class SqlUserRepository:
         )
         return None if row is None else mappers.app_user_to_domain(row)
 
+    async def set_public_profile(self, user_id: UserId, *, public: bool) -> None:
+        await _write(
+            self._session,
+            update(AppUserRow).where(AppUserRow.id == user_id).values(public_profile=public),
+        )
+
     async def anonymize(self, user: AppUser) -> None:
         await _write(
             self._session,

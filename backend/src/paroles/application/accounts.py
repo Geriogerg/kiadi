@@ -394,6 +394,23 @@ class Accounts:
             terms_version=terms[-1][0] if terms else None,
         )
 
+    async def set_public_profile(self, user: AppUser, *, public: bool) -> None:
+        if user.kind is not UserKind.HUMAN:
+            raise NotAContributorError("A moderator account has no public profile.")
+        async with self._uow_factory() as uow:
+            account = await uow.users.hold(user.id)
+            if account is None or account.deleted_at is not None:
+                raise AccountGoneError("the account was deleted")
+            await uow.users.set_public_profile(user.id, public=public)
+            await uow.audit.record(
+                "app_user.profile_changed",
+                actor_id=user.id,
+                target_type=AUDIT_TARGET,
+                target_id=user.id,
+                details={"public_profile": public},
+            )
+            await uow.commit()
+
     async def accept_terms(self, user: AppUser, *, version: str) -> None:
         if user.kind is not UserKind.HUMAN:
             # The CGU are a contributor's: a moderator's account does not contribute (S25).

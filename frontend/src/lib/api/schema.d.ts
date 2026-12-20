@@ -385,6 +385,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/account/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set Public Profile
+         * @description Show or hide the account's public profile (S25): the page of its handle answers as an
+         *     unknown handle's while it is hidden. Its contributions stay public, signed by its handle.
+         */
+        post: operations["set_public_profile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/account/terms": {
         parameters: {
             query?: never;
@@ -805,6 +826,8 @@ export interface components {
             roles: string[];
             /** Terms Version */
             terms_version: string | null;
+            /** Public Profile */
+            public_profile: boolean;
         };
         /**
          * AccountExportOut
@@ -1785,6 +1808,14 @@ export interface components {
             basis: components["schemas"]["BasisOut"];
             /** Page */
             page: string[];
+        };
+        /**
+         * ProfileIn
+         * @description Whether the account's public profile is shown (S25).
+         */
+        ProfileIn: {
+            /** Public Profile */
+            public_profile: boolean;
         };
         /**
          * ProposedPageIn
@@ -3560,6 +3591,64 @@ export interface operations {
             };
             /** @description Unauthorized */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    set_public_profile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProfileIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

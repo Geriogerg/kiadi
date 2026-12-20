@@ -472,6 +472,10 @@ class UserRepository(AddressStore, Protocol):
         a contribution) may still be written meanwhile."""
         ...
 
+    async def set_public_profile(self, user_id: UserId, *, public: bool) -> None:
+        """Show or hide the account's public profile (S25)."""
+        ...
+
     async def anonymize(self, user: AppUser) -> None:
         """Store a deleted account (``domain.accounts.anonymized``): its new handle, no public
         profile, its time of deletion, and neither its address nor the hash of it."""

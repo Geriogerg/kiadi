@@ -1404,6 +1404,71 @@
         }
       }
     },
+    "/v1/account/profile": {
+      "post": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "Set Public Profile",
+        "description": "Show or hide the account's public profile (S25): the page of its handle answers as an\nunknown handle's while it is hidden. Its contributions stay public, signed by its handle.",
+        "operationId": "set_public_profile",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/account/terms": {
       "post": {
         "tags": [
@@ -3136,6 +3201,10 @@
               }
             ],
             "title": "Terms Version"
+          },
+          "public_profile": {
+            "type": "boolean",
+            "title": "Public Profile"
           }
         },
         "type": "object",
@@ -3144,7 +3213,8 @@
           "email",
           "created_at",
           "roles",
-          "terms_version"
+          "terms_version",
+          "public_profile"
         ],
         "title": "AccountDetailsOut",
         "description": "The account, as its own page shows it: with its address."
@@ -5791,6 +5861,21 @@
         ],
         "title": "PreviewOut",
         "description": "The checks run again on the kept copy, the copy as they read it (its paragraphs), and\nwhat an approval would publish."
+      },
+      "ProfileIn": {
+        "properties": {
+          "public_profile": {
+            "type": "boolean",
+            "title": "Public Profile"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "public_profile"
+        ],
+        "title": "ProfileIn",
+        "description": "Whether the account's public profile is shown (S25)."
       },
       "ProposedPageIn": {
         "properties": {

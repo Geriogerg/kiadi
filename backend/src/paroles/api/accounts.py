@@ -16,7 +16,7 @@ from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from paroles.api.deps import (
     get_accounts,
@@ -307,6 +307,7 @@ class AccountDetailsOut(BaseModel):
     created_at: datetime
     roles: list[str]
     terms_version: str | None  # the last version of the CGU it accepted
+    public_profile: bool  # its page and its published contributions shown under its handle
 
 
 class ExportedAccountOut(BaseModel):
@@ -386,6 +387,14 @@ class TermsIn(BaseModel):
     terms_version: str = Field(max_length=_TERMS_VERSION_MAX_CHARS)
 
 
+class ProfileIn(BaseModel):
+    """Whether the account's public profile is shown (S25)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    public_profile: StrictBool
+
+
 class DeletionIn(BaseModel):
     """The handle of the account, typed again to confirm its deletion."""
 
@@ -410,7 +419,31 @@ async def get_account(
         created_at=view.user.created_at,
         roles=list(view.user.roles),
         terms_version=view.terms_version,
+        public_profile=view.user.public_profile,
     )
+
+
+@account_router.post(
+    "/profile",
+    status_code=HTTPStatus.NO_CONTENT,
+    dependencies=[Depends(require_trusted_origin)],
+    responses=problem_responses(
+        HTTPStatus.FORBIDDEN, HTTPStatus.UNPROCESSABLE_ENTITY, *_ACCOUNT_ERRORS
+    ),
+)
+async def set_public_profile(
+    body: ProfileIn,
+    accounts: Annotated[AuthService, Depends(get_accounts)],
+    session: Annotated[SignedIn, Depends(signed_in)],
+) -> None:
+    """Show or hide the account's public profile (S25): the page of its handle answers as an
+    unknown handle's while it is hidden. Its contributions stay public, signed by its handle."""
+    try:
+        await accounts.set_public_profile(session.user, public=body.public_profile)
+    except NotAContributorError as refused:
+        raise HTTPException(HTTPStatus.FORBIDDEN, detail=str(refused)) from None
+    except AccountGoneError:
+        raise HTTPException(HTTPStatus.UNAUTHORIZED, detail="Sign in first.") from None
 
 
 @account_router.post(

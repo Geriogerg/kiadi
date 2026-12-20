@@ -138,6 +138,16 @@ class AuthService(Protocol):
         """The account as its page shows it, its address read back."""
         ...
 
+    async def set_public_profile(self, user: AppUser, *, public: bool) -> None:
+        """Show or hide the account's public profile (S25): the page of its handle and its
+        published contributions. Its contributions stay public, signed by its handle.
+
+        Raises:
+            NotAContributorError: If the account is not a person's (it has no profile).
+            AccountGoneError: If it was deleted meanwhile.
+        """
+        ...
+
     async def accept_terms(self, user: AppUser, *, version: str) -> None:
         """Record that the account accepts the current CGU; once is enough.
 

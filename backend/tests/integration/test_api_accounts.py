@@ -722,6 +722,7 @@ async def test_the_account_shows_its_handle_address_roles_and_terms(
         "created_at": user.created_at.isoformat().replace("+00:00", "Z"),
         "roles": [],
         "terms_version": TERMS_VERSION,
+        "public_profile": True,  # S25: shown until the contributor hides it
     }
 
 
@@ -1037,6 +1038,7 @@ UNSAFE = [
     ("/v1/auth/session", {"token": "x" * 43}),
     ("/v1/auth/logout", None),
     ("/v1/account/export", None),
+    ("/v1/account/profile", {"public_profile": False}),
     ("/v1/account/deletion", {"handle": HANDLE}),
     ("/v1/contributions", CONTRIBUTION),
     (f"/v1/contributions/{CONTRIBUTION['person_id']}/withdrawal", None),
@@ -1079,6 +1081,7 @@ async def test_unsafe_account_routes_refuse_another_origin_or_none(
     [
         ("GET", "/v1/account", None),
         ("POST", "/v1/account/export", None),
+        ("POST", "/v1/account/profile", {"public_profile": False}),
         ("POST", "/v1/account/deletion", {"handle": HANDLE}),
         ("POST", "/v1/contributions", CONTRIBUTION),
         ("GET", "/v1/contributions", None),
@@ -1866,3 +1869,41 @@ async def test_an_account_accepts_the_current_terms(
             .all()
         )
     assert versions == [OLDER_TERMS, TERMS_VERSION]
+
+
+# S25-b12: a contributor hides their public profile (its page then answers as an unknown handle
+# does) and shows it again; the change is audited by its value only. A moderator's account has
+# no profile to show.
+async def test_a_contributor_hides_and_shows_their_public_profile(
+    api: Api, mailer: Any, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    async with api() as client:
+        await signed_up(client, mailer)
+        before = await client.get("/v1/account")
+        shown = await client.get(f"/v1/users/{HANDLE}")
+        hidden = await client.post("/v1/account/profile", json={"public_profile": False})
+        after = await client.get("/v1/account")
+        gone = await client.get(f"/v1/users/{HANDLE}")
+        back = await client.post("/v1/account/profile", json={"public_profile": True})
+        again = await client.get(f"/v1/users/{HANDLE}")
+        malformed = await client.post("/v1/account/profile", json={"public_profile": "non"})
+
+    assert (before.json()["public_profile"], shown.status_code) == (True, 200)
+    assert hidden.status_code == 204, hidden.text
+    assert hidden.headers["cache-control"] == "no-store"
+    assert (after.json()["public_profile"], gone.status_code) == (False, 404)
+    assert (back.status_code, again.status_code) == (204, 200)
+    assert malformed.status_code == 422
+    async with session_factory() as session:
+        events = (
+            await session.execute(
+                text(
+                    "SELECT action, details FROM audit_event"
+                    " WHERE action = 'app_user.profile_changed' ORDER BY created_at, id"
+                )
+            )
+        ).all()
+    assert [tuple(event) for event in events] == [
+        ("app_user.profile_changed", {"public_profile": False}),
+        ("app_user.profile_changed", {"public_profile": True}),
+    ]
