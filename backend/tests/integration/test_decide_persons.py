@@ -9,6 +9,7 @@ directory), never a real one's.
 """
 
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -20,6 +21,7 @@ from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.application.contributions import Contributions
 from paroles.application.decide_persons import ACCEPTED, REFUSED, DecidePersons
 from paroles.application.find_persons import FindPersons
+from paroles.application.registry import SyncAction, sync_registry
 from paroles.application.seed import seed_bot_users
 from paroles.domain.accounts import TERMS_VERSION
 from paroles.domain.contribution_entry import StatementProposal
@@ -42,6 +44,7 @@ from paroles.domain.errors import (
 )
 from paroles.domain.ids import ContributionId, PersonId, UserId, uuid7
 from paroles.domain.person_proposal import PersonProposal
+from paroles.domain.registry import PersonOverrides, RegistryPerson
 from paroles.ports.person_directory import (
     ROLE_PARTY_MEMBER,
     DirectoryAffiliation,
@@ -480,3 +483,64 @@ async def test_a_preview_shows_the_item_and_the_person_who_already_holds_it(desk
         await service.preview(desk.contributor, proposal, qid=QID)
     with pytest.raises(NotFoundError):
         await service.preview(desk.moderator, ContributionId(uuid7()), qid=QID)
+
+
+# S25-b9: the registry sync writes only the persons persons.yaml lists: an accepted person it
+# does not list is left as the moderator wrote them. Once listed (with names and accounts a
+# maintainer checked), the same row is adopted: the same ID, curated now, its first author kept.
+async def test_registry_sync_leaves_an_accepted_person_and_adopts_it_when_listed(
+    desk: Desk,
+) -> None:
+    proposal = await desk.proposed()
+    decided = await desk.service().accept(
+        desk.moderator,
+        proposal,
+        qid=QID,
+        display_name="Paule Exemple",
+        kind=PersonKind.POLITICIAN,
+        facts=FACTS,
+        ground=GROUND,
+    )
+    accepted = await FindPersons(desk.uow).get(PersonId(decided.person_id or uuid7()))
+    directory = FakeDirectory(item(), item(OTHER_QID, labels={"fr": "Dominique Exemple"}))
+    other = RegistryPerson(qid=OTHER_QID, display_name="Dominique Exemple", in_mvp_scope=False)
+    listed = RegistryPerson(
+        qid=QID,
+        display_name="Paule Exemple",
+        in_mvp_scope=True,
+        overrides=PersonOverrides(
+            match_aliases=("Paule Exemple-Martin",), x_accounts=("paule_exemple",)
+        ),
+    )
+
+    left = await sync_registry([other], directory=directory, uow=desk.uow(), now=desk.clock)
+
+    assert [result.qid for result in left.results] == [OTHER_QID]
+    assert await FindPersons(desk.uow).get(PersonId(decided.person_id or uuid7())) == accepted
+
+    adopted = await sync_registry(
+        [other, listed], directory=directory, uow=desk.uow(), now=desk.clock
+    )
+
+    assert [(result.qid, result.action) for result in adopted.results] == [
+        (OTHER_QID, SyncAction.UNCHANGED),
+        (QID, SyncAction.UPDATED),
+    ]
+    person = await FindPersons(desk.uow).get(PersonId(decided.person_id or uuid7()))
+    assert accepted is not None
+    assert person == replace(
+        accepted,
+        layer=DataLayer.CURATED,
+        public_figure_basis="wikidata",
+        is_in_mvp_scope=True,
+        match_aliases=("Paule Exemple-Martin",),
+        x_accounts=("paule_exemple",),
+    )
+    assert [
+        (row.revision, row.handle)
+        for row in await desk.rows(
+            "SELECT revision, handle FROM revision JOIN app_user ON app_user.id = author_id"
+            " WHERE entity_type = 'person' AND entity_id = :id ORDER BY revision",
+            id=accepted.id,
+        )
+    ] == [(1, desk.moderator.handle), (2, "bot:registry")]
