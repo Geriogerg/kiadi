@@ -61,11 +61,24 @@ function failure(error: unknown): State {
   return { kind: "failed", message: texts.panel.error };
 }
 
+function personWaiting(contribution: Contribution): boolean {
+  return contribution.kind === "add_person" && contribution.status === "submitted";
+}
+
+/** What the status means for this contribution: a person is added, not published. */
+function statusHelp(contribution: Contribution): string {
+  if (contribution.kind === "add_person") {
+    if (contribution.status === "submitted") return texts.person.waitingHelp;
+    if (contribution.status === "published") return texts.person.publishedHelp;
+    if (contribution.status === "rejected") return texts.person.rejectedHelp;
+  }
+  return HELP[contribution.status];
+}
+
 /** Where the contribution is in its life, in a short label and a sentence. */
 function Status({ contribution }: { contribution: Contribution }) {
-  const waitingPerson = contribution.kind === "add_person" && contribution.status === "submitted";
-  const label = waitingPerson ? texts.person.waiting : STATUSES[contribution.status];
-  const help = waitingPerson ? texts.person.waitingHelp : HELP[contribution.status];
+  const label = personWaiting(contribution) ? texts.person.waiting : STATUSES[contribution.status];
+  const help = statusHelp(contribution);
   return (
     <div className="flex flex-col gap-1">
       {/* Read when it changes: the checks decide while the page is open. */}
@@ -304,6 +317,13 @@ export function ContributionPanel({
             </Link>
           </p>
         )}
+      {contribution.kind === "add_person" && contribution.person !== null && (
+        <p>
+          <Link href={`/personne/${contribution.person.id}`} className={link}>
+            {texts.person.seePerson}
+          </Link>
+        </p>
+      )}
       <section className={`${panel} flex flex-col gap-3`}>
         <h2 className="text-xl font-semibold">{texts.panel.proposal}</h2>
         {contribution.kind === "add_statement" ? (
@@ -312,9 +332,7 @@ export function ContributionPanel({
           <ProposedPerson proposal={contribution} />
         )}
       </section>
-      {contribution.kind === "add_statement" && contribution.decision !== null && (
-        <Decision decision={contribution.decision} />
-      )}
+      {contribution.decision !== null && <Decision decision={contribution.decision} />}
       {contribution.kind === "add_statement" && <Checks checks={contribution.checks} />}
       {error !== null && (
         <p role="alert" className="font-medium">

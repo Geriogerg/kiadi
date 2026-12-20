@@ -8,6 +8,7 @@ import {
   CONTRIBUTION_ID,
   json,
   PAGE_URL,
+  PERSON_ID,
   personContribution,
   problem,
   STATEMENT_ID,
@@ -248,6 +249,54 @@ describe("ContributionPanel", () => {
     await wait(POLL_MS * 2);
 
     expect(reads(sent)).toHaveLength(1);
+  });
+
+  // S25: a moderator decides a proposed person; its contributor reads the decision here.
+  it("shows an accepted person: the decision, its reasons, and a link to the person's page", async () => {
+    api(
+      personContribution({
+        status: "published",
+        decided_at: "2026-12-19T09:00:00Z",
+        person: { id: PERSON_ID, name: "Personne B" },
+        decision: {
+          action: "approve",
+          facts: "L’élément Wikidata est celui de la maire que la page montre.",
+          ground: "Règles de contribution, point 4.",
+          decided_at: "2026-12-19T09:00:00Z",
+          automated: false,
+        },
+      }),
+    );
+    render(<ContributionPanel contributionId={CONTRIBUTION_ID} />);
+
+    const added = await screen.findByRole("link", { name: contribution.person.seePerson });
+    expect(added.getAttribute("href")).toBe(`/personne/${PERSON_ID}`);
+    expect(screen.getByRole("status").textContent).toContain(contribution.person.publishedHelp);
+    const decision = screen.getByRole("region", { name: contribution.panel.decision.title });
+    expect(decision.textContent).toContain("L’élément Wikidata est celui de la maire");
+    expect(decision.textContent).toContain(contribution.panel.decision.actions.approve);
+  });
+
+  it("shows a refused person's decision, and no page to see", async () => {
+    api(
+      personContribution({
+        status: "rejected",
+        decided_at: "2026-12-19T09:00:00Z",
+        decision: {
+          action: "reject",
+          facts: "Aucune page publique ne la montre dans ce rôle.",
+          ground: "Règles de contribution, point 4.",
+          decided_at: "2026-12-19T09:00:00Z",
+          automated: false,
+        },
+      }),
+    );
+    render(<ContributionPanel contributionId={CONTRIBUTION_ID} />);
+
+    const decision = await screen.findByRole("region", { name: contribution.panel.decision.title });
+    expect(decision.textContent).toContain("Aucune page publique ne la montre dans ce rôle.");
+    expect(screen.getByRole("status").textContent).toContain(contribution.person.rejectedHelp);
+    expect(screen.queryByRole("link", { name: contribution.person.seePerson })).toBeNull();
   });
 
   it.each([
