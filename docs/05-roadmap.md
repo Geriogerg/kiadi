@@ -1877,8 +1877,14 @@ Goal: automatic verification of text contributions + archiving.
     modération ont une adresse et ne contribuent pas ; une copie refusée reste six mois. Critères couverts : décision
     complète et notifiée ; retenue → approuvée → visible (e2e `moderation-queue.spec.ts`) ; recouvrement d'un propos
     retiré pour motif légal refusé.
-  - **S25b** : décider les personnes proposées (une personne acceptée devient cherchable, une refusée jamais) ; le
-    réglage « profil public ».
+  - **S25b (faite le 2026-12-20)** : les personnes proposées décidées sur le site (`/moderation`, section
+    « Personnes proposées » ; `/moderation/personne/[id]`) : l'élément Wikidata lu au moment de décider, accepté
+    seulement pour un être humain (P31 = Q5), sous un de ses libellés, avec le type choisi ; la personne est écrite
+    dans `person` (couche `community`, base `moderator_decision`, sans alias d'attribution ni compte X vérifié) par le
+    constructeur de `registry sync`, qui l'adopte ensuite si `persons.yaml` la nomme ; un refus n'écrit rien ; la
+    décision part par courriel, avec le lien de la personne ajoutée ; le réglage « profil public » dans « Mon
+    compte » (`POST /v1/account/profile`). Critère couvert : une personne acceptée devient cherchable, une refusée
+    jamais (`test_decide_persons.py`, e2e `moderation-person.spec.ts`).
   - **S25c** : le recours (un recours rouvre l'élément), les signalements et les retours de classement sur le site,
     la file unifiée (`/v1/moderation/queue`), le signalant prévenu, l'export ; les CGU (nouvelle version : décisions
     motivées, retrait pendant la relecture, recours), pour une seule nouvelle acceptation.
@@ -1996,7 +2002,7 @@ Goal: bridging-based validation of contributions.
 - Revue du backend, avant S08b : [x] R09 (base reconstruite le 2026-12-09 : 2 436 prises de parole, 5 083 passages, `docs/ops/dev.md`) · [x] R11 · [x] R12 (22 hypothèses sur 78 sans résultat plein texte au lieu de 60, inchangé après R09 ; le critère se compte sur les 64 attendues dans le corpus : 12, décision du mainteneur du 2026-12-09, ADR-0022) · [x] R13 (pool à 20 : 1 729 candidats au lieu de 936 sur la base reconstruite après R09 ; révision d'ADR-0016)
 - Revue du backend, sous condition : [ ] R08 (si les mesures de R06 montrent une cible de latence manquée) · [ ] R10 (si l'adaptateur change après l'annotation)
 - [x] S15 · [x] R07 · [x] R14 · [x] R15 (`docs/legal/retention.md` à jour le 2026-12-09 ; purge quotidienne en production depuis S17) · [x] S16 (code fait le 2026-12-10 ; restent à vérifier sur le serveur, S17b : l'erreur dans GlitchTip, le compte Langfuse, la note Observatory) · [x] S17a (code fait le 2026-12-15, ADR-0029)
-- Recentrage (ADR-0030, ADR-0031), dans cet ordre : [x] S32 (recherche sans LLM, NLI ; code fait le 2026-12-16) · [x] S19 (comptes par lien envoyé par courriel ; fait le 2026-12-16) · [x] S20 (API de contribution, rien publié avant S21 ; fait le 2026-12-17) · [x] S21 (vérification des textes et des tweets ; fait le 2026-12-18 ; Wayback reportée à S17b ; ADR-0034) · [x] S24 (interface de contribution, absorbe S33 ; fait le 2026-12-18 ; ADR-0035) · [ ] S25 (en trois parties, ADR-0036 : S25a, les contributions retenues décidées sur le site, faite le 2026-12-19 ; S25b, personnes proposées et profil public ; S25c, recours, signalements et retours de classement sur le site) · [ ] S37 (jeux de données de la communauté) · [ ] S22 (relecture humaine tant que la transcription n'est pas branchée) · [ ] S35 (autres législatures) · [ ] S36 (refonte, à définir)
+- Recentrage (ADR-0030, ADR-0031), dans cet ordre : [x] S32 (recherche sans LLM, NLI ; code fait le 2026-12-16) · [x] S19 (comptes par lien envoyé par courriel ; fait le 2026-12-16) · [x] S20 (API de contribution, rien publié avant S21 ; fait le 2026-12-17) · [x] S21 (vérification des textes et des tweets ; fait le 2026-12-18 ; Wayback reportée à S17b ; ADR-0034) · [x] S24 (interface de contribution, absorbe S33 ; fait le 2026-12-18 ; ADR-0035) · [ ] S25 (en trois parties, ADR-0036 : S25a, les contributions retenues décidées sur le site, faite le 2026-12-19 ; S25b, personnes proposées et profil public, faite le 2026-12-20 ; S25c, recours, signalements et retours de classement sur le site) · [ ] S37 (jeux de données de la communauté) · [ ] S22 (relecture humaine tant que la transcription n'est pas branchée) · [ ] S35 (autres législatures) · [ ] S36 (refonte, à définir)
 - Puis : [ ] S08b (annotation, puis mesures du NLI, de S09 et de S14) · [ ] S17b (le serveur, avec le mainteneur) · [ ] checklist juridique · [ ] S18 → **Démo MVP**
 - Couche LLM, après un produit qui marche : R06 et R08 (ci-dessus) · [ ] synthèse rallumée · [ ] Mistral comparé au NLI sur le même split · [ ] S23
 - **V2** : S19 à S25 et S37 sont dans la liste du recentrage ci-dessus (ADR-0031) ; S33 et S34 y sont absorbées

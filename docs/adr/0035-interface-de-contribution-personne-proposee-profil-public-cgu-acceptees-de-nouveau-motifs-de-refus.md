@@ -1,6 +1,6 @@
 # 0035. Interface de contribution : proposer une personne, profil public, CGU acceptées de nouveau, motifs de refus en mots fixes (S24)
 
-- Statut : proposed
+- Statut : proposed (point 1 du contexte amendé par [0036](0036-moderation-des-contributions-retenues-comptes-de-moderation-approbation-sur-la-copie-decisions-motivees.md) : une personne acceptée par un modérateur est une autre entrée que `persons.yaml`)
 - Date : 2026-12-18
 - Décideur(s) : mainteneur (choix Q1 (a), Q2 (a) et Q3 (a) du plan de S24, approuvé le 18 décembre 2026)
 
@@ -103,4 +103,4 @@ contient ses contributions avec leurs contrôles publics. Aucune migration, aucu
   serait à prévoir) ; le texte de la licence et des CGU reste un projet ⚠️ à faire relire.
 - Suivi : réviser Q3 si les modérateurs ont besoin du taux de refus d'un compte (à leur montrer dans leur outil, pas
   en public) ; réviser la relecture toutes les 2 s si le site sort du local (S17b) ; la case `public_profile`
-  ne se règle pas encore, ni par une route ni dans « Mon compte » (tout profil est public par défaut).
+  se règle depuis S25 (ADR-0036 point 17 : `POST /v1/account/profile`, case de « Mon compte »).

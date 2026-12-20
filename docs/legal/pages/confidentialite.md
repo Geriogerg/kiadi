@@ -113,13 +113,18 @@ parti.
 
 Une proposition de personne enregistre son nom, la raison pour laquelle c’est une personnalité publique, l’adresse
 d’une page qui le montre, son identifiant Wikidata s’il est connu, la date de l’envoi et votre compte. Elle n’est
-pas publiée : une personne de l’équipe l’examine.
+pas publiée : une personne de la modération l’examine sur sa fiche Wikidata, lue au moment de décider. Si elle
+l’ajoute, la personne est présentée sur le site sous un des noms que Wikidata lui donne, avec les informations
+publiques de cette fiche ; la décision vous est envoyée comme pour un propos. Si elle la refuse, rien n’est publié à
+son sujet.
 
 Votre page publique de contributeur, à l’adresse /contributeur/ suivie de votre pseudonyme, montre votre
 pseudonyme, le mois de votre inscription, le nombre de vos propos publiés et de ceux que la modération a masqués ou
 retirés, et la liste des propos publiés grâce à vous. Ce qui attend une vérification, ce qui a été refusé et ce que
 vous avez retiré n’y figurent pas. Après la suppression de votre compte, elle montre le pseudonyme anonyme, sans
-date d’inscription.
+date d’inscription. Elle est publique par défaut ; vous pouvez la masquer, et la montrer de nouveau, depuis la page
+[Mon compte](/compte). Masquée, elle n’est plus montrée à personne ; les propos publiés grâce à vous restent sur le
+site et nomment toujours votre pseudonyme.
 
 ## Les personnalités dont le site montre les propos {#personnalites}
 

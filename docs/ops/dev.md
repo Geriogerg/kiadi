@@ -266,6 +266,12 @@ punycode (`xn--…`), une adresse IPv4 en quatre nombres ; une origine CORS écr
 démarrer. `PAROLES_PUBLIC_SITE_URL` suit la même règle et peut avoir un chemin, mais ni requête, ni fragment, ni
 identifiants.
 
+### Profil public (S25)
+
+Le profil `/contributeur/<pseudonyme>` est public par défaut. La case « Montrer mon profil public » de `/compte` le
+masque (`POST /v1/account/profile`, `{"public_profile": false}`) : il répond alors comme un pseudonyme inconnu. Les
+propos publiés nomment toujours leur contributeur. Un compte de modération n'a pas de profil (403).
+
 ### Supprimer un compte à la place de son titulaire
 
 ```bash
@@ -372,7 +378,7 @@ compte retire ses contributions qui attendaient encore (« withdrawn: its accoun
 | `PAROLES_CONTRIBUTION_LIMIT`, `PAROLES_CONTRIBUTION_WINDOW_S` | Contributions d'un nouveau compte dans la fenêtre ; au-delà, 429 | 20 par 24 heures |
 | `PAROLES_CONTRIBUTION_LIMIT_REGULAR` | Contributions d'un compte régulier dans la même fenêtre (S21) | 100 |
 
-### Décider les contributions retenues, sur le site (S25, ADR-0036)
+### Décider les contributions retenues et les personnes proposées, sur le site (S25, ADR-0036)
 
 La vérification automatique retient pour une personne ce qu'elle ne peut pas confirmer seule (des mots hors
 guillemets, une page réservée aux abonnés, le tweet d'un compte non vérifié, un son ou une vidéo…). Le compte de
@@ -403,6 +409,15 @@ modération les décide sur le site ; aucune commande ne le fait.
 7. Le contributeur reçoit la décision par courriel (en local : imprimé par `make api`) et la lit sur la page de sa
    contribution. Un envoi qui a échoué repart avec `uv run paroles moderation notify-pending` (chaque jour en
    production).
+8. **Les personnes proposées** (S25b) attendent sous la file, dans « Personnes proposées ». Leur page
+   (`/moderation/personne/<id>`) montre la proposition ; le champ « Élément Wikidata » est prérempli avec celui du
+   contributeur. « Lire l'élément Wikidata » lit l'élément **maintenant** (l'API appelle Wikidata elle-même : il faut
+   une connexion ; Wikidata injoignable, 503 et la page le dit) : ses noms, s'il est un être humain, ses pays, ses
+   partis, et la personne du site qui le porte déjà. Choisir le nom affiché parmi ses noms, le type de personne,
+   écrire les deux motifs, puis « Ajouter la personne au site » : la personne est créée (couche `community`), on peut
+   la chercher et proposer ses propos. Ni alias d'attribution ni compte X vérifié : pour en donner, l'inscrire dans
+   `data/registry/persons.yaml` (`registry sync` l'adopte, même identifiant). Un élément qui n'est pas un être humain,
+   un nom qui n'est pas un de ses libellés, ou un élément déjà sur le site : refusé, la page dit pourquoi.
 
 Tant que le mainteneur est seul, il relit ses propres contributions (ADR-0036). Pour essayer : proposer depuis le
 compte de contributeur des mots hors guillemets d'une page, lancer `uv run paroles contributions work --once`, puis

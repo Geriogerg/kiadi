@@ -407,8 +407,8 @@ publié en S20** : aucune source, aucune prise de parole, aucun passage n'est é
   montrée ; une autre : 409 `stale`).
 - **Proposer une personne** (S24, ADR-0035) : `POST /v1/persons` garde une contribution `add_person` (nom, rôle
   public, page qui le montre, QID facultatif ; `domain/person_proposal.py`), au statut `submitted`, sans rien
-  écrire dans `person`. Le worker ne la prend pas ; un modérateur la décidera (S25). Elle compte dans le quota et
-  se retire comme une autre. Un QID déjà actif : 409 avec `existing_id`, la personne que le site montre.
+  écrire dans `person`. Le worker ne la prend pas ; un modérateur la décide (S25, §3.3.11). Elle compte dans le
+  quota et se retire comme une autre. Un QID déjà actif : 409 avec `existing_id`, la personne que le site montre.
 - **Profil public** (S24, ADR-0035) : `GET /v1/users/{handle}` (`application/contributor_profile.py`) rend le
   pseudonyme, le mois d'inscription (aucun pour un compte supprimé, montré sous son pseudonyme anonyme), le nombre
   de prises de parole publiées et de celles que la modération a masquées ou retirées, et une page des publiées et
@@ -519,7 +519,7 @@ sequenceDiagram
 - **L'arrêt** : `SIGTERM` ou Ctrl+C arrêtent le worker une fois décidée la contribution en cours ; un worker tué
   laisse son étape `running`, reprise après le bail.
 
-### 3.3.11 Modération des contributions retenues (S25a, ADR-0036)
+### 3.3.11 Modération des contributions retenues et des personnes proposées (S25, ADR-0036)
 
 Une contribution que les vérifications retiennent (`awaiting_review`) attend une personne de la modération. Sur le
 site : `/moderation` (la file) et `/moderation/contribution/[id]` ; dans l'API : les routes `/v1/moderation/…`
@@ -588,8 +588,27 @@ sequenceDiagram
   `decision_not_told` ; `paroles moderation notify-pending`, dans la tâche quotidienne, renvoie ce qui n'est pas
   parti (jamais pour un compte supprimé ou sans adresse). Le contributeur lit aussi la décision sur la page de sa
   contribution (`decision` : type, faits s'ils lui ont été écrits, fondement, date, `automated`).
-- **Ce qui attend S25b et S25c** : les personnes proposées, le profil public, le recours, les signalements et les
-  retours de classement sur le site.
+- **Les personnes proposées** (S25b, `application/decide_persons.py`) : les `add_person` d'un compte humain au
+  statut `submitted`, dans leur liste (`/moderation`, `GET /v1/moderation/persons`) et sur leur page
+  (`/moderation/personne/[id]`). **Lire l'élément** (`…/preview`) : l'élément Wikidata que le modérateur nomme
+  (prérempli avec celui du contributeur) est lu au moment de décider : libellés, être humain (P31 = Q5,
+  `DirectoryPerson.is_human`), pays, partis et fonctions, la personne du site qui le porte déjà ; rien n'est écrit.
+  L'API lit Wikidata elle-même (`api/deps.py`, `build_directory` : sans cache disque, deux essais, dix secondes ;
+  injoignable : 503). **Accepter** (`…/acceptance`, `{facts, ground, wikidata_qid, display_name, kind}`) relit
+  l'élément hors transaction, puis sous les verrous (compte, suppression relue, proposition) écrit la personne par le
+  constructeur de `registry sync` (`application/registry.py`, `directory_person`) : couche `community`, base
+  `moderator_decision`, statut `active`, nom affiché pris parmi les libellés de l'élément, sans `match_aliases` ni
+  compte X vérifié. Refus en mots fixes (`PersonRefusal`, 422) : `not_in_wikidata`, `not_a_human`,
+  `not_a_wikidata_label` ; un élément déjà porté par une personne active : 409 avec `existing_id` ; une ligne proposée
+  ou refusée de cet élément est reprise (même identifiant). La révision de la personne a pour auteur la proposition
+  (`PersonRepository.written_by` la retrouve pour le courriel). **Refuser** n'écrit rien dans `person`. La trace, les
+  verrous et le courriel sont ceux d'une contribution retenue (« la personne que vous avez proposée est ajoutée au
+  site », avec le lien `/personne/{id}`). `registry sync` laisse une personne acceptée ; une entrée de
+  `persons.yaml` pour son élément l'adopte ensuite.
+- **Le profil public** (S25b) : `POST /v1/account/profile` `{public_profile}` (case de « Mon compte ») le montre ou
+  le masque ; masqué, `GET /v1/users/{handle}` répond le même 404 qu'un pseudonyme inconnu. Un compte de modération
+  n'en a pas (403). Audit `app_user.profile_changed` (détails : la valeur seulement).
+- **Ce qui attend S25c** : le recours, les signalements et les retours de classement sur le site.
 
 ## 3.4 Modèle de données
 
@@ -1015,7 +1034,8 @@ pipeline_step (id uuid PK, entity_type text, entity_id uuid, step text, status t
 | `POST /v1/auth/session` | Ouvrir le lien : `{token}` → `200 {account{handle, roles}}` et le cookie de session ; 409 (pseudonyme pris entre-temps), 410 (lien qui a servi, expiré ou inconnu), 422, 403, 503 | V2 (fait, S19) |
 | `GET /v1/auth/session` | Qui est connecté : `{account{handle, roles} \| null}` ; efface un cookie qui ne correspond à aucune session ouverte | V2 (fait, S19) |
 | `POST /v1/auth/logout` | Ferme la session (`revoked_at`) et efface le cookie → 204 ; 403 | V2 (fait, S19) |
-| `GET /v1/account` | `{handle, email, created_at, roles, terms_version}` ; 401 sans session | V2 (fait, S19) |
+| `GET /v1/account` | `{handle, email, created_at, roles, terms_version, public_profile}` ; 401 sans session | V2 (fait, S19 ; `public_profile` S25) |
+| `POST /v1/account/profile` | `{public_profile}` → 204 : montrer ou masquer le profil public ; 403 pour un compte de modération ; 401, 422, 503 | V2 (fait, S25) |
 | `POST /v1/account/export` | Fichier `compte-paroles.json` (`Content-Disposition: attachment`), format `paroles.account-export/1` ; 401, 403 | V2 (fait, S19) |
 | `POST /v1/account/deletion` | `{handle}` (le pseudonyme tapé de nouveau) → 204 et le cookie effacé ; 422 si ce n'est pas le pseudonyme du compte ; 401, 403 | V2 (fait, S19) |
 | `POST /v1/contributions` | Proposer une prise de parole (§3.3.9) : `{kind: "add_statement", version: 1, person_id, text, language, spoken_at?, source{url, kind}, timestamp?{start_ms, end_ms}}` → `201` (la contribution) et `Location` ; 422 (sur le champ, jamais la valeur), 413, 429 + `Retry-After` (quota du compte), 401, 403, 503 | V2 (fait, S20) |
@@ -1030,6 +1050,11 @@ pipeline_step (id uuid PK, entity_type text, entity_id uuid, step text, status t
 | `POST /v1/moderation/contributions/{id}/preview` | Relancer les contrôles sur la copie gardée : `{findings, basis{approvable, text, from_page, needs, refusal}, page}` ; rien n'est écrit ; une copie partie depuis le dit (`copy_gone`, seul le refus reste) ; 401, 403, 404, 503 | V2 (fait, S25) |
 | `POST /v1/moderation/contributions/{id}/approval` | `{facts, ground, expected_text, attestations}` → `{contribution_id, status, statement_id, decision_id}` ; 409 (n'attend plus, mots changés, copie partie, compte supprimé, refus des contrôles) ; 422 (motifs, attestations) ; 401, 403, 404, 503 | V2 (fait, S25) |
 | `POST /v1/moderation/contributions/{id}/rejection` | `{facts, ground}` → la décision ; 409 si elle n'attend plus ; 422 ; 401, 403, 404, 503 | V2 (fait, S25) |
+| `GET /v1/moderation/persons?cursor=&limit=` | Les personnes proposées qui attendent, les plus anciennes d'abord (§3.3.11) : `{items: [{id, status, created_at, contributor_handle, account_deleted, proposed_person, known, decisions}], next_cursor}` ; 401, 403, 422 (curseur), 503 | V2 (fait, S25) |
+| `GET /v1/moderation/persons/{id}` | Une personne proposée telle qu'un modérateur la lit, avec la personne du site qui porte déjà son élément (`known`) et les décisions ; 401, 403, 404, 503 | V2 (fait, S25) |
+| `POST /v1/moderation/persons/{id}/preview` | `{wikidata_qid}` → ce que Wikidata dit de l'élément : `{wikidata_qid, in_wikidata, human, names, aliases, country_codes, affiliations[{org_wikidata_qid, org_label, role, start, end}], known}` ; rien n'est écrit ; 503 si Wikidata ne répond pas ; 401, 403, 404, 409, 422 | V2 (fait, S25) |
+| `POST /v1/moderation/persons/{id}/acceptance` | `{facts, ground, wikidata_qid, display_name, kind}` → `{contribution_id, status, person_id, decision_id}` ; 422 (`PersonRefusal` sur son champ, motifs) ; 409 (`existing_id` d'une personne active, n'attend plus, compte supprimé) ; 503 (Wikidata) ; 401, 403, 404 | V2 (fait, S25) |
+| `POST /v1/moderation/persons/{id}/rejection` | `{facts, ground}` → la décision ; rien n'est écrit dans `person` ; 409 si elle n'attend plus ; 422 ; 401, 403, 404, 503 | V2 (fait, S25) |
 | `GET /v1/review/queue` | File de relecture (filtrée par privilèges) | V3 |
 | `POST /v1/contributions/{id}/votes` | Vote utile / pas utile, avec motifs | V3 |
 | `/admin/*` | Modération, annotation ; transcriptions et validation des attributions (avec l'audio, après le MVP) | MVP (admin) |
@@ -1051,6 +1076,8 @@ Conventions : chaque réponse porte `X-Content-Type-Options: nosniff`, `Referrer
 stateDiagram-v2
     [*] --> submitted
     submitted --> auto_checking
+    submitted --> published: personne proposée acceptée par un modérateur (add_person, S25)
+    submitted --> rejected: personne proposée refusée (add_person, S25)
     auto_checking --> auto_rejected: refus (pas d'URL, fichier téléversé, personne privée, doublon)
     auto_checking --> published: selon la matrice de l'ADR-0009
     auto_checking --> awaiting_review: contradiction, doute ou cas non prévu
@@ -1065,7 +1092,7 @@ stateDiagram-v2
     rejected --> [*]
 ```
 
-Depuis S20, la contribution d'un compte naît en `submitted` et y attend ses vérifications (§3.3.9) : rien n'est écrit d'autre. Depuis S21, le worker (§3.3.10) la fait passer, dans la transaction de sa décision, par `auto_checking` jusqu'à `published`, `awaiting_review` ou `auto_rejected` ; elle reste `submitted` pendant la lecture de sa source. Elle n'en sort sinon que par un retrait (`withdraw`), de son auteur ou de la suppression de son compte, qui l'emporte sur une lecture en cours. Depuis S25, son auteur peut aussi la retirer tant qu'elle attend un modérateur (`awaiting_review`). L'import, lui, écrit chaque contribution directement dans son état final.
+Depuis S20, la contribution d'un compte naît en `submitted` et y attend ses vérifications (§3.3.9) : rien n'est écrit d'autre. Les flèches dépendent du type (`transition(status, event, kind=…)`) : une personne proposée (`add_person`) n'est pas lue par le worker et a deux flèches à elle, `submitted` → `published` (acceptée par un modérateur) et `submitted` → `rejected` (refusée), depuis S25 (`PERSON_TRANSITIONS`) ; une prise de parole ne les a jamais. Depuis S21, le worker (§3.3.10) la fait passer, dans la transaction de sa décision, par `auto_checking` jusqu'à `published`, `awaiting_review` ou `auto_rejected` ; elle reste `submitted` pendant la lecture de sa source. Elle n'en sort sinon que par un retrait (`withdraw`), de son auteur ou de la suppression de son compte, qui l'emporte sur une lecture en cours. Depuis S25, son auteur peut aussi la retirer tant qu'elle attend un modérateur (`awaiting_review`). L'import, lui, écrit chaque contribution directement dans son état final.
 
 Depuis S15, la modération agit sur la **visibilité de la prise de parole** (`public` → `hidden_moderated` → `public`, ou → `removed_legal`), pas sur le statut de la contribution : `under_dispute` n'est écrit par aucun code ; il reste réservé aux contributions de la V2.
 

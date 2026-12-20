@@ -25,7 +25,10 @@ accepté, comment une proposition est vérifiée et ce qui est publié. Les
    (2026-12-01). Pour un audio ou une vidéo, indiquez le moment où les mots sont prononcés : son début et sa fin,
    en minutes et secondes.
 3. **La personne.** Choisissez-la dans la liste. Si elle n’y est pas, [proposez-la](/contribuer/personne) :
-   une personne de l’équipe vérifie qu’il s’agit d’une personnalité publique avant de l’ajouter.
+   une personne de la modération vérifie qu’il s’agit d’une personnalité publique avant de l’ajouter. Elle lit sa
+   fiche Wikidata : la personne n’est ajoutée que si cette fiche est celle d’un être humain, et sous un des noms que
+   Wikidata lui donne. Indiquez son identifiant Wikidata si vous le connaissez : la décision va plus vite. Une fois
+   la personne ajoutée, vous pouvez proposer ses propos ; la décision vous est envoyée par courriel.
 
 Un récapitulatif s’affiche avant l’envoi. Si quelque chose ne va pas, le site dit quoi, à côté du champ
 concerné.

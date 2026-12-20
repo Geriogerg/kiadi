@@ -14,9 +14,9 @@ n'existait qu'en ligne de commande, et pour les propos publiés seulement (S15, 
 
 S25 (`docs/05-roadmap.md`) réunissait beaucoup : la file, les personnes proposées (suite de S24), les recours, les
 signalements et les retours de classement sur le site. Six questions demandaient une décision ; leurs réponses sont
-celles du plan approuvé. Ce document dit la partie **S25a** (les contributions retenues décidées sur le site) ; les
-parties S25b (personnes proposées, profil public) et S25c (recours, signalements et retours de classement sur le
-site) le compléteront avant qu'il soit accepté.
+celles du plan approuvé. Ce document dit les parties **S25a** (les contributions retenues décidées sur le site) et
+**S25b** (les personnes proposées, le profil public) ; la partie S25c (recours, signalements et retours de
+classement sur le site) le complétera avant qu'il soit accepté.
 
 Contraintes :
 
@@ -117,6 +117,46 @@ Contraintes :
     faits et le fondement, approuver ou refuser). Le contributeur voit la décision sur sa page, et peut retirer une
     proposition tant qu'un relecteur ne l'a pas décidée.
 
+**S25b : les personnes proposées, décidées sur leur élément Wikidata ; le profil public réglable.**
+
+11. **Une personne proposée** (`add_person`, ADR-0035 Q1) attend un modérateur au statut `submitted` : la
+    vérification automatique ne la lit pas. Ses deux flèches sont à elle (`PERSON_TRANSITIONS`,
+    `domain/contribution.py`) : `submitted` → `published` (acceptée) ou `rejected` (refusée) ; une proposition de
+    propos ne les a jamais. Elles ont leur liste (`GET /v1/moderation/persons`, les plus anciennes d'abord) et leur
+    page (`/moderation/personne/[id]`).
+12. **Lire l'élément avant d'accepter** : `POST …/persons/{id}/preview` lit l'élément Wikidata que le modérateur
+    nomme (prérempli avec celui du contributeur, qu'il peut changer) : ses libellés, s'il est un être humain
+    (P31 = Q5, lu par la même requête que `registry sync`), ses pays, ses partis et fonctions, et la personne du
+    site qui le porte déjà. Rien n'est écrit. L'API lit Wikidata sans cache disque, deux essais, dix secondes ;
+    Wikidata injoignable : 503, rien n'est écrit.
+13. **Accepter** (`POST …/acceptance`) écrit la personne dans `person` (couche `community`, base de notoriété
+    `moderator_decision`, statut `active`) par le même constructeur que `registry sync` (`application/registry.py`,
+    `directory_person`) : nom affiché, élément, pays, partis et fonctions de Wikidata, type choisi par le
+    modérateur (`politician`, `scientist`, `intellectual`, `other`). Seulement si l'élément existe, est un être
+    humain, et que le nom affiché est **un de ses libellés** (refus en mots fixes, `PersonRefusal` : 422) ; un
+    élément déjà porté par une personne active : 409 avec son identifiant ; une ligne proposée ou refusée de cet
+    élément est reprise (même identifiant). **Aucun alias d'attribution, aucun compte X vérifié** : ils restent ceux
+    que le mainteneur écrit dans `persons.yaml`. Les alias de recherche et les comptes X de Wikidata sont gardés comme
+    pour toute personne : de la recherche seulement, jamais vérifiés. La révision de la personne renvoie à la
+    proposition.
+14. **Refuser** (`POST …/rejection`) n'écrit rien dans `person` ; la proposition n'est visible que de son
+    contributeur, dans son compte.
+15. **Comme pour une contribution retenue** (points 5 à 7) : la règle de verrouillage par compte, une
+    `moderation_action` et un événement d'audit dans la transaction, le courriel après la validation (« la
+    personne que vous avez proposée est ajoutée au site », avec le lien de sa page ; ou « n'est pas ajoutée »), une
+    proposition d'un compte supprimé qui ne peut qu'être refusée. Le contributeur lit la décision, et le lien de la
+    personne ajoutée, sur la page de sa proposition.
+16. **`registry sync` laisse une personne acceptée** telle quelle tant que `persons.yaml` ne la nomme pas ; une
+    entrée de `persons.yaml` pour son élément l'adopte ensuite (même identifiant, créateur gardé).
+17. **Le profil public se règle** (`POST /v1/account/profile`, case de « Mon compte ») : public par défaut
+    (ADR-0035 Q3) ; masqué, `/contributeur/HANDLE` répond comme pour un pseudonyme inconnu. Les propos publiés
+    nomment toujours leur contributeur (principe 4). Un compte de modération n'a pas de profil (403). Chaque
+    changement est audité (`app_user.profile_changed`).
+
+**Amende ADR-0035, point 1** : `persons.yaml` et `registry sync` ne sont plus la seule entrée d'une personne ; une
+personne acceptée par un modérateur en est une autre, attribuée seulement par son nom affiché, un libellé Wikidata
+qu'un modérateur a confirmé.
+
 ## Conséquences
 
 - Positives :
@@ -127,14 +167,16 @@ Contraintes :
   - un courrier en panne ne bloque ni n'annule une décision.
 - Négatives / dettes :
   - le mainteneur relit ses propres contributions tant qu'il est seul (dit ici, et sur la page de méthodologie) ;
-  - la file ne montre encore ni les personnes proposées (S25b), ni les signalements, les recours et les retours de
-    classement (S25c), ni les éléments d'import retenus (S37) : elle en donne le nombre quand elle le peut ;
+  - la file ne montre encore ni les signalements, les recours et les retours de classement (S25c), ni les éléments
+    d'import retenus (S37) : elle en donne le nombre quand elle le peut ;
+  - une personne acceptée n'a ni alias d'attribution ni compte X vérifié : ses tweets attendent une relecture et un
+    nom écrit autrement que son nom affiché ne lui attribue rien, tant que le mainteneur ne l'a pas inscrite dans
+    `persons.yaml` ;
+  - le lien d'un propos vers le profil masqué de son contributeur mène à une page « introuvable » ;
   - `docker-compose.yml` monte le registre et les copies du vérificateur dans l'API, en lecture seule ; le serveur
     (S17b) devra faire de même ;
   - les textes du courriel et le délai de six mois attendent une relecture juridique.
 - Suivi (conditions pour réviser cette décision) :
-  - S25b : décider les personnes proposées (écriture dans `person`, couche `community`, base
-    `moderator_decision`, nom pris dans les libellés Wikidata de l'élément, élément humain P31=Q5) ;
   - S25c : le recours (une fois par élément, dans les six mois, pour une décision prise par une personne), les
     signalements et les retours de classement sur le site ;
   - un deuxième modérateur : lier un compte de modération au compte de la personne qui le tient, pour qu'elle ne

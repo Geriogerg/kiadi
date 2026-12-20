@@ -181,6 +181,12 @@ modération. Le propos publié porte le niveau « Vérifiée par un relecteur »
 est enregistrée avec les faits constatés et la règle appliquée, et envoyée au contributeur. Tant que le site n’a
 qu’un mainteneur, il relit aussi ses propres propositions.
 
+**Les personnes proposées.** Un contributeur peut proposer une personnalité que le site ne présente pas. Une
+personne de la modération lit alors sa fiche Wikidata, au moment de décider : la personnalité n’est ajoutée que si
+cette fiche est celle d’un être humain, sous un des noms que Wikidata lui donne. Ses partis et fonctions viennent de
+cette fiche. Un nom écrit autrement ne lui attribue aucun propos, et ses tweets sont relus par une personne tant que
+nous n’avons pas vérifié son compte X nous-mêmes.
+
 Limites connues, mesurées mais pas filtrées :
 
 - des mots entre guillemets peuvent être ceux d’une autre personne citée dans le même article ;
