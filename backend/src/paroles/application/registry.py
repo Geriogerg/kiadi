@@ -10,7 +10,7 @@ Each person created or changed is a contribution of the registry bot, so the cha
 traceable like any other. A person whose data did not change is not written at all.
 """
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, fields, replace
 from datetime import date, datetime
 from enum import StrEnum
@@ -18,10 +18,16 @@ from enum import StrEnum
 from paroles.application.seed import REGISTRY_BOT_HANDLE
 from paroles.domain.contribution import ContributionEvent
 from paroles.domain.entities import AppUser, Contribution, Person, PersonAffiliation
-from paroles.domain.enums import ContributionKind, DataLayer, DatePrecision, PersonStatus
+from paroles.domain.enums import (
+    ContributionKind,
+    DataLayer,
+    DatePrecision,
+    PersonKind,
+    PersonStatus,
+)
 from paroles.domain.errors import NotFoundError
-from paroles.domain.ids import ContributionId, PersonId, uuid7
-from paroles.domain.registry import RegistryPerson
+from paroles.domain.ids import ContributionId, PersonId, UserId, uuid7
+from paroles.domain.registry import AffiliationOverride, RegistryPerson
 from paroles.ports.person_directory import DirectoryPerson, PersonDirectory
 from paroles.ports.repositories import ChangeContext, UnitOfWork
 
@@ -83,24 +89,8 @@ def _sorted_names(names: set[str], display_name: str) -> tuple[str, ...]:
     return tuple(sorted(names - {display_name}, key=lambda name: (name.casefold(), name)))
 
 
-def _search_aliases(entry: RegistryPerson, found: DirectoryPerson) -> tuple[str, ...]:
-    """Names and aliases of the directory, as they are: for search only."""
-    return _sorted_names({*found.labels.values(), *found.aliases}, entry.display_name)
-
-
-def _match_aliases(entry: RegistryPerson) -> tuple[str, ...]:
-    """Aliases checked by a maintainer in the registry; nothing from the directory."""
-    return _sorted_names(set(entry.overrides.match_aliases), entry.display_name)
-
-
-def _accounts(handles: set[str]) -> tuple[str, ...]:
-    return tuple(sorted(handles, key=lambda handle: (handle.casefold(), handle)))
-
-
-def _wikidata_accounts(entry: RegistryPerson, found: DirectoryPerson) -> tuple[str, ...]:
-    """The directory's accounts on X, without those the maintainer excluded (case ignored)."""
-    excluded = {handle.casefold() for handle in entry.overrides.x_accounts_excluded}
-    return _accounts({handle for handle in found.x_accounts if handle.casefold() not in excluded})
+def _accounts(handles: Iterable[str]) -> tuple[str, ...]:
+    return tuple(sorted(set(handles), key=lambda handle: (handle.casefold(), handle)))
 
 
 def _typed_precision(day: date | None, stated: DatePrecision | None) -> DatePrecision | None:
@@ -110,7 +100,9 @@ def _typed_precision(day: date | None, stated: DatePrecision | None) -> DatePrec
     return stated or DatePrecision.DAY
 
 
-def _affiliations(entry: RegistryPerson, found: DirectoryPerson) -> tuple[PersonAffiliation, ...]:
+def _affiliations(
+    found: DirectoryPerson, typed: Iterable[AffiliationOverride]
+) -> tuple[PersonAffiliation, ...]:
     affiliations = {
         PersonAffiliation(
             org_label=item.org_label,
@@ -134,35 +126,83 @@ def _affiliations(entry: RegistryPerson, found: DirectoryPerson) -> tuple[Person
             start_precision=_typed_precision(item.start_date, item.start_precision),
             end_precision=_typed_precision(item.end_date, item.end_precision),
         )
-        for item in entry.overrides.affiliations
+        for item in typed
     }
     return Person.ordered(affiliations)
+
+
+def directory_person(
+    found: DirectoryPerson,
+    *,
+    existing: Person | None,
+    display_name: str,
+    kind: PersonKind,
+    layer: DataLayer,
+    public_figure_basis: str,
+    created_by: UserId,
+    in_mvp_scope: bool = False,
+    country_codes: Iterable[str] = (),
+    match_aliases: Iterable[str] = (),
+    x_accounts: Iterable[str] = (),
+    x_accounts_excluded: Iterable[str] = (),
+    typed_affiliations: Iterable[AffiliationOverride] = (),
+) -> Person:
+    """An active person as the directory gives them, under ``display_name``: Wikidata's names
+    and aliases for search only, its citizenship, its affiliations, its single Assembly
+    reference, its accounts on X (shown, never trusted). What a maintainer checked in
+    persons.yaml (``match_aliases``, ``x_accounts``, ``typed_affiliations``) comes only from
+    there. ``existing``: the row this person replaces, whose ID, languages, Senate reference and
+    first author are kept. Used by the registry sync and by a moderator's acceptance (S25).
+    """
+    excluded = {handle.casefold() for handle in x_accounts_excluded}
+    # The Assembly reference is used only when the directory gives exactly one.
+    an_actor_ref = found.an_actor_refs[0] if len(found.an_actor_refs) == 1 else None
+    return Person(
+        id=existing.id if existing else PersonId(uuid7()),
+        display_name=display_name,
+        kind=kind,
+        layer=layer,
+        wikidata_qid=found.qid,
+        status=PersonStatus.ACTIVE,
+        search_aliases=_sorted_names({*found.labels.values(), *found.aliases}, display_name),
+        match_aliases=_sorted_names(set(match_aliases), display_name),
+        x_accounts=_accounts(x_accounts),
+        x_accounts_wikidata=_accounts(
+            handle for handle in found.x_accounts if handle.casefold() not in excluded
+        ),
+        country_codes=tuple(sorted({*country_codes, *found.country_codes})),
+        languages=existing.languages if existing else (),
+        an_actor_ref=an_actor_ref,
+        senat_ref=existing.senat_ref if existing else None,
+        is_in_mvp_scope=in_mvp_scope,
+        created_by=existing.created_by if existing else created_by,
+        public_figure_basis=public_figure_basis,
+        affiliations=_affiliations(found, typed_affiliations),
+    )
+
+
+def _match_aliases(entry: RegistryPerson) -> tuple[str, ...]:
+    """Aliases checked by a maintainer in the registry; nothing from the directory."""
+    return _sorted_names(set(entry.overrides.match_aliases), entry.display_name)
 
 
 def _desired(
     entry: RegistryPerson, found: DirectoryPerson, existing: Person | None, bot: AppUser
 ) -> Person:
-    # The Assembly reference is used only when the directory gives exactly one.
-    an_actor_ref = found.an_actor_refs[0] if len(found.an_actor_refs) == 1 else None
-    return Person(
-        id=existing.id if existing else PersonId(uuid7()),
+    return directory_person(
+        found,
+        existing=existing,
         display_name=entry.display_name,
         kind=entry.kind,
         layer=DataLayer.CURATED,
-        wikidata_qid=entry.qid,
-        status=PersonStatus.ACTIVE,
-        search_aliases=_search_aliases(entry, found),
-        match_aliases=_match_aliases(entry),
-        x_accounts=_accounts(set(entry.overrides.x_accounts)),
-        x_accounts_wikidata=_wikidata_accounts(entry, found),
-        country_codes=tuple(sorted({*entry.country_codes, *found.country_codes})),
-        languages=existing.languages if existing else (),
-        an_actor_ref=an_actor_ref,
-        senat_ref=existing.senat_ref if existing else None,
-        is_in_mvp_scope=entry.in_mvp_scope,
-        created_by=existing.created_by if existing else bot.id,
         public_figure_basis=PUBLIC_FIGURE_BASIS,
-        affiliations=_affiliations(entry, found),
+        created_by=bot.id,
+        in_mvp_scope=entry.in_mvp_scope,
+        country_codes=entry.country_codes,
+        match_aliases=entry.overrides.match_aliases,
+        x_accounts=entry.overrides.x_accounts,
+        x_accounts_excluded=entry.overrides.x_accounts_excluded,
+        typed_affiliations=entry.overrides.affiliations,
     )
 
 
@@ -273,7 +313,7 @@ async def _sync_registry_fields(
     person = replace(
         existing,
         match_aliases=_match_aliases(entry),
-        x_accounts=_accounts(set(entry.overrides.x_accounts)),
+        x_accounts=_accounts(entry.overrides.x_accounts),
     )
     if person == existing:
         return not_found

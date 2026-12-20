@@ -1,0 +1,200 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""A moderator decides on the persons contributors propose (roadmap S25, ADR-0036).
+
+A person is accepted on their Wikidata item, read before the decision and outside its
+transaction: they are then written like one of the registry's, in the community layer, on a
+moderator's decision (``public_figure_basis``), with the proposal as the basis of their first
+version. Their names for attribution are the one the moderator chose and nothing else: checked
+aliases and accounts on X stay in persons.yaml, whose later entry adopts the row. A refusal
+writes nothing about the person. Every call re-reads the moderator's account.
+"""
+
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+from datetime import datetime
+
+from paroles.application.contributions import audit_transition
+from paroles.application.notify_decisions import DecisionNotifier
+from paroles.application.registry import directory_person
+from paroles.application.review_contributions import (
+    current_moderator,
+    held_for_decision,
+    record_decision,
+)
+from paroles.application.verify_contributions import WorkLog
+from paroles.domain.contribution import ContributionEvent
+from paroles.domain.entities import AppUser, Contribution
+from paroles.domain.enums import (
+    ContributionKind,
+    DataLayer,
+    DecisionTarget,
+    ModerationActionKind,
+    PersonKind,
+    UserKind,
+)
+from paroles.domain.errors import NotFoundError
+from paroles.domain.ids import ContributionId, ModerationActionId, PersonId, uuid7
+from paroles.domain.moderation import ModerationAction, clean_reasons
+from paroles.ports.person_directory import PersonDirectory
+from paroles.ports.repositories import ChangeContext, UnitOfWork
+
+ACCEPTED = "accepted by the moderation"  # the decision's and the first version's fixed words
+REFUSED = "refused by the moderation"
+PUBLIC_FIGURE_BASIS = "moderator_decision"
+
+
+def _silent(event: str, /, **fields: str | int) -> None:
+    """A log that says nothing."""
+
+
+@dataclass(frozen=True, slots=True)
+class PersonDecision:
+    """A decision on a proposed person: the proposal as decided, the person an acceptance
+    wrote, and the decision itself."""
+
+    contribution: Contribution
+    person_id: PersonId | None
+    action: ModerationAction
+
+
+class DecidePersons:
+    def __init__(
+        self,
+        uow_factory: Callable[[], UnitOfWork],
+        *,
+        directory: PersonDirectory,
+        clock: Callable[[], datetime],
+        notifier: DecisionNotifier | None = None,
+        log: WorkLog = _silent,
+    ) -> None:
+        self._uow_factory = uow_factory
+        self._directory = directory
+        self._clock = clock
+        self._notifier = notifier
+        self._log = log
+
+    async def accept(
+        self,
+        moderator: AppUser,
+        contribution_id: ContributionId,
+        *,
+        qid: str,
+        display_name: str,
+        kind: PersonKind,
+        facts: str,
+        ground: str,
+    ) -> PersonDecision:
+        """Write the proposed person as their Wikidata item ``qid`` gives them, under
+        ``display_name``; the decision keeps both reasons.
+
+        Raises:
+            InvariantViolationError: If the facts or the ground are blank or too long.
+            ModerationRefusedError: If the account is not a moderator now.
+            NotFoundError: If there is no such person proposed by a person's account.
+            DirectoryError: If Wikidata cannot be read (nothing is written).
+            InvalidTransition: If the proposal no longer waits for a moderator.
+            AccountGoneError: If its account was deleted.
+        """
+        facts, ground = clean_reasons(facts, ground)
+        async with self._uow_factory() as uow:
+            await current_moderator(uow, moderator)
+            await _proposed(uow, contribution_id)
+        found = (await self._directory.fetch([qid]))[qid]
+        now = self._clock()
+        async with self._uow_factory() as uow:
+            decider = await current_moderator(uow, moderator)
+            proposal = await _proposed(uow, contribution_id)
+            _, contribution = await held_for_decision(uow, proposal, ContributionEvent.APPROVE)
+            person = directory_person(
+                found,
+                existing=None,
+                display_name=display_name,
+                kind=kind,
+                layer=DataLayer.COMMUNITY,
+                public_figure_basis=PUBLIC_FIGURE_BASIS,
+                created_by=contribution.contributor_id,
+            )
+            await uow.persons.add(
+                person,
+                ChangeContext(
+                    author_id=decider.id, reason=ACCEPTED, contribution_id=contribution.id
+                ),
+            )
+            accepted = replace(
+                contribution.apply(ContributionEvent.APPROVE),
+                decided_at=now,
+                decision_reason=ACCEPTED,
+            )
+            await uow.contributions.set_status(accepted)
+            await audit_transition(uow, contribution, accepted, by=decider.id)
+            decided = await record_decision(
+                uow,
+                ModerationAction(
+                    id=ModerationActionId(uuid7()),
+                    target_type=DecisionTarget.CONTRIBUTION,
+                    target_id=contribution.id,
+                    action=ModerationActionKind.APPROVE,
+                    facts_and_circumstances=facts,
+                    legal_or_policy_ground=ground,
+                    decided_by=decider.id,
+                    sent_to_author=True,
+                ),
+            )
+            await uow.commit()
+        return PersonDecision(accepted, person.id, decided)
+
+    async def reject(
+        self, moderator: AppUser, contribution_id: ContributionId, *, facts: str, ground: str
+    ) -> PersonDecision:
+        """Refuse the proposed person: nothing is written about them; the decision keeps both
+        reasons, its facts written for the contributor.
+
+        Raises:
+            InvariantViolationError: If the facts or the ground are blank or too long.
+            ModerationRefusedError: If the account is not a moderator now.
+            NotFoundError: If there is no such person proposed by a person's account.
+            InvalidTransition: If the proposal no longer waits for a moderator.
+        """
+        facts, ground = clean_reasons(facts, ground)
+        now = self._clock()
+        async with self._uow_factory() as uow:
+            decider = await current_moderator(uow, moderator)
+            proposal = await _proposed(uow, contribution_id)
+            account, contribution = await held_for_decision(uow, proposal, ContributionEvent.REJECT)
+            refused = replace(
+                contribution.apply(ContributionEvent.REJECT),
+                decided_at=now,
+                decision_reason=REFUSED,
+            )
+            await uow.contributions.set_status(refused)
+            await audit_transition(uow, contribution, refused, by=decider.id)
+            decided = await record_decision(
+                uow,
+                ModerationAction(
+                    id=ModerationActionId(uuid7()),
+                    target_type=DecisionTarget.CONTRIBUTION,
+                    target_id=contribution.id,
+                    action=ModerationActionKind.REJECT,
+                    facts_and_circumstances=facts,
+                    legal_or_policy_ground=ground,
+                    decided_by=decider.id,
+                    sent_to_author=account.deleted_at is None,  # else no one to write to
+                ),
+            )
+            await uow.commit()
+        return PersonDecision(refused, None, decided)
+
+
+async def _proposed(uow: UnitOfWork, contribution_id: ContributionId) -> Contribution:
+    """A person proposed by a person's account.
+
+    Raises:
+        NotFoundError: If there is none of this ID.
+    """
+    found = await uow.contributions.get(contribution_id)
+    if found is None or found.kind is not ContributionKind.ADD_PERSON:
+        raise NotFoundError("no such person proposal")
+    contributor = await uow.users.get(found.contributor_id)
+    if contributor is None or contributor.kind is not UserKind.HUMAN:
+        raise NotFoundError("no such person proposal")
+    return found

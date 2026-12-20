@@ -1,0 +1,306 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""A moderator decides on the persons contributors propose (roadmap S25, ADR-0036).
+
+Accepted, a person is written like one of the registry's, in the community layer and on a
+moderator's decision: found by the search box, shown, and named by a contribution at once.
+Refused, nothing is written about them. The Wikidata item is read before the decision, outside
+its transaction. As the application role; fictional persons and made-up items only (a fake
+directory), never a real one's.
+"""
+
+from collections.abc import Callable, Mapping, Sequence
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import pytest
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from paroles.adapters.db.unit_of_work import SqlUnitOfWork
+from paroles.application.contributions import Contributions
+from paroles.application.decide_persons import ACCEPTED, REFUSED, DecidePersons
+from paroles.application.find_persons import FindPersons
+from paroles.domain.accounts import TERMS_VERSION
+from paroles.domain.contribution_entry import StatementProposal
+from paroles.domain.entities import AppUser, Person, PersonAffiliation
+from paroles.domain.enums import (
+    ContributionStatus,
+    DataLayer,
+    PersonKind,
+    PersonStatus,
+    SourceKind,
+    UserKind,
+)
+from paroles.domain.ids import ContributionId, PersonId, UserId, uuid7
+from paroles.domain.person_proposal import PersonProposal
+from paroles.ports.person_directory import (
+    ROLE_PARTY_MEMBER,
+    DirectoryAffiliation,
+    DirectoryPerson,
+)
+from paroles.ports.repositories import UnitOfWork
+
+pytestmark = pytest.mark.integration
+
+NOW = datetime(2026, 12, 20, 9, tzinfo=UTC)
+QID = "Q987654301"  # made-up items: the fake directory knows them, Wikidata is never asked
+OTHER_QID = "Q987654302"
+PARTY_QID = "Q987654390"
+PAGE = "https://www.mairie-exemple.fr/le-conseil/la-maire"
+ROLE = "Maire de Village-Exemple depuis 2020."
+FACTS = "La maire de Village-Exemple, élue en 2020 : sa page sur le site de la mairie."
+GROUND = "Personnalité publique : un mandat électif en cours (règles de contribution)."
+REFUSED_FACTS = "Rien ne montre une fonction publique : la page citée est un blog personnel."
+REFUSED_GROUND = "Seules les personnalités publiques sont ajoutées (règles de contribution)."
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = NOW
+
+    def __call__(self) -> datetime:
+        return self.now
+
+    def advance(self, **delta: float) -> None:
+        self.now += timedelta(**delta)
+
+
+def item(
+    qid: str = QID,
+    *,
+    human: bool = True,
+    labels: Mapping[str, str] | None = None,
+    an_actor_refs: tuple[str, ...] = (),
+) -> DirectoryPerson:
+    """A made-up Wikidata item of a fictional person."""
+    return DirectoryPerson(
+        qid=qid,
+        labels={"en": "Paule Example", "fr": "Paule Exemple"} if labels is None else labels,
+        aliases=("P. Exemple",),
+        country_codes=("FR",),
+        affiliations=(DirectoryAffiliation(PARTY_QID, "Parti Exemple", ROLE_PARTY_MEMBER),),
+        an_actor_refs=an_actor_refs,
+        x_accounts=("paule_exemple",),
+        is_human=human,
+    )
+
+
+class FakeDirectory:
+    """Wikidata as the tests want it: the items it holds, or an error."""
+
+    def __init__(self, *items: DirectoryPerson, error: Exception | None = None) -> None:
+        self.items = {each.qid: each for each in items}
+        self.error = error
+        self.asked: list[tuple[str, ...]] = []
+
+    async def fetch(self, qids: Sequence[str]) -> Mapping[str, DirectoryPerson]:
+        self.asked.append(tuple(qids))
+        if self.error is not None:
+            raise self.error
+        return {qid: self.items[qid] for qid in qids if qid in self.items}
+
+
+class Desk:
+    """A moderator, a contributor who proposes persons, and the decisions on them."""
+
+    def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
+        self.session_factory = session_factory
+        self.clock = Clock()
+        self.moderator = AppUser(
+            id=UserId(uuid7()),
+            kind=UserKind.ADMIN,
+            handle="modo-exemple",
+            created_at=NOW,
+            roles=("moderator",),
+        )
+        self.contributor = AppUser(
+            id=UserId(uuid7()), kind=UserKind.HUMAN, handle="camille-exemple", created_at=NOW
+        )
+
+    def uow(self) -> UnitOfWork:
+        return SqlUnitOfWork(self.session_factory)
+
+    async def open(self) -> "Desk":
+        async with self.uow() as uow:
+            await uow.users.add(self.moderator)
+            await uow.users.add(self.contributor)
+            await uow.terms.accept(self.contributor.id, TERMS_VERSION, at=NOW)
+            await uow.commit()
+        return self
+
+    def contributions(self) -> Contributions:
+        return Contributions(self.uow, max_quote_chars=1000, clock=self.clock)
+
+    def service(
+        self,
+        directory: FakeDirectory | None = None,
+        *,
+        uow_factory: Callable[[], UnitOfWork] | None = None,
+        **named: Any,
+    ) -> DecidePersons:
+        return DecidePersons(
+            self.uow if uow_factory is None else uow_factory,
+            directory=FakeDirectory(item()) if directory is None else directory,
+            clock=self.clock,
+            **named,
+        )
+
+    async def proposed(
+        self, qid: str | None = QID, *, name: str = "Paule Exemple", account: AppUser | None = None
+    ) -> ContributionId:
+        """A person proposed by the contributor (or ``account``)."""
+        view = await self.contributions().propose_person(
+            self.contributor if account is None else account,
+            PersonProposal(name=name, public_role=ROLE, source_url=PAGE, wikidata_qid=qid),
+        )
+        self.clock.advance(minutes=1)
+        return view.contribution.id
+
+    async def rows(self, query: str, **values: Any) -> list[Any]:
+        async with self.session_factory() as session:
+            return list((await session.execute(text(query), values)).all())
+
+
+@pytest.fixture
+async def desk(session_factory: async_sessionmaker[AsyncSession]) -> Desk:
+    return await Desk(session_factory).open()
+
+
+# S25-b4 (AC4): an accepted person is written at once, as Wikidata gives them, under the name the
+# moderator chose among its labels: found by the search box (by that name and by Wikidata's
+# other names), shown, and named by a contribution. Its first version points to the proposal;
+# the decision keeps both reasons. No checked alias nor account on X: persons.yaml keeps those.
+async def test_an_accepted_person_becomes_findable_searchable_and_contributable(
+    desk: Desk,
+) -> None:
+    proposal = await desk.proposed()
+
+    decided = await desk.service().accept(
+        desk.moderator,
+        proposal,
+        qid=QID,
+        display_name="Paule Exemple",
+        kind=PersonKind.POLITICIAN,
+        facts=FACTS,
+        ground=GROUND,
+    )
+
+    assert decided.contribution.status is ContributionStatus.PUBLISHED
+    assert decided.person_id is not None
+    expected = Person(
+        id=decided.person_id,
+        display_name="Paule Exemple",
+        kind=PersonKind.POLITICIAN,
+        layer=DataLayer.COMMUNITY,
+        wikidata_qid=QID,
+        status=PersonStatus.ACTIVE,
+        search_aliases=("P. Exemple", "Paule Example"),
+        x_accounts_wikidata=("paule_exemple",),  # Wikidata's: shown, never trusted
+        country_codes=("FR",),
+        created_by=desk.contributor.id,
+        public_figure_basis="moderator_decision",
+        affiliations=(
+            PersonAffiliation(
+                org_label="Parti Exemple",
+                org_wikidata_qid=PARTY_QID,
+                role=ROLE_PARTY_MEMBER,
+                source="wikidata",
+            ),
+        ),
+    )
+    finder = FindPersons(desk.uow)
+    assert await finder.get(decided.person_id) == expected
+    assert [found.id for found in await finder.search("paule exemple")] == [expected.id]
+    assert [found.id for found in await finder.search("Paule Example")] == [expected.id]
+    view = await desk.contributions().submit(
+        desk.contributor,
+        person_id=PersonId(expected.id),
+        proposal=StatementProposal(
+            text="Nous ouvrirons une école de plus à la rentrée.",
+            language="fr",
+            source_url="https://journal-fictif.fr/village-exemple/ecole",
+            source_kind=SourceKind.PRESS_ARTICLE,
+        ),
+    )
+    assert view.person == expected
+    assert await desk.rows(
+        "SELECT revision, author_id, contribution_id, reason FROM revision"
+        " WHERE entity_type = 'person' AND entity_id = :id",
+        id=expected.id,
+    ) == [(1, desk.moderator.id, proposal, ACCEPTED)]
+    assert await desk.rows(
+        "SELECT status, decided_at, decision_reason FROM contribution WHERE id = :id", id=proposal
+    ) == [("published", NOW + timedelta(minutes=1), ACCEPTED)]
+    assert await desk.rows(
+        "SELECT target_type, target_id, action, facts_and_circumstances, legal_or_policy_ground,"
+        " decided_by, sent_to_author, attestations FROM moderation_action"
+    ) == [
+        ("contribution", proposal, "approve", FACTS, GROUND, desk.moderator.id, True, []),
+    ]
+    assert await desk.rows(
+        "SELECT action, actor_id, target_id, details FROM audit_event"
+        " WHERE action IN ('contribution.published', 'moderation.approve') ORDER BY action"
+    ) == [
+        (
+            "contribution.published",
+            desk.moderator.id,
+            proposal,
+            {"from": "submitted", "to": "published"},
+        ),
+        (
+            "moderation.approve",
+            desk.moderator.id,
+            proposal,
+            {"action_id": str(decided.action.id)},
+        ),
+    ]
+
+
+# S25-b5 (AC4): a refused person is written nowhere, so never found; the proposal keeps the
+# decision and its reasons. Wikidata is not even asked. The same item may be proposed again.
+async def test_a_refused_person_is_never_findable_and_writes_no_person(desk: Desk) -> None:
+    proposal = await desk.proposed()
+    directory = FakeDirectory(item())
+
+    decided = await desk.service(directory).reject(
+        desk.moderator, proposal, facts=REFUSED_FACTS, ground=REFUSED_GROUND
+    )
+
+    assert decided.contribution.status is ContributionStatus.REJECTED
+    assert decided.person_id is None
+    assert directory.asked == []
+    assert (
+        await desk.rows(
+            "SELECT id FROM person WHERE wikidata_qid = :qid OR display_name = 'Paule Exemple'",
+            qid=QID,
+        )
+        == []
+    )
+    assert await desk.rows("SELECT entity_id FROM revision WHERE entity_type = 'person'") == []
+    assert await FindPersons(desk.uow).search("Paule") == []
+    assert await desk.rows(
+        "SELECT status, decided_at, decision_reason FROM contribution WHERE id = :id", id=proposal
+    ) == [("rejected", NOW + timedelta(minutes=1), REFUSED)]
+    assert await desk.rows(
+        "SELECT target_type, target_id, action, facts_and_circumstances, legal_or_policy_ground,"
+        " decided_by, sent_to_author FROM moderation_action"
+    ) == [
+        (
+            "contribution",
+            proposal,
+            "reject",
+            REFUSED_FACTS,
+            REFUSED_GROUND,
+            desk.moderator.id,
+            True,
+        ),
+    ]
+    assert await desk.rows(
+        "SELECT action, details FROM audit_event"
+        " WHERE action IN ('contribution.rejected', 'moderation.reject') ORDER BY action"
+    ) == [
+        ("contribution.rejected", {"from": "submitted", "to": "rejected"}),
+        ("moderation.reject", {"action_id": str(decided.action.id)}),
+    ]
+    again = await desk.proposed()
+    assert again != proposal

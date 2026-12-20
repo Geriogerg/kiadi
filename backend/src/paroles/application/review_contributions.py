@@ -199,7 +199,7 @@ class ReviewContributions:
         """
         after = None if cursor is None else ContributionCursor.decode(cursor)
         async with self._uow_factory() as uow:
-            await _moderator(uow, moderator)
+            await current_moderator(uow, moderator)
             found = await uow.contributions.held_for_review(after=after, limit=limit + 1)
             shown = found[:limit]
             checks = await uow.checks.of_contributions([each.id for each in shown])
@@ -225,7 +225,7 @@ class ReviewContributions:
             NotFoundError: If there is no such proposal of a statement by a person's account.
         """
         async with self._uow_factory() as uow:
-            await _moderator(uow, moderator)
+            await current_moderator(uow, moderator)
             contribution = await _reviewable(uow, contribution_id)
         reading = await self._read(contribution, copy_gone_ok=True)
         page = reading.checks.page if reading.checks is not None else None
@@ -262,7 +262,7 @@ class ReviewContributions:
         """
         facts, ground = clean_reasons(facts, ground)
         async with self._uow_factory() as uow:
-            await _moderator(uow, moderator)
+            await current_moderator(uow, moderator)
             found = await _reviewable(uow, contribution_id)
         found.apply(ContributionEvent.APPROVE)  # waits for a moderator, or nothing is read
         entry = EntryV1.model_validate(found.payload)
@@ -270,8 +270,8 @@ class ReviewContributions:
         checks = await asyncio.to_thread(self._reread, entry, pre_read.evidence, pre_read.person)
         now = self._clock()
         async with self._uow_factory() as uow:
-            decider = await _moderator(uow, moderator)
-            _, contribution = await _held_for_decision(uow, found, ContributionEvent.APPROVE)
+            decider = await current_moderator(uow, moderator)
+            _, contribution = await held_for_decision(uow, found, ContributionEvent.APPROVE)
             checked = entry if checks is None else checks.entry
             await uow.locks.hold(_decision_locks(entry, checked))
             # Read once the contribution is locked: the copy its checks read is still its own.
@@ -322,7 +322,7 @@ class ReviewContributions:
                     sha256=evidence.sha256,
                     captured_at=evidence.captured_at,
                 )
-            decided = await _record_decision(
+            decided = await record_decision(
                 uow,
                 ModerationAction(
                     id=ModerationActionId(uuid7()),
@@ -355,9 +355,9 @@ class ReviewContributions:
         facts, ground = clean_reasons(facts, ground)
         now = self._clock()
         async with self._uow_factory() as uow:
-            decider = await _moderator(uow, moderator)
+            decider = await current_moderator(uow, moderator)
             found = await _reviewable(uow, contribution_id)
-            account, contribution = await _held_for_decision(uow, found, ContributionEvent.REJECT)
+            account, contribution = await held_for_decision(uow, found, ContributionEvent.REJECT)
             rejected = replace(
                 contribution.apply(ContributionEvent.REJECT),
                 decided_at=now,
@@ -365,7 +365,7 @@ class ReviewContributions:
             )
             await uow.contributions.set_status(rejected)
             await audit_transition(uow, contribution, rejected, by=decider.id)
-            decided = await _record_decision(
+            decided = await record_decision(
                 uow,
                 ModerationAction(
                     id=ModerationActionId(uuid7()),
@@ -507,7 +507,7 @@ class ReviewContributions:
             NotFoundError: If there is no such proposal of a statement by a person's account.
         """
         async with self._uow_factory() as uow:
-            await _moderator(uow, moderator)
+            await current_moderator(uow, moderator)
             contribution = await _reviewable(uow, contribution_id)
             checks = _last_decision(await uow.checks.of_contributions([contribution.id]))
             shown = await _queue_item(uow, contribution, checks)
@@ -528,7 +528,7 @@ class ReviewContributions:
             )
 
 
-async def _held_for_decision(
+async def held_for_decision(
     uow: UnitOfWork, found: Contribution, event: ContributionEvent
 ) -> tuple[AppUser, Contribution]:
     """The account held, then the contribution locked (the lock rule, ADR-0033), still waiting
@@ -564,7 +564,7 @@ def _decision_locks(entry: EntryV1, checked: EntryV1) -> tuple[str, ...]:
     )
 
 
-async def _record_decision(uow: UnitOfWork, decided: ModerationAction) -> ModerationAction:
+async def record_decision(uow: UnitOfWork, decided: ModerationAction) -> ModerationAction:
     """The decision stored, and in the audit (its ID only: its reasons stay with it)."""
     await uow.moderation_actions.add(decided)
     await uow.audit.record(
@@ -653,7 +653,7 @@ async def _overlaps(uow: UnitOfWork, checks: Iterable[VerificationCheck]) -> tup
     return tuple(found)
 
 
-async def _moderator(uow: UnitOfWork, moderator: AppUser) -> AppUser:
+async def current_moderator(uow: UnitOfWork, moderator: AppUser) -> AppUser:
     """The moderator's account as committed now: read, never locked (two accounts never wait
     for each other, ADR-0033).
 
