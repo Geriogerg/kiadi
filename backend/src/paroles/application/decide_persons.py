@@ -17,12 +17,13 @@ from paroles.application.contributions import audit_transition
 from paroles.application.notify_decisions import DecisionNotifier
 from paroles.application.registry import directory_person
 from paroles.application.review_contributions import (
+    QUEUE_PAGE,
     current_moderator,
     held_for_decision,
     record_decision,
 )
 from paroles.application.verify_contributions import WorkLog
-from paroles.domain.contribution import ContributionEvent
+from paroles.domain.contribution import ContributionCursor, ContributionEvent
 from paroles.domain.entities import AppUser, Contribution, Person
 from paroles.domain.enums import (
     ContributionKind,
@@ -41,6 +42,7 @@ from paroles.domain.errors import (
 )
 from paroles.domain.ids import ContributionId, ModerationActionId, PersonId, uuid7
 from paroles.domain.moderation import ModerationAction, clean_reasons
+from paroles.domain.person_proposal import PersonProposal
 from paroles.ports.person_directory import DirectoryPerson, PersonDirectory
 from paroles.ports.repositories import ChangeContext, UnitOfWork
 
@@ -61,6 +63,26 @@ class PersonDecision:
     contribution: Contribution
     person_id: PersonId | None
     action: ModerationAction
+
+
+@dataclass(frozen=True, slots=True)
+class ProposedPerson:
+    """A proposed person as a moderator reads them: what the proposal says, who sent it, the
+    person of the site who already holds its Wikidata item (added since), and the decisions
+    taken on it."""
+
+    contribution: Contribution
+    proposal: PersonProposal
+    contributor_handle: str
+    account_deleted: bool
+    known: Person | None
+    decisions: tuple[ModerationAction, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class ProposedPersons:
+    items: tuple[ProposedPerson, ...]
+    next_cursor: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,6 +110,44 @@ class DecidePersons:
         self._clock = clock
         self._notifier = notifier
         self._log = log
+
+    async def queue(
+        self, moderator: AppUser, *, cursor: str | None, limit: int = QUEUE_PAGE
+    ) -> ProposedPersons:
+        """A page of the persons that wait for a moderator, oldest first, from ``cursor``.
+
+        Raises:
+            ModerationRefusedError: If the account is not a moderator now.
+            InvalidCursorError: If ``cursor`` is not one this server wrote.
+        """
+        after = None if cursor is None else ContributionCursor.decode(cursor)
+        async with self._uow_factory() as uow:
+            await current_moderator(uow, moderator)
+            found = await uow.contributions.proposed_persons(after=after, limit=limit + 1)
+            shown = found[:limit]
+            items = tuple([await _read(uow, each) for each in shown])
+        last = shown[-1] if len(found) > limit else None
+        return ProposedPersons(
+            items=items,
+            next_cursor=None
+            if last is None
+            else ContributionCursor(last.created_at, last.id).encode(),
+        )
+
+    async def item(self, moderator: AppUser, contribution_id: ContributionId) -> ProposedPerson:
+        """The proposed person as a moderator reads them, with the decisions taken.
+
+        Raises:
+            ModerationRefusedError: If the account is not a moderator now.
+            NotFoundError: If there is no such person proposed by a person's account.
+        """
+        async with self._uow_factory() as uow:
+            await current_moderator(uow, moderator)
+            read = await _read(uow, await _proposed(uow, contribution_id))
+            decisions = await uow.moderation_actions.on_target(
+                DecisionTarget.CONTRIBUTION, contribution_id
+            )
+        return replace(read, decisions=tuple(decisions))
 
     async def preview(
         self, moderator: AppUser, contribution_id: ContributionId, *, qid: str
@@ -244,6 +304,25 @@ class DecidePersons:
         )
         if self._notifier is not None:
             await self._notifier.notify(decided.id)
+
+
+async def _read(uow: UnitOfWork, contribution: Contribution) -> ProposedPerson:
+    proposal = PersonProposal.from_payload(contribution.payload)
+    contributor = await uow.users.get(contribution.contributor_id)
+    if contributor is None:  # a foreign key: never
+        raise LookupError("a contribution without its account")
+    known = (
+        None
+        if proposal.wikidata_qid is None
+        else await uow.persons.get_by_wikidata_qid(proposal.wikidata_qid)
+    )
+    return ProposedPerson(
+        contribution=contribution,
+        proposal=proposal,
+        contributor_handle=contributor.handle,
+        account_deleted=contributor.deleted_at is not None,
+        known=known if known is not None and known.status is PersonStatus.ACTIVE else None,
+    )
 
 
 def _acceptable(found: DirectoryPerson | None, display_name: str) -> DirectoryPerson:

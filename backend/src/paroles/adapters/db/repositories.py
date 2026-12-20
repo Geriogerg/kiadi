@@ -1007,12 +1007,32 @@ class SqlContributionRepository:
     async def held_for_review(
         self, *, after: ContributionCursor | None, limit: int
     ) -> Sequence[Contribution]:
+        return await self._of_persons(
+            ContributionKind.ADD_STATEMENT, ContributionStatus.AWAITING_REVIEW, after, limit
+        )
+
+    async def proposed_persons(
+        self, *, after: ContributionCursor | None, limit: int
+    ) -> Sequence[Contribution]:
+        return await self._of_persons(
+            ContributionKind.ADD_PERSON, ContributionStatus.SUBMITTED, after, limit
+        )
+
+    async def _of_persons(
+        self,
+        kind: ContributionKind,
+        status: ContributionStatus,
+        after: ContributionCursor | None,
+        limit: int,
+    ) -> Sequence[Contribution]:
+        """A page of the contributions of ``kind`` in ``status`` by persons' accounts, oldest
+        first, from just after ``after``."""
         query = (
             select(ContributionRow)
             .join(AppUserRow, AppUserRow.id == ContributionRow.contributor_id)
             .where(
-                ContributionRow.kind == ContributionKind.ADD_STATEMENT,
-                ContributionRow.status == ContributionStatus.AWAITING_REVIEW,
+                ContributionRow.kind == kind,
+                ContributionRow.status == status,
                 AppUserRow.kind == UserKind.HUMAN,
             )
         )

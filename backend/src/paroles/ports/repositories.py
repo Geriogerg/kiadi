@@ -361,6 +361,13 @@ class ContributionRepository(Protocol):
         held for a moderator, oldest first, from just after ``after`` (S25)."""
         ...
 
+    async def proposed_persons(
+        self, *, after: ContributionCursor | None, limit: int
+    ) -> Sequence[Contribution]:
+        """The persons that persons' accounts proposed and that wait for a moderator, oldest
+        first, from just after ``after`` (S25)."""
+        ...
+
     async def held_imports(self) -> int:
         """How many contributions of the import bots wait for a moderator (reviewed with their
         batch, S37)."""

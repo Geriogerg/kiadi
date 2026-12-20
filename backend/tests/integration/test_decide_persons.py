@@ -32,6 +32,7 @@ from paroles.domain.entities import AppUser, Person, PersonAffiliation
 from paroles.domain.enums import (
     ContributionStatus,
     DataLayer,
+    ModerationActionKind,
     PersonKind,
     PersonStatus,
     SourceKind,
@@ -39,6 +40,7 @@ from paroles.domain.enums import (
 )
 from paroles.domain.errors import (
     DirectoryError,
+    InvalidCursorError,
     KnownPersonError,
     ModerationRefusedError,
     NotFoundError,
@@ -616,3 +618,58 @@ async def test_a_person_decision_is_notified(desk: Desk) -> None:
             {"action": "reject", "contribution": str(second), "decision": str(refused.action.id)},
         ),
     ]
+
+
+# S25: the persons that persons' accounts propose wait in their own list, oldest first, page by
+# page (a registry's record never waits). A moderator reads each with what it proposes, who sent
+# it, the person of the site who already holds its item (added since), and the decisions taken.
+async def test_the_proposed_persons_are_listed_by_age_and_each_read_with_its_decisions(
+    desk: Desk,
+) -> None:
+    first = await desk.proposed()
+    second = await desk.proposed(None, name="Dominique Exemple")
+    third = await desk.proposed(OTHER_QID, name="Lieu Exemple")
+    known = await a_person(desk, OTHER_QID, status=PersonStatus.ACTIVE, name="Lieu Exemple")
+    refused = await desk.proposed("Q987654304", name="Claude Exemple")
+    withdrawn = await desk.proposed("Q987654305", name="Sacha Exemple")
+    await desk.contributions().withdraw(desk.contributor, withdrawn)
+    registry = RegistryPerson(qid="Q987654306", display_name="Paule Example", in_mvp_scope=False)
+    await sync_registry(
+        [registry],
+        directory=FakeDirectory(item("Q987654306")),
+        uow=desk.uow(),
+        now=desk.clock,
+    )
+    service = desk.service()
+    decision = await service.reject(
+        desk.moderator, refused, facts=REFUSED_FACTS, ground=REFUSED_GROUND
+    )
+
+    page = await service.queue(desk.moderator, cursor=None, limit=2)
+    rest = await service.queue(desk.moderator, cursor=page.next_cursor, limit=2)
+    read = await service.item(desk.moderator, refused)
+
+    assert [each.contribution.id for each in page.items] == [first, second]
+    assert [each.contribution.id for each in rest.items] == [third]
+    assert rest.next_cursor is None
+    head = page.items[0]
+    assert head.proposal == PersonProposal(
+        name="Paule Exemple", public_role=ROLE, source_url=PAGE, wikidata_qid=QID
+    )
+    assert (head.contributor_handle, head.account_deleted, head.known) == (
+        "camille-exemple",
+        False,
+        None,
+    )
+    assert page.items[1].proposal.wikidata_qid is None
+    assert rest.items[0].known == known
+    assert read.contribution.status is ContributionStatus.REJECTED
+    assert [(each.id, each.action) for each in read.decisions] == [
+        (decision.action.id, ModerationActionKind.REJECT)
+    ]
+    with pytest.raises(ModerationRefusedError):
+        await service.queue(desk.contributor, cursor=None)
+    with pytest.raises(ModerationRefusedError):
+        await service.item(desk.contributor, first)
+    with pytest.raises(InvalidCursorError):
+        await service.queue(desk.moderator, cursor="pas-un-curseur")
