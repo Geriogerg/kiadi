@@ -9,7 +9,8 @@ included; no answer is stored by a cache nor indexed, nor is a refusal, and no r
 what was sent.
 """
 
-from datetime import datetime
+from collections.abc import Mapping
+from datetime import date, datetime
 from http import HTTPStatus
 from typing import Annotated
 from uuid import UUID
@@ -17,17 +18,20 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 
+from paroles.adapters.sources.wikidata import LANGUAGES
 from paroles.api.accounts import signed_in
-from paroles.api.contributions import CONTRIBUTIONS_PAGE_MAX
-from paroles.api.deps import get_review, no_index, no_store
-from paroles.api.errors import problem_responses
+from paroles.api.contributions import CONTRIBUTIONS_PAGE_MAX, ProposedPersonOut
+from paroles.api.deps import get_decide_persons, get_review, no_index, no_store
+from paroles.api.errors import FieldConflictError, FieldRefusedError, problem_responses
 from paroles.api.intake import RAW
 from paroles.api.security import require_trusted_origin
+from paroles.application.decide_persons import DecidePersons, PersonDecision, ProposedPerson
 from paroles.application.review_contributions import (
     QueueItem,
     ReviewContributions,
     ReviewDecision,
 )
+from paroles.domain.dates import format_partial_date
 from paroles.domain.entities import Person, Statement, VerificationCheck
 from paroles.domain.entry_format import DEFAULT_MAX_TEXT_CHARS, EntryV1
 from paroles.domain.enums import (
@@ -35,7 +39,9 @@ from paroles.domain.enums import (
     CheckKind,
     CheckResult,
     ContributionStatus,
+    DatePrecision,
     ModerationActionKind,
+    PersonKind,
     SourceKind,
     Visibility,
 )
@@ -43,16 +49,22 @@ from paroles.domain.errors import (
     AccountGoneError,
     AttestationMissingError,
     ChangedSincePreviewError,
+    ConflictError,
     CopyMissingError,
+    DirectoryError,
     InvalidCursorError,
     InvalidTransition,
     InvariantViolationError,
+    KnownPersonError,
     ModerationRefusedError,
     NotApprovableError,
     NotFoundError,
+    PersonNotAcceptableError,
+    PersonRefusal,
 )
 from paroles.domain.ids import ContributionId
 from paroles.domain.moderation import REASON_MAX_CHARS, ModerationAction
+from paroles.domain.person_proposal import NAME_MAX_CHARS
 from paroles.domain.review import Approvable, ApprovalRefusal
 from paroles.ports.auth import SignedIn
 
@@ -473,3 +485,296 @@ async def reject_contribution(
 def _also(found: object) -> list[str]:
     """The other codes of the words' check, as it stored them."""
     return [str(code) for code in found] if isinstance(found, tuple) else []
+
+
+# --- Proposed persons (S25b) ---------------------------------------------------------------
+
+PERSONS = "/persons"
+NO_SUCH_PERSON = "No such proposed person."
+_QID_PATTERN = r"^Q[1-9][0-9]*$"
+_QID_MAX = 16  # Q and up to 15 digits: far beyond Wikidata's items
+
+
+class ProposedPersonItemOut(BaseModel):
+    """A proposed person, as a moderator reads them: what the proposal says, who sent it, the
+    person of the site who already holds its Wikidata item (``known``, added since), and the
+    decisions taken on it (none in the list)."""
+
+    id: UUID
+    status: ContributionStatus
+    created_at: datetime
+    contributor_handle: str
+    account_deleted: bool
+    proposed_person: ProposedPersonOut
+    known: ReviewedPersonOut | None
+    decisions: list[ReviewDecisionOut]
+
+
+class ProposedPersonsOut(BaseModel):
+    """A page of the proposed persons that wait for a moderator, oldest first."""
+
+    items: list[ProposedPersonItemOut]
+    next_cursor: str | None
+
+
+class WikidataAffiliationOut(BaseModel):
+    """A party or a position, as Wikidata states it; a date as precise as it says."""
+
+    org_wikidata_qid: str
+    org_label: str
+    role: str
+    start: str | None
+    end: str | None
+
+
+class PersonPreviewOut(BaseModel):
+    """A Wikidata item as an acceptance would read it: whether it exists and is a human's, its
+    labels (``names``: the names an acceptance takes), its other names, its citizenship and
+    affiliations, and the person of the site who already holds it. Nothing is stored."""
+
+    wikidata_qid: str
+    in_wikidata: bool
+    human: bool
+    names: list[str]
+    aliases: list[str]
+    country_codes: list[str]
+    affiliations: list[WikidataAffiliationOut]
+    known: ReviewedPersonOut | None
+
+
+class PersonPreviewIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    wikidata_qid: str = Field(pattern=_QID_PATTERN, max_length=_QID_MAX)
+
+
+class AcceptanceIn(_Reasons):
+    """An acceptance: the Wikidata item, one of its labels as the person's name, their kind,
+    and both reasons."""
+
+    wikidata_qid: str = Field(pattern=_QID_PATTERN, max_length=_QID_MAX)
+    display_name: str = Field(max_length=RAW * NAME_MAX_CHARS)
+    kind: PersonKind
+
+
+class PersonDecidedOut(BaseModel):
+    contribution_id: UUID
+    status: ContributionStatus
+    person_id: UUID | None  # the person an acceptance wrote
+    decision_id: UUID
+
+
+def _proposed_person(read: ProposedPerson) -> ProposedPersonItemOut:
+    proposal = read.proposal
+    return ProposedPersonItemOut(
+        id=read.contribution.id,
+        status=read.contribution.status,
+        created_at=read.contribution.created_at,
+        contributor_handle=read.contributor_handle,
+        account_deleted=read.account_deleted,
+        proposed_person=ProposedPersonOut(
+            name=proposal.name,
+            public_role=proposal.public_role,
+            source_url=proposal.source_url,
+            wikidata_qid=proposal.wikidata_qid,
+        ),
+        known=_person(read.known),
+        decisions=[_decision(decision) for decision in read.decisions],
+    )
+
+
+def _moment(day: date | None, precision: DatePrecision | None) -> str | None:
+    return None if day is None or precision is None else format_partial_date(day, precision)
+
+
+def _names(labels: Mapping[str, str]) -> list[str]:
+    """The labels of an item, each once: French first, then the shared one, then English."""
+    order = [labels[language] for language in LANGUAGES if language in labels]
+    order += [label for language, label in sorted(labels.items()) if language not in LANGUAGES]
+    return list(dict.fromkeys(order))
+
+
+def _person_decided(decided: PersonDecision) -> PersonDecidedOut:
+    return PersonDecidedOut(
+        contribution_id=decided.contribution.id,
+        status=decided.contribution.status,
+        person_id=decided.person_id,
+        decision_id=decided.action.id,
+    )
+
+
+_UNREACHABLE = "Wikidata cannot be reached: try again later."
+# What a moderator may not do now with a proposed person, in fixed words.
+_PERSON_REFUSED: tuple[tuple[type[Exception], HTTPStatus, str], ...] = (
+    (ModerationRefusedError, HTTPStatus.FORBIDDEN, NOT_A_MODERATOR),
+    (NotFoundError, HTTPStatus.NOT_FOUND, NO_SUCH_PERSON),
+    (InvalidTransition, HTTPStatus.CONFLICT, "Only a person who waits for a moderator is decided."),
+    (AccountGoneError, HTTPStatus.CONFLICT, "Its account was deleted."),
+    (DirectoryError, HTTPStatus.SERVICE_UNAVAILABLE, _UNREACHABLE),
+    (InvariantViolationError, HTTPStatus.UNPROCESSABLE_ENTITY, "Write the facts and the ground."),
+)
+_PERSON_REFUSALS: tuple[type[Exception], ...] = (
+    KnownPersonError,
+    PersonNotAcceptableError,
+    *(kind for kind, _, _ in _PERSON_REFUSED),
+    ConflictError,
+)
+# The field a refusal of an acceptance is about.
+_REFUSED_FIELD = {
+    PersonRefusal.NOT_IN_WIKIDATA: "wikidata_qid",
+    PersonRefusal.NOT_A_HUMAN: "wikidata_qid",
+    PersonRefusal.NOT_A_LABEL: "display_name",
+}
+
+
+def _person_refused(error: Exception) -> Exception:
+    """The answer to what a moderator may not do now with a proposed person."""
+    if isinstance(error, KnownPersonError):
+        return FieldConflictError(
+            "This person is on the site.",
+            field="wikidata_qid",
+            reason="known",
+            existing_id=error.person_id,
+        )
+    if isinstance(error, PersonNotAcceptableError):
+        return FieldRefusedError(
+            field=(_REFUSED_FIELD[error.code],), rule=str(error), reason=error.code.value
+        )
+    for kind, status, detail in _PERSON_REFUSED:
+        if isinstance(error, kind):
+            return HTTPException(status, detail=detail)
+    if isinstance(error, ConflictError):  # its Assembly reference is another person's
+        return HTTPException(
+            HTTPStatus.CONFLICT, detail="The item's references are another person's."
+        )
+    raise error
+
+
+@router.get(PERSONS, responses=_READ)
+async def proposed_persons(
+    session: Annotated[SignedIn, Depends(signed_in)],
+    decide: Annotated[DecidePersons, Depends(get_decide_persons)],
+    cursor: Annotated[str | None, Query(max_length=200)] = None,
+    limit: Annotated[int, Query(ge=1, le=CONTRIBUTIONS_PAGE_MAX)] = CONTRIBUTIONS_PAGE_MAX,
+) -> ProposedPersonsOut:
+    """The persons proposed by persons' accounts that wait for a moderator, oldest first;
+    ``cursor`` is the ``next_cursor`` of the page before."""
+    try:
+        page = await decide.queue(session.user, cursor=cursor, limit=limit)
+    except InvalidCursorError:
+        raise HTTPException(
+            HTTPStatus.UNPROCESSABLE_ENTITY, detail="The cursor is not one of this server."
+        ) from None
+    except _PERSON_REFUSALS as error:
+        raise _person_refused(error) from None
+    return ProposedPersonsOut(
+        items=[_proposed_person(each) for each in page.items], next_cursor=page.next_cursor
+    )
+
+
+@router.get(PERSONS + "/{contribution_id}", responses=_READ)
+async def proposed_person(
+    contribution_id: UUID,
+    session: Annotated[SignedIn, Depends(signed_in)],
+    decide: Annotated[DecidePersons, Depends(get_decide_persons)],
+) -> ProposedPersonItemOut:
+    """A proposed person as a moderator reads them, with the decisions taken."""
+    try:
+        read = await decide.item(session.user, ContributionId(contribution_id))
+    except _PERSON_REFUSALS as error:
+        raise _person_refused(error) from None
+    return _proposed_person(read)
+
+
+@router.post(
+    PERSONS + "/{contribution_id}/preview",
+    dependencies=[Depends(require_trusted_origin)],
+    responses=_READ,
+)
+async def preview_person(
+    contribution_id: UUID,
+    body: PersonPreviewIn,
+    session: Annotated[SignedIn, Depends(signed_in)],
+    decide: Annotated[DecidePersons, Depends(get_decide_persons)],
+) -> PersonPreviewOut:
+    """The Wikidata item ``wikidata_qid`` as an acceptance of the proposed person would read
+    it (503 while Wikidata cannot be reached). Nothing is stored."""
+    try:
+        preview = await decide.preview(
+            session.user, ContributionId(contribution_id), qid=body.wikidata_qid
+        )
+    except _PERSON_REFUSALS as error:
+        raise _person_refused(error) from None
+    found = preview.item
+    return PersonPreviewOut(
+        wikidata_qid=preview.qid,
+        in_wikidata=found is not None,
+        human=found is not None and found.is_human,
+        names=[] if found is None else _names(found.labels),
+        aliases=[] if found is None else list(found.aliases),
+        country_codes=[] if found is None else list(found.country_codes),
+        affiliations=[]
+        if found is None
+        else [
+            WikidataAffiliationOut(
+                org_wikidata_qid=each.org_wikidata_qid,
+                org_label=each.org_label,
+                role=each.role,
+                start=_moment(each.start_date, each.start_precision),
+                end=_moment(each.end_date, each.end_precision),
+            )
+            for each in found.affiliations
+        ],
+        known=_person(preview.known),
+    )
+
+
+@router.post(
+    PERSONS + "/{contribution_id}/acceptance",
+    dependencies=[Depends(require_trusted_origin)],
+    responses=_DECIDE,
+)
+async def accept_person(
+    contribution_id: UUID,
+    body: AcceptanceIn,
+    session: Annotated[SignedIn, Depends(signed_in)],
+    decide: Annotated[DecidePersons, Depends(get_decide_persons)],
+) -> PersonDecidedOut:
+    """Write the proposed person as their Wikidata item gives them, under one of its labels
+    (422 with the field otherwise; 409 with ``existing_id`` if the item is a person of the
+    site); they are found at once. Their contributor is told by mail."""
+    try:
+        decided = await decide.accept(
+            session.user,
+            ContributionId(contribution_id),
+            qid=body.wikidata_qid,
+            display_name=body.display_name,
+            kind=body.kind,
+            facts=body.facts,
+            ground=body.ground,
+        )
+    except _PERSON_REFUSALS as error:
+        raise _person_refused(error) from None
+    return _person_decided(decided)
+
+
+@router.post(
+    PERSONS + "/{contribution_id}/rejection",
+    dependencies=[Depends(require_trusted_origin)],
+    responses=_DECIDE,
+)
+async def reject_person(
+    contribution_id: UUID,
+    body: RejectionIn,
+    session: Annotated[SignedIn, Depends(signed_in)],
+    decide: Annotated[DecidePersons, Depends(get_decide_persons)],
+) -> PersonDecidedOut:
+    """Refuse the proposed person with both reasons: nothing is written about them; the facts
+    are sent to the contributor."""
+    try:
+        decided = await decide.reject(
+            session.user, ContributionId(contribution_id), facts=body.facts, ground=body.ground
+        )
+    except _PERSON_REFUSALS as error:
+        raise _person_refused(error) from None
+    return _person_decided(decided)

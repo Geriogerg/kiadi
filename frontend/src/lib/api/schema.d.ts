@@ -642,6 +642,111 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/moderation/persons": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Proposed Persons
+         * @description The persons proposed by persons' accounts that wait for a moderator, oldest first;
+         *     ``cursor`` is the ``next_cursor`` of the page before.
+         */
+        get: operations["proposed_persons"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/moderation/persons/{contribution_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Proposed Person
+         * @description A proposed person as a moderator reads them, with the decisions taken.
+         */
+        get: operations["proposed_person"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/moderation/persons/{contribution_id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Person
+         * @description The Wikidata item ``wikidata_qid`` as an acceptance of the proposed person would read
+         *     it (503 while Wikidata cannot be reached). Nothing is stored.
+         */
+        post: operations["preview_person"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/moderation/persons/{contribution_id}/acceptance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept Person
+         * @description Write the proposed person as their Wikidata item gives them, under one of its labels
+         *     (422 with the field otherwise; 409 with ``existing_id`` if the item is a person of the
+         *     site); they are found at once. Their contributor is told by mail.
+         */
+        post: operations["accept_person"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/moderation/persons/{contribution_id}/rejection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reject Person
+         * @description Refuse the proposed person with both reasons: nothing is written about them; the facts
+         *     are sent to the contributor.
+         */
+        post: operations["reject_person"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/methodology": {
         parameters: {
             query?: never;
@@ -666,6 +771,22 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AcceptanceIn
+         * @description An acceptance: the Wikidata item, one of its labels as the person's name, their kind,
+         *     and both reasons.
+         */
+        AcceptanceIn: {
+            /** Facts */
+            facts: string;
+            /** Ground */
+            ground: string;
+            /** Wikidata Qid */
+            wikidata_qid: string;
+            /** Display Name */
+            display_name: string;
+            kind: components["schemas"]["PersonKind"];
+        };
         /**
          * AccountDetailsOut
          * @description The account, as its own page shows it: with its address.
@@ -1513,7 +1634,8 @@ export interface components {
         };
         /**
          * PersonContributionOut
-         * @description A proposed person, as its contributor sees it (S24): it waits for a moderator (S25).
+         * @description A proposed person, as its contributor sees it (S24): it waits for a moderator, who
+         *     accepts or refuses it (S25).
          */
         PersonContributionOut: {
             /**
@@ -1537,6 +1659,24 @@ export interface components {
             /** Decided At */
             decided_at: string | null;
             proposed_person: components["schemas"]["ProposedPersonOut"];
+            person: components["schemas"]["ContributionPersonOut"] | null;
+            decision: components["schemas"]["DecisionOut"] | null;
+        };
+        /** PersonDecidedOut */
+        PersonDecidedOut: {
+            /**
+             * Contribution Id
+             * Format: uuid
+             */
+            contribution_id: string;
+            status: components["schemas"]["ContributionStatus"];
+            /** Person Id */
+            person_id: string | null;
+            /**
+             * Decision Id
+             * Format: uuid
+             */
+            decision_id: string;
         };
         /** PersonDetailOut */
         PersonDetailOut: {
@@ -1556,6 +1696,11 @@ export interface components {
             /** X Accounts */
             x_accounts: components["schemas"]["XAccountOut"][];
         };
+        /**
+         * PersonKind
+         * @enum {string}
+         */
+        PersonKind: "politician" | "scientist" | "intellectual" | "other";
         /** PersonListOut */
         PersonListOut: {
             /** Persons */
@@ -1570,6 +1715,34 @@ export interface components {
             id: string;
             /** Display Name */
             display_name: string;
+        };
+        /** PersonPreviewIn */
+        PersonPreviewIn: {
+            /** Wikidata Qid */
+            wikidata_qid: string;
+        };
+        /**
+         * PersonPreviewOut
+         * @description A Wikidata item as an acceptance would read it: whether it exists and is a human's, its
+         *     labels (``names``: the names an acceptance takes), its other names, its citizenship and
+         *     affiliations, and the person of the site who already holds it. Nothing is stored.
+         */
+        PersonPreviewOut: {
+            /** Wikidata Qid */
+            wikidata_qid: string;
+            /** In Wikidata */
+            in_wikidata: boolean;
+            /** Human */
+            human: boolean;
+            /** Names */
+            names: string[];
+            /** Aliases */
+            aliases: string[];
+            /** Country Codes */
+            country_codes: string[];
+            /** Affiliations */
+            affiliations: components["schemas"]["WikidataAffiliationOut"][];
+            known: components["schemas"]["ReviewedPersonOut"] | null;
         };
         /**
          * PersonProposalIn
@@ -1621,6 +1794,33 @@ export interface components {
             /** Url */
             url: string;
         };
+        /**
+         * ProposedPersonItemOut
+         * @description A proposed person, as a moderator reads them: what the proposal says, who sent it, the
+         *     person of the site who already holds its Wikidata item (``known``, added since), and the
+         *     decisions taken on it (none in the list).
+         */
+        ProposedPersonItemOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            status: components["schemas"]["ContributionStatus"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Contributor Handle */
+            contributor_handle: string;
+            /** Account Deleted */
+            account_deleted: boolean;
+            proposed_person: components["schemas"]["ProposedPersonOut"];
+            known: components["schemas"]["ReviewedPersonOut"] | null;
+            /** Decisions */
+            decisions: components["schemas"]["ReviewDecisionOut"][];
+        };
         /** ProposedPersonOut */
         ProposedPersonOut: {
             /** Name */
@@ -1631,6 +1831,16 @@ export interface components {
             source_url: string;
             /** Wikidata Qid */
             wikidata_qid: string | null;
+        };
+        /**
+         * ProposedPersonsOut
+         * @description A page of the proposed persons that wait for a moderator, oldest first.
+         */
+        ProposedPersonsOut: {
+            /** Items */
+            items: components["schemas"]["ProposedPersonItemOut"][];
+            /** Next Cursor */
+            next_cursor: string | null;
         };
         /**
          * ProposedSourceIn
@@ -2155,6 +2365,22 @@ export interface components {
          */
         Visibility: "public" | "hidden_pending" | "hidden_moderated" | "removed_legal";
         /**
+         * WikidataAffiliationOut
+         * @description A party or a position, as Wikidata states it; a date as precise as it says.
+         */
+        WikidataAffiliationOut: {
+            /** Org Wikidata Qid */
+            org_wikidata_qid: string;
+            /** Org Label */
+            org_label: string;
+            /** Role */
+            role: string;
+            /** Start */
+            start: string | null;
+            /** End */
+            end: string | null;
+        };
+        /**
          * XAccountOut
          * @description An account of the person on X.
          */
@@ -2312,6 +2538,13 @@ export interface components {
          * @enum {string}
          */
         ProposalRefusal: "empty" | "too_long" | "hidden_character" | "malformed" | "not_a_page" | "not_public" | "credentials" | "not_a_tweet" | "copy_of_x" | "tweet_kind" | "tweet_date" | "moment_not_allowed" | "moment_missing" | "moment_negative" | "moment_beyond_a_day" | "moment_reversed" | "unknown_person";
+        /**
+         * PersonRefusal
+         * @description Why a proposed person cannot be accepted on a Wikidata item under a name (S25), in a
+         *     fixed word: the site says it in plain French.
+         * @enum {string}
+         */
+        PersonRefusal: "not_in_wikidata" | "not_a_human" | "not_a_wikidata_label";
     };
     responses: never;
     parameters: never;
@@ -4130,6 +4363,372 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DecidedOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    proposed_persons: {
+        parameters: {
+            query?: {
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposedPersonsOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    proposed_person: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contribution_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposedPersonItemOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    preview_person: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contribution_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PersonPreviewIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonPreviewOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    accept_person: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contribution_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AcceptanceIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonDecidedOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    reject_person: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contribution_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RejectionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonDecidedOut"];
                 };
             };
             /** @description Unauthorized */

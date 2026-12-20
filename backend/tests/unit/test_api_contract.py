@@ -191,6 +191,11 @@ def test_every_operation_has_a_short_id(document: dict[str, Any]) -> None:
         "preview_contribution",
         "approve_contribution",
         "reject_contribution",
+        "proposed_persons",
+        "proposed_person",
+        "preview_person",
+        "accept_person",
+        "reject_person",
         "get_contributor",
     }
 

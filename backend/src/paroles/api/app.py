@@ -6,6 +6,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from importlib.metadata import version
 
+import httpx
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.routing import APIRoute
@@ -43,6 +44,7 @@ from paroles.api.openapi import ContractApp
 from paroles.api.security import ClientSlots, LimitBody
 from paroles.logging import configure_logging
 from paroles.ports.mail import Mailer
+from paroles.ports.person_directory import PersonDirectory
 from paroles.settings import Settings, get_settings
 
 
@@ -59,6 +61,9 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         for client in (models.classifier, models.writer):
             if client is not None:
                 await client.aclose()
+    wikidata: httpx.AsyncClient | None = app.state.directory_client
+    if wikidata is not None:
+        await wikidata.aclose()
     await app.state.engine.dispose()
     app.state.errors.close()
 
@@ -69,6 +74,7 @@ def create_app(
     claims: ClaimModels | None = None,
     mailer: Mailer | None = None,
     errors: ErrorTracker | None = None,
+    directory: PersonDirectory | None = None,
 ) -> FastAPI:
     """Build the API. ``settings`` defaults to the process-wide settings.
 
@@ -77,6 +83,8 @@ def create_app(
     one the settings name; without ``PAROLES_PII_KEY``, notices, requests for a right of
     reply and accounts answer 503, and accounts also without ``PAROLES_AUTH_SECRET``.
     ``errors`` defaults to the tracker the settings name (none without ``PAROLES_SENTRY_DSN``).
+    ``directory``: Wikidata as the moderation of proposed persons reads it (S25); by default
+    the real one, made at its first use.
     """
     settings = settings or get_settings()
     configure_logging(settings.log_level)
@@ -109,6 +117,9 @@ def create_app(
     # The moderation (S25) is made at its first use: it reads the registry and the copies.
     app.state.mailer = mailer
     app.state.review = None
+    app.state.directory = directory
+    app.state.directory_client = None  # the client of a Wikidata the app made, which it closes
+    app.state.decide_persons = None
     salt = settings.fingerprint_salt
     app.state.fingerprint_salt = secrets.token_hex(32) if salt is None else salt.get_secret_value()
     app.state.stream_slots = ClientSlots(settings.claim_concurrent_streams)

@@ -13,6 +13,7 @@ from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 import httpx
 import pytest
@@ -24,6 +25,7 @@ from tests.conftest import RecordingMailer
 from paroles.adapters.crypto import FernetCipher
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.application.add_moderator import add_moderator, seal_address
+from paroles.domain.errors import DirectoryError
 from paroles.domain.ids import ContributionId
 
 from .conftest import (
@@ -36,6 +38,7 @@ from .conftest import (
     link_for,
     signed_up,
 )
+from .test_decide_persons import OTHER_QID, PAGE, QID, ROLE, FakeDirectory, item
 from .test_review_contributions import (
     FACTS,
     GROUND,
@@ -69,6 +72,21 @@ PUBLISHERS = """publishers:
     allowlisted_for_av: false
 """
 
+PERSONS = "/v1/moderation/persons"
+PROPOSED = {
+    "name": "Paule Exemple",
+    "public_role": ROLE,
+    "source": {"url": PAGE},
+    "wikidata_qid": QID,
+}
+ACCEPTANCE = {
+    "wikidata_qid": QID,
+    "display_name": "Paule Exemple",
+    "kind": "politician",
+    "facts": FACTS,
+    "ground": GROUND,
+}
+
 Api = Callable[..., AbstractAsyncContextManager[httpx.AsyncClient]]
 
 
@@ -93,9 +111,12 @@ def api(
     opened = account_api(migrated_url, app_url, mailer)
 
     @asynccontextmanager
-    async def open_api(**overrides: Any) -> AsyncIterator[httpx.AsyncClient]:
+    async def open_api(
+        directory: FakeDirectory | None = None, **overrides: Any
+    ) -> AsyncIterator[httpx.AsyncClient]:
         settings = {"registry_dir": registry, "snapshot_dir": site.folder} | overrides
-        async with opened(**settings) as client:
+        wikidata = FakeDirectory(item(), item(OTHER_QID)) if directory is None else directory
+        async with opened(directory=wikidata, **settings) as client:
             yield client
 
     return open_api
@@ -136,6 +157,17 @@ def routes(contribution_id: str) -> list[tuple[str, str, Any]]:
         ("GET", item, None),
         ("POST", f"{item}/preview", None),
         ("POST", f"{item}/approval", APPROVAL),
+        ("POST", f"{item}/rejection", REJECTION),
+    ]
+
+
+def person_routes(contribution_id: str) -> list[tuple[str, str, Any]]:
+    item = f"{PERSONS}/{contribution_id}"
+    return [
+        ("GET", PERSONS, None),
+        ("GET", item, None),
+        ("POST", f"{item}/preview", {"wikidata_qid": QID}),
+        ("POST", f"{item}/acceptance", ACCEPTANCE),
         ("POST", f"{item}/rejection", REJECTION),
     ]
 
@@ -207,6 +239,120 @@ async def test_a_moderator_reads_previews_and_decides_held_contributions(
     assert unknown.status_code == 404, unknown.text
     for answer in (unattested, stale, again, unknown):
         assert answer.headers["content-type"] == "application/problem+json"
+
+
+# S25-b11 (AC4): a moderator lists the persons proposed, reads one, previews a Wikidata item,
+# then accepts the person under one of its labels and refuses another, with both reasons: the
+# accepted person is found by the search box at once, and the contributor reads both decisions.
+# What an acceptance cannot do is refused with a fixed word, next to its field.
+async def test_a_moderator_lists_previews_and_decides_proposed_persons(
+    api: Api, mailer: RecordingMailer, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    await a_moderator(session_factory)
+    async with api() as contributor, api() as moderator:
+        await signed_up(contributor, mailer, handle=SIGNED_UP)
+        first = (await contributor.post("/v1/persons", json=PROPOSED)).json()["id"]
+        second = (
+            await contributor.post(
+                "/v1/persons", json=PROPOSED | {"name": "Dominique Exemple", "wikidata_qid": None}
+            )
+        ).json()["id"]
+        await as_moderator(moderator, mailer)
+        listed = await moderator.get(PERSONS)
+        read = await moderator.get(f"{PERSONS}/{first}")
+        preview = await moderator.post(f"{PERSONS}/{first}/preview", json={"wikidata_qid": QID})
+        missing = await moderator.post(
+            f"{PERSONS}/{first}/preview", json={"wikidata_qid": "Q987654303"}
+        )
+        malformed = await moderator.post(f"{PERSONS}/{first}/preview", json={"wikidata_qid": "Q0"})
+        typed = await moderator.post(
+            f"{PERSONS}/{first}/acceptance", json=ACCEPTANCE | {"display_name": "Paule Exemplaire"}
+        )
+        accepted = await moderator.post(f"{PERSONS}/{first}/acceptance", json=ACCEPTANCE)
+        known = await moderator.post(f"{PERSONS}/{second}/acceptance", json=ACCEPTANCE)
+        refused = await moderator.post(f"{PERSONS}/{second}/rejection", json=REJECTION)
+        again = await moderator.post(f"{PERSONS}/{second}/rejection", json=REJECTION)
+        unknown = await moderator.get(f"{PERSONS}/{NOBODY}")
+        found = await contributor.get("/v1/persons", params={"q": "paule exemple"})
+        mine = await contributor.get(f"/v1/contributions/{first}")
+        theirs = await contributor.get(f"/v1/contributions/{second}")
+
+    assert_listed(listed, read, [first, second])
+    assert preview.status_code == 200, preview.text
+    assert preview.json() == {
+        "wikidata_qid": QID,
+        "in_wikidata": True,
+        "human": True,
+        "names": ["Paule Exemple", "Paule Example"],
+        "aliases": ["P. Exemple"],
+        "country_codes": ["FR"],
+        "affiliations": [
+            {
+                "org_wikidata_qid": "Q987654390",
+                "org_label": "Parti Exemple",
+                "role": "member",
+                "start": None,
+                "end": None,
+            }
+        ],
+        "known": None,
+    }
+    assert (missing.status_code, missing.json()["in_wikidata"], missing.json()["names"]) == (
+        200,
+        False,
+        [],
+    )
+    assert malformed.status_code == 422, malformed.text
+    assert typed.status_code == 422, typed.text
+    assert [(issue["loc"], issue["type"]) for issue in typed.json()["errors"]] == [
+        (["body", "display_name"], "not_a_wikidata_label")
+    ]
+    assert accepted.status_code == 200, accepted.text
+    person_id = accepted.json()["person_id"]
+    assert (accepted.json()["status"], accepted.json()["contribution_id"]) == ("published", first)
+    assert known.status_code == 409, known.text
+    assert (known.json()["existing_id"], known.json()["errors"][0]["type"]) == (person_id, "known")
+    assert refused.status_code == 200, refused.text
+    assert (refused.json()["status"], refused.json()["person_id"]) == ("rejected", None)
+    assert again.status_code == 409, again.text
+    assert unknown.status_code == 404, unknown.text
+    assert [each["id"] for each in found.json()["persons"]] == [person_id]
+    shown = mine.json()
+    assert (shown["status"], shown["person"]) == (
+        "published",
+        {"id": person_id, "name": "Paule Exemple"},
+    )
+    assert (shown["decision"]["action"], shown["decision"]["facts"]) == ("approve", FACTS)
+    other = theirs.json()
+    assert (other["status"], other["person"], other["decision"]["ground"]) == (
+        "rejected",
+        None,
+        REFUSED_GROUND,
+    )
+    for answer in (malformed, typed, known, again, unknown):
+        assert answer.headers["content-type"] == "application/problem+json"
+
+
+def assert_listed(listed: httpx.Response, read: httpx.Response, ids: list[str]) -> None:
+    """The proposed persons ``ids`` listed, the first one read before any decision."""
+    assert listed.status_code == 200, listed.text
+    page = listed.json()
+    assert [each["id"] for each in page["items"]] == ids
+    head = page["items"][0]
+    assert head["proposed_person"] == {
+        "name": "Paule Exemple",
+        "public_role": ROLE,
+        "source_url": PAGE,
+        "wikidata_qid": QID,
+    }
+    assert (head["contributor_handle"], head["account_deleted"], head["known"]) == (
+        SIGNED_UP,
+        False,
+        None,
+    )
+    assert page["next_cursor"] is None
+    assert read.status_code == 200, read.text
+    assert (read.json()["status"], read.json()["decisions"]) == ("submitted", [])
 
 
 # Review of S25a: words held first because the page cuts them, and also outside quotation
@@ -293,13 +439,14 @@ async def test_moderation_routes_need_a_moderator_session(
     owner_engine: Engine,
 ) -> None:
     await a_moderator(session_factory)
+    every = routes(NOBODY) + person_routes(NOBODY)
     async with api() as client:
-        anonymous = [await client.request(m, p, json=b) for m, p, b in routes(NOBODY)]
+        anonymous = [await client.request(m, p, json=b) for m, p, b in every]
         client.cookies.set(COOKIE, "x" * 43)
-        unknown = [await client.request(m, p, json=b) for m, p, b in routes(NOBODY)]
+        unknown = [await client.request(m, p, json=b) for m, p, b in every]
     async with api() as client:
         await signed_up(client, mailer, handle=SIGNED_UP)
-        person = [await client.request(m, p, json=b) for m, p, b in routes(NOBODY)]
+        person = [await client.request(m, p, json=b) for m, p, b in every]
     async with api() as client:
         await as_moderator(client, mailer)
         with owner_engine.begin() as connection:
@@ -307,7 +454,7 @@ async def test_moderation_routes_need_a_moderator_session(
                 text("UPDATE app_user SET roles = '{}' WHERE handle = :handle"),
                 {"handle": MODERATOR_HANDLE},
             )
-        demoted = [await client.request(m, p, json=b) for m, p, b in routes(NOBODY)]
+        demoted = [await client.request(m, p, json=b) for m, p, b in every]
 
     assert {answer.status_code for answer in anonymous + unknown} == {401}
     assert {answer.status_code for answer in person + demoted} == {403}
@@ -326,6 +473,7 @@ async def test_unsafe_moderation_routes_refuse_another_origin_even_for_a_moderat
     origin: str | None,
 ) -> None:
     part = await held(site, PART)
+    proposed = await a_proposed_person(api, mailer)
     await a_moderator(session_factory)
     async with api() as client:
         await as_moderator(client, mailer)
@@ -334,10 +482,15 @@ async def test_unsafe_moderation_routes_refuse_another_origin_even_for_a_moderat
         else:
             client.headers["Origin"] = origin
         answers = [await client.post(p, json=b) for m, p, b in routes(str(part)) if m == "POST"]
+        answers += [
+            await client.post(p, json=b) for m, p, b in person_routes(proposed) if m == "POST"
+        ]
 
     assert {answer.status_code for answer in answers} == {403}
     assert (await site.contribution(part)).status == "awaiting_review"
+    assert (await site.contribution(ContributionId(UUID(proposed)))).status == "submitted"
     assert await site.rows("SELECT id FROM moderation_action") == []
+    assert await site.rows("SELECT id FROM person WHERE wikidata_qid = :qid", qid=QID) == []
 
 
 # S25-a46: an answer of moderation, or a refusal, is kept by no cache and indexed by no engine.
@@ -348,6 +501,7 @@ async def test_moderation_answers_and_errors_are_never_stored_nor_indexed(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     part = await held(site, PART)
+    proposed = await a_proposed_person(api, mailer)
     await a_moderator(session_factory)
     async with api() as client:
         anonymous = await client.get(PATH)
@@ -360,9 +514,18 @@ async def test_moderation_answers_and_errors_are_never_stored_nor_indexed(
             await client.get(f"{PATH}/{NOBODY}"),
             await client.post(f"{PATH}/{part}/rejection", json=REJECTION),
             await client.post(f"{PATH}/{part}/rejection", json=REJECTION),
+            await client.get(PERSONS),
+            await client.get(f"{PERSONS}/{proposed}"),
+            await client.post(f"{PERSONS}/{proposed}/preview", json={"wikidata_qid": QID}),
+            await client.post(f"{PERSONS}/{NOBODY}/rejection", json=REJECTION),
+            await client.post(f"{PERSONS}/{proposed}/acceptance", json=ACCEPTANCE),
+            await client.post(f"{PERSONS}/{proposed}/acceptance", json=ACCEPTANCE),
         ]
 
-    assert [answer.status_code for answer in answers] == [401, 200, 200, 200, 404, 200, 409]
+    assert [answer.status_code for answer in answers] == [
+        *(401, 200, 200, 200, 404, 200, 409),
+        *(200, 200, 200, 404, 200, 409),
+    ]
     for answer in answers:
         assert answer.headers["cache-control"] == "no-store"
         assert answer.headers["x-robots-tag"] == "noindex"
@@ -411,6 +574,47 @@ async def test_moderation_answers_503_without_the_registry_and_the_api_still_sta
     assert {answer.status_code for answer in answers} == {503}
 
 
+# S25-b11: the decisions on proposed persons need no registry nor copies, only Wikidata and the
+# key of the addresses. Wikidata out of reach, a preview or an acceptance answers 503 and
+# nothing is written; without the key, the routes of proposed persons answer 503.
+async def test_person_routes_answer_503_while_wikidata_or_the_key_is_missing(
+    api: Api,
+    mailer: RecordingMailer,
+    site: Site,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    proposed = await a_proposed_person(api, mailer)
+    await a_moderator(session_factory)
+    down = FakeDirectory(error=DirectoryError("Wikidata could not be reached"))
+    async with api(directory=down) as client:
+        await as_moderator(client, mailer)
+        listed = await client.get(PERSONS)
+        unreachable = [
+            await client.post(f"{PERSONS}/{proposed}/preview", json={"wikidata_qid": QID}),
+            await client.post(f"{PERSONS}/{proposed}/acceptance", json=ACCEPTANCE),
+        ]
+    async with api(pii_key=None) as client:
+        client.cookies.set(COOKIE, "x" * 43)
+        keyless = [await client.request(m, p, json=b) for m, p, b in person_routes(proposed)]
+
+    assert listed.status_code == 200, listed.text
+    assert {answer.status_code for answer in unreachable} == {503}
+    assert all(answer.headers["cache-control"] == "no-store" for answer in unreachable)
+    assert {answer.status_code for answer in keyless} == {503}
+    assert (await site.contribution(ContributionId(UUID(proposed)))).status == "submitted"
+    assert await site.rows("SELECT id FROM person WHERE wikidata_qid = :qid", qid=QID) == []
+    assert await site.rows("SELECT id FROM moderation_action") == []
+
+
+async def a_proposed_person(api: Api, mailer: RecordingMailer) -> str:
+    """A person proposed by an account signed up on the site; its contribution's ID."""
+    async with api() as client:
+        await signed_up(client, mailer, handle=SIGNED_UP)
+        proposed = await client.post("/v1/persons", json=PROPOSED)
+    assert proposed.status_code == 201, proposed.text
+    return str(proposed.json()["id"])
+
+
 # S25-a49, a51: a moderator's session leaves its decisions in the log by their IDs (web as on
 # the command line), and no address, token nor handle in the log, the audit or an error.
 async def test_no_personal_data_reaches_the_logs_or_the_audit_of_a_moderation_session(
@@ -421,6 +625,7 @@ async def test_no_personal_data_reaches_the_logs_or_the_audit_of_a_moderation_se
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     part = await held(site, PART)
+    proposed = await a_proposed_person(api, mailer)
     await a_moderator(session_factory)
     capsys.readouterr()
     answers: list[httpx.Response] = []
@@ -438,12 +643,25 @@ async def test_no_personal_data_reaches_the_logs_or_the_audit_of_a_moderation_se
         await client.post(f"{PATH}/{part}/preview")
         await client.post(f"{PATH}/{part}/approval", json=APPROVAL | {"expected_text": PART})
         await client.post(f"{PATH}/{part}/approval", json=APPROVAL)
+        await client.get(PERSONS)
+        await client.post(f"{PERSONS}/{proposed}/preview", json={"wikidata_qid": QID})
+        await client.post(
+            f"{PERSONS}/{proposed}/acceptance", json=ACCEPTANCE | {"display_name": "Paule Ex."}
+        )
+        await client.post(f"{PERSONS}/{proposed}/acceptance", json=ACCEPTANCE)
         structlog.get_logger("probe").debug("probe_line")
     logged = capsys.readouterr()
 
     secret = [
         value.lower()
-        for value in (MODERATOR_EMAIL, "moderation-temoin", MODERATOR_HANDLE, HANDLE, token)
+        for value in (
+            MODERATOR_EMAIL,
+            "moderation-temoin",
+            MODERATOR_HANDLE,
+            HANDLE,
+            SIGNED_UP,
+            token,
+        )
     ]
     assert cookie is not None
     secret.append(cookie.lower())
@@ -460,4 +678,5 @@ async def test_no_personal_data_reaches_the_logs_or_the_audit_of_a_moderation_se
     assert "probe_line" in where["log"]
     assert "moderation_decided" in where["log"]
     assert str(part) in where["log"]
+    assert proposed in where["log"]
     assert any(answer.status_code >= 400 for answer in answers)

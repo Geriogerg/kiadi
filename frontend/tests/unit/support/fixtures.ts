@@ -328,6 +328,8 @@ export function personContribution(
       source_url: "https://commune.example/maire",
       wikidata_qid: "Q100000002",
     },
+    person: null,
+    decision: null,
     ...changes,
   };
 }

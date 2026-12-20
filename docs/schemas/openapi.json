@@ -2544,6 +2544,495 @@
         }
       }
     },
+    "/v1/moderation/persons": {
+      "get": {
+        "tags": [
+          "moderation"
+        ],
+        "summary": "Proposed Persons",
+        "description": "The persons proposed by persons' accounts that wait for a moderator, oldest first;\n``cursor`` is the ``next_cursor`` of the page before.",
+        "operationId": "proposed_persons",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposedPersonsOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/moderation/persons/{contribution_id}": {
+      "get": {
+        "tags": [
+          "moderation"
+        ],
+        "summary": "Proposed Person",
+        "description": "A proposed person as a moderator reads them, with the decisions taken.",
+        "operationId": "proposed_person",
+        "parameters": [
+          {
+            "name": "contribution_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Contribution Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposedPersonItemOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/moderation/persons/{contribution_id}/preview": {
+      "post": {
+        "tags": [
+          "moderation"
+        ],
+        "summary": "Preview Person",
+        "description": "The Wikidata item ``wikidata_qid`` as an acceptance of the proposed person would read\nit (503 while Wikidata cannot be reached). Nothing is stored.",
+        "operationId": "preview_person",
+        "parameters": [
+          {
+            "name": "contribution_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Contribution Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PersonPreviewIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonPreviewOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/moderation/persons/{contribution_id}/acceptance": {
+      "post": {
+        "tags": [
+          "moderation"
+        ],
+        "summary": "Accept Person",
+        "description": "Write the proposed person as their Wikidata item gives them, under one of its labels\n(422 with the field otherwise; 409 with ``existing_id`` if the item is a person of the\nsite); they are found at once. Their contributor is told by mail.",
+        "operationId": "accept_person",
+        "parameters": [
+          {
+            "name": "contribution_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Contribution Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptanceIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonDecidedOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/moderation/persons/{contribution_id}/rejection": {
+      "post": {
+        "tags": [
+          "moderation"
+        ],
+        "summary": "Reject Person",
+        "description": "Refuse the proposed person with both reasons: nothing is written about them; the facts\nare sent to the contributor.",
+        "operationId": "reject_person",
+        "parameters": [
+          {
+            "name": "contribution_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Contribution Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RejectionIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonDecidedOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/methodology": {
       "get": {
         "tags": [
@@ -2569,6 +3058,45 @@
   },
   "components": {
     "schemas": {
+      "AcceptanceIn": {
+        "properties": {
+          "facts": {
+            "type": "string",
+            "maxLength": 20000,
+            "title": "Facts"
+          },
+          "ground": {
+            "type": "string",
+            "maxLength": 20000,
+            "title": "Ground"
+          },
+          "wikidata_qid": {
+            "type": "string",
+            "maxLength": 16,
+            "pattern": "^Q[1-9][0-9]*$",
+            "title": "Wikidata Qid"
+          },
+          "display_name": {
+            "type": "string",
+            "maxLength": 800,
+            "title": "Display Name"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PersonKind"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "facts",
+          "ground",
+          "wikidata_qid",
+          "display_name",
+          "kind"
+        ],
+        "title": "AcceptanceIn",
+        "description": "An acceptance: the Wikidata item, one of its labels as the person's name, their kind,\nand both reasons."
+      },
       "AccountDetailsOut": {
         "properties": {
           "handle": {
@@ -4882,6 +5410,26 @@
           },
           "proposed_person": {
             "$ref": "#/components/schemas/ProposedPersonOut"
+          },
+          "person": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ContributionPersonOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "decision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DecisionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -4892,10 +5440,49 @@
           "status",
           "created_at",
           "decided_at",
-          "proposed_person"
+          "proposed_person",
+          "person",
+          "decision"
         ],
         "title": "PersonContributionOut",
-        "description": "A proposed person, as its contributor sees it (S24): it waits for a moderator (S25)."
+        "description": "A proposed person, as its contributor sees it (S24): it waits for a moderator, who\naccepts or refuses it (S25)."
+      },
+      "PersonDecidedOut": {
+        "properties": {
+          "contribution_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Contribution Id"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ContributionStatus"
+          },
+          "person_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Person Id"
+          },
+          "decision_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Decision Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "contribution_id",
+          "status",
+          "person_id",
+          "decision_id"
+        ],
+        "title": "PersonDecidedOut"
       },
       "PersonDetailOut": {
         "properties": {
@@ -4959,6 +5546,16 @@
         ],
         "title": "PersonDetailOut"
       },
+      "PersonKind": {
+        "type": "string",
+        "enum": [
+          "politician",
+          "scientist",
+          "intellectual",
+          "other"
+        ],
+        "title": "PersonKind"
+      },
       "PersonListOut": {
         "properties": {
           "persons": {
@@ -4993,6 +5590,89 @@
           "display_name"
         ],
         "title": "PersonOut"
+      },
+      "PersonPreviewIn": {
+        "properties": {
+          "wikidata_qid": {
+            "type": "string",
+            "maxLength": 16,
+            "pattern": "^Q[1-9][0-9]*$",
+            "title": "Wikidata Qid"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "wikidata_qid"
+        ],
+        "title": "PersonPreviewIn"
+      },
+      "PersonPreviewOut": {
+        "properties": {
+          "wikidata_qid": {
+            "type": "string",
+            "title": "Wikidata Qid"
+          },
+          "in_wikidata": {
+            "type": "boolean",
+            "title": "In Wikidata"
+          },
+          "human": {
+            "type": "boolean",
+            "title": "Human"
+          },
+          "names": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Names"
+          },
+          "aliases": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Aliases"
+          },
+          "country_codes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Country Codes"
+          },
+          "affiliations": {
+            "items": {
+              "$ref": "#/components/schemas/WikidataAffiliationOut"
+            },
+            "type": "array",
+            "title": "Affiliations"
+          },
+          "known": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewedPersonOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "wikidata_qid",
+          "in_wikidata",
+          "human",
+          "names",
+          "aliases",
+          "country_codes",
+          "affiliations",
+          "known"
+        ],
+        "title": "PersonPreviewOut",
+        "description": "A Wikidata item as an acceptance would read it: whether it exists and is a human's, its\nlabels (``names``: the names an acceptance takes), its other names, its citizenship and\naffiliations, and the person of the site who already holds it. Nothing is stored."
       },
       "PersonProposalIn": {
         "properties": {
@@ -5128,6 +5808,64 @@
         "title": "ProposedPageIn",
         "description": "A page that shows who a proposed person is."
       },
+      "ProposedPersonItemOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ContributionStatus"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "contributor_handle": {
+            "type": "string",
+            "title": "Contributor Handle"
+          },
+          "account_deleted": {
+            "type": "boolean",
+            "title": "Account Deleted"
+          },
+          "proposed_person": {
+            "$ref": "#/components/schemas/ProposedPersonOut"
+          },
+          "known": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewedPersonOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "decisions": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewDecisionOut"
+            },
+            "type": "array",
+            "title": "Decisions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "created_at",
+          "contributor_handle",
+          "account_deleted",
+          "proposed_person",
+          "known",
+          "decisions"
+        ],
+        "title": "ProposedPersonItemOut",
+        "description": "A proposed person, as a moderator reads them: what the proposal says, who sent it, the\nperson of the site who already holds its Wikidata item (``known``, added since), and the\ndecisions taken on it (none in the list)."
+      },
       "ProposedPersonOut": {
         "properties": {
           "name": {
@@ -5162,6 +5900,35 @@
           "wikidata_qid"
         ],
         "title": "ProposedPersonOut"
+      },
+      "ProposedPersonsOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ProposedPersonItemOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "ProposedPersonsOut",
+        "description": "A page of the proposed persons that wait for a moderator, oldest first."
       },
       "ProposedSourceIn": {
         "properties": {
@@ -6646,6 +7413,54 @@
         ],
         "title": "Visibility"
       },
+      "WikidataAffiliationOut": {
+        "properties": {
+          "org_wikidata_qid": {
+            "type": "string",
+            "title": "Org Wikidata Qid"
+          },
+          "org_label": {
+            "type": "string",
+            "title": "Org Label"
+          },
+          "role": {
+            "type": "string",
+            "title": "Role"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          }
+        },
+        "type": "object",
+        "required": [
+          "org_wikidata_qid",
+          "org_label",
+          "role",
+          "start",
+          "end"
+        ],
+        "title": "WikidataAffiliationOut",
+        "description": "A party or a position, as Wikidata states it; a date as precise as it says."
+      },
       "XAccountOut": {
         "properties": {
           "handle": {
@@ -7025,6 +7840,16 @@
           "unknown_person"
         ],
         "title": "ProposalRefusal",
+        "type": "string"
+      },
+      "PersonRefusal": {
+        "description": "Why a proposed person cannot be accepted on a Wikidata item under a name (S25), in a\nfixed word: the site says it in plain French.",
+        "enum": [
+          "not_in_wikidata",
+          "not_a_human",
+          "not_a_wikidata_label"
+        ],
+        "title": "PersonRefusal",
         "type": "string"
       }
     }

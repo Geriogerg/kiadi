@@ -9,6 +9,7 @@ from http import HTTPStatus
 from importlib.metadata import version
 from typing import Protocol
 
+import httpx
 import structlog
 from fastapi import HTTPException, Request, Response
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -21,11 +22,13 @@ from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.adapters.kept_copies import SnapshotCopies
 from paroles.adapters.snapshot_files import FileSnapshotStore
 from paroles.adapters.sources.registry_files import PUBLISHERS_FILE, load_publishers
+from paroles.adapters.sources.wikidata import WikidataPersonDirectory
 from paroles.adapters.web.extraction import page_reader
 from paroles.application.accounts import Accounts
 from paroles.application.classify_stance import ClassifyStance
 from paroles.application.contributions import Contributions
 from paroles.application.contributor_profile import GetContributorProfile
+from paroles.application.decide_persons import DecidePersons
 from paroles.application.entry_writer import EntryWriter
 from paroles.application.find_persons import FindPersons
 from paroles.application.notify_decisions import DecisionNotifier
@@ -46,6 +49,7 @@ from paroles.domain.ids import StatementId
 from paroles.domain.publishers import RegisteredPublishers
 from paroles.ports.auth import AuthService
 from paroles.ports.mail import Mailer
+from paroles.ports.person_directory import PersonDirectory
 from paroles.ports.repositories import UnitOfWork
 from paroles.ports.reranker import Reranker
 from paroles.ports.search import Embedder
@@ -339,6 +343,75 @@ def build_review(
         ),
         log=_log,
     )
+
+
+# Wikidata as the moderation reads it from the API (S25): one item at a time, while a moderator
+# waits; no cache on disk (the API has no folder of its own); two attempts, ten seconds each.
+_WIKIDATA_TIMEOUT_S = 10.0
+_WIKIDATA_ATTEMPTS = 2
+
+
+def build_directory(settings: Settings) -> tuple[PersonDirectory, httpx.AsyncClient]:
+    """Wikidata, read by the moderation of proposed persons, and the client the app closes."""
+    client = httpx.AsyncClient(timeout=httpx.Timeout(_WIKIDATA_TIMEOUT_S))
+    directory = WikidataPersonDirectory(
+        client,
+        user_agent=f"paroles/{version('paroles')} (+{settings.contact_url})",
+        endpoint=settings.wikidata_endpoint,
+        cache_dir=None,
+        max_attempts=_WIKIDATA_ATTEMPTS,
+    )
+    return directory, client
+
+
+def build_decide_persons(
+    engine: AsyncEngine, settings: Settings, mailer: Mailer, directory: PersonDirectory
+) -> DecidePersons | None:
+    """The moderation of proposed persons (S25): it reads Wikidata and tells the contributors
+    by mail. None without the key of the addresses."""
+    cipher = settings_cipher(settings)
+    if cipher is None:
+        return None
+    session_factory = create_session_factory(engine)
+
+    def uow_factory() -> UnitOfWork:
+        return SqlUnitOfWork(session_factory)
+
+    def now() -> datetime:
+        return datetime.now(UTC)
+
+    return DecidePersons(
+        uow_factory,
+        directory=directory,
+        clock=now,
+        notifier=DecisionNotifier(
+            uow_factory, cipher, mailer, site_url=settings.public_site_url, clock=now, log=_log
+        ),
+        log=_log,
+    )
+
+
+def get_decide_persons(request: Request) -> DecidePersons:
+    """The moderation of proposed persons of the app, made at its first use, with the app's
+    Wikidata (given to the app, or made then and closed with it).
+
+    Raises:
+        HTTPException: 503 while it cannot be made.
+    """
+    state = request.app.state
+    decide: DecidePersons | None = state.decide_persons
+    if decide is None:
+        directory: PersonDirectory | None = state.directory
+        if directory is None:
+            directory, state.directory_client = build_directory(state.settings)
+            state.directory = directory
+        decide = build_decide_persons(state.engine, state.settings, state.mailer, directory)
+        if decide is None:
+            raise HTTPException(
+                HTTPStatus.SERVICE_UNAVAILABLE, detail="Moderation is not available on this server."
+            )
+        state.decide_persons = decide
+    return decide
 
 
 def get_review(request: Request) -> ReviewContributions:

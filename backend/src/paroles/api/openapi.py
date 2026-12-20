@@ -19,7 +19,7 @@ from pydantic import BaseModel, TypeAdapter
 
 from paroles.api import claims
 from paroles.api.errors import Problem
-from paroles.domain.errors import ProposalRefusal
+from paroles.domain.errors import PersonRefusal, ProposalRefusal
 
 REF_TEMPLATE = "#/components/schemas/{model}"
 
@@ -49,8 +49,9 @@ def add_enums(schemas: dict[str, Any], *enums: type[StrEnum]) -> None:
 
 
 # The closed lists a client reads in a field the routes type as a string: why a proposal is
-# refused, in the ``type`` of the issue of its field.
-CLOSED_LISTS: tuple[type[StrEnum], ...] = (ProposalRefusal,)
+# refused, or a proposed person cannot be accepted (S25), in the ``type`` of the issue of its
+# field.
+CLOSED_LISTS: tuple[type[StrEnum], ...] = (ProposalRefusal, PersonRefusal)
 
 # The events of each stream, by path.
 STREAMS: dict[str, type[BaseModel]] = {

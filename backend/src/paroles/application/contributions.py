@@ -127,7 +127,9 @@ class ContributionView:
 
     contribution: Contribution
     entry: EntryV1 | None  # the words proposed; None for a person proposal
-    person: Person | None  # None if no person holds the Wikidata ID of the entry anymore
+    # The person the entry names (None if no person holds its Wikidata ID anymore), or the one
+    # an accepted person proposal wrote (S25).
+    person: Person | None
     attempts: int | None  # while it waits for its checks: how many times they were tried
     checks: tuple[PublicCheck, ...] = ()  # those of its last decision
     statement_id: StatementId | None = None  # the statement it published
@@ -192,6 +194,7 @@ async def _views(
         checks.setdefault(check.contribution_id, []).append(check)
     attempts = await uow.steps.attempts(CONTRIBUTION_ENTITY, ids, VERIFY_STEP)
     written = await uow.statements.written_by(ids)
+    accepted = await _accepted_persons(uow, found)
     views = []
     for each in found:
         entry = _entry(each)
@@ -201,7 +204,7 @@ async def _views(
             ContributionView(
                 each,
                 entry,
-                None if entry is None else persons.get(entry.person.wikidata_qid),
+                accepted.get(each.id) if entry is None else persons.get(entry.person.wikidata_qid),
                 attempts=attempts.get(each.id, 0) if waiting else None,
                 checks=public_checks(checks.get(each.id, ())),
                 statement_id=(
@@ -212,6 +215,24 @@ async def _views(
             )
         )
     return views
+
+
+async def _accepted_persons(
+    uow: UnitOfWork, found: Sequence[Contribution]
+) -> dict[ContributionId, Person]:
+    """The persons the accepted person proposals of ``found`` wrote, while a reader sees them
+    (S25)."""
+    accepted = [
+        each.id
+        for each in found
+        if each.kind is ContributionKind.ADD_PERSON and each.status is ContributionStatus.PUBLISHED
+    ]
+    persons: dict[ContributionId, Person] = {}
+    for contribution_id, person_id in (await uow.persons.written_by(accepted)).items():
+        person = await uow.persons.get(person_id)
+        if person is not None and person.status is PersonStatus.ACTIVE:
+            persons[contribution_id] = person
+    return persons
 
 
 async def _last_decision(uow: UnitOfWork, contribution: Contribution) -> ContributorDecision | None:

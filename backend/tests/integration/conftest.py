@@ -460,13 +460,16 @@ def settings_of(migrated_url: str, app_url: str, **overrides: Any) -> Settings:
 def account_api(migrated_url: str, app_url: str, mailer: Any) -> Api:
     """``api(**settings)`` opens a client of an app with accounts, ``mailer`` in place of a mail
     server. It sends the Origin of the site, as the browser does on the site's own requests;
-    ``client_address`` is where the requests come from."""
+    ``client_address`` is where the requests come from; ``directory``: the app's Wikidata
+    (S25: never the real one in a test)."""
 
     @asynccontextmanager
     async def open_api(
-        client_address: str = "127.0.0.1", **overrides: Any
+        client_address: str = "127.0.0.1", directory: Any = None, **overrides: Any
     ) -> AsyncIterator[httpx.AsyncClient]:
-        app = create_app(settings_of(migrated_url, app_url, **overrides), mailer=mailer)
+        app = create_app(
+            settings_of(migrated_url, app_url, **overrides), mailer=mailer, directory=directory
+        )
         transport = httpx.ASGITransport(app=app, client=(client_address, 50000))
         try:
             async with httpx.AsyncClient(

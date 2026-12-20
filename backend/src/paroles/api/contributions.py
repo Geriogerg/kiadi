@@ -230,7 +230,8 @@ class ProposedPersonOut(BaseModel):
 
 
 class PersonContributionOut(BaseModel):
-    """A proposed person, as its contributor sees it (S24): it waits for a moderator (S25)."""
+    """A proposed person, as its contributor sees it (S24): it waits for a moderator, who
+    accepts or refuses it (S25)."""
 
     id: UUID
     kind: Literal["add_person"]
@@ -239,6 +240,8 @@ class PersonContributionOut(BaseModel):
     created_at: datetime
     decided_at: datetime | None
     proposed_person: ProposedPersonOut
+    person: ContributionPersonOut | None  # the person an acceptance wrote
+    decision: DecisionOut | None  # the moderator's (S25)
 
 
 # A contribution of the account: proposed words, or a proposed person; ``kind`` tells which.
@@ -273,6 +276,10 @@ def _out(view: ContributionView) -> StatementContributionOut | PersonContributio
             source_url=proposed.source_url,
             wikidata_qid=proposed.wikidata_qid,
         ),
+        person=None
+        if view.person is None
+        else ContributionPersonOut(id=view.person.id, name=view.person.display_name),
+        decision=_decision_out(view.decision),
     )
 
 
