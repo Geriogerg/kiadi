@@ -247,6 +247,28 @@ def test_the_full_profile_api_reads_the_registry_and_the_workers_copies() -> Non
 
 # A dump of the database, plain or encrypted, never enters git (the repository is public), and
 # no image is built from the root of the repository, where .env and data/ live.
+# A public document the site renders when it is built must be in the image that builds it (the
+# rules of the contributions, S24, were not: the build of the web image failed, seen in CI on
+# 2026-12-20, as this workflow does not run when only the site's code changes).
+def test_every_document_the_site_reads_at_build_is_copied_into_its_image() -> None:
+    read = set()
+    for source in (ROOT / "frontend" / "src").rglob("*.ts*"):
+        for parts in re.findall(
+            r'path\.join\(process\.cwd\(\), "\.\.", "docs", ([^)]*)\)', source.read_text()
+        ):
+            read.add("/".join(re.findall(r'"([^"]+)"', parts)))
+    dockerfile = (ROOT / "frontend" / "Dockerfile").read_text()
+    copied = re.findall(r"^COPY --from=docs (\S+) /docs/\1$", dockerfile, flags=re.MULTILINE)
+
+    assert read, "no document read from docs/ was found: the pattern is out of date"
+    missing = {
+        document
+        for document in read
+        if not any(document == each or document.startswith(f"{each}/") for each in copied)
+    }
+    assert not missing, f"read at build but not copied by frontend/Dockerfile: {sorted(missing)}"
+
+
 def test_no_dump_or_secret_reaches_git_or_an_image() -> None:
     for path in ("data/demo/paroles-demo.dump", "paroles-20261210T021500Z.dump.age", "x.dump"):
         ignored = subprocess.run(  # noqa: S603 (fixed arguments)

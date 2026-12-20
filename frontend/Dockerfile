@@ -14,8 +14,10 @@ COPY . .
 # build context: it comes from the named context `docs`, which docker compose sets; by hand:
 #   docker build --build-context docs=docs frontend
 COPY --from=docs methodology.md /docs/methodology.md
-# The legal pages are rendered the same way (src/lib/legal.ts reads ../docs/legal/pages).
+# The legal pages are rendered the same way (src/lib/legal.ts reads ../docs/legal/pages), and
+# the rules of the contributions (src/lib/contribution-rules.ts reads ../docs/contribuer.md).
 COPY --from=docs legal/pages /docs/legal/pages
+COPY --from=docs contribuer.md /docs/contribuer.md
 # Who publishes and hosts the site, written into the legal pages when they are rendered. Never
 # committed: given when the image is built. Unset: the pages read "[à compléter]".
 ARG SITE_PUBLISHER=
