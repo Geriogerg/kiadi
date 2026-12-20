@@ -41,7 +41,10 @@ What the script decides, so that the pages have something of each kind to show:
   duplicate, and the database outlives a run. That route exists in this script only too;
 - held contributions are decided on the site (S25): the moderator account signs in with
   ``MODERATOR_EMAIL`` (a fictional address); the moderation reads the copies the worker kept
-  and a registry of publishers written for this run, the fictional newspaper only.
+  and a registry of publishers written for this run, the fictional newspaper only;
+- proposed persons are decided on the site too (S25): Wikidata is never asked; every item is a
+  fictional human named ``Élue fictive <QID>`` (``AnyHumanDirectory``), so a test draws a QID of
+  its own and proposes that name.
 """
 
 import argparse
@@ -50,6 +53,7 @@ import importlib.util
 import secrets
 import sys
 import tempfile
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -99,6 +103,7 @@ from paroles.domain.segmentation import segment_statement
 from paroles.domain.topics import Taxonomy
 from paroles.domain.verification_queue import RetryPolicy
 from paroles.ports.fetch import FetchedPage, FetchFailure, FetchOutcome
+from paroles.ports.person_directory import DirectoryPerson
 from paroles.ports.repositories import ChangeContext
 from paroles.settings import Settings
 
@@ -351,6 +356,27 @@ class NoTweets:
         return FetchFailure(FetchOutcome.NOT_FOUND, "http_404")
 
 
+class AnyHumanDirectory:
+    """Wikidata for the tests (S25): every item is a fictional human named after its QID
+    (``person_name``), so a test that draws a QID knows the name a moderator accepts."""
+
+    async def fetch(self, qids: Sequence[str]) -> Mapping[str, DirectoryPerson]:
+        return {
+            qid: DirectoryPerson(
+                qid=qid,
+                labels={"fr": person_name(qid)},
+                country_codes=("FR",),
+                is_human=True,
+            )
+            for qid in qids
+        }
+
+
+def person_name(qid: str) -> str:
+    """The name of the fictional human of an item (frontend/tests/e2e/moderation-person.spec.ts)."""
+    return f"Élue fictive {qid}"
+
+
 def add_work(app: FastAPI, app_url: str, snapshots: Path) -> None:
     """``POST /__e2e/work``: the worker of the checks of the contributions, once.
 
@@ -447,7 +473,7 @@ def main() -> None:
         )
         mailer = fakes.RecordingMailer()
         models = asyncio.run(prepare(app_url, settings, mailer))
-        app = create_app(settings, claims=models, mailer=mailer)
+        app = create_app(settings, claims=models, mailer=mailer, directory=AnyHumanDirectory())
         add_outbox(app, mailer)
         add_work(app, app_url, Path(snapshots))
         uvicorn.run(app, host="127.0.0.1", port=arguments.port, access_log=False)
