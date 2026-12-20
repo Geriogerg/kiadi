@@ -8,6 +8,7 @@ its transaction. As the application role; fictional persons and made-up items on
 directory), never a real one's.
 """
 
+import asyncio
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -20,6 +21,7 @@ from tests.conftest import RecordingMailer
 
 from paroles.adapters.crypto import FernetCipher
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
+from paroles.application.accounts import DeleteAccount
 from paroles.application.contributions import Contributions
 from paroles.application.decide_persons import ACCEPTED, REFUSED, DecidePersons
 from paroles.application.find_persons import FindPersons
@@ -39,6 +41,7 @@ from paroles.domain.enums import (
     UserKind,
 )
 from paroles.domain.errors import (
+    AccountGoneError,
     DirectoryError,
     InvalidCursorError,
     KnownPersonError,
@@ -57,7 +60,7 @@ from paroles.ports.person_directory import (
 )
 from paroles.ports.repositories import ChangeContext, UnitOfWork
 
-from .conftest import AUTH_SECRET, PII_KEY
+from .conftest import AUTH_SECRET, PII_KEY, paused, waiting_for_the_account
 
 pytestmark = pytest.mark.integration
 
@@ -673,3 +676,71 @@ async def test_the_proposed_persons_are_listed_by_age_and_each_read_with_its_dec
         await service.item(desk.contributor, first)
     with pytest.raises(InvalidCursorError):
         await service.queue(desk.moderator, cursor="pas-un-curseur")
+
+
+# S25 (the lock rule, ADR-0033): a decision on a proposed person holds the account first, then
+# the proposal. A deletion of the account waits for an acceptance, which wins; an acceptance
+# that waits for a deletion finds the account gone. None deadlocks.
+async def test_a_person_decision_and_the_deletion_of_the_account_wait_for_each_other(
+    desk: Desk,
+) -> None:
+    first = await desk.proposed()
+    other = AppUser(
+        id=UserId(uuid7()), kind=UserKind.HUMAN, handle="dominique-exemple", created_at=NOW
+    )
+    async with desk.uow() as uow:
+        await uow.users.add(other)
+        await uow.terms.accept(other.id, TERMS_VERSION, at=NOW)
+        await uow.commit()
+    second = await desk.proposed(OTHER_QID, name="Dominique Exemple", account=other)
+
+    def accepting(uow_factory: Callable[[], UnitOfWork], proposal: ContributionId, qid: str) -> Any:
+        return desk.service(FakeDirectory(item(), item(OTHER_QID)), uow_factory=uow_factory).accept(
+            desk.moderator,
+            proposal,
+            qid=qid,
+            display_name="Paule Exemple",
+            kind=PersonKind.POLITICIAN,
+            facts=FACTS,
+            ground=GROUND,
+        )
+
+    # An acceptance holds the account: the deletion waits; the acceptance wins.
+    held_uow, reached, go = paused(desk.session_factory)
+    accepted = asyncio.create_task(accepting(held_uow, first, QID))
+    await reached.wait()
+    deleting = asyncio.create_task(
+        DeleteAccount(desk.uow, secret="secret-des-tests", clock=desk.clock).run(
+            desk.contributor.id, by=desk.contributor.id
+        )
+    )
+    await waiting_for_the_account(desk.session_factory, 1, lock="FOR UPDATE")
+    go.set()
+    done = await asyncio.wait_for(
+        asyncio.gather(accepted, deleting, return_exceptions=True), timeout=30
+    )
+    assert not any(isinstance(each, BaseException) for each in done), done
+    assert await desk.rows("SELECT status FROM contribution WHERE id = :id", id=first) == [
+        ("published",)
+    ]
+
+    # A deletion holds the account: the acceptance waits, then finds the account gone.
+    deleting_uow, reached, go = paused(desk.session_factory)
+    deleting = asyncio.create_task(
+        DeleteAccount(deleting_uow, secret="secret-des-tests", clock=desk.clock).run(
+            other.id, by=other.id
+        )
+    )
+    await reached.wait()
+    late = asyncio.create_task(accepting(desk.uow, second, OTHER_QID))
+    await waiting_for_the_account(desk.session_factory, 1)
+    go.set()
+    deleted, refused = await asyncio.wait_for(
+        asyncio.gather(deleting, late, return_exceptions=True), timeout=30
+    )
+    assert not isinstance(deleted, BaseException), deleted
+    assert isinstance(refused, AccountGoneError), refused
+    assert await desk.rows("SELECT status FROM contribution WHERE id = :id", id=second) == [
+        ("withdrawn",)
+    ]
+    assert await desk.rows("SELECT id FROM person WHERE wikidata_qid = :qid", qid=OTHER_QID) == []
