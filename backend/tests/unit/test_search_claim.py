@@ -719,6 +719,21 @@ async def test_a_client_over_the_rate_limit_is_refused_before_any_search() -> No
     assert len(search.calls) == 1
 
 
+# The searches are stamped by the database's clock, the limit reads the application's: a
+# database a moment ahead never makes the wait longer than the window (seen on 2026-12-20,
+# Retry-After 3601 once the clock of Docker's machine drifted ahead after a sleep).
+async def test_the_wait_never_exceeds_the_window_when_the_database_clock_is_ahead() -> None:
+    store = Store()
+    claimant = claim(store, classifier=None, writer=None, search=Search(store), rate_limit=2)
+    earlier(store, "f" * 64, NOW + timedelta(seconds=1))
+    earlier(store, "f" * 64, NOW + timedelta(seconds=1))
+
+    with pytest.raises(RateLimitedError) as refused:
+        await claimant.submit(PERSON, HYPOTHESIS, SearchFilters(), fingerprint="f" * 64)
+
+    assert refused.value.retry_after_s == 3600
+
+
 async def test_a_client_that_reached_the_limit_while_searching_is_refused() -> None:
     store = Store()
 

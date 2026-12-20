@@ -40,7 +40,7 @@ class ClientLimit:
         if count < self._limit:
             return
         free_at = (oldest or now) + self._window  # the oldest of the window leaves it first
-        raise RateLimitedError(max(1, math.ceil((free_at - now).total_seconds())))
+        raise RateLimitedError(_wait_s(free_at - now, self._window))
 
     async def reached(self, log: ClientLog, fingerprint: str, *, now: datetime) -> bool:
         """Whether the client already sent ``limit`` in the window, counted under its lock (held
@@ -59,3 +59,9 @@ class ClientLimit:
         await log.lock_client(fingerprint)
         count, oldest = await log.recent(fingerprint, since=self.since(now))
         self.check(count, oldest, now=now)
+
+
+def _wait_s(left: timedelta, window: timedelta) -> int:
+    """The seconds to wait, at least one and never more than the window: the rows are stamped by
+    the database's clock, which may run a moment ahead of the application's."""
+    return max(1, min(math.ceil(left.total_seconds()), math.ceil(window.total_seconds())))

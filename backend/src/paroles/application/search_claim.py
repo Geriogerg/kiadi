@@ -242,9 +242,11 @@ class SearchClaim:
         count, oldest = await uow.claim_queries.recent(fingerprint, since=now - window)
         if count < self._rate_limit:
             return
-        # The oldest search of the window leaves it first.
+        # The oldest search of the window leaves it first; never later than the window, though
+        # the database that stamped it may run a moment ahead of this clock.
         free_at = (oldest or now) + window
-        raise RateLimitedError(max(1, math.ceil((free_at - now).total_seconds())))
+        left = math.ceil((free_at - now).total_seconds())
+        raise RateLimitedError(max(1, min(left, self._rate_window_s)))
 
     async def result(self, query_id: ClaimQueryId) -> ClaimResult:
         """The stored result of a search, under the method it was made with: nothing is
