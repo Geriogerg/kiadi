@@ -30,9 +30,15 @@ from paroles.domain.enums import (
     DecisionTarget,
     ModerationActionKind,
     PersonKind,
+    PersonStatus,
     UserKind,
 )
-from paroles.domain.errors import NotFoundError, PersonNotAcceptableError, PersonRefusal
+from paroles.domain.errors import (
+    KnownPersonError,
+    NotFoundError,
+    PersonNotAcceptableError,
+    PersonRefusal,
+)
 from paroles.domain.ids import ContributionId, ModerationActionId, PersonId, uuid7
 from paroles.domain.moderation import ModerationAction, clean_reasons
 from paroles.ports.person_directory import DirectoryPerson, PersonDirectory
@@ -96,6 +102,8 @@ class DecidePersons:
                 ``display_name`` none of its labels.
             InvalidTransition: If the proposal no longer waits for a moderator.
             AccountGoneError: If its account was deleted.
+            KnownPersonError: If the item is already a person of the site (their ID).
+            ConflictError: If its Assembly reference is another person's.
         """
         facts, ground = clean_reasons(facts, ground)
         async with self._uow_factory() as uow:
@@ -107,21 +115,26 @@ class DecidePersons:
             decider = await current_moderator(uow, moderator)
             proposal = await _proposed(uow, contribution_id)
             _, contribution = await held_for_decision(uow, proposal, ContributionEvent.APPROVE)
+            existing = await uow.persons.get_by_wikidata_qid(qid)
+            if existing is not None and existing.status is PersonStatus.ACTIVE:
+                raise KnownPersonError(existing.id)
+            # One item, one person: a row left proposed or refused under it is the one written.
             person = directory_person(
                 found,
-                existing=None,
+                existing=existing,
                 display_name=display_name,
                 kind=kind,
                 layer=DataLayer.COMMUNITY,
                 public_figure_basis=PUBLIC_FIGURE_BASIS,
                 created_by=contribution.contributor_id,
             )
-            await uow.persons.add(
-                person,
-                ChangeContext(
-                    author_id=decider.id, reason=ACCEPTED, contribution_id=contribution.id
-                ),
+            context = ChangeContext(
+                author_id=decider.id, reason=ACCEPTED, contribution_id=contribution.id
             )
+            if existing is None:
+                await uow.persons.add(person, context)
+            else:
+                await uow.persons.update(person, context)
             accepted = replace(
                 contribution.apply(ContributionEvent.APPROVE),
                 decided_at=now,

@@ -20,6 +20,7 @@ from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.application.contributions import Contributions
 from paroles.application.decide_persons import ACCEPTED, REFUSED, DecidePersons
 from paroles.application.find_persons import FindPersons
+from paroles.application.seed import seed_bot_users
 from paroles.domain.accounts import TERMS_VERSION
 from paroles.domain.contribution_entry import StatementProposal
 from paroles.domain.entities import AppUser, Person, PersonAffiliation
@@ -31,7 +32,7 @@ from paroles.domain.enums import (
     SourceKind,
     UserKind,
 )
-from paroles.domain.errors import PersonNotAcceptableError, PersonRefusal
+from paroles.domain.errors import KnownPersonError, PersonNotAcceptableError, PersonRefusal
 from paroles.domain.ids import ContributionId, PersonId, UserId, uuid7
 from paroles.domain.person_proposal import PersonProposal
 from paroles.ports.person_directory import (
@@ -39,7 +40,7 @@ from paroles.ports.person_directory import (
     DirectoryAffiliation,
     DirectoryPerson,
 )
-from paroles.ports.repositories import UnitOfWork
+from paroles.ports.repositories import ChangeContext, UnitOfWork
 
 pytestmark = pytest.mark.integration
 
@@ -122,6 +123,7 @@ class Desk:
         return SqlUnitOfWork(self.session_factory)
 
     async def open(self) -> "Desk":
+        await seed_bot_users(self.uow(), lambda: NOW)
         async with self.uow() as uow:
             await uow.users.add(self.moderator)
             await uow.users.add(self.contributor)
@@ -341,4 +343,85 @@ async def test_the_display_name_must_be_a_wikidata_label_of_a_human_item(
     assert await desk.rows("SELECT id FROM moderation_action") == []
     assert await desk.rows("SELECT status FROM contribution WHERE id = :id", id=proposal) == [
         ("submitted",)
+    ]
+
+
+async def a_person(desk: Desk, qid: str, *, status: PersonStatus, name: str) -> Person:
+    """A person of the item ``qid``, as the registry (active) or an earlier decision left it."""
+    person = Person(
+        id=PersonId(uuid7()),
+        display_name=name,
+        kind=PersonKind.OTHER,
+        layer=DataLayer.CURATED if status is PersonStatus.ACTIVE else DataLayer.COMMUNITY,
+        wikidata_qid=qid,
+        status=status,
+    )
+    async with desk.uow() as uow:
+        registry = await uow.users.get_by_handle("bot:registry")
+        assert registry is not None
+        await uow.persons.add(person, ChangeContext(author_id=registry.id, reason="test"))
+        await uow.commit()
+    return person
+
+
+# S25-b7: an item that is already a person of the site is answered with that person (its ID):
+# nothing is written, the proposal still waits (a moderator refuses it, saying so). A row left
+# proposed or refused under the item is the one an acceptance writes: one item, one person.
+async def test_a_qid_already_active_is_answered_with_its_id_and_a_proposed_or_rejected_row_reused(
+    desk: Desk,
+) -> None:
+    proposal = await desk.proposed()
+    # The registry adds the person while the proposal waits.
+    known = await a_person(desk, QID, status=PersonStatus.ACTIVE, name="Paule Exemple")
+
+    with pytest.raises(KnownPersonError) as raised:
+        await desk.service().accept(
+            desk.moderator,
+            proposal,
+            qid=QID,
+            display_name="Paule Exemple",
+            kind=PersonKind.POLITICIAN,
+            facts=FACTS,
+            ground=GROUND,
+        )
+
+    assert raised.value.person_id == known.id
+    assert await desk.rows("SELECT status FROM contribution WHERE id = :id", id=proposal) == [
+        ("submitted",)
+    ]
+    assert await desk.rows("SELECT id FROM moderation_action") == []
+
+    left = await a_person(desk, OTHER_QID, status=PersonStatus.REJECTED, name="Paule Ex.")
+    other = await desk.proposed(OTHER_QID)
+    decided = await desk.service(FakeDirectory(item(OTHER_QID))).accept(
+        desk.moderator,
+        other,
+        qid=OTHER_QID,
+        display_name="Paule Example",
+        kind=PersonKind.POLITICIAN,
+        facts=FACTS,
+        ground=GROUND,
+    )
+
+    assert decided.person_id == left.id
+    person = await FindPersons(desk.uow).get(left.id)
+    assert person is not None
+    assert (person.display_name, person.status, person.layer, person.public_figure_basis) == (
+        "Paule Example",
+        PersonStatus.ACTIVE,
+        DataLayer.COMMUNITY,
+        "moderator_decision",
+    )
+    assert await desk.rows(
+        "SELECT revision, author_id, contribution_id, reason FROM revision"
+        " WHERE entity_type = 'person' AND entity_id = :id ORDER BY revision",
+        id=left.id,
+    ) == [
+        (
+            1,
+            (await desk.rows("SELECT id FROM app_user WHERE handle = 'bot:registry'"))[0][0],
+            None,
+            "test",
+        ),
+        (2, desk.moderator.id, other, ACCEPTED),
     ]
