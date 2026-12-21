@@ -6,7 +6,7 @@
 // A refusal needs no reading. Both carry the facts and the ground. Read with the session cookie
 // of a moderator: the page is static.
 import Link from "next/link";
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { fr } from "@/i18n/fr";
 import { formatDay, formatSpoken } from "@/lib/format";
 import { moderationFailure, type ModerationFailure } from "@/lib/moderation";
@@ -232,6 +232,9 @@ export function ModerationPerson({ contributionId }: { contributionId: string })
   const [error, setError] = useState<Failure | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [stale, setStale] = useState(false);
+  // Which reading of the item is the current one: a change of the field, or a reload, makes any
+  // reading still on its way an old one, dropped when it comes back.
+  const readings = useRef(0);
 
   // Run again when the page is shown again (Next keeps it, hidden, cacheComponents), or read
   // again after a decision: what Wikidata said is read again before any acceptance.
@@ -255,11 +258,13 @@ export function ModerationPerson({ contributionId }: { contributionId: string })
     );
     return () => {
       controller.abort();
+      readings.current += 1;
       setRead(null);
     };
   }, [contributionId, round]);
 
   function forgetReading(): void {
+    readings.current += 1;
     setRead(null);
     setName(null);
     setKind(null);
@@ -303,12 +308,14 @@ export function ModerationPerson({ contributionId }: { contributionId: string })
       setError({ message: texts.badQid, personId: null });
       return;
     }
+    setQid(wanted);
     setReading(true);
     setError(null);
+    const mine = ++readings.current;
     try {
       const found = await previewPerson(contributionId, wanted);
+      if (mine !== readings.current) return;
       setRead(found);
-      setQid(found.wikidata_qid);
       setKind(null);
       setName(
         state.kind === "ready" && found.names.includes(state.item.proposed_person.name)
@@ -316,6 +323,7 @@ export function ModerationPerson({ contributionId }: { contributionId: string })
           : null,
       );
     } catch (caught) {
+      if (mine !== readings.current) return;
       if (caught instanceof ApiError && [401, 403, 404, 409].includes(caught.status)) {
         refused(caught);
       } else if (caught instanceof ApiError && caught.status === 503) {

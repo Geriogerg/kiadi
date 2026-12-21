@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ModerationPerson } from "@/components/moderation-person";
 import { fr } from "@/i18n/fr";
@@ -193,6 +193,34 @@ describe("ModerationPerson", () => {
       { wikidata_qid: PROPOSED_QID },
       { wikidata_qid: "Q100000003" },
     ]);
+  });
+
+  it("drops a reading of the item that comes back after the field was changed", async () => {
+    let release: (answer: Response) => void = () => undefined;
+    stubFetch((request) => {
+      if (request.method === "GET") return json(proposedPerson());
+      if (request.url.endsWith("/preview")) {
+        return new Promise<Response>((resolve) => {
+          release = resolve;
+        });
+      }
+      throw new Error(`unexpected request ${request.url}`);
+    });
+    render(<ModerationPerson contributionId={PROPOSED_PERSON_ID} />);
+    fireEvent.click(await screen.findByRole("button", { name: texts.read }));
+    const field = screen.getByRole("textbox", { name: texts.qid }) as HTMLInputElement;
+
+    fireEvent.change(field, { target: { value: "Q100000003" } });
+    release(json(personPreview()));
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: texts.read }).getAttribute("aria-disabled")).toBe(
+        "false",
+      ),
+    );
+    expect(screen.queryByRole("region", { name: texts.item })).toBeNull();
+    expect(screen.queryByRole("button", { name: texts.accept })).toBeNull();
+    expect(field.value).toBe("Q100000003");
   });
 
   it.each([
