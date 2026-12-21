@@ -266,6 +266,22 @@ class Attestation(StrEnum):
     PERSONS_WORDS = "persons_words"  # the words are the person's, not a journalist's or another's
 
 
+class AppealStatus(StrEnum):
+    """Where an appeal against a moderator's decision stands (S25c, ADR-0036)."""
+
+    OPEN = "open"  # waiting for its answer, a later decision
+    UPHELD = "upheld"  # the answer kept the decision
+    REVERSED = "reversed"  # the answer undid it
+    WITHDRAWN = "withdrawn"  # the account was deleted before the answer
+
+
+class FeedbackOutcome(StrEnum):
+    """What a moderator made of a reader's feedback on a stance label (S25c)."""
+
+    KEPT = "kept"  # kept for the evaluation (docs/07-evaluation.md)
+    DISMISSED = "dismissed"  # no follow-up: its comment is erased at once
+
+
 class ReplyStatus(StrEnum):
     RECEIVED = "received"
     VERIFIED = "verified"

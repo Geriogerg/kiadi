@@ -14,12 +14,16 @@ reply: a text shown next to the statement once a moderator checked who asks. Wha
 personal data too, until the reply is published.
 """
 
+import base64
+import binascii
+import json
 import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
 from types import MappingProxyType
+from typing import Self
 from uuid import UUID
 
 from paroles.domain.enums import (
@@ -33,7 +37,7 @@ from paroles.domain.enums import (
     ReportTargetType,
     Visibility,
 )
-from paroles.domain.errors import InvalidTransition, InvariantViolationError
+from paroles.domain.errors import InvalidCursorError, InvalidTransition, InvariantViolationError
 from paroles.domain.hypothesis import has_hidden_characters
 from paroles.domain.ids import (
     ModerationActionId,
@@ -47,7 +51,7 @@ from paroles.domain.ids import (
 # The explanation of a notice, in characters once trimmed: enough to say what is wrong.
 EXPLANATION_MIN_CHARS = 20
 EXPLANATION_MAX_CHARS = 5000
-# Controls and line or paragraph separators (Unicode categories): see _has_console_controls.
+# Controls and line or paragraph separators (Unicode categories): see has_console_controls.
 _CONSOLE_CONTROLS = frozenset({"Cc", "Zl", "Zp"})
 NAME_MAX_CHARS = 200
 EMAIL_MAX_CHARS = 254
@@ -207,13 +211,13 @@ def clean_email(email: str | None) -> str | None:
     return trimmed
 
 
-def _unix_line_breaks(text: str) -> str:
+def unix_line_breaks(text: str) -> str:
     """The line breaks of any system as line feeds. A moderator reads the text on a console,
     where a carriage return kept in it would overwrite the start of a line."""
     return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
-def _has_console_controls(text: str) -> bool:
+def has_console_controls(text: str) -> bool:
     """Whether ``text`` holds a control or a line separator other than a line break and a
     tab: nothing a reader sees, and a console may act on it."""
     return any(
@@ -222,8 +226,8 @@ def _has_console_controls(text: str) -> bool:
 
 
 def _explanation(explanation: str) -> str:
-    explanation = _unix_line_breaks(explanation)
-    if has_hidden_characters(explanation) or _has_console_controls(explanation):
+    explanation = unix_line_breaks(explanation)
+    if has_hidden_characters(explanation) or has_console_controls(explanation):
         raise InvariantViolationError("The explanation holds invisible or unassigned characters.")
     trimmed = explanation.strip()
     if not EXPLANATION_MIN_CHARS <= len(trimmed) <= EXPLANATION_MAX_CHARS:
@@ -341,10 +345,10 @@ def clean_reply_request(
 
 
 def _reply_text(text: str, max_chars: int) -> str:
-    text = _unix_line_breaks(text)
+    text = unix_line_breaks(text)
     if not text.strip():
         raise InvariantViolationError("A request for a right of reply needs its text.")
-    if has_hidden_characters(text) or _has_console_controls(text):
+    if has_hidden_characters(text) or has_console_controls(text):
         raise InvariantViolationError(
             "The text of a reply holds invisible or unassigned characters."
         )
@@ -570,3 +574,43 @@ def _check_reason(name: str, reason: str) -> None:
         raise InvariantViolationError(
             f"The {name} of a moderation decision must hold at most {REASON_MAX_CHARS} characters."
         )
+
+
+_CURSOR_MAX_CHARS = 200
+_NOT_A_CURSOR = "the cursor is not one of this server"
+
+
+@dataclass(frozen=True, slots=True)
+class DeskCursor:
+    """Where a page of a moderators' desk ended (S25c): the next one starts just after this
+    item. Items come by ``rank`` (a report's priority first), then oldest first."""
+
+    rank: int
+    created_at: datetime
+    id: UUID
+
+    def encode(self) -> str:
+        """An opaque token, safe in a URL."""
+        payload = {"r": self.rank, "t": self.created_at.isoformat(), "i": str(self.id)}
+        raw = json.dumps(payload, separators=(",", ":")).encode()
+        return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+    @classmethod
+    def decode(cls, value: str) -> Self:
+        """The cursor that ``encode`` wrote.
+
+        Raises:
+            InvalidCursorError: For anything else. The message never holds the value.
+        """
+        if not value or len(value) > _CURSOR_MAX_CHARS:
+            raise InvalidCursorError(_NOT_A_CURSOR)
+        try:
+            raw = base64.b64decode(value + "=" * (-len(value) % 4), altchars=b"-_", validate=True)
+            payload = json.loads(raw)
+            rank, created_at = payload["r"], datetime.fromisoformat(payload["t"])
+            item = UUID(payload["i"])
+        except (binascii.Error, ValueError, KeyError, TypeError, AttributeError):
+            raise InvalidCursorError(_NOT_A_CURSOR) from None
+        if type(rank) is not int or created_at.tzinfo is None:
+            raise InvalidCursorError(_NOT_A_CURSOR)
+        return cls(rank, created_at, item)

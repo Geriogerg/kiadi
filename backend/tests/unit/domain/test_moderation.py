@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Notices of content to review (roadmap S15). Synthetic text, fictional reporters."""
 
+import base64
+import json
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -15,13 +18,14 @@ from paroles.domain.enums import (
     ReportStatus,
     Visibility,
 )
-from paroles.domain.errors import InvalidTransition, InvariantViolationError
+from paroles.domain.errors import InvalidCursorError, InvalidTransition, InvariantViolationError
 from paroles.domain.ids import ModerationActionId, ReportId, StatementId, UserId, uuid7
 from paroles.domain.moderation import (
     EXPLANATION_MAX_CHARS,
     EXPLANATION_MIN_CHARS,
     IDENTITY_REQUIRED,
     REASON_MAX_CHARS,
+    DeskCursor,
     ModerationAction,
     Notice,
     ReplyEvent,
@@ -483,3 +487,33 @@ def test_free_text_keeps_only_the_line_breaks_and_tabs_a_reader_sees() -> None:
             notice(explanation=f"{EXPLANATION}{control}Suite du texte.")
         with pytest.raises(InvariantViolationError, match="reply"):
             reply_request(text=f"{EXPLANATION}{control}Suite du texte.")
+
+
+def test_a_desk_cursor_reads_back_only_what_it_wrote() -> None:
+    cursor = DeskCursor(1, datetime(2026, 12, 21, 10, 30, tzinfo=UTC), uuid7())
+
+    token = cursor.encode()
+
+    assert DeskCursor.decode(token) == cursor
+    assert token.isascii()
+    assert not {"=", "/", "+"} & set(token)
+    forged = [
+        "",
+        "x" * 201,
+        "not base64!",
+        base64.urlsafe_b64encode(b"[1, 2]").decode(),
+        _cursor({"r": 1, "t": "2026-12-21T10:30:00", "i": str(uuid7())}),  # no time zone
+        _cursor({"r": "1", "t": "2026-12-21T10:30:00+00:00", "i": str(uuid7())}),
+        _cursor({"r": True, "t": "2026-12-21T10:30:00+00:00", "i": str(uuid7())}),
+        _cursor({"r": 1, "t": "2026-12-21T10:30:00+00:00", "i": "not-a-uuid"}),
+        _cursor({"r": 1, "t": "2026-12-21T10:30:00+00:00"}),
+    ]
+    for value in forged:
+        with pytest.raises(InvalidCursorError) as refused:
+            DeskCursor.decode(value)
+        assert value not in str(refused.value) or not value
+
+
+def _cursor(payload: dict[str, Any]) -> str:
+    raw = json.dumps(payload).encode()
+    return base64.urlsafe_b64encode(raw).decode().rstrip("=")

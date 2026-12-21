@@ -34,6 +34,8 @@ EXPECTED = {
     (S.PUBLISHED, E.DISPUTE): S.UNDER_DISPUTE,
     (S.UNDER_DISPUTE, E.DISMISS_DISPUTE): S.PUBLISHED,
     (S.UNDER_DISPUTE, E.HIDE): S.HIDDEN_MODERATED,
+    # S25c: its contributor appeals a moderator's refusal, which a moderator decides again.
+    (S.REJECTED, E.APPEAL): S.AWAITING_REVIEW,
 }
 
 # S25 (ADR-0036): a person proposal waits for a moderator from the start (nothing checks it on
@@ -41,6 +43,7 @@ EXPECTED = {
 PERSON_DECISIONS = {
     (S.SUBMITTED, E.APPROVE): S.PUBLISHED,
     (S.SUBMITTED, E.REJECT): S.REJECTED,
+    (S.REJECTED, E.APPEAL): S.SUBMITTED,  # S25c: proposed again, to a moderator
 }
 
 statuses = st.sampled_from(list(S))
@@ -88,7 +91,8 @@ def test_terminal_statuses_are_the_ones_without_outgoing_transition() -> None:
     with_outgoing = {status for status, _ in EXPECTED}
 
     assert set(S) - with_outgoing == TERMINAL_STATUSES
-    assert {S.AUTO_REJECTED, S.REJECTED, S.WITHDRAWN, S.HIDDEN_MODERATED} == TERMINAL_STATUSES
+    # A moderator's refusal is not final: it may be appealed (S25c). An automatic one is.
+    assert {S.AUTO_REJECTED, S.WITHDRAWN, S.HIDDEN_MODERATED} == TERMINAL_STATUSES
 
 
 def test_every_status_is_reachable_from_submitted() -> None:
@@ -132,6 +136,21 @@ def test_a_person_proposal_is_decided_by_a_person_only(kind: K) -> None:
         else:
             with pytest.raises(InvalidTransition):
                 proposal.apply(event)
+
+
+@pytest.mark.parametrize(
+    ("kind", "reopened"),
+    [(K.ADD_STATEMENT, S.AWAITING_REVIEW), (K.ADD_PERSON, S.SUBMITTED)],
+)
+def test_a_refused_contribution_appealed_waits_for_a_moderator_again(kind: K, reopened: S) -> None:
+    assert transition(S.REJECTED, E.APPEAL, kind=kind) is reopened
+    # Reopened, it is decided again like any held item: approved, or refused once more.
+    assert {E.APPROVE, E.REJECT} <= allowed_events(reopened, kind=kind)
+    # Only a moderator's refusal is appealed: an automatic one, a withdrawn or a published
+    # contribution is not.
+    for status in (S.AUTO_REJECTED, S.WITHDRAWN, S.PUBLISHED, S.AWAITING_REVIEW):
+        with pytest.raises(InvalidTransition):
+            transition(status, E.APPEAL, kind=kind)
 
 
 @given(kind=kinds, sequence=st.lists(events, max_size=30))

@@ -173,6 +173,10 @@ EXPECTED_VALUES = {
     },
     enums.DecisionTarget: {"statement", "contribution", "report"},
     enums.Attestation: {"read_at_source", "persons_words"},
+    # S25c: an appeal waits for its answer, or is closed by it or withdrawn; a moderator keeps a
+    # feedback for the evaluation or dismisses it.
+    enums.AppealStatus: {"open", "upheld", "reversed", "withdrawn"},
+    enums.FeedbackOutcome: {"kept", "dismissed"},
     enums.ReplyStatus: {"received", "verified", "published", "refused"},
     enums.ReplyCapacity: {"person", "representative"},
     enums.LlmPurpose: {"stance", "summary", "topics"},

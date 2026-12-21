@@ -45,6 +45,7 @@ class ContributionEvent(StrEnum):
     DISPUTE = "dispute"
     DISMISS_DISPUTE = "dismiss_dispute"
     HIDE = "hide"
+    APPEAL = "appeal"  # its contributor contests a moderator's refusal (S25c)
 
 
 _S = ContributionStatus
@@ -64,19 +65,24 @@ TRANSITIONS: Mapping[tuple[ContributionStatus, ContributionEvent], ContributionS
             (_S.PUBLISHED, _E.DISPUTE): _S.UNDER_DISPUTE,
             (_S.UNDER_DISPUTE, _E.DISMISS_DISPUTE): _S.PUBLISHED,
             (_S.UNDER_DISPUTE, _E.HIDE): _S.HIDDEN_MODERATED,
+            # A moderator's refusal may be appealed (S25c, ADR-0036): the contribution waits
+            # for a moderator again. An automatic refusal may not: its words are sent again.
+            (_S.REJECTED, _E.APPEAL): _S.AWAITING_REVIEW,
         }
     )
 )
 
 # A person proposed by a contributor waits for a moderator from the start: nothing checks it on
-# its own, a moderator accepts or refuses it (S25, ADR-0036). No other kind is decided before
-# its automatic checks; the registry's persons go through them (application/registry.py).
+# its own, a moderator accepts or refuses it (S25, ADR-0036), and an appeal proposes it again
+# (S25c). No other kind is decided before its automatic checks; the registry's persons go
+# through them (application/registry.py).
 PERSON_TRANSITIONS: Mapping[tuple[ContributionStatus, ContributionEvent], ContributionStatus] = (
     MappingProxyType(
         {
             **TRANSITIONS,
             (_S.SUBMITTED, _E.APPROVE): _S.PUBLISHED,
             (_S.SUBMITTED, _E.REJECT): _S.REJECTED,
+            (_S.REJECTED, _E.APPEAL): _S.SUBMITTED,
         }
     )
 )
