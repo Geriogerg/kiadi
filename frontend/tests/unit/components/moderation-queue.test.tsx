@@ -83,6 +83,21 @@ describe("ModerationQueue", () => {
     expect(second!.textContent).toContain("some_code_the_site_does_not_know");
   });
 
+  it("flags a contribution and a person that an appeal reopened (S25c)", async () => {
+    lists(
+      () => page([queueItem({ appealed: true }), queueItem({ id: OTHER_ID })]),
+      () => personsPage([proposedPerson({ appealed: true })]),
+    );
+    render(<ModerationQueue />);
+
+    const list = await screen.findByRole("list", { name: queue.title });
+    const [first, second] = [...list.querySelectorAll<HTMLElement>(":scope > li")];
+    expect(first!.textContent).toContain(queue.appealed);
+    expect(second!.textContent).not.toContain(queue.appealed);
+    const people = await screen.findByRole("list", { name: persons.title });
+    expect(people.textContent).toContain(queue.appealed);
+  });
+
   it("says what the queue does not show: the held imports and the replies", async () => {
     lists(() => page([], { held_imports: 2, waiting_replies: 1 }));
     render(<ModerationQueue />);

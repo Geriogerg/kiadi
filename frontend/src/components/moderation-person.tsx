@@ -24,7 +24,7 @@ import {
 import { setSession } from "@/lib/session";
 import { Rows, SourceLink } from "@/components/definition-rows";
 import { NoScript, useInBrowser } from "@/components/intake";
-import { Decisions, ReasonFields, Section } from "@/components/moderation-parts";
+import { ContributorAppeal, Decisions, ReasonFields, Section } from "@/components/moderation-parts";
 import { ModerationRefused } from "@/components/moderation-refused";
 import { button, control, link, muted, panel, quietButton } from "@/components/styles";
 
@@ -457,6 +457,9 @@ export function ModerationPerson({ contributionId }: { contributionId: string })
         </h2>
         <Proposal item={item} />
       </section>
+      {item.appeal !== null && (
+        <ContributorAppeal appeal={item.appeal} decisions={item.decisions} />
+      )}
       <Decisions decisions={item.decisions} />
       {!waiting ? (
         <p className="font-medium">{decision.notWaiting}</p>

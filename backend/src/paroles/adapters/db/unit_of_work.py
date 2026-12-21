@@ -16,6 +16,7 @@ from paroles.adapters.db.accounts import (
 )
 from paroles.adapters.db.claims import SqlClaimQueryRepository, SqlClaimSummaryRepository
 from paroles.adapters.db.moderation import (
+    SqlAppealRepository,
     SqlModerationActionRepository,
     SqlReplyRepository,
     SqlReportRepository,
@@ -51,6 +52,7 @@ from paroles.ports.accounts import (
 )
 from paroles.ports.claims import ClaimQueryRepository
 from paroles.ports.moderation import (
+    AppealRepository,
     ClientLog,
     ModerationActionRepository,
     ReplyRepository,
@@ -109,6 +111,7 @@ class SqlUnitOfWork:
     profiles: ProfileReader
     reports: ReportRepository
     moderation_actions: ModerationActionRepository
+    appeals: AppealRepository
     replies: ReplyRepository
     login_links: LoginLinkRepository
     link_clients: ClientLog
@@ -150,6 +153,7 @@ class SqlUnitOfWork:
         self.profiles = SqlProfileReader(session)
         self.reports = SqlReportRepository(session)
         self.moderation_actions = SqlModerationActionRepository(session)
+        self.appeals = SqlAppealRepository(session)
         self.replies = SqlReplyRepository(session)
         self.login_links = SqlLoginLinkRepository(session)
         self.link_clients = SqlLinkClientLog(session)

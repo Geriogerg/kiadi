@@ -6,6 +6,7 @@ import type { Contribution } from "@/lib/paroles";
 import { forgetSession } from "@/lib/session";
 import {
   CONTRIBUTION_ID,
+  DECISION_ID,
   json,
   PAGE_URL,
   PERSON_ID,
@@ -131,6 +132,9 @@ describe("ContributionPanel", () => {
           ground: "Règles de contribution, point 1 : les mots de la personne seulement.",
           decided_at: "2026-12-19T09:00:00Z",
           automated: false,
+          id: DECISION_ID,
+          appealable_until: null,
+          final: false,
         },
       }),
     );
@@ -157,6 +161,9 @@ describe("ContributionPanel", () => {
           ground: "Règles de contribution, point 2.",
           decided_at: "2026-12-19T09:00:00Z",
           automated: false,
+          id: DECISION_ID,
+          appealable_until: null,
+          final: false,
         },
       }),
     );
@@ -178,6 +185,9 @@ describe("ContributionPanel", () => {
           ground: "Règles de contribution, point 1.",
           decided_at: "2026-12-19T09:00:00Z",
           automated: true,
+          id: DECISION_ID,
+          appealable_until: null,
+          final: false,
         },
       }),
     );
@@ -264,6 +274,9 @@ describe("ContributionPanel", () => {
           ground: "Règles de contribution, point 4.",
           decided_at: "2026-12-19T09:00:00Z",
           automated: false,
+          id: DECISION_ID,
+          appealable_until: null,
+          final: false,
         },
       }),
     );
@@ -288,6 +301,9 @@ describe("ContributionPanel", () => {
           ground: "Règles de contribution, point 4.",
           decided_at: "2026-12-19T09:00:00Z",
           automated: false,
+          id: DECISION_ID,
+          appealable_until: null,
+          final: false,
         },
       }),
     );

@@ -437,6 +437,7 @@ def test_only_the_session_routes_read_the_session(app: FastAPI) -> None:
         ("GET", "/v1/contributions"),
         ("GET", "/v1/contributions/{contribution_id}"),
         ("POST", "/v1/contributions/{contribution_id}/withdrawal"),
+        ("POST", "/v1/contributions/{contribution_id}/appeal"),
         ("POST", "/v1/persons"),
         ("GET", "/v1/moderation/contributions"),
         ("GET", "/v1/moderation/contributions/{contribution_id}"),

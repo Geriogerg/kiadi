@@ -148,6 +148,25 @@ class PersonNotAcceptableError(DomainError):
         self.code = code
 
 
+class AppealRefusal(StrEnum):
+    """Why a decision cannot be appealed now (S25c), in a fixed word: the site says it in plain
+    French."""
+
+    NOT_APPEALABLE = "not_appealable"  # an approval, a restore, a legal removal, none at all
+    TOO_LATE = "too_late"  # its last day to appeal is over
+    ALREADY_APPEALED = "already_appealed"  # a decision is appealed once
+    FINAL = "final"  # the answer to an appeal
+    CHANGED = "changed"  # the page shows a decision that is no longer the one in force
+
+
+class AppealRefusedError(ConflictError):
+    """A decision cannot be appealed now (S25c): ``code`` says why. Nothing was written."""
+
+    def __init__(self, code: AppealRefusal) -> None:
+        super().__init__(f"the decision cannot be appealed: {code.value}")
+        self.code = code
+
+
 class ChangedSincePreviewError(ConflictError):
     """What a decision would write is no longer what its moderator read (S25): the words an
     approval would publish, or the Assembly reference an acceptance would keep."""

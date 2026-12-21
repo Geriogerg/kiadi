@@ -8,7 +8,9 @@ import { forgetSession } from "@/lib/session";
 import {
   CONTRIBUTION_ID,
   CONTRIBUTOR,
+  DECISION_ID,
   json,
+  moderationAppeal,
   PAGE_URL,
   preview,
   problem,
@@ -369,6 +371,34 @@ describe("ModerationItem", () => {
     expect(posts(sent)).toEqual([
       { url: `${BASE}/rejection`, method: "POST", body: { facts: FACTS, ground: GROUND } },
     ]);
+  });
+
+  it("shows the contributor's appeal, the decision it contests, and that the answer is final", async () => {
+    api({
+      item: reviewItem({
+        decisions: [
+          {
+            id: DECISION_ID,
+            action: "reject",
+            facts: "Les mots ne sont qu’une partie d’une phrase.",
+            ground: "Règles, point 3.",
+            attestations: [],
+            decided_at: "2026-12-19T09:00:00Z",
+          },
+        ],
+        appeal: moderationAppeal(),
+      }),
+    });
+    render(<ModerationItem contributionId={CONTRIBUTION_ID} />);
+
+    const appeal = await screen.findByRole("region", { name: moderation.appeal.title });
+    expect(appeal.textContent).toContain(moderation.appeal.contests("19 décembre 2026"));
+    expect(appeal.textContent).toContain(moderation.appeal.sentOn("20 décembre 2026"));
+    expect(appeal.textContent).toContain(moderation.appeal.answer);
+    // The contributor's line breaks are kept, as the moderator's are.
+    expect(within(appeal).getByText(/deuxième paragraphe/).className).toContain(
+      "whitespace-pre-line",
+    );
   });
 
   it("offers only the refusal for the contribution of a deleted account", async () => {

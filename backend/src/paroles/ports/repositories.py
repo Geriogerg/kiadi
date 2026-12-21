@@ -50,6 +50,7 @@ from paroles.ports.accounts import (
 from paroles.ports.claims import ClaimQueryRepository
 from paroles.ports.moderation import (
     AddressStore,
+    AppealRepository,
     ClientLog,
     ModerationActionRepository,
     ReplyRepository,
@@ -547,6 +548,7 @@ class UnitOfWork(Protocol):
     profiles: ProfileReader
     reports: ReportRepository
     moderation_actions: ModerationActionRepository
+    appeals: AppealRepository
     replies: ReplyRepository
     login_links: LoginLinkRepository
     # The links asked by a client and for an address, counted by the rate limits.

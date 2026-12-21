@@ -34,11 +34,13 @@ from sqlalchemy.sql import Executable
 
 from paroles.adapters.db import mappers
 from paroles.adapters.db.models import (
+    AppealRow,
     AppUserRow,
     AuditEventRow,
     Base,
     ContributionEvidenceRow,
     ContributionRow,
+    ModerationActionRow,
     PassageRow,
     PersonRow,
     PipelineStepRow,
@@ -74,10 +76,12 @@ from paroles.domain.entities import (
     profile_shown,
 )
 from paroles.domain.enums import (
+    AppealStatus,
     CheckKind,
     CheckResult,
     ContributionKind,
     ContributionStatus,
+    DecisionTarget,
     PersonStatus,
     PipelineStepStatus,
     SourceKind,
@@ -1103,12 +1107,27 @@ class SqlContributionRepository:
             )
             .scalar_subquery()
         )
+        # A refusal an appeal reopened still counts, from its decision, until it is answered
+        # (S25c): reversed, it no longer does; upheld, it counts from the first decision again.
+        appealed = (
+            select(AppealRow.id)
+            .join(ModerationActionRow, ModerationActionRow.id == AppealRow.decision_id)
+            .where(
+                AppealRow.contribution_id == ContributionRow.id,
+                AppealRow.status == AppealStatus.OPEN,
+                ModerationActionRow.target_type == DecisionTarget.CONTRIBUTION,
+            )
+            .exists()
+        )
         refused = (
             select(func.max(ContributionRow.decided_at))
             .where(
                 mine,
-                ContributionRow.status.in_(
-                    (ContributionStatus.AUTO_REJECTED, ContributionStatus.REJECTED)
+                or_(
+                    ContributionRow.status.in_(
+                        (ContributionStatus.AUTO_REJECTED, ContributionStatus.REJECTED)
+                    ),
+                    appealed,
                 ),
             )
             .scalar_subquery()

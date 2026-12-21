@@ -13,6 +13,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import datetime
 
+from paroles.application.appeals import close_appeal
 from paroles.application.contributions import audit_transition
 from paroles.application.notify_decisions import DecisionNotifier
 from paroles.application.registry import (
@@ -25,9 +26,12 @@ from paroles.application.review_contributions import (
     QUEUE_PAGE,
     current_moderator,
     held_for_decision,
+    open_appeals,
     record_decision,
+    refused_at,
 )
 from paroles.application.verify_contributions import WorkLog
+from paroles.domain.appeal import Appeal
 from paroles.domain.contribution import ContributionCursor, ContributionEvent
 from paroles.domain.entities import AppUser, Contribution, Person
 from paroles.domain.enums import (
@@ -83,6 +87,7 @@ class ProposedPerson:
     account_deleted: bool
     known: Person | None
     decisions: tuple[ModerationAction, ...] = ()
+    appeal: Appeal | None = None  # the open appeal that proposed it again (S25c)
 
 
 @dataclass(frozen=True, slots=True)
@@ -236,7 +241,9 @@ class DecidePersons:
         async with self._uow_factory() as uow:
             decider = await current_moderator(uow, moderator)
             proposal = await _proposed(uow, contribution_id)
-            _, contribution = await held_for_decision(uow, proposal, ContributionEvent.APPROVE)
+            _, contribution, appeal = await held_for_decision(
+                uow, proposal, ContributionEvent.APPROVE
+            )
             # After the account and the proposal: another acceptance, or the registry sync,
             # waits here, then finds the person this one writes (by item, by reference).
             await uow.locks.hold((PERSON_WRITES,))
@@ -281,6 +288,7 @@ class DecidePersons:
                     sent_to_author=True,
                 ),
             )
+            await close_appeal(uow, appeal, decided, at=now)
             await uow.commit()
         await self._tell(decided)
         return PersonDecision(accepted, person.id, decided)
@@ -302,10 +310,12 @@ class DecidePersons:
         async with self._uow_factory() as uow:
             decider = await current_moderator(uow, moderator)
             proposal = await _proposed(uow, contribution_id)
-            account, contribution = await held_for_decision(uow, proposal, ContributionEvent.REJECT)
+            account, contribution, appeal = await held_for_decision(
+                uow, proposal, ContributionEvent.REJECT
+            )
             refused = replace(
                 contribution.apply(ContributionEvent.REJECT),
-                decided_at=now,
+                decided_at=refused_at(contribution, appeal, now=now),
                 decision_reason=REFUSED,
             )
             await uow.contributions.set_status(refused)
@@ -323,6 +333,7 @@ class DecidePersons:
                     sent_to_author=account.deleted_at is None,  # else no one to write to
                 ),
             )
+            await close_appeal(uow, appeal, decided, at=now)
             await uow.commit()
         await self._tell(decided)
         return PersonDecision(refused, None, decided)
@@ -356,6 +367,7 @@ async def _read(uow: UnitOfWork, contribution: Contribution) -> ProposedPerson:
         contributor_handle=contributor.handle,
         account_deleted=contributor.deleted_at is not None,
         known=_shown(known),
+        appeal=(await open_appeals(uow, [contribution.id])).get(contribution.id),
     )
 
 

@@ -232,6 +232,7 @@ def test_every_operation_has_a_short_id(document: dict[str, Any]) -> None:
         "list_contributions",
         "get_contribution",
         "withdraw_contribution",
+        "appeal_contribution",
         "propose_person",
         "held_contributions",
         "held_contribution",
@@ -277,6 +278,8 @@ ERRORS = {
     "list_contributions": {"401", "422", "503"},
     "get_contribution": {"401", "404", "422", "503"},
     "withdraw_contribution": {"401", "403", "404", "409", "422", "503"},
+    # S25c: the contributor appeals a decision.
+    "appeal_contribution": {"401", "403", "404", "409", "422", "503"},
     # S24: a person proposed by the account of the session.
     "propose_person": {"401", "403", "409", "422", "429", "503"},
     # S24: the public profile of a contributor.

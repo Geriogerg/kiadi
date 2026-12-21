@@ -33,6 +33,7 @@ describe("the texts of a contribution", () => {
     ["ContributionStatus", contribution.statusHelp],
     ["CheckKind", contribution.checks.kinds],
     ["CheckResult", contribution.checks.results],
+    ["AppealStatus", contribution.appeal.yours.statuses],
   ])("say every word of %s, and no other", (name, texts) => {
     expect(Object.keys(texts).sort()).toEqual(wordsOf(name));
   });
@@ -42,6 +43,14 @@ describe("the texts of a contribution", () => {
     for (const text of texts) expect(text).toMatch(SENTENCE);
     // Two refusals never read the same: the reader could not tell what to change.
     expect(new Set(texts).size).toBe(texts.length);
+  });
+
+  it("say why an appeal is refused, and where it stands, each in its own words", () => {
+    const refusals = Object.values(contribution.appeal.refusals);
+    for (const text of refusals) expect(text).toMatch(SENTENCE);
+    expect(new Set(refusals).size).toBe(refusals.length);
+    for (const text of Object.values(contribution.appeal.yours.statuses))
+      expect(text).toMatch(LABEL);
   });
 
   it("invite to send a refused proposal again only when its reason can be corrected", () => {

@@ -52,6 +52,7 @@ function Item({ item }: { item: HeldItem }) {
         {item.person === null ? queue.statementNoPerson : queue.statement(item.person.name)}
       </Link>
       <Proposed handle={item.contributor_handle} createdAt={item.created_at} />
+      {item.appealed && <p className="font-medium">{queue.appealed}</p>}
       {item.account_deleted && <p className="font-medium">{queue.accountDeleted}</p>}
       <blockquote className="border-l-4 border-border pl-3 [overflow-wrap:anywhere]">
         {excerpt(item.text)}
@@ -76,6 +77,7 @@ function PersonItem({ item }: { item: ProposedPerson }) {
         {persons.name(proposal.name)}
       </Link>
       <Proposed handle={item.contributor_handle} createdAt={item.created_at} />
+      {item.appealed && <p className="font-medium">{queue.appealed}</p>}
       {item.account_deleted && <p className="font-medium">{queue.accountDeleted}</p>}
       <p className="[overflow-wrap:anywhere]">{proposal.public_role}</p>
       <p>{proposal.wikidata_qid === null ? persons.noQid : persons.qid(proposal.wikidata_qid)}</p>

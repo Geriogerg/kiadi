@@ -34,7 +34,7 @@ import {
 import { setSession } from "@/lib/session";
 import { Rows, SourceLink } from "@/components/definition-rows";
 import { NoScript, useInBrowser } from "@/components/intake";
-import { Decisions, ReasonFields, Section } from "@/components/moderation-parts";
+import { ContributorAppeal, Decisions, ReasonFields, Section } from "@/components/moderation-parts";
 import { ModerationRefused } from "@/components/moderation-refused";
 import { button, link, muted, panel, quietButton } from "@/components/styles";
 
@@ -405,6 +405,9 @@ export function ModerationItem({ contributionId }: { contributionId: string }) {
       <Checks item={item} />
       <Overlaps item={item} />
       <Copy item={item} />
+      {item.appeal !== null && (
+        <ContributorAppeal appeal={item.appeal} decisions={item.decisions} />
+      )}
       <Decisions decisions={item.decisions} />
       {!waiting ? (
         <p className="font-medium">{texts.notWaiting}</p>

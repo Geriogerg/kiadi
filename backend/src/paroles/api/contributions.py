@@ -9,7 +9,7 @@ request from the site's origin. No answer is stored by a cache nor indexed, nor 
 and no refusal repeats what was sent.
 """
 
-from datetime import datetime
+from datetime import date, datetime
 from http import HTTPStatus
 from typing import Annotated, Literal
 from uuid import UUID
@@ -32,10 +32,12 @@ from paroles.application.contributions import (
     ContributionView,
     ContributorDecision,
 )
+from paroles.domain.appeal import EXPLANATION_MAX_CHARS, Appeal
 from paroles.domain.contribution import ContributionCursor
 from paroles.domain.contribution_entry import MediaSpan, StatementProposal
 from paroles.domain.entry_format import DEFAULT_MAX_TEXT_CHARS, PartialDateText
 from paroles.domain.enums import (
+    AppealStatus,
     CheckKind,
     CheckResult,
     ContributionStatus,
@@ -43,8 +45,10 @@ from paroles.domain.enums import (
 )
 from paroles.domain.errors import (
     AccountGoneError,
+    AppealRefusedError,
     InvalidCursorError,
     InvalidTransition,
+    InvariantViolationError,
     KnownPersonError,
     NotAContributorError,
     NotFoundError,
@@ -52,7 +56,7 @@ from paroles.domain.errors import (
     ProposalRefusedError,
     RateLimitedError,
 )
-from paroles.domain.ids import ContributionId, PersonId
+from paroles.domain.ids import ContributionId, ModerationActionId, PersonId
 from paroles.domain.person_proposal import NAME_MAX_CHARS, ROLE_MAX_CHARS, PersonProposal
 from paroles.domain.public_checks import PublicCheckCode
 from paroles.ports.auth import SignedIn
@@ -175,29 +179,71 @@ class CheckOut(BaseModel):
 
 
 class DecisionOut(BaseModel):
-    """A moderator's decision on the contribution (S25): what it did, the facts written for its
-    contributor (null when none were), the ground, when, and that a person took it."""
+    """A moderator's decision on the contribution (S25), or on the statement it published
+    (S25c): what it did, the facts written for its contributor (null when none were), the
+    ground, when, and that a person took it. ``appealable_until``: the last day it may be
+    appealed, while it may (null otherwise); ``final``: it answers an appeal."""
 
-    action: Literal["approve", "reject"]
+    id: UUID
+    action: Literal["approve", "reject", "hide", "restore", "remove_legal", "uphold"]
     facts: str | None
     ground: str
     decided_at: datetime
     automated: bool
+    appealable_until: date | None
+    final: bool
 
 
 def _decision_out(decision: ContributorDecision | None) -> DecisionOut | None:
     if decision is None:
         return None
     action = decision.action.value
-    if action not in ("approve", "reject"):  # the decisions on a contribution
-        raise ValueError(action)
+    if action not in ("approve", "reject", "hide", "restore", "remove_legal", "uphold"):
+        raise ValueError(action)  # what a contributor may be told of
     return DecisionOut(
+        id=decision.id,
         action=action,
         facts=decision.facts,
         ground=decision.ground,
         decided_at=decision.decided_at,
         automated=decision.automated,
+        appealable_until=decision.appealable_until,
+        final=decision.final,
     )
+
+
+class ContributionAppealOut(BaseModel):
+    """The contributor's appeal of a decision (S25c): what it contests, what it wrote, and
+    where it stands (open until a moderator answers it; reversed or upheld then)."""
+
+    decision_id: UUID
+    explanation: str
+    status: AppealStatus
+    created_at: datetime
+    decided_at: datetime | None
+
+
+def _appeal_out(appeal: Appeal | None) -> ContributionAppealOut | None:
+    if appeal is None:
+        return None
+    if appeal.created_at is None:  # read from the database: set
+        raise LookupError("an appeal without its time")
+    return ContributionAppealOut(
+        decision_id=appeal.decision_id,
+        explanation=appeal.explanation,
+        status=appeal.status,
+        created_at=appeal.created_at,
+        decided_at=appeal.decided_at,
+    )
+
+
+class AppealIn(BaseModel):
+    """An appeal of the decision the contribution's page shows, and why."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    decision_id: UUID
+    explanation: str = Field(max_length=RAW * EXPLANATION_MAX_CHARS)
 
 
 class StatementContributionOut(BaseModel):
@@ -220,6 +266,7 @@ class StatementContributionOut(BaseModel):
     checks: list[CheckOut]  # those of its last decision; none before it
     statement_id: UUID | None  # the statement it published
     decision: DecisionOut | None  # a moderator's, if one decided it (S25)
+    appeal: ContributionAppealOut | None  # its contributor's, if they appealed (S25c)
 
 
 class ProposedPersonOut(BaseModel):
@@ -242,6 +289,7 @@ class PersonContributionOut(BaseModel):
     proposed_person: ProposedPersonOut
     person: ContributionPersonOut | None  # the person an acceptance wrote
     decision: DecisionOut | None  # the moderator's (S25)
+    appeal: ContributionAppealOut | None  # its contributor's, if they appealed (S25c)
 
 
 # A contribution of the account: proposed words, or a proposed person; ``kind`` tells which.
@@ -280,6 +328,7 @@ def _out(view: ContributionView) -> StatementContributionOut | PersonContributio
         if view.person is None
         else ContributionPersonOut(id=view.person.id, name=view.person.display_name),
         decision=_decision_out(view.decision),
+        appeal=_appeal_out(view.appeal),
     )
 
 
@@ -314,6 +363,7 @@ def _statement_out(view: ContributionView) -> StatementContributionOut:
         ],
         statement_id=view.statement_id,
         decision=_decision_out(view.decision),
+        appeal=_appeal_out(view.appeal),
     )
 
 
@@ -441,7 +491,8 @@ async def withdraw_contribution(
     contributions: Annotated[Contributions, Depends(get_contributions)],
 ) -> ContributionOut:
     """Withdraw a contribution of the account while it waits for its checks or for a
-    moderator; while its checks run, or once decided, it stays as it is (409)."""
+    moderator; while its checks run, once decided, or reopened by its appeal, it stays as it
+    is (409)."""
     try:
         view = await contributions.withdraw(session.user, ContributionId(contribution_id))
     except NotFoundError:
@@ -450,6 +501,53 @@ async def withdraw_contribution(
         raise HTTPException(
             HTTPStatus.CONFLICT, detail="Only a contribution that waits is withdrawn."
         ) from None
+    except AccountGoneError:
+        raise HTTPException(HTTPStatus.UNAUTHORIZED, detail=SIGNED_OUT) from None
+    return _out(view)
+
+
+@router.post(
+    "/{contribution_id}/appeal",
+    dependencies=[Depends(require_trusted_origin)],
+    responses=problem_responses(
+        HTTPStatus.UNAUTHORIZED,
+        HTTPStatus.FORBIDDEN,
+        HTTPStatus.NOT_FOUND,
+        HTTPStatus.CONFLICT,
+        HTTPStatus.UNPROCESSABLE_ENTITY,
+        HTTPStatus.SERVICE_UNAVAILABLE,
+    ),
+)
+async def appeal_contribution(
+    contribution_id: UUID,
+    body: AppealIn,
+    session: Annotated[SignedIn, Depends(signed_in)],
+    contributions: Annotated[Contributions, Depends(get_contributions)],
+) -> ContributionOut:
+    """Appeal the decision the contribution's page shows (``decision_id``), once, within its
+    window: the contribution waits for a moderator again. Answered 409 with a fixed word when
+    it cannot be (``not_appealable``, ``too_late``, ``already_appealed``, ``final``,
+    ``changed``: another decision came since the page was read)."""
+    try:
+        view = await contributions.appeal(
+            session.user,
+            ContributionId(contribution_id),
+            decision_id=ModerationActionId(body.decision_id),
+            explanation=body.explanation,
+        )
+    except NotFoundError:
+        raise HTTPException(HTTPStatus.NOT_FOUND, detail=NO_SUCH_CONTRIBUTION) from None
+    except AppealRefusedError as refused:
+        raise FieldConflictError(
+            "The decision cannot be appealed.", field="decision_id", reason=refused.code.value
+        ) from None
+    except InvariantViolationError as refused:
+        # The domain's message names the rule, never what was written.
+        raise FieldRefusedError(
+            field=("explanation",), rule=str(refused), reason="invalid_explanation"
+        ) from None
+    except NotAContributorError as refused:
+        raise HTTPException(HTTPStatus.FORBIDDEN, detail=str(refused)) from None
     except AccountGoneError:
         raise HTTPException(HTTPStatus.UNAUTHORIZED, detail=SIGNED_OUT) from None
     return _out(view)

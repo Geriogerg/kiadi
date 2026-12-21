@@ -9,7 +9,7 @@ the name of the moderator.
 """
 
 from collections.abc import Mapping
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from types import MappingProxyType
 from uuid import UUID
 
@@ -54,6 +54,12 @@ def french_moment(moment: datetime) -> str:
     utc = moment.astimezone(UTC)
     day = "1er" if utc.day == 1 else str(utc.day)
     return f"{day} {_MONTHS[utc.month - 1]} {utc.year} à {utc.hour} h {utc.minute:02d} (UTC)"
+
+
+def french_day(day: date) -> str:
+    """``1er juin 2027``."""
+    number = "1er" if day.day == 1 else str(day.day)
+    return f"{number} {_MONTHS[day.month - 1]} {day.year}"
 
 
 def statement_url(site_url: str, statement_id: StatementId) -> str:
@@ -175,6 +181,46 @@ def contribution_url(site_url: str, contribution_id: UUID) -> str:
     return f"{site_url.rstrip('/')}/compte/contributions/{contribution_id}"
 
 
+_OUTSIDE = (
+    "Vous pouvez aussi saisir un organisme certifié de règlement extrajudiciaire des\n"
+    "litiges, ou le juge."
+)
+# What a decision favourable to its author leaves to contest: nothing.
+_NOT_CONTESTED = frozenset({ModerationActionKind.APPROVE, ModerationActionKind.RESTORE})
+
+
+def _redress(
+    decision: ModerationAction,
+    *,
+    site_url: str,
+    appealable_until: date | None,
+    answers_an_appeal: bool,
+) -> str:
+    """How to contest the decision (⚠️ lawyer): one paragraph, after the decision's own."""
+    page = contribution_url(site_url, decision.target_id)
+    if decision.action in _NOT_CONTESTED:
+        return ""
+    if appealable_until is not None:
+        return f"""
+Vous pouvez contester cette décision une fois, jusqu'au {french_day(appealable_until)} inclus,
+depuis la page de votre contribution :
+{page}
+Une personne de la modération l'examinera de nouveau. {_OUTSIDE}
+"""
+    if answers_an_appeal:
+        return f"""
+Cette décision répond à votre recours : elle est définitive sur le site. La façon de nous
+joindre est décrite ici :
+{_contact(site_url)}
+{_OUTSIDE}
+"""
+    return f"""
+Pour contester cette décision, la procédure et la façon de nous joindre sont décrites ici :
+{_contact(site_url)}
+{_OUTSIDE}
+"""
+
+
 def decision_mail(
     to: str,
     *,
@@ -183,11 +229,15 @@ def decision_mail(
     site_url: str,
     proposed_person: bool = False,
     person_id: PersonId | None = None,
+    appealable_until: date | None = None,
+    answers_an_appeal: bool = False,
 ) -> Mail:
     """The message that tells a contributor a moderator's decision on their contribution: the
-    decision in fixed words, the facts written for them and the ground, who took it, and how to
-    contest it. ``statement_id``: the statement an approval published; ``proposed_person``: the
-    contribution proposed a person (S25), whom an acceptance wrote (``person_id``).
+    decision in fixed words, on whose initiative, the facts written for them and the ground,
+    who took it, and how to contest it. ``statement_id``: the statement an approval published;
+    ``proposed_person``: the contribution proposed a person (S25), whom an acceptance wrote
+    (``person_id``). ``appealable_until``: the last day it may be appealed, when it may now
+    (S25c); ``answers_an_appeal``: it answers its contributor's appeal, and is final.
 
     Raises:
         InvariantViolationError: If the facts of the decision were not written for its author,
@@ -201,9 +251,20 @@ def decision_mail(
     shown = "" if statement_id is None else f"\n{statement_url(site_url, statement_id)}"
     if person_id is not None:
         shown = f"\n{person_url(site_url, person_id)}"
+    initiative = (
+        "Elle répond à votre recours."
+        if answers_an_appeal
+        else "Elle fait suite à la relecture de votre contribution."
+    )
+    redress = _redress(
+        decision,
+        site_url=site_url,
+        appealable_until=appealable_until,
+        answers_an_appeal=answers_an_appeal,
+    )
     body = f"""Bonjour,
 
-Une décision a été prise sur votre contribution.
+Une décision a été prise sur votre contribution. {initiative}
 
 Référence de la décision : {decision.id}
 Décision prise le {french_moment(decision.created_at)}
@@ -219,12 +280,7 @@ Motif :
 {decision.legal_or_policy_ground}
 
 Cette décision a été prise par une personne de la modération, pas de façon automatique.
-
-Pour contester cette décision, la procédure et la façon de nous joindre sont décrites ici :
-{_contact(site_url)}
-Vous pouvez aussi saisir un organisme certifié de règlement extrajudiciaire des litiges, ou
-le juge.
-
+{redress}
 Ce message est envoyé automatiquement à l'adresse de votre compte.
 """
     return Mail(to=to, subject=f"Décision de modération (référence {decision.id})", body=body)

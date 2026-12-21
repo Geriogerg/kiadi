@@ -24,6 +24,7 @@ import {
   type StatementContribution,
 } from "@/lib/paroles";
 import { setSession } from "@/lib/session";
+import { AppealForm, YourAppeal, type AppealOutcome } from "@/components/contribution-appeal";
 import { Rows, SourceLink } from "@/components/definition-rows";
 import { NoScript, useInBrowser } from "@/components/intake";
 import { link, muted, panel, quietButton } from "@/components/styles";
@@ -61,12 +62,18 @@ function failure(error: unknown): State {
   return { kind: "failed", message: texts.panel.error };
 }
 
+/** Whether an appeal reopened the contribution: a moderator reads it again (S25c). */
+function appealed(contribution: Contribution): boolean {
+  return contribution.appeal?.status === "open";
+}
+
 function personWaiting(contribution: Contribution): boolean {
   return contribution.kind === "add_person" && contribution.status === "submitted";
 }
 
 /** What the status means for this contribution: a person is added, not published. */
 function statusHelp(contribution: Contribution): string {
+  if (appealed(contribution)) return texts.appeal.waitingHelp;
   if (contribution.kind === "add_person") {
     if (contribution.status === "submitted") return texts.person.waitingHelp;
     if (contribution.status === "published") return texts.person.publishedHelp;
@@ -77,7 +84,12 @@ function statusHelp(contribution: Contribution): string {
 
 /** Where the contribution is in its life, in a short label and a sentence. */
 function Status({ contribution }: { contribution: Contribution }) {
-  const label = personWaiting(contribution) ? texts.person.waiting : STATUSES[contribution.status];
+  const reopened = appealed(contribution);
+  const label = reopened
+    ? texts.appeal.waiting
+    : personWaiting(contribution)
+      ? texts.person.waiting
+      : STATUSES[contribution.status];
   const help = statusHelp(contribution);
   return (
     <div className="flex flex-col gap-1">
@@ -89,7 +101,9 @@ function Status({ contribution }: { contribution: Contribution }) {
       </p>
       <p className={muted}>
         {texts.panel.proposedOn(formatDay(contribution.created_at))}
+        {/* While an appeal reopened it, nothing is decided: its former day would mislead. */}
         {contribution.decided_at !== null &&
+          !reopened &&
           ` ${texts.panel.decidedOn(formatDay(contribution.decided_at))}`}
       </p>
     </div>
@@ -171,8 +185,37 @@ function Checks({ checks }: { checks: ContributionCheck[] }) {
   );
 }
 
+/**
+ * What the contributor may do against a decision: nothing for one in their favour; the outside
+ * means for one that answers their appeal; the form below while it may be appealed, or the appeal
+ * while it is examined; the contact point otherwise (its days passed, or it is a legal removal).
+ */
+function Redress({ decision, contested }: { decision: ContributorDecision; contested: boolean }) {
+  const words = texts.panel.decision;
+  if (decision.action === "approve" || decision.action === "restore") return null;
+  if (decision.final) {
+    return (
+      <p className={muted}>
+        {texts.appeal.final}{" "}
+        <Link href="/contact-dsa" className={link}>
+          {texts.appeal.contactLink}
+        </Link>
+      </p>
+    );
+  }
+  if (decision.appealable_until !== null || contested) return null;
+  return (
+    <p className={muted}>
+      {words.contest}{" "}
+      <Link href="/contact-dsa" className={link}>
+        {words.contestLink}
+      </Link>
+    </p>
+  );
+}
+
 /** A moderator's decision on the contribution: what it did, its reasons, who took it and when. */
-function Decision({ decision }: { decision: ContributorDecision }) {
+function Decision({ decision, contested }: { decision: ContributorDecision; contested: boolean }) {
   const id = useId();
   const words = texts.panel.decision;
   const rows: [string, ReactNode][] = [];
@@ -201,19 +244,41 @@ function Decision({ decision }: { decision: ContributorDecision }) {
         {decision.automated ? words.automated : words.byPerson}{" "}
         {words.on(formatDay(decision.decided_at))}
       </p>
-      <p className={muted}>
-        {words.contest}{" "}
-        <Link href="/contact-dsa" className={link}>
-          {words.contestLink}
-        </Link>
-      </p>
+      <Redress decision={decision} contested={contested} />
     </section>
   );
 }
 
-/** Whether its contributor may still withdraw the contribution: nothing decided it yet. */
+/** An automatic refusal (art. 17 DSA): how it was taken, on what ground, and what may be done. */
+function AutomaticRefusal() {
+  return (
+    <p className={muted}>
+      {texts.appeal.automatic}{" "}
+      <Link href="/contact-dsa" className={link}>
+        {texts.appeal.contactLink}
+      </Link>
+    </p>
+  );
+}
+
+/**
+ * Whether its contributor may still withdraw the contribution: nothing decided it yet. One that
+ * an appeal reopened is not theirs to withdraw: the appeal is answered (S25c).
+ */
 function withdrawable(contribution: Contribution): boolean {
-  return contribution.status === "submitted" || contribution.status === "awaiting_review";
+  return (
+    (contribution.status === "submitted" || contribution.status === "awaiting_review") &&
+    !appealed(contribution)
+  );
+}
+
+/** The decision the contributor may appeal now, when the API gave it a last day. */
+function appealable(
+  decision: ContributorDecision | null,
+): (ContributorDecision & { appealable_until: string }) | null {
+  return decision !== null && decision.appealable_until !== null
+    ? { ...decision, appealable_until: decision.appealable_until }
+    : null;
 }
 
 /** One contribution of the signed-in account, by its id. */
@@ -287,6 +352,20 @@ export function ContributionPanel({
     }
   }
 
+  function appealOutcome(outcome: AppealOutcome): void {
+    setError(null);
+    if (outcome.kind === "sent") {
+      latest.current += 1;
+      setState({ kind: "ready", contribution: outcome.contribution });
+    } else if (outcome.kind === "refused") {
+      setError(texts.appeal.refusals[outcome.word]);
+      setRound((current) => current + 1); // the decision changed, or its days passed: read again
+    } else {
+      setSession(null);
+      setState({ kind: "signed-out" });
+    }
+  }
+
   if (!inBrowser) return <NoScript />;
   if (state.kind === "loading") return <p className={muted}>{texts.panel.loading}</p>;
   if (state.kind === "signed-out") {
@@ -305,6 +384,12 @@ export function ContributionPanel({
   if (state.kind === "failed") return <p role="alert">{state.message}</p>;
 
   const { contribution } = state;
+  const open = appealable(contribution.decision);
+  const contested =
+    contribution.decision !== null &&
+    contribution.appeal !== null &&
+    contribution.appeal.status === "open" &&
+    contribution.appeal.decision_id === contribution.decision.id;
   return (
     <div className="flex flex-col gap-8">
       <Status contribution={contribution} />
@@ -332,8 +417,20 @@ export function ContributionPanel({
           <ProposedPerson proposal={contribution} />
         )}
       </section>
-      {contribution.decision !== null && <Decision decision={contribution.decision} />}
+      {contribution.decision !== null && (
+        <Decision decision={contribution.decision} contested={contested} />
+      )}
+      {open !== null && (
+        <AppealForm
+          key={open.id}
+          contributionId={contributionId}
+          decision={open}
+          onOutcome={appealOutcome}
+        />
+      )}
+      {contribution.appeal !== null && <YourAppeal appeal={contribution.appeal} />}
       {contribution.kind === "add_statement" && <Checks checks={contribution.checks} />}
+      {contribution.status === "auto_rejected" && <AutomaticRefusal />}
       {error !== null && (
         <p role="alert" className="font-medium">
           {error}

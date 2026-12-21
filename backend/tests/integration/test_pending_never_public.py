@@ -275,6 +275,7 @@ SESSION_ROUTES = frozenset(
         ("GET", "/v1/contributions"),
         ("GET", "/v1/contributions/{contribution_id}"),
         ("POST", "/v1/contributions/{contribution_id}/withdrawal"),
+        ("POST", "/v1/contributions/{contribution_id}/appeal"),
         ("POST", "/v1/persons"),
     }
 )

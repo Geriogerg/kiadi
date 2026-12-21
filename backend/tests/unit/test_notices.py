@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """The messages the site sends about a notice (roadmap S15). Fictional address."""
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from uuid import UUID
 
 import pytest
@@ -132,7 +132,12 @@ def test_a_decision_mail_gives_the_decision_its_reasons_and_who_took_it(
     assert FACTS in mail.body
     assert GROUND in mail.body
     assert "par une personne de la modération, pas de façon automatique" in mail.body
-    assert "https://paroles.example/contact-dsa\n" in mail.body
+    assert "Elle fait suite à la relecture de votre contribution." in mail.body
+    # A refusal past its window, or already appealed, is contested by writing to us; an
+    # approval is not contested (S25c).
+    assert ("https://paroles.example/contact-dsa\n" in mail.body) is (
+        action is ModerationActionKind.REJECT
+    )
     if statement_id is None:
         assert "/parole/" not in mail.body
     else:
@@ -165,3 +170,52 @@ def test_facts_not_written_for_the_author_are_never_sent() -> None:
             statement_id=None,
             site_url="https://paroles.example",
         )
+
+
+# S25c-c28 (AC1, ⚠️ lawyer): a refusal that may be appealed says until when, from where, and the
+# outside redress; the answer to an appeal says so and that it is final on the site, with the
+# contact point and the outside redress. One paragraph of redress per case; none for an
+# approval.
+def test_a_refusal_mail_offers_the_appeal_until_its_last_day_and_an_appeals_answer_is_final() -> (
+    None
+):
+    site = "https://paroles.example"
+    page = f"{site}/compte/contributions/{CONTRIBUTION}"
+    outside = "organisme certifié de règlement extrajudiciaire des\nlitiges, ou le juge"
+    refusal = decision_mail(
+        "camille@example.org",
+        decision=decided(ModerationActionKind.REJECT),
+        statement_id=None,
+        site_url=site,
+        appealable_until=date(2027, 6, 1),
+    )
+    assert "jusqu'au 1er juin 2027 inclus" in refusal.body
+    assert f"depuis la page de votre contribution :\n{page}\n" in refusal.body
+    assert refusal.body.count(outside) == 1
+    assert "/contact-dsa" not in refusal.body
+    assert "définitive" not in refusal.body
+
+    upheld = decision_mail(
+        "camille@example.org",
+        decision=decided(ModerationActionKind.REJECT),
+        statement_id=None,
+        site_url=site,
+        answers_an_appeal=True,
+    )
+    assert "Elle répond à votre recours." in upheld.body
+    assert "relecture" not in upheld.body
+    assert "Cette décision répond à votre recours : elle est définitive sur le site." in upheld.body
+    assert f"{site}/contact-dsa\n" in upheld.body
+    assert upheld.body.count(outside) == 1
+    assert "jusqu'au" not in upheld.body
+
+    reversed_ = decision_mail(
+        "camille@example.org",
+        decision=decided(ModerationActionKind.APPROVE),
+        statement_id=STATEMENT,
+        site_url=site,
+        answers_an_appeal=True,
+    )
+    assert "Elle répond à votre recours." in reversed_.body
+    assert "contester" not in reversed_.body
+    assert "extrajudiciaire" not in reversed_.body

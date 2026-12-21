@@ -1086,6 +1086,8 @@ CONTRIBUTION = {
     "language": "fr",
     "source": {"url": "https://www.journal-exemple.fr/article", "kind": "press_article"},
 }
+# An appeal of a decision (S25c): its id is any, the route refuses before reading it.
+APPEAL = {"decision_id": CONTRIBUTION["person_id"], "explanation": "Relisez la page."}
 # Every route that changes something, with a valid body.
 UNSAFE = [
     ("/v1/auth/sign-up", sign_up()),
@@ -1097,6 +1099,7 @@ UNSAFE = [
     ("/v1/account/deletion", {"handle": HANDLE}),
     ("/v1/contributions", CONTRIBUTION),
     (f"/v1/contributions/{CONTRIBUTION['person_id']}/withdrawal", None),
+    (f"/v1/contributions/{CONTRIBUTION['person_id']}/appeal", APPEAL),
 ]
 
 
@@ -1142,6 +1145,7 @@ async def test_unsafe_account_routes_refuse_another_origin_or_none(
         ("GET", "/v1/contributions", None),
         ("GET", f"/v1/contributions/{CONTRIBUTION['person_id']}", None),
         ("POST", f"/v1/contributions/{CONTRIBUTION['person_id']}/withdrawal", None),
+        ("POST", f"/v1/contributions/{CONTRIBUTION['person_id']}/appeal", APPEAL),
     ],
 )
 async def test_account_routes_without_a_session_answer_401(

@@ -6,7 +6,9 @@ import type { PersonPreview, ProposedPerson } from "@/lib/paroles";
 import { forgetSession } from "@/lib/session";
 import {
   CONTRIBUTOR,
+  DECISION_ID,
   json,
+  moderationAppeal,
   PERSON_ID,
   personPreview,
   problem,
@@ -404,6 +406,34 @@ describe("ModerationPerson", () => {
     expect(posts(sent)).toEqual([
       { url: `${BASE}/rejection`, method: "POST", body: { facts: FACTS, ground: GROUND } },
     ]);
+  });
+
+  it("shows the contributor's appeal, the decision it contests, and that the answer is final", async () => {
+    api({
+      item: proposedPerson({
+        decisions: [
+          {
+            id: DECISION_ID,
+            action: "reject",
+            facts: "Les mots ne sont qu’une partie d’une phrase.",
+            ground: "Règles, point 3.",
+            attestations: [],
+            decided_at: "2026-12-19T09:00:00Z",
+          },
+        ],
+        appeal: moderationAppeal(),
+      }),
+    });
+    render(<ModerationPerson contributionId={PROPOSED_PERSON_ID} />);
+
+    const appeal = await screen.findByRole("region", { name: moderation.appeal.title });
+    expect(appeal.textContent).toContain(moderation.appeal.contests("19 décembre 2026"));
+    expect(appeal.textContent).toContain(moderation.appeal.sentOn("20 décembre 2026"));
+    expect(appeal.textContent).toContain(moderation.appeal.answer);
+    // The contributor's line breaks are kept, as the moderator's are.
+    expect(within(appeal).getByText(/deuxième paragraphe/).className).toContain(
+      "whitespace-pre-line",
+    );
   });
 
   it("offers only the refusal for the proposal of a deleted account", async () => {

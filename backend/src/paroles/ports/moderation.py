@@ -3,13 +3,20 @@
 reply (roadmap S15). A notice and a request hold personal data, a decision its reasons: the
 one public read is the published replies of a statement."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
+from paroles.domain.appeal import Appeal
 from paroles.domain.enums import DecisionTarget, ReportCategory, ReportStatus
-from paroles.domain.ids import ModerationActionId, ReplyId, ReportId, StatementId
+from paroles.domain.ids import (
+    ContributionId,
+    ModerationActionId,
+    ReplyId,
+    ReportId,
+    StatementId,
+)
 from paroles.domain.moderation import ModerationAction, PublishedReply, Reply, Report
 
 
@@ -110,6 +117,43 @@ class ModerationActionRepository(Protocol):
     async def pending_notification(self) -> Sequence[ModerationActionId]:
         """The decisions on a contribution written for its author and not told yet, whose
         account is a person's, not deleted, with an address: oldest first (S25)."""
+        ...
+
+
+class AppealRepository(Protocol):
+    """The appeals of decisions (S25c). What a contributor wrote never changes: only an
+    appeal's status, the time it was closed and the decision that answered it."""
+
+    async def add(self, appeal: Appeal) -> None:
+        """Store a new appeal.
+
+        Raises:
+            AppealRefusedError: If its decision is already appealed (``already_appealed``), or
+                its contribution has an open appeal.
+        """
+        ...
+
+    async def of_decision(self, decision_id: ModerationActionId) -> Appeal | None:
+        """The appeal of this decision, whatever became of it."""
+        ...
+
+    async def answers_an_appeal(self, decision_id: ModerationActionId) -> bool:
+        """Whether this decision closed an appeal: then it is final."""
+        ...
+
+    async def latest_of(
+        self, contribution_ids: Sequence[ContributionId]
+    ) -> Mapping[ContributionId, Appeal]:
+        """The last appeal about each of these contributions that has one."""
+        ...
+
+    async def lock_open(self, contribution_id: ContributionId) -> Appeal | None:
+        """The open appeal about the contribution, if any, and nobody else may change it until
+        the transaction ends. Locked after the contribution (the lock rule, ADR-0036)."""
+        ...
+
+    async def save(self, appeal: Appeal) -> None:
+        """Store how the appeal was closed: its status, when, and the answer."""
         ...
 
 

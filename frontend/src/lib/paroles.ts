@@ -51,6 +51,9 @@ export type ProposalRefusal = Schemas["ProposalRefusal"];
 export type ContributorProfile = Schemas["ContributorProfileOut"];
 export type ContributedStatement = Schemas["ContributedStatementOut"];
 export type ContributorDecision = Schemas["DecisionOut"];
+export type ContributionAppeal = Schemas["ContributionAppealOut"];
+export type AppealRequest = Schemas["AppealIn"];
+export type AppealStatus = Schemas["AppealStatus"];
 export type HeldQueue = Schemas["QueueOut"];
 export type HeldItem = Schemas["QueueItemOut"];
 export type HeldContribution = Schemas["ReviewItemOut"];
@@ -65,6 +68,7 @@ export type Visibility = Schemas["Visibility"];
 export type Approval = Schemas["ApprovalIn"];
 export type Rejection = Schemas["RejectionIn"];
 export type Decided = Schemas["DecidedOut"];
+export type ModerationAppeal = Schemas["ModerationAppealOut"];
 export type ProposedPersonQueue = Schemas["ProposedPersonsOut"];
 export type ProposedPerson = Schemas["ProposedPersonItemOut"];
 export type PersonPreview = Schemas["PersonPreviewOut"];
@@ -419,6 +423,19 @@ export async function getContribution(
 export async function withdrawContribution(contributionId: string): Promise<Contribution> {
   const path = `/v1/contributions/${encodeURIComponent(contributionId)}/withdrawal`;
   return (await (await post(path, null, "include")).json()) as Contribution;
+}
+
+/**
+ * Contest a moderator's decision on a contribution, once (S25c): the decision the page shows and
+ * why. A 409 says in a word why it cannot be (`changed`, `already_appealed`, `too_late`, `final`,
+ * `not_appealable`).
+ */
+export async function appealContribution(
+  contributionId: string,
+  appeal: AppealRequest,
+): Promise<Contribution> {
+  const path = `/v1/contributions/${encodeURIComponent(contributionId)}/appeal`;
+  return (await (await post(path, appeal, "include")).json()) as Contribution;
 }
 
 /** A contributor's public profile and a page of their published statements. */

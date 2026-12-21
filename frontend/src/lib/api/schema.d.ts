@@ -527,9 +527,33 @@ export interface paths {
         /**
          * Withdraw Contribution
          * @description Withdraw a contribution of the account while it waits for its checks or for a
-         *     moderator; while its checks run, or once decided, it stays as it is (409).
+         *     moderator; while its checks run, once decided, or reopened by its appeal, it stays as it
+         *     is (409).
          */
         post: operations["withdraw_contribution"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/contributions/{contribution_id}/appeal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Appeal Contribution
+         * @description Appeal the decision the contribution's page shows (``decision_id``), once, within its
+         *     window: the contribution waits for a moderator again. Answered 409 with a fixed word when
+         *     it cannot be (``not_appealable``, ``too_late``, ``already_appealed``, ``final``,
+         *     ``changed``: another decision came since the page was read).
+         */
+        post: operations["appeal_contribution"];
         delete?: never;
         options?: never;
         head?: never;
@@ -875,6 +899,25 @@ export interface components {
             end: string | null;
         };
         /**
+         * AppealIn
+         * @description An appeal of the decision the contribution's page shows, and why.
+         */
+        AppealIn: {
+            /**
+             * Decision Id
+             * Format: uuid
+             */
+            decision_id: string;
+            /** Explanation */
+            explanation: string;
+        };
+        /**
+         * AppealStatus
+         * @description Where an appeal against a moderator's decision stands (S25c, ADR-0036).
+         * @enum {string}
+         */
+        AppealStatus: "open" | "upheld" | "reversed" | "withdrawn";
+        /**
          * ApprovalIn
          * @description An approval: both reasons, the words the preview showed, and what the moderator
          *     attests.
@@ -1136,6 +1179,28 @@ export interface components {
             source: components["schemas"]["TimelineSourceOut"];
         };
         /**
+         * ContributionAppealOut
+         * @description The contributor's appeal of a decision (S25c): what it contests, what it wrote, and
+         *     where it stands (open until a moderator answers it; reversed or upheld then).
+         */
+        ContributionAppealOut: {
+            /**
+             * Decision Id
+             * Format: uuid
+             */
+            decision_id: string;
+            /** Explanation */
+            explanation: string;
+            status: components["schemas"]["AppealStatus"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Decided At */
+            decided_at: string | null;
+        };
+        /**
          * ContributionIn
          * @description A proposed statement: the words of one person, verbatim, their language and their
          *     source; when they were said, if the source says so; their moment, in an audio or a video.
@@ -1263,15 +1328,22 @@ export interface components {
         };
         /**
          * DecisionOut
-         * @description A moderator's decision on the contribution (S25): what it did, the facts written for its
-         *     contributor (null when none were), the ground, when, and that a person took it.
+         * @description A moderator's decision on the contribution (S25), or on the statement it published
+         *     (S25c): what it did, the facts written for its contributor (null when none were), the
+         *     ground, when, and that a person took it. ``appealable_until``: the last day it may be
+         *     appealed, while it may (null otherwise); ``final``: it answers an appeal.
          */
         DecisionOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
             /**
              * Action
              * @enum {string}
              */
-            action: "approve" | "reject";
+            action: "approve" | "reject" | "hide" | "restore" | "remove_legal" | "uphold";
             /** Facts */
             facts: string | null;
             /** Ground */
@@ -1283,6 +1355,10 @@ export interface components {
             decided_at: string;
             /** Automated */
             automated: boolean;
+            /** Appealable Until */
+            appealable_until: string | null;
+            /** Final */
+            final: boolean;
         };
         /**
          * DeletionIn
@@ -1602,6 +1678,30 @@ export interface components {
          */
         ModerationActionKind: "hide" | "restore" | "remove_legal" | "relabel" | "correct_attribution" | "approve" | "reject" | "reject_report" | "uphold";
         /**
+         * ModerationAppealOut
+         * @description The appeal that reopened an item (S25c): the decision it contests, when it came, and
+         *     what its contributor wrote (read by the moderators only; never logged).
+         */
+        ModerationAppealOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Decision Id
+             * Format: uuid
+             */
+            decision_id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Explanation */
+            explanation: string;
+        };
+        /**
          * OverlapOut
          * @description A statement the words overlap, whatever its visibility.
          */
@@ -1688,6 +1788,7 @@ export interface components {
             proposed_person: components["schemas"]["ProposedPersonOut"];
             person: components["schemas"]["ContributionPersonOut"] | null;
             decision: components["schemas"]["DecisionOut"] | null;
+            appeal: components["schemas"]["ContributionAppealOut"] | null;
         };
         /** PersonDecidedOut */
         PersonDecidedOut: {
@@ -1858,6 +1959,9 @@ export interface components {
             known: components["schemas"]["ReviewedPersonOut"] | null;
             /** Decisions */
             decisions: components["schemas"]["ReviewDecisionOut"][];
+            /** Appealed */
+            appealed: boolean;
+            appeal: components["schemas"]["ModerationAppealOut"] | null;
         };
         /** ProposedPersonOut */
         ProposedPersonOut: {
@@ -1931,6 +2035,8 @@ export interface components {
             source_kind: components["schemas"]["SourceKind"];
             /** Held For */
             held_for: string[];
+            /** Appealed */
+            appealed: boolean;
         };
         /**
          * QueueOut
@@ -2099,6 +2205,7 @@ export interface components {
             evidence: components["schemas"]["EvidenceOut"] | null;
             /** Decisions */
             decisions: components["schemas"]["ReviewDecisionOut"][];
+            appeal: components["schemas"]["ModerationAppealOut"] | null;
         };
         /** ReviewedPersonOut */
         ReviewedPersonOut: {
@@ -2263,6 +2370,7 @@ export interface components {
             /** Statement Id */
             statement_id: string | null;
             decision: components["schemas"]["DecisionOut"] | null;
+            appeal: components["schemas"]["ContributionAppealOut"] | null;
         };
         /** StatementHistoryOut */
         StatementHistoryOut: {
@@ -4050,6 +4158,86 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatementContributionOut"] | components["schemas"]["PersonContributionOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    appeal_contribution: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contribution_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AppealIn"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

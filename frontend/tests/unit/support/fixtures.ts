@@ -310,6 +310,7 @@ export function statementContribution(
     checks: [],
     statement_id: null,
     decision: null,
+    appeal: null,
     ...changes,
   };
 }
@@ -333,6 +334,26 @@ export function personContribution(
     },
     person: null,
     decision: null,
+    appeal: null,
+    ...changes,
+  };
+}
+
+export const DECISION_ID = "66666666-6666-4666-8666-666666666666";
+
+/** A moderator's decision on a contribution, as its contributor reads it (S25, S25c). */
+export function contributorDecision(
+  changes: Partial<Schemas["DecisionOut"]> = {},
+): Schemas["DecisionOut"] {
+  return {
+    id: DECISION_ID,
+    action: "reject",
+    facts: "Les mots ne sont qu’une partie d’une phrase de la personne.",
+    ground: "Règles de contribution, point 3 : une phrase entière.",
+    decided_at: "2026-12-19T09:00:00Z",
+    automated: false,
+    appealable_until: null,
+    final: false,
     ...changes,
   };
 }
@@ -371,6 +392,19 @@ export function contributorProfile(
   };
 }
 
+/** A contributor's appeal of a refusal, as a moderator reads it (S25c): invented words. */
+export function moderationAppeal(
+  changes: Partial<Schemas["ModerationAppealOut"]> = {},
+): Schemas["ModerationAppealOut"] {
+  return {
+    id: "88888888-8888-4888-8888-888888888888",
+    decision_id: DECISION_ID,
+    created_at: "2026-12-20T08:00:00Z",
+    explanation: "Les mots sont dans l’article, au deuxième paragraphe : relisez la page.",
+    ...changes,
+  };
+}
+
 /** A held contribution in the moderation queue: invented words of a fictional person. */
 export function queueItem(changes: Partial<Schemas["QueueItemOut"]> = {}): Schemas["QueueItemOut"] {
   return {
@@ -383,6 +417,7 @@ export function queueItem(changes: Partial<Schemas["QueueItemOut"]> = {}): Schem
     source_url: PAGE_URL,
     source_kind: "press_article",
     held_for: ["outside_quotation_marks"],
+    appealed: false,
     ...changes,
   };
 }
@@ -423,6 +458,7 @@ export function reviewItem(
       content_type: "text/html",
     },
     decisions: [],
+    appeal: null,
     ...changes,
   };
 }
@@ -469,6 +505,8 @@ export function proposedPerson(
     },
     known: null,
     decisions: [],
+    appealed: false,
+    appeal: null,
     ...changes,
   };
 }

@@ -13,6 +13,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from uuid import UUID
 
+from paroles.application.appeals import close_appeal
 from paroles.application.contributions import AUDIT_TARGET, audit_transition
 from paroles.application.entry_writer import EntryWriter
 from paroles.application.moderate_statement import is_moderator
@@ -33,6 +34,7 @@ from paroles.application.verify_entry import (
     needs_tweet,
     verify_entry,
 )
+from paroles.domain.appeal import Appeal
 from paroles.domain.contribution import (
     ContributionCursor,
     ContributionEvent,
@@ -42,6 +44,7 @@ from paroles.domain.duplicates import Overlap
 from paroles.domain.entities import AppUser, Contribution, Person, Statement, VerificationCheck
 from paroles.domain.entry_format import EntryV1
 from paroles.domain.enums import (
+    AppealStatus,
     Attestation,
     CheckKind,
     CheckResult,
@@ -96,6 +99,7 @@ class QueueItem:
     contributor_handle: str
     account_deleted: bool
     held_for: tuple[str, ...]
+    appealed: bool = False  # reopened by its contributor's appeal (S25c)
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,6 +117,7 @@ class ReviewItem:
     overlaps: tuple[Statement, ...]
     evidence: ContributionEvidence | None
     decisions: tuple[ModerationAction, ...]
+    appeal: Appeal | None = None  # the open appeal that reopened it (S25c)
 
 
 @dataclass(frozen=True, slots=True)
@@ -203,7 +208,13 @@ class ReviewContributions:
             found = await uow.contributions.held_for_review(after=after, limit=limit + 1)
             shown = found[:limit]
             checks = await uow.checks.of_contributions([each.id for each in shown])
-            items = tuple([await _queue_item(uow, each, checks) for each in shown])
+            appealed = await open_appeals(uow, [each.id for each in shown])
+            items = tuple(
+                [
+                    replace(await _queue_item(uow, each, checks), appealed=each.id in appealed)
+                    for each in shown
+                ]
+            )
             held_imports = await uow.contributions.held_imports()
             waiting_replies = len(await uow.replies.queue())
         last = shown[-1] if len(found) > limit else None
@@ -271,7 +282,7 @@ class ReviewContributions:
         now = self._clock()
         async with self._uow_factory() as uow:
             decider = await current_moderator(uow, moderator)
-            _, contribution = await held_for_decision(uow, found, ContributionEvent.APPROVE)
+            _, contribution, appeal = await held_for_decision(uow, found, ContributionEvent.APPROVE)
             checked = entry if checks is None else checks.entry
             await uow.locks.hold(_decision_locks(entry, checked))
             # Read once the contribution is locked: the copy its checks read is still its own.
@@ -336,6 +347,7 @@ class ReviewContributions:
                     attestations=attestations,
                 ),
             )
+            await close_appeal(uow, appeal, decided, at=now)
             await uow.commit()
         await self._tell(decided)
         return ReviewDecision(approved, statement.id, decided)
@@ -357,10 +369,12 @@ class ReviewContributions:
         async with self._uow_factory() as uow:
             decider = await current_moderator(uow, moderator)
             found = await _reviewable(uow, contribution_id)
-            account, contribution = await held_for_decision(uow, found, ContributionEvent.REJECT)
+            account, contribution, appeal = await held_for_decision(
+                uow, found, ContributionEvent.REJECT
+            )
             rejected = replace(
                 contribution.apply(ContributionEvent.REJECT),
-                decided_at=now,
+                decided_at=refused_at(contribution, appeal, now=now),
                 decision_reason=REFUSED,
             )
             await uow.contributions.set_status(rejected)
@@ -378,6 +392,7 @@ class ReviewContributions:
                     sent_to_author=account.deleted_at is None,  # else no one to write to
                 ),
             )
+            await close_appeal(uow, appeal, decided, at=now)
             await uow.commit()
         await self._tell(decided)
         return ReviewDecision(rejected, None, decided)
@@ -525,14 +540,33 @@ class ReviewContributions:
                         DecisionTarget.CONTRIBUTION, contribution.id
                     )
                 ),
+                appeal=(await open_appeals(uow, [contribution.id])).get(contribution.id),
             )
+
+
+async def open_appeals(
+    uow: UnitOfWork, contribution_ids: Sequence[ContributionId]
+) -> dict[ContributionId, Appeal]:
+    """The open appeals of these contributions, by contribution: those an appeal reopened."""
+    latest = await uow.appeals.latest_of(contribution_ids)
+    return {key: appeal for key, appeal in latest.items() if appeal.status is AppealStatus.OPEN}
+
+
+def refused_at(contribution: Contribution, appeal: Appeal | None, *, now: datetime) -> datetime:
+    """When a refusal counts from: ``now``, or, upheld on appeal, the time of the refusal the
+    appeal contested (kept while it was reopened): an uphold does not start the 90 days of the
+    tier again (S25c)."""
+    if appeal is None or contribution.decided_at is None:
+        return now
+    return contribution.decided_at
 
 
 async def held_for_decision(
     uow: UnitOfWork, found: Contribution, event: ContributionEvent
-) -> tuple[AppUser, Contribution]:
+) -> tuple[AppUser, Contribution, Appeal | None]:
     """The account held, then the contribution locked (the lock rule, ADR-0033), still waiting
-    for a moderator's ``event``. A deleted account's (deleted before its deletion withdrew what
+    for a moderator's ``event``, then its open appeal locked, if an appeal reopened it (S25c):
+    the decision answers it. A deleted account's (deleted before its deletion withdrew what
     waited for a moderator) is only refused: nothing is published in its name.
 
     Raises:
@@ -548,7 +582,7 @@ async def held_for_decision(
     if locked is None:  # a foreign key: never
         raise LookupError("a held contribution without its row")
     locked.apply(event)  # still waits for a moderator
-    return account, locked
+    return account, locked, await uow.appeals.lock_open(locked.id)
 
 
 def _decision_locks(entry: EntryV1, checked: EntryV1) -> tuple[str, ...]:

@@ -862,6 +862,10 @@ export const fr = {
         actions: {
           approve: "Publiée après relecture.",
           reject: "Refusée après relecture.",
+          hide: "Masquée par la modération.",
+          restore: "Rendue publique de nouveau par la modération.",
+          remove_legal: "Retirée par la modération pour un motif légal.",
+          uphold: "Maintenue après votre recours.",
         },
         facts: "Les faits",
         ground: "La règle appliquée",
@@ -872,6 +876,56 @@ export const fr = {
           "Pour contester cette décision, écrivez à l’adresse de la page « Contact DSA ». Vous pouvez aussi saisir un organe de règlement extrajudiciaire des litiges ou le juge.",
         contestLink: "Contact DSA",
       },
+    },
+    // S25c: a contributor contests a moderator's decision once, from this page, until its last
+    // day; a person of the moderation reads it again. Never for an automatic refusal.
+    appeal: {
+      title: "Contester la décision",
+      until: (day: string) =>
+        `Vous pouvez contester cette décision une fois, jusqu’au ${day} inclus. Une personne de la modération l’examinera de nouveau.`,
+      outside:
+        "Vous pouvez aussi saisir un organisme certifié de règlement extrajudiciaire des litiges, ou le juge.",
+      label: "Pourquoi contestez-vous cette décision ?",
+      hint: "Dites ce que la décision n’a pas vu : par exemple, où se trouvent les mots sur la page. Ce texte est lu par la modération seulement.",
+      counter: (count: number, max: number) => `${count} / ${max} caractères`,
+      send: "Envoyer mon recours",
+      sending: "Envoi…",
+      errors: {
+        empty: "Dites en quelques mots pourquoi vous contestez la décision.",
+        tooLong: (max: number) => `Votre explication doit compter ${max} caractères au plus.`,
+        invalid:
+          "Votre explication n’a pas pu être lue. Retirez les caractères invisibles, puis réessayez.",
+        failed: "Votre recours n’a pas pu être envoyé. Vérifiez votre connexion, puis réessayez.",
+      },
+      // Why the API refused the appeal (409), in its word; the page is read again after it.
+      refusals: {
+        changed:
+          "Une autre décision a été prise entre-temps : la page vient d’être mise à jour. Lisez-la avant de contester.",
+        already_appealed: "Cette décision a déjà fait l’objet d’un recours : un seul est possible.",
+        too_late: "Le délai pour contester cette décision est passé.",
+        final:
+          "Cette décision répond à votre recours : elle ne peut plus être contestée sur le site.",
+        not_appealable: "Cette décision ne peut pas être contestée sur le site.",
+      },
+      yours: {
+        title: "Votre recours",
+        sentOn: (day: string) => `Envoyé le ${day}.`,
+        decidedOn: (day: string) => `Examiné le ${day}.`,
+        statuses: {
+          open: "En cours d’examen",
+          reversed: "Accepté : la décision a été changée",
+          upheld: "Rejeté : la décision est maintenue",
+          withdrawn: "Retiré",
+        },
+      },
+      waiting: "Recours en cours d’examen",
+      waitingHelp:
+        "Une personne de la modération examine de nouveau la décision. La réponse vous sera envoyée par courriel ; rechargez cette page pour la voir.",
+      final:
+        "Cette décision répond à votre recours : elle est définitive sur le site. Vous pouvez encore saisir un organisme certifié de règlement extrajudiciaire des litiges, ou le juge. La façon de nous joindre est décrite sur la page",
+      contactLink: "Contact DSA",
+      automatic:
+        "Ce refus a été décidé de façon automatique, par les vérifications décrites plus bas, en application des règles de contribution. Il ne peut pas être contesté sur le site : si sa raison se corrige, envoyez une nouvelle proposition. Vous pouvez aussi saisir un organisme certifié de règlement extrajudiciaire des litiges, ou le juge ; la façon de nous joindre est décrite sur la page",
     },
     // "Mes contributions": the account's proposals, newest first.
     mine: {
@@ -1110,6 +1164,7 @@ export const fr = {
       proposedOn: (day: string) => `Proposé le ${day}`,
       by: (handle: string) => `par @${handle}`,
       accountDeleted: "Compte supprimé depuis : la proposition ne peut qu’être refusée.",
+      appealed: "Recours du contributeur : la décision prise est à examiner de nouveau.",
       heldFor: "Retenu parce que :",
       heldImports: (count: number) =>
         count === 1
@@ -1122,6 +1177,14 @@ export const fr = {
       more: "Afficher les suivantes",
       loadingMore: "Chargement…",
       moreError: "La suite n’a pas pu être chargée. Vérifiez votre connexion, puis réessayez.",
+    },
+    // S25c: a contributor's appeal of a refusal; the next decision answers it, once and for all.
+    appeal: {
+      title: "Recours du contributeur",
+      contests: (day: string) => `Il conteste la décision du ${day}.`,
+      sentOn: (day: string) => `Recours envoyé le ${day}.`,
+      answer:
+        "Votre décision répond à ce recours : publier ou accepter change la décision contestée, refuser la maintient. Elle sera définitive sur le site et envoyée au contributeur.",
     },
     // S25: the persons contributors proposed, decided on their Wikidata item.
     persons: {

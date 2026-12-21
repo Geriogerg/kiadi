@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   acceptTerms,
   ApiError,
+  appealContribution,
   approveContribution,
   getHeldContribution,
   listHeldContributions,
@@ -47,6 +48,7 @@ import {
   claim,
   CONTRIBUTION_ID,
   contributorProfile,
+  DECISION_ID,
   eventStream,
   PAGE_URL,
   personContribution,
@@ -521,6 +523,7 @@ describe("the calls of the contributions", () => {
       json(statementContribution({ status: "withdrawn" })),
       json(personContribution(), 201),
       new Response(null, { status: 204 }),
+      json(statementContribution({ status: "awaiting_review" })),
     );
     const proposal = {
       kind: "add_statement",
@@ -545,6 +548,8 @@ describe("the calls of the contributions", () => {
     expect((await withdrawContribution(CONTRIBUTION_ID)).status).toBe("withdrawn");
     expect((await proposePerson(person)).kind).toBe("add_person");
     await acceptTerms("2026-12-18");
+    const appeal = { decision_id: DECISION_ID, explanation: "Relisez la page." };
+    expect((await appealContribution(CONTRIBUTION_ID, appeal)).status).toBe("awaiting_review");
 
     expect(sentBy(mock)).toEqual([
       {
@@ -572,6 +577,11 @@ describe("the calls of the contributions", () => {
         request: "POST http://api.test/v1/account/terms",
         credentials: "include",
         body: { terms_version: "2026-12-18" },
+      },
+      {
+        request: `POST http://api.test/v1/contributions/${CONTRIBUTION_ID}/appeal`,
+        credentials: "include",
+        body: appeal,
       },
     ]);
   });

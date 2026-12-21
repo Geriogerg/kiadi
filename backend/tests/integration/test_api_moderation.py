@@ -25,6 +25,8 @@ from tests.conftest import RecordingMailer
 from paroles.adapters.crypto import FernetCipher
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.application.add_moderator import add_moderator, seal_address
+from paroles.application.notices import french_day
+from paroles.domain.appeal import last_day
 from paroles.domain.entities import Person
 from paroles.domain.enums import DataLayer, PersonKind, PersonStatus
 from paroles.domain.errors import DirectoryError
@@ -427,13 +429,159 @@ async def test_the_contributor_sees_the_decision_and_its_reasons(
     assert refused.status_code == 200, refused.text
     shown = decided.json()
     assert shown["status"] == "rejected"
+    assert shown["appeal"] is None
     decision = shown["decision"]
-    assert (decision["action"], decision["automated"]) == ("reject", False)
+    assert (decision["id"], decision["action"], decision["automated"]) == (
+        refused.json()["decision_id"],
+        "reject",
+        False,
+    )
     assert (decision["facts"], decision["ground"]) == (REFUSED_FACTS, REFUSED_GROUND)
-    assert decision["decided_at"] is not None
+    decided_at = datetime.fromisoformat(decision["decided_at"])
+    assert decision["appealable_until"] == last_day(decided_at).isoformat()
+    assert decision["final"] is False
     [told] = [mail for mail in mailer.sent if mail.subject.startswith("Décision de modération")]
     assert told.to == EMAIL
     assert REFUSED_FACTS in told.body
+    assert f"jusqu'au {french_day(last_day(decided_at))} inclus" in told.body
+
+
+WHY = "Les mots sont dans l'article, au deuxième paragraphe : relisez la page."
+
+
+async def refused_by_api(
+    contributor: httpx.AsyncClient,
+    moderator: httpx.AsyncClient,
+    mailer: RecordingMailer,
+    site: Site,
+) -> str:
+    """A contribution of the signed-up account, held by the worker, refused by the moderator
+    (signed in on ``moderator``)."""
+    sent = await contributor.post(
+        "/v1/contributions",
+        json={
+            "kind": "add_statement",
+            "version": 1,
+            "person_id": str(site.person.id),
+            "text": PART,
+            "language": "fr",
+            "source": {"url": KNOWN, "kind": "press_article"},
+        },
+    )
+    assert sent.status_code == 201, sent.text
+    mine: str = sent.json()["id"]
+    site.clock.now = datetime.now(UTC)  # the worker's clock reaches what the API took
+    await site.worker(FakeFetcher({KNOWN: received(KNOWN, article())})).run_once()
+    refused = await moderator.post(f"{PATH}/{mine}/rejection", json=REJECTION)
+    assert refused.status_code == 200, refused.text
+    return mine
+
+
+# S25c-c26: the contributor appeals the refusal shown on its page, once, with an explanation:
+# the contribution waits for a moderator again, its refusal and the appeal shown, and can no
+# longer be withdrawn. A blank explanation is refused (422), a decision other than the one in
+# force or a second appeal answered in a fixed word (409), another origin and a moderator's
+# account refused (403), another account's contribution unknown (404). An account that accepted
+# only older CGU may appeal. What it wrote reaches neither the logs nor the audit.
+async def test_a_contributor_appeals_a_refusal_once_from_its_page(
+    api: Api,
+    mailer: RecordingMailer,
+    site: Site,
+    owner_engine: Engine,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    await a_moderator(site.session_factory)
+    async with api(log_level="DEBUG") as contributor, api() as moderator:
+        await signed_up(contributor, mailer, handle=SIGNED_UP)
+        await as_moderator(moderator, mailer)
+        mine = await refused_by_api(contributor, moderator, mailer, site)
+        shown = (await contributor.get(f"/v1/contributions/{mine}")).json()["decision"]
+        with owner_engine.begin() as connection:  # the CGU changed since it accepted them
+            connection.execute(text("UPDATE terms_acceptance SET version = '2026-01-01'"))
+        appeal = f"/v1/contributions/{mine}/appeal"
+        body = {"decision_id": shown["id"], "explanation": WHY}
+        capsys.readouterr()
+        blank = await contributor.post(appeal, json=body | {"explanation": " \n "})
+        other = await contributor.post(appeal, json=body | {"decision_id": NOBODY})
+        elsewhere = await contributor.post(
+            appeal, json=body, headers={"Origin": "https://ailleurs.example"}
+        )
+        by_a_moderator = await moderator.post(appeal, json=body)
+        unknown = await contributor.post(f"/v1/contributions/{NOBODY}/appeal", json=body)
+        sent = await contributor.post(appeal, json=body)
+        again = await contributor.post(appeal, json=body)
+        withdrawal = await contributor.post(f"/v1/contributions/{mine}/withdrawal")
+        read = await contributor.get(f"/v1/contributions/{mine}")
+        logged = capsys.readouterr()
+
+    assert blank.status_code == 422, blank.text
+    assert WHY not in blank.text
+    assert (other.status_code, other.json()["errors"][0]["type"]) == (409, "changed")
+    assert other.json()["errors"][0]["loc"] == ["body", "decision_id"]
+    assert (elsewhere.status_code, by_a_moderator.status_code) == (403, 403)
+    assert unknown.status_code == 404
+    assert sent.status_code == 200, sent.text
+    view = sent.json()
+    assert view["status"] == "awaiting_review"
+    assert (view["decision"]["id"], view["decision"]["appealable_until"]) == (shown["id"], None)
+    assert view["appeal"]["status"] == "open"
+    assert (view["appeal"]["decision_id"], view["appeal"]["explanation"]) == (shown["id"], WHY)
+    assert view["appeal"]["decided_at"] is None
+    assert read.json() == view
+    assert read.headers["cache-control"] == "no-store"
+    assert (again.status_code, again.json()["errors"][0]["type"]) == (409, "already_appealed")
+    assert withdrawal.status_code == 409
+    assert (await site.contribution(UUID(mine))).status == "awaiting_review"
+    events = await site.rows("SELECT action, details::text AS details FROM audit_event")
+    assert WHY not in " ".join(f"{event.action} {event.details}" for event in events)
+    assert ("appeal.received", f'{{"decision_id": "{shown["id"]}"}}') in [
+        (event.action, event.details) for event in events
+    ]
+    assert WHY not in logged.out + logged.err
+    assert "/v1/contributions/{contribution_id}/appeal" in logged.out  # the log was captured
+
+
+# S25c-c27: an item an appeal reopened is flagged in its list (a held contribution, a proposed
+# person), and its page shows the appeal: the decision it contests, when, and what its
+# contributor wrote. An item never refused is not flagged.
+async def test_an_appealed_item_is_flagged_and_shows_the_appeal_to_the_moderator(
+    api: Api, mailer: RecordingMailer, site: Site
+) -> None:
+    await a_moderator(site.session_factory)
+    never_refused = await held(site, OUTSIDE)
+    async with api() as contributor, api() as moderator:
+        await signed_up(contributor, mailer, handle=SIGNED_UP)
+        await as_moderator(moderator, mailer)
+        mine = await refused_by_api(contributor, moderator, mailer, site)
+        proposed = (await contributor.post("/v1/persons", json=PROPOSED)).json()["id"]
+        assert (
+            await moderator.post(f"{PERSONS}/{proposed}/rejection", json=REJECTION)
+        ).status_code == 200
+        for path in (f"/v1/contributions/{mine}", f"/v1/contributions/{proposed}"):
+            decision = (await contributor.get(path)).json()["decision"]["id"]
+            sent = await contributor.post(
+                f"{path}/appeal", json={"decision_id": decision, "explanation": WHY}
+            )
+            assert sent.status_code == 200, sent.text
+        listed = await moderator.get(PATH)
+        read = await moderator.get(f"{PATH}/{mine}")
+        persons = await moderator.get(PERSONS)
+        person = await moderator.get(f"{PERSONS}/{proposed}")
+
+    assert {item["id"]: item["appealed"] for item in listed.json()["items"]} == {
+        str(never_refused): False,
+        mine: True,
+    }
+    [refusal] = [d for d in read.json()["decisions"] if d["action"] == "reject"]
+    appeal = read.json()["appeal"]
+    assert (appeal["decision_id"], appeal["explanation"]) == (refusal["id"], WHY)
+    assert appeal["created_at"] is not None
+    assert [(item["id"], item["appealed"], item["appeal"]) for item in persons.json()["items"]] == [
+        (proposed, True, None)
+    ]
+    assert person.json()["appeal"]["explanation"] == WHY
+    assert person.json()["status"] == "submitted"
+    assert read.headers["cache-control"] == "no-store"
 
 
 # S25-a44: only a moderator's session reaches the routes of moderation: none, 401; a person's

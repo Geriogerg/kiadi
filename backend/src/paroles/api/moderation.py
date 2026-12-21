@@ -31,6 +31,7 @@ from paroles.application.review_contributions import (
     ReviewContributions,
     ReviewDecision,
 )
+from paroles.domain.appeal import Appeal
 from paroles.domain.dates import format_partial_date
 from paroles.domain.entities import Person, Statement, VerificationCheck
 from paroles.domain.entry_format import DEFAULT_MAX_TEXT_CHARS, EntryV1
@@ -113,6 +114,7 @@ class QueueItemOut(BaseModel):
     source_url: str
     source_kind: SourceKind
     held_for: list[str]
+    appealed: bool  # reopened by its contributor's appeal (S25c)
 
 
 class QueueOut(BaseModel):
@@ -173,6 +175,29 @@ class ReviewDecisionOut(BaseModel):
     decided_at: datetime | None
 
 
+class ModerationAppealOut(BaseModel):
+    """The appeal that reopened an item (S25c): the decision it contests, when it came, and
+    what its contributor wrote (read by the moderators only; never logged)."""
+
+    id: UUID
+    decision_id: UUID
+    created_at: datetime
+    explanation: str
+
+
+def _appeal(appeal: Appeal | None) -> ModerationAppealOut | None:
+    if appeal is None:
+        return None
+    if appeal.created_at is None:  # read from the database: set
+        raise LookupError("an appeal without its time")
+    return ModerationAppealOut(
+        id=appeal.id,
+        decision_id=appeal.decision_id,
+        created_at=appeal.created_at,
+        explanation=appeal.explanation,
+    )
+
+
 class ReviewItemOut(BaseModel):
     id: UUID
     status: ContributionStatus
@@ -185,6 +210,7 @@ class ReviewItemOut(BaseModel):
     overlaps: list[OverlapOut]
     evidence: EvidenceOut | None
     decisions: list[ReviewDecisionOut]
+    appeal: ModerationAppealOut | None  # the open appeal that reopened it (S25c)
 
 
 class FindingOut(BaseModel):
@@ -259,6 +285,7 @@ def _queue_item(item: QueueItem) -> QueueItemOut:
         source_url=entry.source.url,
         source_kind=entry.source.kind,
         held_for=list(item.held_for),
+        appealed=item.appealed,
     )
 
 
@@ -389,6 +416,7 @@ async def held_contribution(
             content_type=item.evidence.content_type,
         ),
         decisions=[_decision(decision) for decision in item.decisions],
+        appeal=_appeal(item.appeal),
     )
 
 
@@ -510,6 +538,8 @@ class ProposedPersonItemOut(BaseModel):
     proposed_person: ProposedPersonOut
     known: ReviewedPersonOut | None
     decisions: list[ReviewDecisionOut]
+    appealed: bool  # proposed again by its contributor's appeal (S25c)
+    appeal: ModerationAppealOut | None  # that appeal (none in the list)
 
 
 class ProposedPersonsOut(BaseModel):
@@ -575,7 +605,9 @@ class PersonDecidedOut(BaseModel):
     decision_id: UUID
 
 
-def _proposed_person(read: ProposedPerson) -> ProposedPersonItemOut:
+def _proposed_person(read: ProposedPerson, *, in_full: bool) -> ProposedPersonItemOut:
+    """A proposed person; ``in_full``: as its page reads it (its decisions and its appeal),
+    else as the list shows it."""
     proposal = read.proposal
     return ProposedPersonItemOut(
         id=read.contribution.id,
@@ -591,6 +623,8 @@ def _proposed_person(read: ProposedPerson) -> ProposedPersonItemOut:
         ),
         known=_person(read.known),
         decisions=[_decision(decision) for decision in read.decisions],
+        appealed=read.appeal is not None,
+        appeal=_appeal(read.appeal) if in_full else None,
     )
 
 
@@ -691,7 +725,8 @@ async def proposed_persons(
     except _PERSON_REFUSALS as error:
         raise _person_refused(error) from None
     return ProposedPersonsOut(
-        items=[_proposed_person(each) for each in page.items], next_cursor=page.next_cursor
+        items=[_proposed_person(each, in_full=False) for each in page.items],
+        next_cursor=page.next_cursor,
     )
 
 
@@ -706,7 +741,7 @@ async def proposed_person(
         read = await decide.item(session.user, ContributionId(contribution_id))
     except _PERSON_REFUSALS as error:
         raise _person_refused(error) from None
-    return _proposed_person(read)
+    return _proposed_person(read, in_full=True)
 
 
 @router.post(

@@ -1945,7 +1945,7 @@
           "contributions"
         ],
         "summary": "Withdraw Contribution",
-        "description": "Withdraw a contribution of the account while it waits for its checks or for a\nmoderator; while its checks run, or once decided, it stays as it is (409).",
+        "description": "Withdraw a contribution of the account while it waits for its checks or for a\nmoderator; while its checks run, once decided, or reopened by its appeal, it stays as it\nis (409).",
         "operationId": "withdraw_contribution",
         "parameters": [
           {
@@ -1981,6 +1981,125 @@
                     }
                   },
                   "title": "Response Withdraw Contribution"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/contributions/{contribution_id}/appeal": {
+      "post": {
+        "tags": [
+          "contributions"
+        ],
+        "summary": "Appeal Contribution",
+        "description": "Appeal the decision the contribution's page shows (``decision_id``), once, within its\nwindow: the contribution waits for a moderator again. Answered 409 with a fixed word when\nit cannot be (``not_appealable``, ``too_late``, ``already_appealed``, ``final``,\n``changed``: another decision came since the page was read).",
+        "operationId": "appeal_contribution",
+        "parameters": [
+          {
+            "name": "contribution_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Contribution Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppealIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/StatementContributionOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PersonContributionOut"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "kind",
+                    "mapping": {
+                      "add_statement": "#/components/schemas/StatementContributionOut",
+                      "add_person": "#/components/schemas/PersonContributionOut"
+                    }
+                  },
+                  "title": "Response Appeal Contribution"
                 }
               }
             }
@@ -3374,6 +3493,39 @@
         ],
         "title": "AffiliationOut"
       },
+      "AppealIn": {
+        "properties": {
+          "decision_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Decision Id"
+          },
+          "explanation": {
+            "type": "string",
+            "maxLength": 8000,
+            "title": "Explanation"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "decision_id",
+          "explanation"
+        ],
+        "title": "AppealIn",
+        "description": "An appeal of the decision the contribution's page shows, and why."
+      },
+      "AppealStatus": {
+        "type": "string",
+        "enum": [
+          "open",
+          "upheld",
+          "reversed",
+          "withdrawn"
+        ],
+        "title": "AppealStatus",
+        "description": "Where an appeal against a moderator's decision stands (S25c, ADR-0036)."
+      },
       "ApprovalIn": {
         "properties": {
           "facts": {
@@ -4097,6 +4249,49 @@
         ],
         "title": "ContributedStatementOut"
       },
+      "ContributionAppealOut": {
+        "properties": {
+          "decision_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Decision Id"
+          },
+          "explanation": {
+            "type": "string",
+            "title": "Explanation"
+          },
+          "status": {
+            "$ref": "#/components/schemas/AppealStatus"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "decision_id",
+          "explanation",
+          "status",
+          "created_at",
+          "decided_at"
+        ],
+        "title": "ContributionAppealOut",
+        "description": "The contributor's appeal of a decision (S25c): what it contests, what it wrote, and\nwhere it stands (open until a moderator answers it; reversed or upheld then)."
+      },
       "ContributionIn": {
         "properties": {
           "kind": {
@@ -4432,11 +4627,20 @@
       },
       "DecisionOut": {
         "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
           "action": {
             "type": "string",
             "enum": [
               "approve",
-              "reject"
+              "reject",
+              "hide",
+              "restore",
+              "remove_legal",
+              "uphold"
             ],
             "title": "Action"
           },
@@ -4463,18 +4667,37 @@
           "automated": {
             "type": "boolean",
             "title": "Automated"
+          },
+          "appealable_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Appealable Until"
+          },
+          "final": {
+            "type": "boolean",
+            "title": "Final"
           }
         },
         "type": "object",
         "required": [
+          "id",
           "action",
           "facts",
           "ground",
           "decided_at",
-          "automated"
+          "automated",
+          "appealable_until",
+          "final"
         ],
         "title": "DecisionOut",
-        "description": "A moderator's decision on the contribution (S25): what it did, the facts written for its\ncontributor (null when none were), the ground, when, and that a person took it."
+        "description": "A moderator's decision on the contribution (S25), or on the statement it published\n(S25c): what it did, the facts written for its contributor (null when none were), the\nground, when, and that a person took it. ``appealable_until``: the last day it may be\nappealed, while it may (null otherwise); ``final``: it answers an appeal."
       },
       "DeletionIn": {
         "properties": {
@@ -5293,6 +5516,38 @@
         ],
         "title": "ModerationActionKind"
       },
+      "ModerationAppealOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "decision_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Decision Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "explanation": {
+            "type": "string",
+            "title": "Explanation"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "decision_id",
+          "created_at",
+          "explanation"
+        ],
+        "title": "ModerationAppealOut",
+        "description": "The appeal that reopened an item (S25c): the decision it contests, when it came, and\nwhat its contributor wrote (read by the moderators only; never logged)."
+      },
       "OverlapOut": {
         "properties": {
           "id": {
@@ -5519,6 +5774,16 @@
                 "type": "null"
               }
             ]
+          },
+          "appeal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ContributionAppealOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -5531,7 +5796,8 @@
           "decided_at",
           "proposed_person",
           "person",
-          "decision"
+          "decision",
+          "appeal"
         ],
         "title": "PersonContributionOut",
         "description": "A proposed person, as its contributor sees it (S24): it waits for a moderator, who\naccepts or refuses it (S25)."
@@ -5977,6 +6243,20 @@
             },
             "type": "array",
             "title": "Decisions"
+          },
+          "appealed": {
+            "type": "boolean",
+            "title": "Appealed"
+          },
+          "appeal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ModerationAppealOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -5988,7 +6268,9 @@
           "account_deleted",
           "proposed_person",
           "known",
-          "decisions"
+          "decisions",
+          "appealed",
+          "appeal"
         ],
         "title": "ProposedPersonItemOut",
         "description": "A proposed person, as a moderator reads them: what the proposal says, who sent it, the\nperson of the site who already holds its Wikidata item (``known``, added since), and the\ndecisions taken on it (none in the list)."
@@ -6205,6 +6487,10 @@
             },
             "type": "array",
             "title": "Held For"
+          },
+          "appealed": {
+            "type": "boolean",
+            "title": "Appealed"
           }
         },
         "type": "object",
@@ -6217,7 +6503,8 @@
           "text",
           "source_url",
           "source_kind",
-          "held_for"
+          "held_for",
+          "appealed"
         ],
         "title": "QueueItemOut",
         "description": "A held contribution in the queue: whose words, who sent them, and the codes of the checks\nthat held it."
@@ -6607,6 +6894,16 @@
             },
             "type": "array",
             "title": "Decisions"
+          },
+          "appeal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ModerationAppealOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -6621,7 +6918,8 @@
           "checks",
           "overlaps",
           "evidence",
-          "decisions"
+          "decisions",
+          "appeal"
         ],
         "title": "ReviewItemOut"
       },
@@ -7058,6 +7356,16 @@
                 "type": "null"
               }
             ]
+          },
+          "appeal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ContributionAppealOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -7077,7 +7385,8 @@
           "attempts",
           "checks",
           "statement_id",
-          "decision"
+          "decision",
+          "appeal"
         ],
         "title": "StatementContributionOut",
         "description": "A proposed statement, as its contributor sees it: what it proposes, and where it\nstands."

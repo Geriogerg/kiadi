@@ -4,7 +4,12 @@ import { useId, type ReactNode } from "react";
 import { fr } from "@/i18n/fr";
 import { formatDay } from "@/lib/format";
 import { REASON_MAX_CHARS } from "@/lib/moderation";
-import type { Attestation, ModerationActionKind, ReviewDecision } from "@/lib/paroles";
+import type {
+  Attestation,
+  ModerationActionKind,
+  ModerationAppeal,
+  ReviewDecision,
+} from "@/lib/paroles";
 import { Rows } from "@/components/definition-rows";
 import { control, muted, panel } from "@/components/styles";
 
@@ -67,6 +72,33 @@ export function Decisions({ decisions }: { decisions: ReviewDecision[] }) {
           );
         })}
       </ul>
+    </Section>
+  );
+}
+
+/**
+ * The contributor's appeal (S25c): the decision it contests, when it was sent, and why; the
+ * next decision answers it.
+ */
+export function ContributorAppeal({
+  appeal,
+  decisions,
+}: {
+  appeal: ModerationAppeal;
+  decisions: ReviewDecision[];
+}) {
+  const contested = decisions.find((decision) => decision.id === appeal.decision_id);
+  return (
+    <Section title={moderation.appeal.title}>
+      <div className={`${panel} flex flex-col gap-2`}>
+        <p className={muted}>
+          {contested?.decided_at != null &&
+            `${moderation.appeal.contests(formatDay(contested.decided_at))} `}
+          {moderation.appeal.sentOn(formatDay(appeal.created_at))}
+        </p>
+        <p className="whitespace-pre-line">{appeal.explanation}</p>
+        <p className="font-medium">{moderation.appeal.answer}</p>
+      </div>
     </Section>
   );
 }

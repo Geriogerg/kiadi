@@ -15,10 +15,10 @@ that refused it, never the text.
 import calendar
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta
-from enum import Enum, StrEnum
+from enum import Enum
 
 from paroles.domain.enums import AppealStatus, DecisionTarget, ModerationActionKind
-from paroles.domain.errors import InvalidTransition, InvariantViolationError
+from paroles.domain.errors import AppealRefusal, InvalidTransition, InvariantViolationError
 from paroles.domain.hypothesis import has_hidden_characters
 from paroles.domain.ids import AppealId, ContributionId, ModerationActionId, UserId
 from paroles.domain.moderation import (
@@ -45,17 +45,6 @@ _REVERSED_BY = frozenset({ModerationActionKind.APPROVE, ModerationActionKind.RES
 _UPHELD_BY = frozenset(
     {ModerationActionKind.REJECT, ModerationActionKind.UPHOLD, ModerationActionKind.REMOVE_LEGAL}
 )
-
-
-class AppealRefusal(StrEnum):
-    """Why a decision cannot be appealed now, in a fixed word: the site says it in plain
-    French."""
-
-    NOT_APPEALABLE = "not_appealable"  # an approval, a restore, a legal removal, …
-    TOO_LATE = "too_late"  # its last day to appeal is over
-    ALREADY_APPEALED = "already_appealed"  # a decision is appealed once
-    FINAL = "final"  # the answer to an appeal
-    CHANGED = "changed"  # the page shows a decision that is no longer the one in force
 
 
 def clean_explanation(text: str) -> str:

@@ -2,17 +2,19 @@
 """Stored notices, decisions of moderators and requests for a right of reply (roadmap S15,
 migrations 0022 to 0025)."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Any, ClassVar
 from uuid import UUID
 
 from sqlalchemy import case, func, select, text, update
 from sqlalchemy.engine import CursorResult
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 
 from paroles.adapters.db.models import (
+    AppealRow,
     AppUserRow,
     ContributionRow,
     ModerationActionRow,
@@ -21,7 +23,9 @@ from paroles.adapters.db.models import (
     RightOfReplyRow,
     StatementRow,
 )
+from paroles.domain.appeal import Appeal
 from paroles.domain.enums import (
+    AppealStatus,
     Attestation,
     DecisionTarget,
     ReplyStatus,
@@ -30,7 +34,10 @@ from paroles.domain.enums import (
     ReportTargetType,
     UserKind,
 )
+from paroles.domain.errors import AppealRefusal, AppealRefusedError
 from paroles.domain.ids import (
+    AppealId,
+    ContributionId,
     ModerationActionId,
     PersonId,
     ReplyId,
@@ -284,6 +291,87 @@ class SqlModerationActionRepository:
             .order_by(ModerationActionRow.created_at, ModerationActionRow.id)
         )
         return [_decision(row) for row in rows]
+
+
+class SqlAppealRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def add(self, appeal: Appeal) -> None:
+        row = AppealRow(
+            id=appeal.id,
+            decision_id=appeal.decision_id,
+            contribution_id=appeal.contribution_id,
+            appellant_id=appeal.appellant_id,
+            explanation=appeal.explanation,
+        )
+        try:
+            # A savepoint: a refused row leaves the rest of the transaction as it was.
+            async with self._session.begin_nested():
+                self._session.add(row)
+        except IntegrityError as error:
+            # One appeal per decision, one open per contribution (migration 0039): the lock
+            # rule makes the second one wait and see the first, this is only the last guard.
+            raise AppealRefusedError(AppealRefusal.ALREADY_APPEALED) from error
+
+    async def of_decision(self, decision_id: ModerationActionId) -> Appeal | None:
+        row = await self._session.scalar(
+            select(AppealRow).where(AppealRow.decision_id == decision_id)
+        )
+        return None if row is None else _appeal(row)
+
+    async def answers_an_appeal(self, decision_id: ModerationActionId) -> bool:
+        found = await self._session.scalar(
+            select(AppealRow.id).where(AppealRow.outcome_id == decision_id)
+        )
+        return found is not None
+
+    async def latest_of(
+        self, contribution_ids: Sequence[ContributionId]
+    ) -> Mapping[ContributionId, Appeal]:
+        if not contribution_ids:
+            return {}
+        rows = await self._session.scalars(
+            select(AppealRow)
+            .where(AppealRow.contribution_id.in_(contribution_ids))
+            .order_by(AppealRow.contribution_id, AppealRow.created_at, AppealRow.id)
+        )
+        return {ContributionId(row.contribution_id): _appeal(row) for row in rows}
+
+    async def lock_open(self, contribution_id: ContributionId) -> Appeal | None:
+        row = await self._session.scalar(
+            select(AppealRow)
+            .where(
+                AppealRow.contribution_id == contribution_id,
+                AppealRow.status == AppealStatus.OPEN,
+            )
+            .with_for_update()
+        )
+        return None if row is None else _appeal(row)
+
+    async def save(self, appeal: Appeal) -> None:
+        # The application role may change these three columns only (migration 0039).
+        await self._session.execute(
+            update(AppealRow)
+            .where(AppealRow.id == appeal.id)
+            .values(
+                status=appeal.status, decided_at=appeal.decided_at, outcome_id=appeal.outcome_id
+            )
+        )
+
+
+def _appeal(row: AppealRow) -> Appeal:
+    return Appeal(
+        id=AppealId(row.id),
+        decision_id=ModerationActionId(row.decision_id),
+        contribution_id=ContributionId(row.contribution_id),
+        appellant_id=UserId(row.appellant_id),
+        explanation=row.explanation,
+        status=row.status,
+        created_at=row.created_at,
+        decided_at=row.decided_at,
+        outcome_id=None if row.outcome_id is None else ModerationActionId(row.outcome_id),
+    )
 
 
 def _decision(row: ModerationActionRow) -> ModerationAction:

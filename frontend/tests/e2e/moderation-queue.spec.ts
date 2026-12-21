@@ -22,6 +22,8 @@ const { statuses } = fr.contribution;
 const FACTS =
   "La députée parle en son nom, dans un entretien : le journal la cite sans guillemets.";
 const GROUND = "Règles de contribution, point 2 : les mots de la personne seulement.";
+const { appeal } = fr.contribution;
+const WHY = "La députée parle en son nom dans tout l’entretien : relisez la page.";
 
 /**
  * A second browser, signed in as the moderator, on the page of the held contribution; what
@@ -98,7 +100,7 @@ test("a moderator approves a held contribution; its contributor reads the decisi
   await desk.context().close();
 });
 
-test("a moderator refuses a held contribution with both reasons", async ({
+test("a moderator refuses a held contribution with both reasons; its contributor appeals once, and the answer publishes it", async ({
   page,
   request,
   browser,
@@ -124,5 +126,45 @@ test("a moderator refuses a held contribution with both reasons", async ({
   await expect(
     page.getByRole("region", { name: fr.contribution.panel.decision.title }),
   ).toContainText(FACTS);
+
+  // S25c: the contributor contests the refusal from the page, once, until its last day.
+  const contest = page.getByRole("region", { name: appeal.title });
+  await expect(contest).toContainText(onPage(appeal.outside));
+  await accessible(page);
+  await contest.getByRole("textbox", { name: appeal.label }).fill(WHY);
+  await contest.getByRole("button", { name: appeal.send }).click();
+  await expect(page.getByRole("main").getByRole("status").first()).toContainText(
+    onPage(appeal.waiting),
+  );
+  await expect(page.getByRole("region", { name: appeal.yours.title })).toContainText(WHY);
+  await expect(page.getByRole("region", { name: appeal.title })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: fr.contribution.panel.withdraw })).toHaveCount(0);
+
+  // The desk flags the reopened contribution and shows the appeal; the answer publishes it.
+  await header(desk).getByRole("link", { name: fr.account.nav.moderation }).click();
+  await desk.waitForURL(`${WEB}/moderation`);
+  const reopened = desk
+    .getByRole("list", { name: moderation.queue.title })
+    .locator(":scope > li")
+    .filter({ hasText: `@${who.handle}` });
+  await expect(reopened).toContainText(onPage(moderation.queue.appealed));
+  await reopened.getByRole("link").click();
+  await desk.waitForURL(/\/moderation\/contribution\/[0-9a-f-]{36}$/);
+  await expect(desk.getByRole("region", { name: moderation.appeal.title })).toContainText(WHY);
+  await accessible(desk);
+  await desk.getByRole("button", { name: moderation.item.preview }).click();
+  await decide(desk);
+  await desk.getByRole("checkbox", { name: moderation.attestations.persons_words }).check();
+  await desk.getByRole("button", { name: moderation.item.approve }).click();
+  await expect(desk.getByRole("link", { name: moderation.item.seePublished })).toBeVisible();
+
+  await page.reload();
+  await expect(page.getByRole("main").getByRole("status").first()).toContainText(
+    statuses.published,
+  );
+  await expect(page.getByRole("region", { name: appeal.yours.title })).toContainText(
+    onPage(appeal.yours.statuses.reversed),
+  );
+  await accessible(page);
   await desk.context().close();
 });

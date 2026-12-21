@@ -17,6 +17,7 @@ from datetime import UTC, datetime
 from enum import StrEnum
 
 from paroles.application.acknowledge_reports import PendingOutcome
+from paroles.application.appeals import standing
 from paroles.application.notices import decision_mail
 from paroles.application.verify_contributions import WorkLog
 from paroles.domain.enums import ContributionKind, ContributionStatus, DecisionTarget, UserKind
@@ -113,6 +114,10 @@ class DecisionNotifier:
         person = (
             await uow.persons.written_by([contribution.id]) if published and proposed_person else {}
         )
+        # Computed now, not when it was decided: a decision appealed, replaced or past its
+        # window since is no longer offered to appeal (S25c).
+        in_force = await uow.moderation_actions.on_target(decision.target_type, decision.target_id)
+        stands = await standing(uow, decision, in_force=in_force[-1], now=self._clock())
         try:
             address = self._cipher.decrypt(encrypted)
         except PiiCipherError:
@@ -124,6 +129,8 @@ class DecisionNotifier:
             site_url=self._site_url,
             proposed_person=proposed_person,
             person_id=person.get(contribution.id),
+            appealable_until=stands.appealable_until,
+            answers_an_appeal=stands.final,
         )
 
 

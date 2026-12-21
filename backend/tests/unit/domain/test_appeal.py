@@ -11,14 +11,13 @@ from paroles.domain.appeal import (
     APPEALABLE,
     EXPLANATION_MAX_CHARS,
     Appeal,
-    AppealRefusal,
     appeal_deadline,
     appealable,
     clean_explanation,
     last_day,
 )
 from paroles.domain.enums import AppealStatus, DecisionTarget, ModerationActionKind
-from paroles.domain.errors import InvalidTransition, InvariantViolationError
+from paroles.domain.errors import AppealRefusal, InvalidTransition, InvariantViolationError
 from paroles.domain.ids import AppealId, ContributionId, ModerationActionId, UserId, uuid7
 from paroles.domain.moderation import APPEAL_WINDOW_MONTHS, ModerationAction
 

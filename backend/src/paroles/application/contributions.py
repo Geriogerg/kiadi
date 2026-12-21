@@ -9,10 +9,12 @@ published here: no source, no statement, no passage.
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
+from paroles.application.appeals import APPEAL_AUDIT_TARGET, standing
 from paroles.application.intake import ClientLimit
 from paroles.domain.accounts import TERMS_VERSION
+from paroles.domain.appeal import Appeal, appealable, clean_explanation
 from paroles.domain.contribution import ContributionCursor, ContributionEvent
 from paroles.domain.contribution_entry import PAYLOAD_VERSION, StatementProposal, proposal_entry
 from paroles.domain.contributor_tier import ContributorTier, TierRule, contributor_tier
@@ -28,6 +30,9 @@ from paroles.domain.enums import (
 )
 from paroles.domain.errors import (
     AccountGoneError,
+    AppealRefusal,
+    AppealRefusedError,
+    InvalidTransition,
     KnownPersonError,
     NotAContributorError,
     NotFoundError,
@@ -35,7 +40,15 @@ from paroles.domain.errors import (
     ProposalRefusal,
     ProposalRefusedError,
 )
-from paroles.domain.ids import ContributionId, PersonId, StatementId, UserId, uuid7
+from paroles.domain.ids import (
+    AppealId,
+    ContributionId,
+    ModerationActionId,
+    PersonId,
+    StatementId,
+    UserId,
+    uuid7,
+)
 from paroles.domain.moderation import ModerationAction
 from paroles.domain.person_proposal import (
     PERSON_PROPOSAL_VERSION,
@@ -135,34 +148,41 @@ class ContributionView:
     statement_id: StatementId | None = None  # the statement it published
     proposed_person: PersonProposal | None = None  # the person proposed (S24)
     decision: "ContributorDecision | None" = None  # a moderator's, the last (S25)
+    appeal: Appeal | None = None  # the last appeal of its contributor (S25c)
 
 
 @dataclass(frozen=True, slots=True)
 class ContributorDecision:
     """A moderator's decision on a contribution, as its contributor reads it (S25): the facts
-    only if they were written for them; the moderator is never named."""
+    only if they were written for them; the moderator is never named. ``appealable_until``:
+    the last day it may be appealed, while it may (S25c); ``final``: it answers an appeal."""
 
+    id: ModerationActionId
     action: ModerationActionKind
     facts: str | None
     ground: str
     decided_at: datetime
     automated: bool
+    appealable_until: date | None = None
+    final: bool = False
 
 
-def _for_the_contributor(decision: ModerationAction) -> ContributorDecision:
+async def _for_the_contributor(
+    uow: UnitOfWork, decision: ModerationAction, *, now: datetime
+) -> ContributorDecision:
     if decision.created_at is None:  # read from the database: set
         raise LookupError("a decision without its time")
+    stands = await standing(uow, decision, in_force=decision, now=now)
     return ContributorDecision(
+        id=decision.id,
         action=decision.action,
         facts=decision.facts_and_circumstances if decision.sent_to_author else None,
         ground=decision.legal_or_policy_ground,
         decided_at=decision.created_at,
         automated=decision.automated,
+        appealable_until=stands.appealable_until,
+        final=stands.final,
     )
-
-
-# A moderator decided these (S25): the others are decided by the checks, or not yet.
-_DECIDED_BY_A_MODERATOR = frozenset({ContributionStatus.PUBLISHED, ContributionStatus.REJECTED})
 
 
 def _entry(contribution: Contribution) -> EntryV1 | None:
@@ -185,10 +205,16 @@ async def _persons_of(uow: UnitOfWork, found: Sequence[Contribution]) -> dict[st
 
 
 async def _views(
-    uow: UnitOfWork, found: Sequence[Contribution], persons: Mapping[str, Person]
+    uow: UnitOfWork,
+    found: Sequence[Contribution],
+    persons: Mapping[str, Person],
+    *,
+    now: datetime,
 ) -> list[ContributionView]:
-    """The views of ``found``, with the persons their entries name (by Wikidata ID)."""
+    """The views of ``found``, with the persons their entries name (by Wikidata ID), at
+    ``now`` (whether a decision may still be appealed)."""
     ids = [each.id for each in found]
+    appeals = await uow.appeals.latest_of(ids)
     checks: dict[ContributionId, list[VerificationCheck]] = {}
     for check in await uow.checks.of_contributions(ids):
         checks.setdefault(check.contribution_id, []).append(check)
@@ -211,7 +237,8 @@ async def _views(
                     written.get(each.id) if each.status is ContributionStatus.PUBLISHED else None
                 ),
                 proposed_person=_proposed_person(each),
-                decision=await _last_decision(uow, each),
+                decision=await _last_decision(uow, each, now=now),
+                appeal=appeals.get(each.id),
             )
         )
     return views
@@ -235,11 +262,18 @@ async def _accepted_persons(
     return persons
 
 
-async def _last_decision(uow: UnitOfWork, contribution: Contribution) -> ContributorDecision | None:
-    if contribution.status not in _DECIDED_BY_A_MODERATOR:
-        return None
+async def _in_force(uow: UnitOfWork, contribution: Contribution) -> ModerationAction | None:
+    """The last decision a moderator took on the contribution, if any, whatever came after it
+    (an appeal reopens it, and the decision stays shown with it)."""
     found = await uow.moderation_actions.on_target(DecisionTarget.CONTRIBUTION, contribution.id)
-    return _for_the_contributor(found[-1]) if found else None
+    return found[-1] if found else None
+
+
+async def _last_decision(
+    uow: UnitOfWork, contribution: Contribution, *, now: datetime
+) -> ContributorDecision | None:
+    decision = await _in_force(uow, contribution)
+    return None if decision is None else await _for_the_contributor(uow, decision, now=now)
 
 
 @dataclass(frozen=True, slots=True)
@@ -383,7 +417,7 @@ class Contributions:
                 contributor.id, after=after, limit=limit + 1
             )
             page = found[:limit]
-            views = await _views(uow, page, await _persons_of(uow, page))
+            views = await _views(uow, page, await _persons_of(uow, page), now=self._clock())
         last = page[-1] if len(found) > limit else None
         return ContributionPage(
             views, None if last is None else ContributionCursor(last.created_at, last.id)
@@ -400,7 +434,7 @@ class Contributions:
             found = await uow.contributions.get_for_contributor(contribution_id, contributor.id)
             if found is None:
                 raise NotFoundError("no such contribution of this account")
-            [view] = await _views(uow, [found], await _persons_of(uow, [found]))
+            [view] = await _views(uow, [found], await _persons_of(uow, [found]), now=self._clock())
         return view
 
     async def withdraw(
@@ -420,6 +454,10 @@ class Contributions:
             found = await uow.contributions.lock_for_contributor(contribution_id, contributor.id)
             if found is None:
                 raise NotFoundError("no such contribution of this account")
+            # Reopened by its appeal (S25c), it waits for the answer: withdrawn, it would lift
+            # the refusal the appeal contests. The deletion of the account still withdraws it.
+            if await uow.appeals.lock_open(found.id) is not None:
+                raise InvalidTransition(found.status, ContributionEvent.WITHDRAW)
             withdrawn = replace(
                 found.apply(ContributionEvent.WITHDRAW),
                 decided_at=self._clock(),
@@ -441,3 +479,68 @@ class Contributions:
             attempts=None,
             proposed_person=_proposed_person(withdrawn),
         )
+
+    async def appeal(
+        self,
+        contributor: AppUser,
+        contribution_id: ContributionId,
+        *,
+        decision_id: ModerationActionId,
+        explanation: str,
+    ) -> ContributionView:
+        """Contest ``decision_id``, the decision the contribution's page shows (S25c): the
+        contribution waits for a moderator again, with the appeal. Once per decision, within its
+        window; never the answer to an appeal. No acceptance of the CGU of today is needed.
+
+        Raises:
+            InvariantViolationError: If the explanation is blank, too long or holds a character
+                nobody sees. The message never holds it.
+            NotAContributorError: If the account is not a person's.
+            NotFoundError: If there is no such contribution of this account.
+            AppealRefusedError: If the decision in force cannot be appealed now, or is not the
+                one shown (``code`` says why). Nothing is written.
+            AccountGoneError: If the account was deleted while the appeal waited for it.
+        """
+        _a_contributor(contributor)
+        explanation = clean_explanation(explanation)
+        now = self._clock()
+        async with self._uow_factory() as uow:
+            # The account first, then the contribution (the lock rule, ADR-0033): two appeals
+            # at once, or an appeal and a decision, run in turn.
+            await _held(uow, contributor)
+            found = await uow.contributions.lock_for_contributor(contribution_id, contributor.id)
+            if found is None:
+                raise NotFoundError("no such contribution of this account")
+            decision = await _in_force(uow, found)
+            if decision is None:  # decided by its checks, or not yet
+                raise AppealRefusedError(AppealRefusal.NOT_APPEALABLE)
+            refusal = appealable(
+                decision,
+                shown=decision_id,
+                now=now,
+                appealed=await uow.appeals.of_decision(decision.id) is not None,
+                answers_an_appeal=await uow.appeals.answers_an_appeal(decision.id),
+            )
+            if refusal is not None:
+                raise AppealRefusedError(refusal)
+            appeal = Appeal(
+                id=AppealId(uuid7()),
+                decision_id=decision.id,
+                contribution_id=found.id,
+                appellant_id=contributor.id,
+                explanation=explanation,
+            )
+            await uow.appeals.add(appeal)
+            # Its refusal stays as decided (its time counts in the tier) until it is answered.
+            reopened = found.apply(ContributionEvent.APPEAL)
+            await uow.contributions.set_status(reopened)
+            await audit_transition(uow, found, reopened, by=contributor.id)
+            await uow.audit.record(
+                "appeal.received",
+                actor_id=contributor.id,
+                target_type=APPEAL_AUDIT_TARGET,
+                target_id=appeal.id,
+                details={"decision_id": str(decision.id)},  # never what it says
+            )
+            await uow.commit()
+        return await self.get(contributor, contribution_id)
