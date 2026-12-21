@@ -21,21 +21,23 @@ from pydantic import BaseModel, ConfigDict, Field
 from paroles.adapters.sources.wikidata import LANGUAGES
 from paroles.api.accounts import signed_in
 from paroles.api.contributions import CONTRIBUTIONS_PAGE_MAX, ProposedPersonOut
-from paroles.api.deps import get_decide_persons, get_review, no_index, no_store
+from paroles.api.deps import get_appeal_desk, get_decide_persons, get_review, no_index, no_store
 from paroles.api.errors import FieldConflictError, FieldRefusedError, problem_responses
 from paroles.api.intake import RAW
 from paroles.api.security import require_trusted_origin
+from paroles.application.appeal_desk import AppealDesk
 from paroles.application.decide_persons import DecidePersons, PersonDecision, ProposedPerson
 from paroles.application.review_contributions import (
     QueueItem,
     ReviewContributions,
     ReviewDecision,
 )
-from paroles.domain.appeal import Appeal
+from paroles.domain.appeal import Appeal, AppealAnswer
 from paroles.domain.dates import format_partial_date
 from paroles.domain.entities import Person, Statement, VerificationCheck
 from paroles.domain.entry_format import DEFAULT_MAX_TEXT_CHARS, EntryV1
 from paroles.domain.enums import (
+    AppealStatus,
     Attestation,
     CheckKind,
     CheckResult,
@@ -51,6 +53,7 @@ from paroles.domain.errors import (
     AssemblyReferenceTakenError,
     AttestationMissingError,
     ChangedSincePreviewError,
+    ConflictError,
     CopyMissingError,
     DirectoryError,
     InvalidCursorError,
@@ -62,8 +65,9 @@ from paroles.domain.errors import (
     NotFoundError,
     PersonNotAcceptableError,
     PersonRefusal,
+    ReasonsNameANotifierError,
 )
-from paroles.domain.ids import ContributionId
+from paroles.domain.ids import AppealId, ContributionId
 from paroles.domain.moderation import REASON_MAX_CHARS, ModerationAction
 from paroles.domain.person_proposal import NAME_MAX_CHARS
 from paroles.domain.review import Approvable, ApprovalRefusal
@@ -839,3 +843,202 @@ async def reject_person(
     except _PERSON_REFUSALS as error:
         raise _person_refused(error) from None
     return _person_decided(decided)
+
+
+# --- Appeals of hidden statements (S25c) ---------------------------------------------------
+
+APPEALS = "/appeals"
+NO_SUCH_APPEAL = "No such appeal of a decision on a statement."
+
+
+class AppealedStatementOut(BaseModel):
+    """The statement an appeal is about, whatever its visibility."""
+
+    id: UUID
+    text: str
+    language: str
+    visibility: Visibility
+
+
+class StatementAppealOut(BaseModel):
+    """An open appeal of a hidden statement, as the desk lists it: when it came, the statement
+    and who it is of, and the decision contested."""
+
+    id: UUID
+    created_at: datetime
+    statement: AppealedStatementOut
+    person_name: str | None
+    contested: ReviewDecisionOut
+
+
+class StatementAppealsOut(BaseModel):
+    """A page of the open appeals of hidden statements, oldest first."""
+
+    items: list[StatementAppealOut]
+    next_cursor: str | None
+
+
+class AppealFileOut(BaseModel):
+    """An appeal of a decision on a statement as a moderator reads it: what its contributor
+    wrote (read by the moderators only; never logged), where it stands, the statement, and
+    every decision taken on it, oldest first."""
+
+    id: UUID
+    decision_id: UUID
+    status: AppealStatus
+    created_at: datetime
+    decided_at: datetime | None
+    outcome_id: UUID | None
+    explanation: str
+    statement: AppealedStatementOut
+    person_name: str | None
+    decisions: list[ReviewDecisionOut]
+
+
+class AppealAnswerIn(_Reasons):
+    """The answer to an appeal: ``reverse`` restores the statement, ``uphold`` keeps it hidden;
+    both reasons are sent to the contributor."""
+
+    answer: AppealAnswer
+
+
+class AppealDecidedOut(BaseModel):
+    appeal_id: UUID
+    decision_id: UUID
+    action: ModerationActionKind
+    visibility: Visibility  # the statement's, once decided
+
+
+def _appealed_statement(statement: Statement) -> AppealedStatementOut:
+    return AppealedStatementOut(
+        id=statement.id,
+        text=statement.text,
+        language=statement.language,
+        visibility=statement.visibility,
+    )
+
+
+def _created(appeal: Appeal) -> datetime:
+    if appeal.created_at is None:  # read from the database: set
+        raise LookupError("an appeal without its time")
+    return appeal.created_at
+
+
+def _name(person: Person | None) -> str | None:
+    return None if person is None else person.display_name
+
+
+_APPEAL_REFUSED: tuple[tuple[type[Exception], HTTPStatus, str], ...] = (
+    (ModerationRefusedError, HTTPStatus.FORBIDDEN, NOT_A_MODERATOR),
+    (NotFoundError, HTTPStatus.NOT_FOUND, NO_SUCH_APPEAL),
+    (InvalidTransition, HTTPStatus.CONFLICT, "The statement can no longer be decided so."),
+    (InvariantViolationError, HTTPStatus.UNPROCESSABLE_ENTITY, "Write the facts and the ground."),
+)
+_APPEAL_REFUSALS: tuple[type[Exception], ...] = (
+    *(kind for kind, _, _ in _APPEAL_REFUSED),
+    ConflictError,
+    ReasonsNameANotifierError,
+)
+
+
+def _appeal_refused(error: Exception) -> Exception:
+    """The answer to what a moderator may not do on an appeal now, in fixed words."""
+    if isinstance(error, ConflictError):
+        return FieldConflictError("The appeal is no longer open.", field="answer", reason="closed")
+    if isinstance(error, ReasonsNameANotifierError):  # before its parent
+        return FieldRefusedError(field=(), rule=str(error), reason="names_a_notifier")
+    for kind, status, detail in _APPEAL_REFUSED:
+        if isinstance(error, kind):
+            return HTTPException(status, detail=detail)
+    raise error
+
+
+@router.get(APPEALS, responses=_READ)
+async def statement_appeals(
+    session: Annotated[SignedIn, Depends(signed_in)],
+    desk: Annotated[AppealDesk, Depends(get_appeal_desk)],
+    cursor: Annotated[str | None, Query(max_length=200)] = None,
+    limit: Annotated[int, Query(ge=1, le=CONTRIBUTIONS_PAGE_MAX)] = CONTRIBUTIONS_PAGE_MAX,
+) -> StatementAppealsOut:
+    """The open appeals of hidden statements, oldest first, page by page: ``cursor`` is the
+    ``next_cursor`` of the page before."""
+    try:
+        page = await desk.page(session.user, cursor=cursor, limit=limit)
+    except InvalidCursorError:
+        raise HTTPException(
+            HTTPStatus.UNPROCESSABLE_ENTITY, detail="The cursor is not one of this server."
+        ) from None
+    except _APPEAL_REFUSALS as error:
+        raise _appeal_refused(error) from None
+    return StatementAppealsOut(
+        items=[
+            StatementAppealOut(
+                id=item.appeal.id,
+                created_at=_created(item.appeal),
+                statement=_appealed_statement(item.statement),
+                person_name=_name(item.person),
+                contested=_decision(item.contested),
+            )
+            for item in page.items
+        ],
+        next_cursor=page.next_cursor,
+    )
+
+
+@router.get(APPEALS + "/{appeal_id}", responses=_READ)
+async def statement_appeal(
+    appeal_id: UUID,
+    session: Annotated[SignedIn, Depends(signed_in)],
+    desk: Annotated[AppealDesk, Depends(get_appeal_desk)],
+) -> AppealFileOut:
+    """An appeal of a decision on a statement, open or answered, with the decisions taken on
+    the statement."""
+    try:
+        read = await desk.read(session.user, AppealId(appeal_id))
+    except _APPEAL_REFUSALS as error:
+        raise _appeal_refused(error) from None
+    appeal = read.appeal
+    return AppealFileOut(
+        id=appeal.id,
+        decision_id=appeal.decision_id,
+        status=appeal.status,
+        created_at=_created(appeal),
+        decided_at=appeal.decided_at,
+        outcome_id=appeal.outcome_id,
+        explanation=appeal.explanation,
+        statement=_appealed_statement(read.statement),
+        person_name=_name(read.person),
+        decisions=[_decision(each) for each in read.decisions],
+    )
+
+
+@router.post(
+    APPEALS + "/{appeal_id}/decision",
+    dependencies=[Depends(require_trusted_origin)],
+    responses=_DECIDE,
+)
+async def decide_statement_appeal(
+    appeal_id: UUID,
+    body: AppealAnswerIn,
+    session: Annotated[SignedIn, Depends(signed_in)],
+    desk: Annotated[AppealDesk, Depends(get_appeal_desk)],
+) -> AppealDecidedOut:
+    """Answer the open appeal with both reasons: ``reverse`` makes the statement public again,
+    ``uphold`` keeps it hidden. Final; the contributor is told, and on a restore each notifier
+    of the reports the hide answered. A second answer is refused (409 ``closed``); reasons
+    that name a notifier are refused (422 ``names_a_notifier``)."""
+    try:
+        decided = await desk.decide(
+            session.user, AppealId(appeal_id), body.answer, facts=body.facts, ground=body.ground
+        )
+    except _APPEAL_REFUSALS as error:
+        raise _appeal_refused(error) from None
+    return AppealDecidedOut(
+        appeal_id=appeal_id,
+        decision_id=decided.id,
+        action=decided.action,
+        # The appeal contests a hide: a restore makes the statement public, an uphold keeps it.
+        visibility=Visibility.PUBLIC
+        if decided.action is ModerationActionKind.RESTORE
+        else Visibility.HIDDEN_MODERATED,
+    )

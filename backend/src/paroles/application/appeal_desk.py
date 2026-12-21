@@ -15,7 +15,7 @@ from typing import Protocol
 
 from paroles.application.review_contributions import QUEUE_PAGE, current_moderator
 from paroles.domain.appeal import ANSWERED_BY, Appeal, AppealAnswer
-from paroles.domain.entities import AppUser, Statement
+from paroles.domain.entities import AppUser, Person, Statement
 from paroles.domain.enums import DecisionTarget, ModerationActionKind
 from paroles.domain.errors import NotFoundError
 from paroles.domain.ids import AppealId, StatementId
@@ -30,6 +30,7 @@ class StatementAppeal:
 
     appeal: Appeal
     statement: Statement
+    person: Person | None  # who the statement is of (None if no person holds it any more)
     contested: ModerationAction
 
 
@@ -48,6 +49,7 @@ class AppealFile:
 
     appeal: Appeal
     statement: Statement
+    person: Person | None
     decisions: tuple[ModerationAction, ...]
 
 
@@ -98,7 +100,8 @@ class AppealDesk:
             items = []
             for appeal in shown:
                 contested, statement = await _on_statement(uow, appeal)
-                items.append(StatementAppeal(appeal, statement, contested))
+                person = await uow.persons.get(statement.person_id)
+                items.append(StatementAppeal(appeal, statement, person, contested))
         last = shown[-1] if len(found) > limit else None
         return StatementAppeals(
             items=tuple(items),
@@ -117,10 +120,11 @@ class AppealDesk:
             await current_moderator(uow, moderator)
             appeal = await _statement_appeal(uow, appeal_id)
             _, statement = await _on_statement(uow, appeal)
+            person = await uow.persons.get(statement.person_id)
             decisions = await uow.moderation_actions.on_target(
                 DecisionTarget.STATEMENT, statement.id
             )
-        return AppealFile(appeal, statement, tuple(decisions))
+        return AppealFile(appeal, statement, person, tuple(decisions))
 
     async def decide(
         self,
@@ -142,6 +146,7 @@ class AppealDesk:
             ConflictError: If the appeal is no longer open.
         """
         async with self._uow_factory() as uow:
+            await current_moderator(uow, moderator)
             appeal = await _statement_appeal(uow, appeal_id)
             contested, _ = await _on_statement(uow, appeal)
         return await self._moderate.decide(

@@ -25,12 +25,13 @@ from tests.conftest import RecordingMailer
 from paroles.adapters.crypto import FernetCipher
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.application.add_moderator import add_moderator, seal_address
+from paroles.application.moderate_statement import ModerateStatement
 from paroles.application.notices import french_day
 from paroles.domain.appeal import last_day
 from paroles.domain.entities import Person
-from paroles.domain.enums import DataLayer, PersonKind, PersonStatus
+from paroles.domain.enums import DataLayer, ModerationActionKind, PersonKind, PersonStatus
 from paroles.domain.errors import DirectoryError
-from paroles.domain.ids import ContributionId, PersonId, uuid7
+from paroles.domain.ids import ContributionId, PersonId, StatementId, uuid7
 from paroles.ports.repositories import ChangeContext
 
 from .conftest import (
@@ -53,7 +54,16 @@ from .test_review_contributions import (
     REFUSED_FACTS,
     REFUSED_GROUND,
 )
-from .test_verify_contributions import KNOWN, ON_THE_PAGE, FakeFetcher, Site, article, received
+from .test_verify_contributions import (
+    KNOWN,
+    ON_THE_PAGE,
+    SECOND_SAID,
+    TYPED,
+    FakeFetcher,
+    Site,
+    article,
+    received,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -164,6 +174,15 @@ def routes(contribution_id: str) -> list[tuple[str, str, Any]]:
         ("POST", f"{item}/preview", None),
         ("POST", f"{item}/approval", APPROVAL),
         ("POST", f"{item}/rejection", REJECTION),
+    ]
+
+
+def appeal_routes(appeal_id: str) -> list[tuple[str, str, Any]]:
+    answer = {"answer": "uphold", "facts": FACTS, "ground": GROUND}
+    return [
+        ("GET", "/v1/moderation/appeals", None),
+        ("GET", f"/v1/moderation/appeals/{appeal_id}", None),
+        ("POST", f"/v1/moderation/appeals/{appeal_id}/decision", answer),
     ]
 
 
@@ -541,6 +560,140 @@ async def test_a_contributor_appeals_a_refusal_once_from_its_page(
     assert "/v1/contributions/{contribution_id}/appeal" in logged.out  # the log was captured
 
 
+APPEALS = "/v1/moderation/appeals"
+HIDE_FACTS = "Les mots publiés sont ceux d'un autre orateur de la séance fictive."
+HIDE_GROUND = "Règles de contribution, point 2 : les mots de la personne seulement."
+
+
+async def published_by_api(contributor: httpx.AsyncClient, site: Site, said: str) -> str:
+    """Words of the signed-up account the worker published: the contribution's ID."""
+    sent = await contributor.post(
+        "/v1/contributions",
+        json={
+            "kind": "add_statement",
+            "version": 1,
+            "person_id": str(site.person.id),
+            "text": said,
+            "language": "fr",
+            "source": {"url": KNOWN, "kind": "press_article"},
+        },
+    )
+    assert sent.status_code == 201, sent.text
+    site.clock.now = datetime.now(UTC)  # the worker's clock reaches what the API took
+    page = article(also=SECOND_SAID)
+    await site.worker(FakeFetcher({KNOWN: received(KNOWN, page)})).run_once()
+    assert (await site.contribution(UUID(sent.json()["id"]))).status == "published"
+    contribution_id: str = sent.json()["id"]
+    return contribution_id
+
+
+async def hidden_and_appealed(contributor: httpx.AsyncClient, site: Site, said: str) -> str:
+    """A statement of the signed-up account, hidden by the moderator from the command line, its
+    hide appealed from the page of its contribution: the statement's ID."""
+    mine = await published_by_api(contributor, site, said)
+    statement = await site.one("SELECT id FROM statement WHERE contribution_id = :id", id=mine)
+    await ModerateStatement(site.uow).run(
+        StatementId(statement.id),
+        ModerationActionKind.HIDE,
+        facts=HIDE_FACTS,
+        ground=HIDE_GROUND,
+        moderator_handle=MODERATOR_HANDLE,
+    )
+    shown = (await contributor.get(f"/v1/contributions/{mine}")).json()["decision"]
+    assert shown["action"] == "hide"
+    sent = await contributor.post(
+        f"/v1/contributions/{mine}/appeal", json={"decision_id": shown["id"], "explanation": WHY}
+    )
+    assert sent.status_code == 200, sent.text
+    assert sent.json()["status"] == "published"
+    return str(statement.id)
+
+
+# S25c-c45 (AC2): a moderator lists the open appeals of hidden statements page by page (a bad
+# cursor refused), reads one with what its contributor wrote and the decisions on the
+# statement, and answers it; a second answer is refused in a fixed word (409 closed). The appeal
+# of a refused contribution is not on this desk (404). These routes need no registry; without
+# the key of the addresses, they answer 503.
+async def test_a_moderator_lists_reads_and_decides_statement_appeals(
+    api: Api, mailer: RecordingMailer, site: Site, tmp_path: Path
+) -> None:
+    await a_moderator(site.session_factory)
+    absent = tmp_path / "absent"
+    async with api() as contributor, api() as reviewer, api(registry_dir=absent) as moderator:
+        await signed_up(contributor, mailer, handle=SIGNED_UP)
+        await as_moderator(reviewer, mailer)
+        await as_moderator(moderator, mailer)
+        first = await hidden_and_appealed(contributor, site, TYPED)
+        second = await hidden_and_appealed(contributor, site, SECOND_SAID)
+        refused = await refused_by_api(contributor, reviewer, mailer, site)
+        decision = (await contributor.get(f"/v1/contributions/{refused}")).json()["decision"]
+        appealed = await contributor.post(
+            f"/v1/contributions/{refused}/appeal",
+            json={"decision_id": decision["id"], "explanation": WHY},
+        )
+        assert appealed.status_code == 200, appealed.text
+        page = await moderator.get(APPEALS, params={"limit": 1})
+        rest = await moderator.get(APPEALS, params={"cursor": page.json()["next_cursor"]})
+        bad_cursor = await moderator.get(APPEALS, params={"cursor": "pas-un-curseur"})
+        appeal_id = page.json()["items"][0]["id"]
+        read = await moderator.get(f"{APPEALS}/{appeal_id}")
+        [contribution_appeal] = await site.rows(
+            "SELECT id FROM appeal WHERE contribution_id = :id", id=UUID(refused)
+        )
+        not_here = [
+            await moderator.get(f"{APPEALS}/{contribution_appeal.id}"),
+            await moderator.post(
+                f"{APPEALS}/{contribution_appeal.id}/decision",
+                json={"answer": "reverse", "facts": FACTS, "ground": GROUND},
+            ),
+            await moderator.get(f"{APPEALS}/{NOBODY}"),
+        ]
+        blank = await moderator.post(
+            f"{APPEALS}/{appeal_id}/decision",
+            json={"answer": "uphold", "facts": " ", "ground": GROUND},
+        )
+        upheld = await moderator.post(
+            f"{APPEALS}/{appeal_id}/decision",
+            json={"answer": "uphold", "facts": FACTS, "ground": GROUND},
+        )
+        again = await moderator.post(
+            f"{APPEALS}/{appeal_id}/decision",
+            json={"answer": "reverse", "facts": FACTS, "ground": GROUND},
+        )
+        closed = await moderator.get(f"{APPEALS}/{appeal_id}")
+        left = await moderator.get(APPEALS)
+    async with api(pii_key=None) as keyless:
+        keyless.cookies.set(COOKIE, "x" * 43)
+        without_key = [await keyless.request(m, p, json=b) for m, p, b in appeal_routes(appeal_id)]
+
+    [listed] = page.json()["items"]
+    assert (listed["statement"]["id"], listed["contested"]["action"]) == (first, "hide")
+    assert listed["statement"]["visibility"] == "hidden_moderated"
+    assert listed["statement"]["text"] == ON_THE_PAGE
+    assert listed["person_name"] == site.person.display_name
+    assert [item["statement"]["id"] for item in rest.json()["items"]] == [second]
+    assert rest.json()["next_cursor"] is None
+    assert bad_cursor.status_code == 422
+    file = read.json()
+    assert (file["explanation"], file["status"], file["statement"]["id"]) == (WHY, "open", first)
+    assert [d["action"] for d in file["decisions"]] == ["hide"]
+    assert file["decisions"][0]["facts"] == HIDE_FACTS
+    assert read.headers["cache-control"] == "no-store"
+    assert [answer.status_code for answer in not_here] == [404, 404, 404]
+    assert blank.status_code == 422
+    assert upheld.status_code == 200, upheld.text
+    assert (upheld.json()["action"], upheld.json()["visibility"]) == ("uphold", "hidden_moderated")
+    assert (again.status_code, again.json()["errors"][0]["type"]) == (409, "closed")
+    assert (closed.json()["status"], closed.json()["outcome_id"]) == (
+        "upheld",
+        upheld.json()["decision_id"],
+    )
+    assert [item["statement"]["id"] for item in left.json()["items"]] == [second]
+    assert {answer.status_code for answer in without_key} == {503}
+    statement = await site.one("SELECT visibility FROM statement WHERE id = :id", id=UUID(first))
+    assert statement.visibility == "hidden_moderated"
+
+
 # S25c-c27: an item an appeal reopened is flagged in its list (a held contribution, a proposed
 # person), and its page shows the appeal: the decision it contests, when, and what its
 # contributor wrote. An item never refused is not flagged.
@@ -593,7 +746,7 @@ async def test_moderation_routes_need_a_moderator_session(
     owner_engine: Engine,
 ) -> None:
     await a_moderator(session_factory)
-    every = routes(NOBODY) + person_routes(NOBODY)
+    every = routes(NOBODY) + person_routes(NOBODY) + appeal_routes(NOBODY)
     async with api() as client:
         anonymous = [await client.request(m, p, json=b) for m, p, b in every]
         client.cookies.set(COOKIE, "x" * 43)
@@ -638,6 +791,9 @@ async def test_unsafe_moderation_routes_refuse_another_origin_even_for_a_moderat
         answers = [await client.post(p, json=b) for m, p, b in routes(str(part)) if m == "POST"]
         answers += [
             await client.post(p, json=b) for m, p, b in person_routes(proposed) if m == "POST"
+        ]
+        answers += [
+            await client.post(p, json=b) for m, p, b in appeal_routes(NOBODY) if m == "POST"
         ]
 
     assert {answer.status_code for answer in answers} == {403}

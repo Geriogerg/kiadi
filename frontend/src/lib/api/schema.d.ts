@@ -792,6 +792,71 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/moderation/appeals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Statement Appeals
+         * @description The open appeals of hidden statements, oldest first, page by page: ``cursor`` is the
+         *     ``next_cursor`` of the page before.
+         */
+        get: operations["statement_appeals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/moderation/appeals/{appeal_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Statement Appeal
+         * @description An appeal of a decision on a statement, open or answered, with the decisions taken on
+         *     the statement.
+         */
+        get: operations["statement_appeal"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/moderation/appeals/{appeal_id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decide Statement Appeal
+         * @description Answer the open appeal with both reasons: ``reverse`` makes the statement public again,
+         *     ``uphold`` keeps it hidden. Final; the contributor is told, and on a restore each notifier
+         *     of the reports the hide answered. A second answer is refused (409 ``closed``); reasons
+         *     that name a notifier are refused (422 ``names_a_notifier``).
+         */
+        post: operations["decide_statement_appeal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/methodology": {
         parameters: {
             query?: never;
@@ -899,6 +964,75 @@ export interface components {
             end: string | null;
         };
         /**
+         * AppealAnswer
+         * @description How a moderator answers an appeal of a hidden statement on the desk (S25c): a restore
+         *     reverses the hide, an uphold keeps it.
+         * @enum {string}
+         */
+        AppealAnswer: "reverse" | "uphold";
+        /**
+         * AppealAnswerIn
+         * @description The answer to an appeal: ``reverse`` restores the statement, ``uphold`` keeps it hidden;
+         *     both reasons are sent to the contributor.
+         */
+        AppealAnswerIn: {
+            /** Facts */
+            facts: string;
+            /** Ground */
+            ground: string;
+            answer: components["schemas"]["AppealAnswer"];
+        };
+        /** AppealDecidedOut */
+        AppealDecidedOut: {
+            /**
+             * Appeal Id
+             * Format: uuid
+             */
+            appeal_id: string;
+            /**
+             * Decision Id
+             * Format: uuid
+             */
+            decision_id: string;
+            action: components["schemas"]["ModerationActionKind"];
+            visibility: components["schemas"]["Visibility"];
+        };
+        /**
+         * AppealFileOut
+         * @description An appeal of a decision on a statement as a moderator reads it: what its contributor
+         *     wrote (read by the moderators only; never logged), where it stands, the statement, and
+         *     every decision taken on it, oldest first.
+         */
+        AppealFileOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Decision Id
+             * Format: uuid
+             */
+            decision_id: string;
+            status: components["schemas"]["AppealStatus"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Decided At */
+            decided_at: string | null;
+            /** Outcome Id */
+            outcome_id: string | null;
+            /** Explanation */
+            explanation: string;
+            statement: components["schemas"]["AppealedStatementOut"];
+            /** Person Name */
+            person_name: string | null;
+            /** Decisions */
+            decisions: components["schemas"]["ReviewDecisionOut"][];
+        };
+        /**
          * AppealIn
          * @description An appeal of the decision the contribution's page shows, and why.
          */
@@ -917,6 +1051,22 @@ export interface components {
          * @enum {string}
          */
         AppealStatus: "open" | "upheld" | "reversed" | "withdrawn";
+        /**
+         * AppealedStatementOut
+         * @description The statement an appeal is about, whatever its visibility.
+         */
+        AppealedStatementOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Text */
+            text: string;
+            /** Language */
+            language: string;
+            visibility: components["schemas"]["Visibility"];
+        };
         /**
          * ApprovalIn
          * @description An approval: both reasons, the words the preview showed, and what the moderator
@@ -2328,6 +2478,37 @@ export interface components {
          * @enum {string}
          */
         StanceLabel: "supports" | "contradicts" | "nuanced" | "off_topic";
+        /**
+         * StatementAppealOut
+         * @description An open appeal of a hidden statement, as the desk lists it: when it came, the statement
+         *     and who it is of, and the decision contested.
+         */
+        StatementAppealOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            statement: components["schemas"]["AppealedStatementOut"];
+            /** Person Name */
+            person_name: string | null;
+            contested: components["schemas"]["ReviewDecisionOut"];
+        };
+        /**
+         * StatementAppealsOut
+         * @description A page of the open appeals of hidden statements, oldest first.
+         */
+        StatementAppealsOut: {
+            /** Items */
+            items: components["schemas"]["StatementAppealOut"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
         /**
          * StatementContributionOut
          * @description A proposed statement, as its contributor sees it: what it proposes, and where it
@@ -5017,6 +5198,221 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PersonDecidedOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    statement_appeals: {
+        parameters: {
+            query?: {
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatementAppealsOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    statement_appeal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                appeal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppealFileOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    decide_statement_appeal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                appeal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AppealAnswerIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppealDecidedOut"];
                 };
             };
             /** @description Unauthorized */

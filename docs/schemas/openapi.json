@@ -3217,6 +3217,297 @@
         }
       }
     },
+    "/v1/moderation/appeals": {
+      "get": {
+        "tags": [
+          "moderation"
+        ],
+        "summary": "Statement Appeals",
+        "description": "The open appeals of hidden statements, oldest first, page by page: ``cursor`` is the\n``next_cursor`` of the page before.",
+        "operationId": "statement_appeals",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatementAppealsOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/moderation/appeals/{appeal_id}": {
+      "get": {
+        "tags": [
+          "moderation"
+        ],
+        "summary": "Statement Appeal",
+        "description": "An appeal of a decision on a statement, open or answered, with the decisions taken on\nthe statement.",
+        "operationId": "statement_appeal",
+        "parameters": [
+          {
+            "name": "appeal_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Appeal Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppealFileOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/moderation/appeals/{appeal_id}/decision": {
+      "post": {
+        "tags": [
+          "moderation"
+        ],
+        "summary": "Decide Statement Appeal",
+        "description": "Answer the open appeal with both reasons: ``reverse`` makes the statement public again,\n``uphold`` keeps it hidden. Final; the contributor is told, and on a restore each notifier\nof the reports the hide answered. A second answer is refused (409 ``closed``); reasons\nthat name a notifier are refused (422 ``names_a_notifier``).",
+        "operationId": "decide_statement_appeal",
+        "parameters": [
+          {
+            "name": "appeal_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Appeal Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppealAnswerIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppealDecidedOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/methodology": {
       "get": {
         "tags": [
@@ -3493,6 +3784,155 @@
         ],
         "title": "AffiliationOut"
       },
+      "AppealAnswer": {
+        "type": "string",
+        "enum": [
+          "reverse",
+          "uphold"
+        ],
+        "title": "AppealAnswer",
+        "description": "How a moderator answers an appeal of a hidden statement on the desk (S25c): a restore\nreverses the hide, an uphold keeps it."
+      },
+      "AppealAnswerIn": {
+        "properties": {
+          "facts": {
+            "type": "string",
+            "maxLength": 20000,
+            "title": "Facts"
+          },
+          "ground": {
+            "type": "string",
+            "maxLength": 20000,
+            "title": "Ground"
+          },
+          "answer": {
+            "$ref": "#/components/schemas/AppealAnswer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "facts",
+          "ground",
+          "answer"
+        ],
+        "title": "AppealAnswerIn",
+        "description": "The answer to an appeal: ``reverse`` restores the statement, ``uphold`` keeps it hidden;\nboth reasons are sent to the contributor."
+      },
+      "AppealDecidedOut": {
+        "properties": {
+          "appeal_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Appeal Id"
+          },
+          "decision_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Decision Id"
+          },
+          "action": {
+            "$ref": "#/components/schemas/ModerationActionKind"
+          },
+          "visibility": {
+            "$ref": "#/components/schemas/Visibility"
+          }
+        },
+        "type": "object",
+        "required": [
+          "appeal_id",
+          "decision_id",
+          "action",
+          "visibility"
+        ],
+        "title": "AppealDecidedOut"
+      },
+      "AppealFileOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "decision_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Decision Id"
+          },
+          "status": {
+            "$ref": "#/components/schemas/AppealStatus"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "outcome_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome Id"
+          },
+          "explanation": {
+            "type": "string",
+            "title": "Explanation"
+          },
+          "statement": {
+            "$ref": "#/components/schemas/AppealedStatementOut"
+          },
+          "person_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Person Name"
+          },
+          "decisions": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewDecisionOut"
+            },
+            "type": "array",
+            "title": "Decisions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "decision_id",
+          "status",
+          "created_at",
+          "decided_at",
+          "outcome_id",
+          "explanation",
+          "statement",
+          "person_name",
+          "decisions"
+        ],
+        "title": "AppealFileOut",
+        "description": "An appeal of a decision on a statement as a moderator reads it: what its contributor\nwrote (read by the moderators only; never logged), where it stands, the statement, and\nevery decision taken on it, oldest first."
+      },
       "AppealIn": {
         "properties": {
           "decision_id": {
@@ -3525,6 +3965,35 @@
         ],
         "title": "AppealStatus",
         "description": "Where an appeal against a moderator's decision stands (S25c, ADR-0036)."
+      },
+      "AppealedStatementOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "language": {
+            "type": "string",
+            "title": "Language"
+          },
+          "visibility": {
+            "$ref": "#/components/schemas/Visibility"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "text",
+          "language",
+          "visibility"
+        ],
+        "title": "AppealedStatementOut",
+        "description": "The statement an appeal is about, whatever its visibility."
       },
       "ApprovalIn": {
         "properties": {
@@ -7238,6 +7707,76 @@
         ],
         "title": "StanceLabel",
         "description": "Relation between one passage and the user's hypothesis; never a claim about the person."
+      },
+      "StatementAppealOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "statement": {
+            "$ref": "#/components/schemas/AppealedStatementOut"
+          },
+          "person_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Person Name"
+          },
+          "contested": {
+            "$ref": "#/components/schemas/ReviewDecisionOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "created_at",
+          "statement",
+          "person_name",
+          "contested"
+        ],
+        "title": "StatementAppealOut",
+        "description": "An open appeal of a hidden statement, as the desk lists it: when it came, the statement\nand who it is of, and the decision contested."
+      },
+      "StatementAppealsOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/StatementAppealOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "StatementAppealsOut",
+        "description": "A page of the open appeals of hidden statements, oldest first."
       },
       "StatementContributionOut": {
         "properties": {

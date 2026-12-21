@@ -25,12 +25,14 @@ from paroles.adapters.sources.registry_files import PUBLISHERS_FILE, load_publis
 from paroles.adapters.sources.wikidata import WikidataPersonDirectory
 from paroles.adapters.web.extraction import page_reader
 from paroles.application.accounts import Accounts
+from paroles.application.appeal_desk import AppealDesk
 from paroles.application.classify_stance import ClassifyStance
 from paroles.application.contributions import Contributions
 from paroles.application.contributor_profile import GetContributorProfile
 from paroles.application.decide_persons import DecidePersons
 from paroles.application.entry_writer import EntryWriter
 from paroles.application.find_persons import FindPersons
+from paroles.application.moderate_statement import ModerateStatement
 from paroles.application.notify_decisions import DecisionNotifier
 from paroles.application.passage_context import PassageContexts
 from paroles.application.person_profile import GetPersonProfile
@@ -414,6 +416,46 @@ async def get_decide_persons(request: Request) -> DecidePersons:
             )
         state.decide_persons = decide
     return decide
+
+
+def build_appeal_desk(engine: AsyncEngine, settings: Settings, mailer: Mailer) -> AppealDesk | None:
+    """The desk of appeals of hidden statements (S25c): it answers them with a decision on the
+    statement, and tells the contributor and the notifiers by mail. It needs no registry. None
+    without the key of the addresses."""
+    cipher = settings_cipher(settings)
+    if cipher is None:
+        return None
+    session_factory = create_session_factory(engine)
+
+    def uow_factory() -> UnitOfWork:
+        return SqlUnitOfWork(session_factory)
+
+    def now() -> datetime:
+        return datetime.now(UTC)
+
+    notifier = DecisionNotifier(
+        uow_factory, cipher, mailer, site_url=settings.public_site_url, clock=now, log=_log
+    )
+    moderate = ModerateStatement(uow_factory, cipher=cipher, notifier=notifier, clock=now)
+    return AppealDesk(uow_factory, moderate, clock=now)
+
+
+def get_appeal_desk(request: Request) -> AppealDesk:
+    """The desk of appeals of the app, made at its first use.
+
+    Raises:
+        HTTPException: 503 while it cannot be made.
+    """
+    state = request.app.state
+    desk: AppealDesk | None = state.appeal_desk
+    if desk is None:
+        desk = build_appeal_desk(state.engine, state.settings, state.mailer)
+        if desk is None:
+            raise HTTPException(
+                HTTPStatus.SERVICE_UNAVAILABLE, detail="Moderation is not available on this server."
+            )
+        state.appeal_desk = desk
+    return desk
 
 
 def get_review(request: Request) -> ReviewContributions:

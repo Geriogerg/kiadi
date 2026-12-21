@@ -244,6 +244,9 @@ def test_every_operation_has_a_short_id(document: dict[str, Any]) -> None:
         "preview_person",
         "accept_person",
         "reject_person",
+        "statement_appeals",
+        "statement_appeal",
+        "decide_statement_appeal",
         "set_public_profile",
         "get_contributor",
     }
