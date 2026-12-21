@@ -189,7 +189,9 @@ class DecisionNotifier:
         if statement is None or encrypted is None:
             return None
         stands = await self._standing(uow, decision)
-        reported = bool(await uow.reports.closed_by(decision.id))
+        # The report it named stays named; the others it closed may since be answered by a
+        # restore on appeal (D4), its audit event keeps them.
+        reported = decision.report_id is not None or bool(await uow.reports.closed_by(decision.id))
         try:
             address = self._cipher.decrypt(encrypted)
         except PiiCipherError:

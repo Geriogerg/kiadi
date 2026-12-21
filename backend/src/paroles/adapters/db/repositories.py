@@ -464,7 +464,7 @@ class SqlStatementRepository(_VersionedRepository[Statement, StatementRow]):
         row = await self._session.scalar(
             select(StatementRow)
             .where(StatementRow.id == statement_id, *PUBLIC_STATEMENT)
-            .with_for_update(key_share=True, of=StatementRow)
+            .with_for_update(read=True, key_share=True, of=StatementRow)
             .execution_options(populate_existing=True)
         )
         return None if row is None else mappers.statement_to_domain(row)

@@ -17,6 +17,7 @@ personal data too, until the reply is published.
 import base64
 import binascii
 import json
+import re
 import unicodedata
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
@@ -566,16 +567,31 @@ def names_a_notifier(
     reasons: Iterable[str], *, names: Iterable[str | None], addresses: Iterable[str]
 ) -> bool:
     """Whether one of the reasons holds the name of a notifier (as stored, of three characters
-    or more) or their address, whatever the case (S25c): the facts go to the contributor and the
-    ground to the notifiers, so neither may say who reported."""
+    or more) as whole words, whatever the case and the accents, or their address (S25c): the
+    facts go to the contributor and the ground to the notifiers, so neither may say who
+    reported. "Ali" is no part of "alinéa"."""
     looked_for = [
-        name.strip().casefold()
+        _words(name)
         for name in names
         if name is not None and len(name.strip()) >= _NOTIFIER_NAME_MIN_CHARS
     ]
-    looked_for += [address.strip().casefold() for address in addresses if address.strip()]
     folded = [reason.casefold() for reason in reasons]
-    return any(needle in reason for needle in looked_for for reason in folded)
+    said = [_words(reason) for reason in folded]
+    if any(_holds(words, name) for name in looked_for if name for words in said):
+        return True
+    wanted = [address.strip().casefold() for address in addresses if address.strip()]
+    return any(address in reason for address in wanted for reason in folded)
+
+
+def _words(text: str) -> list[str]:
+    """The words of ``text``, case and accents aside."""
+    bare = unicodedata.normalize("NFKD", text.casefold())
+    return re.findall(r"\w+", "".join(c for c in bare if not unicodedata.combining(c)))
+
+
+def _holds(words: list[str], name: list[str]) -> bool:
+    """Whether ``name`` is in ``words``, its words one after the other."""
+    return any(words[i : i + len(name)] == name for i in range(len(words) - len(name) + 1))
 
 
 def clean_reasons(facts: str, ground: str) -> tuple[str, str]:

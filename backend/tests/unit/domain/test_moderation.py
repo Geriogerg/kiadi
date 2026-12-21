@@ -35,6 +35,7 @@ from paroles.domain.moderation import (
     clean_notice,
     clean_refusal_reason,
     clean_reply_request,
+    names_a_notifier,
     reply_transition,
     report_transition,
     visibility_after,
@@ -517,3 +518,25 @@ def test_a_desk_cursor_reads_back_only_what_it_wrote() -> None:
 def _cursor(payload: dict[str, Any]) -> str:
     raw = json.dumps(payload).encode()
     return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+
+# Review of S25c-1: a notifier's name is looked for as whole words, whatever the case and the
+# accents, never inside another word ("Ali" is no part of "alinéa" or "réalité"); an address
+# anywhere in the reasons.
+@pytest.mark.parametrize(
+    ("reason", "names", "addresses", "named"),
+    [
+        ("Article 6, alinéa 2 des CGU.", ["Ali"], [], False),
+        ("La réalité des faits, de qualité.", ["Ali"], [], False),
+        ("Signalé par ali.", ["Ali"], [], True),
+        ("Selon ELODIE   exemple, les mots sont d'un autre.", ["Élodie Exemple"], [], True),
+        ("Selon Élodie-Exemple.", ["Elodie Exemple"], [], True),
+        ("Selon Élodie seulement.", ["Élodie Exemple"], [], False),
+        ("Voir (camille@example.org).", [], ["Camille@Example.org"], True),
+        ("Voir le message reçu.", [None, " "], [" "], False),
+    ],
+)
+def test_a_notifier_name_is_looked_for_as_whole_words(
+    reason: str, names: list[str | None], addresses: list[str], *, named: bool
+) -> None:
+    assert names_a_notifier(("Faits.", reason), names=names, addresses=addresses) is named

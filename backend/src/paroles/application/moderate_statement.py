@@ -26,6 +26,7 @@ from datetime import UTC, datetime
 from typing import Protocol
 
 from paroles.application.appeals import close_appeal
+from paroles.domain.appeal import Appeal
 from paroles.domain.entities import AppUser, Statement
 from paroles.domain.enums import (
     DataLayer,
@@ -43,6 +44,7 @@ from paroles.domain.errors import (
 )
 from paroles.domain.ids import AppealId, ModerationActionId, ReportId, StatementId, uuid7
 from paroles.domain.moderation import (
+    OPEN_STATUSES,
     PUBLIC_REASONS,
     ModerationAction,
     Report,
@@ -131,6 +133,25 @@ def refuse_named_notifiers(
     names = [report.reporter_name for report in reports]
     if names_a_notifier(reasons, names=names, addresses=addresses):
         raise ReasonsNameANotifierError
+
+
+async def _named_elsewhere(uow: UnitOfWork, statement: Statement, report_id: ReportId) -> Report:
+    """The report a decision names, when it is not among the open reports of the statement:
+    read without a lock, it is refused. (An open report about the statement is always among
+    them: a notice waits for the statement's lock before it is recorded.)
+
+    Raises:
+        NotFoundError: If there is no such report.
+        ConflictError: If it is about another statement.
+        InvalidTransition: If it is closed.
+    """
+    report = await uow.reports.get(report_id)
+    if report is None:
+        raise NotFoundError(f"no report {report_id}")
+    if await uow.reports.target_statement(report) != statement.id:
+        raise ConflictError(f"the report {report_id} is about another statement")
+    report_transition(report.status, ReportEvent.ACTION)  # a closed one never moves
+    return await open_report(uow, report_id)  # never reached as things are; locked if it were
 
 
 class Tells(Protocol):
@@ -250,11 +271,13 @@ class ModerateStatement:
             if action is ModerationActionKind.UPHOLD
             else visibility_after(action, statement.visibility)
         )
-        closing = await self._closing(uow, statement, action, report_id)
-        if appeal is not None and action is ModerationActionKind.RESTORE:
-            # A restore on appeal answers the reports the hide closed: told again (D4).
-            closing.extend(await uow.reports.lock_closed_by(appeal.decision_id))
-        refuse_named_notifiers(reasons, closing, self._cipher)
+        closing = await self._closing(uow, statement, action, report_id, appeal)
+        # The facts go to the contributor, the ground to the notifiers: neither names anyone who
+        # reported the statement, whatever this decision closes (an uphold closes nothing). No
+        # report is recorded on it while it is held.
+        refuse_named_notifiers(
+            reasons, await uow.reports.about_statement(statement.id), self._cipher
+        )
         facts, ground = reasons
         decided = ModerationAction(
             id=ModerationActionId(uuid7()),
@@ -290,6 +313,9 @@ class ModerateStatement:
             details={
                 "action_id": str(decided.id),
                 "report_id": None if report_id is None else str(report_id),
+                # The link from the decision to every report it closed, kept when a restore on
+                # appeal answers them again (D4); IDs only.
+                "report_ids": sorted(str(report.id) for report in closing),
             },
         )
         return decided, closing
@@ -300,25 +326,30 @@ class ModerateStatement:
         statement: Statement,
         action: ModerationActionKind,
         report_id: ReportId | None,
+        appeal: Appeal | None,
     ) -> list[Report]:
-        """The open reports the decision closes, locked in the order of their ids: all of
-        them for a hide or a legal removal, else the one it answers."""
+        """The reports the decision closes: every open one for a hide or a legal removal, else
+        the one it answers; and, for a restore on appeal, those the hide closed, answered and
+        told again (D4). All locked in ONE batch by id, as the purge locks old notices: never a
+        later report held while an earlier one is waited for."""
         every = action in CLOSE_EVERY_REPORT
-        open_reports = (
-            await uow.reports.lock_open_on(statement.id) if every or report_id is not None else []
+        retold = (
+            appeal.decision_id
+            if appeal is not None and action is ModerationActionKind.RESTORE
+            else None
         )
+        locked = await uow.reports.lock_for_decision(
+            statement.id, open_ones=every or report_id is not None, closed_by=retold
+        )
+        open_reports = [report for report in locked if report.status in OPEN_STATUSES]
         closing = list(open_reports) if every else []
-        if report_id is None:
-            return closing
-        named = next((report for report in open_reports if report.id == report_id), None)
-        if named is None:
-            report = await open_report(uow, report_id)
-            if await uow.reports.target_statement(report) != statement.id:
-                raise ConflictError(f"the report {report_id} is about another statement")
-            report_transition(report.status, ReportEvent.ACTION)  # a closed one never moves
-            named = report
-        if named not in closing:
-            closing.append(named)
+        if report_id is not None:
+            named = next((report for report in open_reports if report.id == report_id), None)
+            if named is None:
+                named = await _named_elsewhere(uow, statement, report_id)
+            if named not in closing:
+                closing.append(named)
+        closing += [report for report in locked if report.status not in OPEN_STATUSES]
         return closing
 
     async def _tell(self, decided: ModerationAction, closed: Sequence[Report]) -> None:

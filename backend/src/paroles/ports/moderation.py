@@ -68,10 +68,27 @@ class ReportRepository(ClientLog, AddressStore, Protocol):
         """Move the report to ``status``; ``decided_at`` is when a decision closed it."""
         ...
 
-    async def lock_open_on(self, statement_id: StatementId) -> Sequence[Report]:
-        """The open reports about the statement or one of its passages, each locked until the
-        transaction ends, in the order of their ids (S25c): every decision locks them in this
-        order. A report received before its statement was kept is found by what it names."""
+    async def get(self, report_id: ReportId) -> Report | None:
+        """The report, as committed now; not locked."""
+        ...
+
+    async def lock_for_decision(
+        self,
+        statement_id: StatementId,
+        *,
+        open_ones: bool,
+        closed_by: ModerationActionId | None = None,
+    ) -> Sequence[Report]:
+        """The reports a decision on the statement answers, each locked until the transaction
+        ends, in ONE batch by id (S25c), as the purge locks old notices: with ``open_ones``, the
+        open reports about the statement or one of its passages (one received before its
+        statement was kept is found by what it names); with ``closed_by``, the reports that
+        decision closed (a restore on appeal answers them anew)."""
+        ...
+
+    async def about_statement(self, statement_id: StatementId) -> Sequence[Report]:
+        """Every report about the statement or one of its passages, whatever became of it, as
+        committed now; not locked (S25c: the notifiers a decision's reasons may not name)."""
         ...
 
     async def close(
@@ -88,11 +105,6 @@ class ReportRepository(ClientLog, AddressStore, Protocol):
 
     async def closed_by(self, decision_id: ModerationActionId) -> Sequence[ReportId]:
         """The reports this decision closed (S25c)."""
-        ...
-
-    async def lock_closed_by(self, decision_id: ModerationActionId) -> Sequence[Report]:
-        """The reports this decision closed, locked in the order of their ids: a restore on
-        appeal answers them anew (S25c)."""
         ...
 
     async def hold_untold_decision(self, report_id: ReportId) -> Report | None:

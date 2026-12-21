@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from tests.conftest import RecordingMailer
 
 from paroles.adapters.crypto import FernetCipher
+from paroles.adapters.db.repositories import SqlStatementRepository
 from paroles.application.accounts import DeleteAccount
 from paroles.application.appeal_desk import AppealDesk
 from paroles.application.intake import Receipt
@@ -742,3 +743,178 @@ async def test_a_restore_from_the_command_line_closes_the_open_appeal(
     row = await appeal_row(review, contribution_id)
     assert (row.status, row.outcome_id) == ("reversed", (await decisions(review))[-1].id)
     assert AppealId(row.id) is not None
+
+
+# --- Review of S25c-1 ------------------------------------------------------------------------
+
+
+# Schema review of S25c-1: a notice holds its statement FOR KEY SHARE: two notices on the same
+# statement at once never wait for each other (a decision's FOR UPDATE still waits for both,
+# c35).
+async def test_two_notices_hold_the_same_statement_at_once(review: Review) -> None:
+    statement_id = await review.published()
+
+    async with review.site.session_factory() as first, review.site.session_factory() as second:
+        assert await SqlStatementRepository(first).hold_public(statement_id) is not None
+        await second.execute(text("SET LOCAL lock_timeout = '1s'"))
+        assert await SqlStatementRepository(second).hold_public(statement_id) is not None
+
+
+async def waiting_on_a_report(session_factory: async_sessionmaker[AsyncSession]) -> None:
+    """Return once a session waits for a lock while it reads reports; fail after LOCK_WAIT_S."""
+    async with asyncio.timeout(LOCK_WAIT_S):
+        while True:
+            await asyncio.sleep(0.02)
+            async with session_factory() as session:
+                waiting = await session.scalar(
+                    text(
+                        "SELECT count(*) FROM pg_stat_activity"
+                        " WHERE datname = current_database() AND wait_event_type = 'Lock'"
+                        " AND query LIKE :query"
+                    ),
+                    {"query": "SELECT report.id,%"},
+                )
+            if waiting:
+                return
+
+
+# Schema review of S25c-1: a restore on appeal locks the open reports it answers and those the
+# hide closed in ONE batch, by id, as the purge locks old notices: it never holds a later
+# report while it waits for an earlier one (the purge holding the earlier, waiting for the later,
+# would be a deadlock).
+async def test_a_restore_on_appeal_locks_its_reports_in_one_batch_by_id(review: Review) -> None:
+    site = review.site
+    statement_id, _, closed_by_the_hide, _, _ = await appealed_hide(review, RecordingMailer())
+    later = await reported(review, statement_id)  # open, on the hidden statement (as before S25c)
+    assert later.id > closed_by_the_hide.id
+
+    async with site.session_factory() as purge:
+        await purge.execute(
+            text("SELECT id FROM report WHERE id = :id FOR UPDATE"), {"id": closed_by_the_hide.id}
+        )
+        restoring = asyncio.create_task(
+            moderate(review).decide(
+                review.moderator,
+                statement_id,
+                ModerationActionKind.RESTORE,
+                facts=FACTS,
+                ground=GROUND,
+                report_id=later.id,
+            )
+        )
+        await waiting_on_a_report(site.session_factory)
+        async with site.session_factory() as probe:
+            free = await probe.scalar(
+                text("SELECT id FROM report WHERE id = :id FOR UPDATE NOWAIT"), {"id": later.id}
+            )
+            await probe.rollback()
+        await purge.rollback()
+    restored = await restoring
+
+    assert free == later.id  # not held while the restore waited for the earlier report
+    state = await reports(review)
+    assert state[later.id][2] == state[closed_by_the_hide.id][2] == restored.id
+
+
+# Schema review of S25c-1: the hide keeps the link to the reports it closed: its audit event
+# lists them (IDs only), and its mail, told late after a restore answered them again, still
+# says it followed a notice.
+async def test_a_hide_keeps_the_reports_it_closed_after_a_restore_answers_them_again(
+    review: Review,
+) -> None:
+    site = review.site
+    await with_address(review)
+    down = RecordingMailer(failing=True)
+    statement_id, _, report, hidden, view = await appealed_hide(review, down)
+    assert view.appeal is not None
+    # The hide closed one report: the one it answered.
+    assert [row.id for row in await site.rows("SELECT id FROM report")] == [report.id]
+
+    mailer = RecordingMailer()
+    await desk(review, mailer).decide(
+        review.moderator, view.appeal.id, AppealAnswer.REVERSE, facts=FACTS, ground=GROUND
+    )
+    [event] = await site.rows(
+        "SELECT details FROM audit_event WHERE action = 'moderation.hide' AND target_id = :id",
+        id=statement_id,
+    )
+    assert event.details == {
+        "action_id": str(hidden.id),
+        "report_id": str(report.id),
+        "report_ids": [str(report.id)],
+    }
+    await NotifyPending(site.uow, notifier(review, mailer)).run()
+    [late] = [mail for mail in mailer.sent if "est masqué" in mail.body]
+    assert "Elle fait suite à un signalement." in late.body
+
+
+# Review of S25c-1: the facts of every decision on a community statement go to its contributor.
+# A decision that closes no report (a restore outside an appeal, an uphold, a legal removal of
+# a hidden statement) is checked against the notifiers of every report about the statement all
+# the same, whatever became of those reports; nothing is written.
+async def test_a_decision_closing_no_report_still_may_not_name_a_notifier_of_the_statement(
+    review: Review,
+) -> None:
+    site = review.site
+    statement_id = await review.published()
+    contribution_id = await contribution_of(review, statement_id)
+    report = await reported(review, statement_id, name=NOTIFIER, address=NOTIFIER_ADDRESS)
+    hidden = await decide(review, statement_id, report_id=report.id)
+    naming = f"Après l'explication de {NOTIFIER}, les mots sont bien les siens."
+
+    with pytest.raises(ReasonsNameANotifierError):
+        await decide(review, statement_id, ModerationActionKind.RESTORE, facts=naming)
+    site.clock.advance(hours=1)
+    view = await contributions(review).appeal(
+        site.account, contribution_id, decision_id=hidden.id, explanation=WHY
+    )
+    assert view.appeal is not None
+    with pytest.raises(ReasonsNameANotifierError):
+        await desk(review).decide(
+            review.moderator,
+            view.appeal.id,
+            AppealAnswer.UPHOLD,
+            facts=f"Signalé par {NOTIFIER_ADDRESS}.",
+            ground=GROUND,
+        )
+    with pytest.raises(ReasonsNameANotifierError):
+        await decide(review, statement_id, ModerationActionKind.REMOVE_LEGAL, facts=naming)
+
+    assert [row.id for row in await decisions(review)] == [hidden.id]
+    assert (await appeal_row(review, contribution_id)).status == AppealStatus.OPEN.value
+    assert (await site.one("SELECT visibility FROM statement WHERE id = :id", id=statement_id))[
+        0
+    ] == "hidden_moderated"
+
+
+# Review of S25c-1: the page of a contribution shows the appeal about the decision in force,
+# the one it contests or the one that answered it, never an older one next to a newer decision.
+async def test_the_contribution_shows_only_the_appeal_of_the_decision_in_force(
+    review: Review,
+) -> None:
+    site = review.site
+    statement_id = await review.published()
+    contribution_id = await contribution_of(review, statement_id)
+    hidden = await decide(review, statement_id)
+    site.clock.advance(hours=1)
+    appealed = await contributions(review).appeal(
+        site.account, contribution_id, decision_id=hidden.id, explanation=WHY
+    )
+    assert appealed.appeal is not None
+    restored = await desk(review).decide(
+        review.moderator, appealed.appeal.id, AppealAnswer.REVERSE, facts=FACTS, ground=GROUND
+    )
+
+    answered = await contributions(review).get(site.account, contribution_id)
+    assert answered.decision is not None
+    assert answered.decision.id == restored.id
+    assert answered.appeal is not None
+    assert (answered.appeal.id, answered.appeal.status) == (
+        appealed.appeal.id,
+        AppealStatus.REVERSED,
+    )
+
+    hidden_again = await decide(review, statement_id)
+    view = await contributions(review).get(site.account, contribution_id)
+    assert view.decision is not None
+    assert (view.decision.id, view.appeal) == (hidden_again.id, None)

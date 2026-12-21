@@ -344,7 +344,7 @@ async def test_an_action_writes_its_reasons_a_revision_and_an_audit_entry(
     assert last.data["visibility"] == "hidden_moderated"
     assert (event.action, event.actor_id) == ("moderation.hide", moderator.id)
     assert (event.target_type, event.target_id) == ("statement", statement_id)
-    assert event.details == {"action_id": str(action.id), "report_id": None}
+    assert event.details == {"action_id": str(action.id), "report_id": None, "report_ids": []}
 
 
 @pytest.mark.parametrize(
@@ -498,7 +498,12 @@ async def test_an_action_on_a_report_closes_it(
         decided.id,
         on_passage.id,
     )
-    assert event.details == {"action_id": str(decided.id), "report_id": str(on_passage.id)}
+    # Its audit event lists the reports it closed, by their IDs only (schema review of S25c-1).
+    assert event.details == {
+        "action_id": str(decided.id),
+        "report_id": str(on_passage.id),
+        "report_ids": sorted([str(on_passage.id), str(on_statement.id)]),
+    }
 
     # Rejecting takes no action on the statement, and needs its reasons as much.
     for blank in ({"facts": " "}, {"ground": ""}):

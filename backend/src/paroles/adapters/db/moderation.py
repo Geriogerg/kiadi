@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import Any, ClassVar
 from uuid import UUID
 
-from sqlalchemy import and_, case, func, literal, or_, select, text, tuple_, update
+from sqlalchemy import ColumnElement, and_, case, func, literal, or_, select, text, tuple_, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -107,6 +107,28 @@ class _SqlClientLog:
         )
 
 
+def _about(statement_id: StatementId) -> ColumnElement[bool]:
+    """The reports about the statement or one of its passages; one received before its
+    statement was kept is found by what it names."""
+    passages = select(PassageRow.id).where(PassageRow.statement_id == statement_id)
+    return or_(
+        ReportRow.statement_id == statement_id,
+        and_(
+            ReportRow.statement_id.is_(None),
+            or_(
+                and_(
+                    ReportRow.target_type == ReportTargetType.STATEMENT,
+                    ReportRow.target_id == statement_id,
+                ),
+                and_(
+                    ReportRow.target_type == ReportTargetType.PASSAGE,
+                    ReportRow.target_id.in_(passages),
+                ),
+            ),
+        ),
+    )
+
+
 def _report(row: ReportRow) -> Report:
     return Report(
         id=ReportId(row.id),
@@ -167,29 +189,42 @@ class SqlReportRepository(_SqlClientLog):
             update(ReportRow).where(ReportRow.id == report_id).values(**values)
         )
 
-    async def lock_open_on(self, statement_id: StatementId) -> Sequence[Report]:
-        passages = select(PassageRow.id).where(PassageRow.statement_id == statement_id)
-        about = or_(
-            ReportRow.statement_id == statement_id,
-            and_(
-                ReportRow.statement_id.is_(None),
-                or_(
-                    and_(
-                        ReportRow.target_type == ReportTargetType.STATEMENT,
-                        ReportRow.target_id == statement_id,
-                    ),
-                    and_(
-                        ReportRow.target_type == ReportTargetType.PASSAGE,
-                        ReportRow.target_id.in_(passages),
-                    ),
-                ),
-            ),
+    async def get(self, report_id: ReportId) -> Report | None:
+        row = await self._session.scalar(
+            select(ReportRow)
+            .where(ReportRow.id == report_id)
+            .execution_options(populate_existing=True)
         )
+        return None if row is None else _report(row)
+
+    async def lock_for_decision(
+        self,
+        statement_id: StatementId,
+        *,
+        open_ones: bool,
+        closed_by: ModerationActionId | None = None,
+    ) -> Sequence[Report]:
+        answered = []
+        if open_ones:
+            answered.append(and_(ReportRow.status.in_(OPEN_STATUSES), _about(statement_id)))
+        if closed_by is not None:
+            answered.append(ReportRow.decision_id == closed_by)
+        if not answered:
+            return []
         rows = await self._session.scalars(
             select(ReportRow)
-            .where(ReportRow.status.in_(OPEN_STATUSES), about)
+            .where(or_(*answered))
             .order_by(ReportRow.id)
             .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        return [_report(row) for row in rows]
+
+    async def about_statement(self, statement_id: StatementId) -> Sequence[Report]:
+        rows = await self._session.scalars(
+            select(ReportRow)
+            .where(_about(statement_id))
+            .order_by(ReportRow.id)
             .execution_options(populate_existing=True)
         )
         return [_report(row) for row in rows]
@@ -220,16 +255,6 @@ class SqlReportRepository(_SqlClientLog):
             select(ReportRow.id).where(ReportRow.decision_id == decision_id).order_by(ReportRow.id)
         )
         return [ReportId(each) for each in found]
-
-    async def lock_closed_by(self, decision_id: ModerationActionId) -> Sequence[Report]:
-        rows = await self._session.scalars(
-            select(ReportRow)
-            .where(ReportRow.decision_id == decision_id)
-            .order_by(ReportRow.id)
-            .with_for_update()
-            .execution_options(populate_existing=True)
-        )
-        return [_report(row) for row in rows]
 
     async def hold_untold_decision(self, report_id: ReportId) -> Report | None:
         # SKIP LOCKED: whoever holds it tells it, the other moves on.

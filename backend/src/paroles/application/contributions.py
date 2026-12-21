@@ -148,7 +148,9 @@ class ContributionView:
     statement_id: StatementId | None = None  # the statement it published
     proposed_person: PersonProposal | None = None  # the person proposed (S24)
     decision: "ContributorDecision | None" = None  # a moderator's, the last (S25)
-    appeal: Appeal | None = None  # the last appeal of its contributor (S25c)
+    # The appeal of its contributor about the decision in force, contesting it or answered by
+    # it (S25c).
+    appeal: Appeal | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -224,6 +226,7 @@ async def _views(
     views = []
     for each in found:
         entry = _entry(each)
+        in_force = await _in_force(uow, each)
         # A person proposal waits for a moderator, not for checks: no attempt to count.
         waiting = each.status is ContributionStatus.SUBMITTED and entry is not None
         views.append(
@@ -238,8 +241,10 @@ async def _views(
                     written.get(each.id) if each.status is ContributionStatus.PUBLISHED else None,
                 ),
                 proposed_person=_proposed_person(each),
-                decision=await _last_decision(uow, each, now=now),
-                appeal=appeals.get(each.id),
+                decision=(
+                    None if in_force is None else await _for_the_contributor(uow, in_force, now=now)
+                ),
+                appeal=_about(appeals.get(each.id), in_force),
             )
         )
     return views
@@ -287,11 +292,12 @@ async def _public(uow: UnitOfWork, statement_id: StatementId | None) -> Statemen
     return statement_id
 
 
-async def _last_decision(
-    uow: UnitOfWork, contribution: Contribution, *, now: datetime
-) -> ContributorDecision | None:
-    decision = await _in_force(uow, contribution)
-    return None if decision is None else await _for_the_contributor(uow, decision, now=now)
+def _about(appeal: Appeal | None, decision: ModerationAction | None) -> Appeal | None:
+    """The appeal, when it is about the decision in force: it contests it, or that decision
+    answered it. An older one is not shown next to a newer decision."""
+    if appeal is None or decision is None:
+        return None
+    return appeal if decision.id in {appeal.decision_id, appeal.outcome_id} else None
 
 
 @dataclass(frozen=True, slots=True)
