@@ -391,9 +391,11 @@ def build_decide_persons(
     )
 
 
-def get_decide_persons(request: Request) -> DecidePersons:
+async def get_decide_persons(request: Request) -> DecidePersons:
     """The moderation of proposed persons of the app, made at its first use, with the app's
-    Wikidata (given to the app, or made then and closed with it).
+    Wikidata (given to the app, or made then and closed with it). A coroutine, without any
+    await: it runs on the event loop, so two first requests never make two Wikidata clients
+    (a plain function would run in a thread of its own).
 
     Raises:
         HTTPException: 503 while it cannot be made.

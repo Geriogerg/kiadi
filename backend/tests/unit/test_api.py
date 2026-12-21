@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
+import asyncio
+import time
 from collections.abc import AsyncIterator
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 import httpx
 import pytest
@@ -14,8 +16,9 @@ from fastapi.routing import APIRoute, iter_route_contexts
 from pydantic import BaseModel, ConfigDict
 
 import paroles.api
+from paroles.api import deps
 from paroles.api.app import create_app
-from paroles.api.deps import get_database_check, get_session_token
+from paroles.api.deps import get_database_check, get_decide_persons, get_session_token
 from paroles.api.errors import PROBLEM_JSON
 from paroles.api.security import require_trusted_origin
 from paroles.settings import Settings
@@ -450,3 +453,41 @@ def test_only_the_session_routes_read_the_session(app: FastAPI) -> None:
     assert [path.name for path in sorted(api.glob("*.py")) if "cookies" in path.read_text()] == [
         "deps.py"
     ]
+
+
+# Review of S25b: the Wikidata of the moderation of persons is made at its first use. Two first
+# requests at once make one client, the one the moderation reads with and the app closes.
+async def test_two_first_requests_make_one_wikidata_client_which_the_app_closes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    made: list[httpx.AsyncClient] = []
+
+    def slow_build(settings: Settings) -> tuple[Any, httpx.AsyncClient]:
+        time.sleep(0.2)  # as making a client with its TLS context: long enough to meet
+        client = httpx.AsyncClient()
+        made.append(client)
+        return object(), client
+
+    monkeypatch.setattr(deps, "build_directory", slow_build)
+    app = create_app(
+        Settings(
+            _env_file=None,
+            env="test",
+            database_url="postgresql+psycopg://user:unused@localhost:1/unused",
+            app_database_url="postgresql+psycopg://paroles_app:unused@localhost:1/unused",
+            pii_key=Fernet.generate_key().decode(),  # made for this test
+        )
+    )
+
+    @app.get("/_persons")
+    async def persons(decide: Annotated[Any, Depends(get_decide_persons)]) -> dict[str, int]:
+        return {"moderation": id(decide)}
+
+    async with app.router.lifespan_context(app):
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            first, second = await asyncio.gather(client.get("/_persons"), client.get("/_persons"))
+        assert first.json() == second.json()
+        assert len(made) == 1
+        assert app.state.directory_client is made[0]
+    assert made[0].is_closed
