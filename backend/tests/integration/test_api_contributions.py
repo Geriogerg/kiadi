@@ -415,7 +415,8 @@ async def test_an_account_on_older_terms_accepts_them_before_contributing(
 
 
 # S25-a18: a moderator's account is the moderation's, never a contributor's (ADR-0036): it
-# neither accepts the CGU, nor proposes words or a person; nothing is written.
+# neither accepts the CGU, nor proposes words or a person, nor shows or hides a public profile
+# it does not have; nothing is written.
 async def test_a_moderator_account_does_not_contribute(
     api: Api,
     mailer: RecordingMailer,
@@ -445,7 +446,10 @@ async def test_a_moderator_account_does_not_contribute(
                 json={"name": "Paule Exemple", "public_role": "Maire.", "source": {"url": page}},
             ),
         ]
+        profile = await client.post("/v1/account/profile", json={"public_profile": False})
 
+    assert profile.status_code == 403, profile.text
+    assert profile.json()["detail"] == "A moderator account has no public profile."
     for refused in answers:
         assert refused.status_code == 403, refused.text
         assert refused.headers["content-type"] == PROBLEM_JSON
@@ -454,6 +458,9 @@ async def test_a_moderator_account_does_not_contribute(
     async with session_factory() as session:
         assert (await session.scalar(text("SELECT count(*) FROM contribution"))) == 0
         assert (await session.scalar(text("SELECT count(*) FROM terms_acceptance"))) == 0
+        assert (await session.scalar(text("SELECT bool_and(public_profile) FROM app_user"))) is True
+        changed = "SELECT count(*) FROM audit_event WHERE action = 'app_user.profile_changed'"
+        assert (await session.scalar(text(changed))) == 0
 
 
 VIDEO = "https://video-exemple.fr/emission/12"
