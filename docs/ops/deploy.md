@@ -102,7 +102,11 @@ dans cet ordre :
 facultative, une table ; supprimer seulement dans une release suivante). Après l'échec d'un déploiement qui a migré,
 deux sorties : pousser un correctif (nouveau tag), ou restaurer la sauvegarde prise juste avant
 (`docs/ops/restore.md`) et redéployer l'ancien tag. Jamais `alembic downgrade` en production : celui de 0035
-efface les preuves des contributions en relecture (`contribution_evidence`) et refuse une archive `expired`.
+efface les preuves des contributions en relecture (`contribution_evidence`) et refuse une archive `expired` ; celui
+de 0039 refuse dès qu'un recours, une relecture de retour ou la décision d'un signalement existe (0039 ne se défait
+pas une fois en service). La release précédente fonctionne sur le schéma de 0039 (colonnes facultatives, tables
+nouvelles) ; un recours d'un compte supprimé par l'ancienne release pendant le déploiement reste ouvert jusqu'à sa
+réponse.
 
 Lire un échec : l'onglet *Actions* de GitHub montre la sortie du serveur ; sur le serveur,
 `docker compose --file docker-compose.prod.yml ps` et `... logs api`.
