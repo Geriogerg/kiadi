@@ -595,19 +595,34 @@ sequenceDiagram
   `DirectoryPerson.is_human`), pays, partis et fonctions, la personne du site qui le porte déjà ; rien n'est écrit.
   L'API lit Wikidata elle-même (`api/deps.py`, `build_directory` : sans cache disque, deux essais, dix secondes ;
   injoignable : 503). **Accepter** (`…/acceptance`, `{facts, ground, wikidata_qid, display_name, kind}`) relit
-  l'élément hors transaction, puis sous les verrous (compte, suppression relue, proposition) écrit la personne par le
-  constructeur de `registry sync` (`application/registry.py`, `directory_person`) : couche `community`, base
-  `moderator_decision`, statut `active`, nom affiché pris parmi les libellés de l'élément, sans `match_aliases` ni
-  compte X vérifié. Refus en mots fixes (`PersonRefusal`, 422) : `not_in_wikidata`, `not_a_human`,
-  `not_a_wikidata_label` ; un élément déjà porté par une personne active : 409 avec `existing_id` ; une ligne proposée
-  ou refusée de cet élément est reprise (même identifiant). La révision de la personne a pour auteur la proposition
-  (`PersonRepository.written_by` la retrouve pour le courriel). **Refuser** n'écrit rien dans `person`. La trace, les
-  verrous et le courriel sont ceux d'une contribution retenue (« la personne que vous avez proposée est ajoutée au
-  site », avec le lien `/personne/{id}`). `registry sync` laisse une personne acceptée ; une entrée de
-  `persons.yaml` pour son élément l'adopte ensuite.
+  l'élément hors transaction, puis sous les verrous (compte, suppression relue, proposition, puis le verrou
+  consultatif de l'élément, `item_lock`) écrit la personne par le constructeur de `registry sync`
+  (`application/registry.py`, `directory_person`) : couche `community`, base `moderator_decision`, statut `active`,
+  nom affiché pris parmi les libellés de l'élément, sans `match_aliases` ni compte X vérifié. Refus en mots fixes
+  (`PersonRefusal`, 422) : `not_in_wikidata`, `not_a_human`, `not_a_wikidata_label` ; un élément déjà porté par une
+  personne active : 409 `known` avec `existing_id` ; une ligne proposée ou refusée de cet élément est reprise (même
+  identifiant). La révision de la personne a pour auteur le modérateur et pointe vers la proposition
+  (`revision.contribution_id`) : `PersonRepository.written_by` retrouve par elle la personne écrite (courriel, page de
+  la contribution). **Refuser** n'écrit rien dans `person`. La trace, les verrous et le courriel sont ceux d'une
+  contribution retenue (« la personne que vous avez proposée est ajoutée au site », avec le lien `/personne/{id}`).
+- **Le verrou de l'élément** (`application/registry.py`, `item_lock`, clé `person-item:{QID}`) : une acceptation le
+  prend après la proposition ; `registry sync` prend celui de chacune de ses entrées, triés, avant de lire une
+  personne. Deux acceptations du même élément, ou une acceptation et une synchronisation, se suivent donc : la seconde
+  trouve la personne que la première a écrite (une acceptation répond 409 `known` ; la synchronisation l'adopte).
+  `registry sync` laisse une personne acceptée ; une entrée de `persons.yaml` pour son élément l'adopte ensuite.
+- **La référence de l'Assemblée est gardée** : comme `registry sync`, l'acceptation reprend la référence de l'élément
+  à l'Assemblée nationale (P4123, quand Wikidata en donne une seule) dans `an_actor_ref`. `paroles adapt an` attribue
+  alors à la personne ses interventions par cet identifiant officiel, et ne garde pas une intervention que le compte
+  rendu nomme autrement que par l'un de ses noms d'attribution (`Person.is_named`, `attribution_names()` : pour une
+  personne acceptée, le nom affiché, choisi parmi les libellés de l'élément). Une référence, une personne : si une autre personne la porte déjà,
+  l'acceptation répond 409 `an_reference_taken` sur `wikidata_qid`, avec `existing_id` quand le site montre cette
+  personne, et n'écrit rien.
 - **Le profil public** (S25b) : `POST /v1/account/profile` `{public_profile}` (case de « Mon compte ») le montre ou
   le masque ; masqué, `GET /v1/users/{handle}` répond le même 404 qu'un pseudonyme inconnu. Un compte de modération
-  n'en a pas (403). Audit `app_user.profile_changed` (détails : la valeur seulement).
+  n'en a pas (403). Audit `app_user.profile_changed` (détails : la valeur seulement). Une prise de parole, sa carte
+  dans une recherche et sa ligne de chronologie disent `contributor_profile` : le site ne lie le pseudonyme à
+  `/contributeur/{handle}` que si cette page existe (le compte d'une personne, public ou supprimé :
+  `AppUser.profile_shown`, la règle de la page elle-même) ; sinon il le nomme sans lien.
 - **Ce qui attend S25c** : le recours, les signalements et les retours de classement sur le site.
 
 ## 3.4 Modèle de données
@@ -1018,11 +1033,11 @@ pipeline_step (id uuid PK, entity_type text, entity_id uuid, step text, status t
 | `GET /v1/persons?q=` | Recherche de personnes actives (`application/find_persons.py`) : `q` de 2 à 100 caractères une fois les espaces réduits, sans caractère invisible (sinon 422) ; cherché sans accents ni casse dans `display_name` et `search_aliases` ; d'abord les personnes dont un mot du nom commence par `q`, puis celles dont un mot d'un alias commence par `q`, puis les autres ; 20 au plus. Rend `{persons: [{id, display_name, wikidata_qid, party}]}`, où `party` est le parti actuel (`{label, wikidata_qid, role, start, end}`, dates par `start_display()` / `end_display()`) ou `null`. Un alias sert à trouver la personne et n'est jamais rendu. Filtres `kind` et `party` : plus tard | MVP (fait, R04) |
 | `GET /v1/persons/{id}` | Fiche : la carte de la recherche et toutes les affiliations datées (partis et fonctions, passées comprises) et `coverage` `{statements, passages, first_date, last_date}` (ce qu'une liste par défaut montre ; dates avec leur précision ; S14) et `x_accounts` `[{handle, checked}]` (ses comptes X sans `@` : ceux que le mainteneur a vérifiés d'abord, `checked: true`, puis ceux de Wikidata seulement ; S21, ADR-0034 point 15) ; 404 pour une personne inconnue, proposée ou rejetée | MVP (fait, R04, S14 et S21) |
 | `GET /v1/persons/{id}/topics` | `{topics: [{slug, label, definition, passages}]}`, du thème le plus présent au moins présent ; 404 comme la fiche | MVP (fait, S14) |
-| `GET /v1/persons/{id}/timeline?topic=&from=&to=&source_kind=&cursor=&limit=` | Chronologie des prises de parole (§3.3.7) : `{items: [{statement_id, spoken_date, excerpt{text, cut_before, cut_after}, verification_level, layer, contributor, source{…}, topics[{slug, label}]}], next_cursor}` ; `limit` de 1 à 50 (20 par défaut) ; 422 pour un curseur illisible, une période à l'envers ou un thème inconnu ; 404 comme la fiche | MVP (fait, S14) |
+| `GET /v1/persons/{id}/timeline?topic=&from=&to=&source_kind=&cursor=&limit=` | Chronologie des prises de parole (§3.3.7) : `{items: [{statement_id, spoken_date, excerpt{text, cut_before, cut_after}, verification_level, layer, contributor, contributor_profile, source{…}, topics[{slug, label}]}], next_cursor}` ; `limit` de 1 à 50 (20 par défaut) ; 422 pour un curseur illisible, une période à l'envers ou un thème inconnu ; 404 comme la fiche | MVP (fait, S14) |
 | `POST /v1/claims/search` | `{person_id, hypothesis, filters{include_unverifiable, spoken_from, spoken_to, source_kinds, topic_ids}}` → `202 {query_id, stream_url, result_url, method_version}` et `Location` ; 404 (personne inconnue ou inactive), 422 (hypothèse de moins de 3 ou de plus de 300 caractères, ou qui contient un caractère invisible ; jamais renvoyée), 429 + `Retry-After` (et `retry_after_s` dans le corps), 503 (modèles absents, index vide) | MVP (fait, S11) |
 | `GET /v1/claims/{query_id}/stream` | SSE : `passage_classified` (lots de 5), `progress`, `conclusion` (ou `null`), `summary`, `done` (statistiques, méthode) ou `error`, qui termine le flux (`classifier_refused` : le fournisseur refuse toute requête ; `internal` : toute autre panne, sans son texte) ; 404, 409 (méthode changée) ou 429 avant le flux (limite horaire, ou plus de deux flux ouverts à la fois par client : `Retry-After` de quelques secondes, S16). Chaque événement est typé dans le contrat (`ClaimStreamEvent`, R05) ; une carte de passage porte la licence de sa source (`source.license`) | MVP (fait, S11 ; contrat, R05) |
 | `GET /v1/claims/{query_id}` | Résultat stocké, sous la méthode de la recherche, sans rien classer (pour un partage par lien opaque) | MVP (fait, S11) |
-| `GET /v1/statements/{id}` | Prise de parole, ses passages, personne, source et éditeur, archives publiques (copie Wayback seulement), contributeur, niveau de vérification, contexte (2 passages avant et après, §3.3.3). Une prise de parole masquée, ou d'une personne inactive, renvoie 404 ; une non vérifiable s'affiche avec son étiquette (ADR-0009). Depuis S15 : `replies`, les réponses publiées au titre du droit de réponse (texte, qualité du demandeur, date), les plus anciennes d'abord | MVP (fait, S06) |
+| `GET /v1/statements/{id}` | Prise de parole, ses passages, personne, source et éditeur, archives publiques (copie Wayback seulement), contributeur (`contributor`, `contributor_kind`, `contributor_profile` : sa page de contributeur existe-t-elle), niveau de vérification, contexte (2 passages avant et après, §3.3.3). Une prise de parole masquée, ou d'une personne inactive, renvoie 404 ; une non vérifiable s'affiche avec son étiquette (ADR-0009). Depuis S15 : `replies`, les réponses publiées au titre du droit de réponse (texte, qualité du demandeur, date), les plus anciennes d'abord | MVP (fait, S06) |
 | `GET /v1/statements/{id}/revisions` | Historique public (`application/statement_history.py`, ADR-0024) : `{revisions: [{revision, created_at, reason, author{handle, kind: bot \| human \| moderation}, created, text_diff, changes, technical, withheld}]}`, de la version la plus récente à la plus ancienne. `text_diff` : suites de mots `equal`, `insert`, `delete` (`domain/revisions.py`, `difflib`) ; `changes` : date des propos (avec sa précision), niveau de vérification, langue, ancienne et nouvelle valeur ; `technical` : un champ interne a changé, sans détail. Aucun instantané ni identifiant interne n'est envoyé. `withheld` : la version, ou celle d'avant, n'était pas publique : rien n'est dit de ce qui a changé. Une version écrite par un compte de modérateur est signée `{handle: null, kind: moderation}` : le modérateur n'est jamais nommé en public (ADR-0027). 404 comme la page (prise de parole masquée, personne inactive, identifiant inconnu) | MVP (fait, S13) |
 | `GET /v1/sources/{id}` | Métadonnées de la source, archives, prises de parole liées | MVP |
 | `POST /v1/stance-feedback` | « Ce classement me semble faux » (`application/send_stance_feedback.py`) : `{query_id, passage_id, suggested_label, comment?}` → `204` sans corps. Le serveur retrouve le classement du passage sous la méthode de la recherche : aucun identifiant de classement n'est exposé. 404 (recherche inconnue, ou passage hors de la recherche), 409 (passage sans classement), 422 (étiquette inconnue ; commentaire de plus de 500 caractères ou avec un caractère invisible, jamais renvoyé ni journalisé), 429 sans `Retry-After` (50 retours déjà reçus pour ce classement, `PAROLES_FEEDBACK_PER_LABEL_LIMIT`). Aucune donnée du client n'est stockée (ADR-0023) | MVP (fait, S12) |
@@ -1052,8 +1067,8 @@ pipeline_step (id uuid PK, entity_type text, entity_id uuid, step text, status t
 | `POST /v1/moderation/contributions/{id}/rejection` | `{facts, ground}` → la décision ; 409 si elle n'attend plus ; 422 ; 401, 403, 404, 503 | V2 (fait, S25) |
 | `GET /v1/moderation/persons?cursor=&limit=` | Les personnes proposées qui attendent, les plus anciennes d'abord (§3.3.11) : `{items: [{id, status, created_at, contributor_handle, account_deleted, proposed_person, known, decisions}], next_cursor}` ; 401, 403, 422 (curseur), 503 | V2 (fait, S25) |
 | `GET /v1/moderation/persons/{id}` | Une personne proposée telle qu'un modérateur la lit, avec la personne du site qui porte déjà son élément (`known`) et les décisions ; 401, 403, 404, 503 | V2 (fait, S25) |
-| `POST /v1/moderation/persons/{id}/preview` | `{wikidata_qid}` → ce que Wikidata dit de l'élément : `{wikidata_qid, in_wikidata, human, names, aliases, country_codes, affiliations[{org_wikidata_qid, org_label, role, start, end}], known}` ; rien n'est écrit ; 503 si Wikidata ne répond pas ; 401, 403, 404, 409, 422 | V2 (fait, S25) |
-| `POST /v1/moderation/persons/{id}/acceptance` | `{facts, ground, wikidata_qid, display_name, kind}` → `{contribution_id, status, person_id, decision_id}` ; 422 (`PersonRefusal` sur son champ, motifs) ; 409 (`existing_id` d'une personne active, n'attend plus, compte supprimé) ; 503 (Wikidata) ; 401, 403, 404 | V2 (fait, S25) |
+| `POST /v1/moderation/persons/{id}/preview` | `{wikidata_qid}` → ce que Wikidata dit de l'élément : `{wikidata_qid, in_wikidata, human, names, aliases, country_codes, affiliations[{org_wikidata_qid, org_label, role, start, end}], known}` ; rien n'est écrit ; 503 si Wikidata ne répond pas ; 401, 403, 404, 422 (identifiant mal formé) | V2 (fait, S25) |
+| `POST /v1/moderation/persons/{id}/acceptance` | `{facts, ground, wikidata_qid, display_name, kind}` → `{contribution_id, status, person_id, decision_id}` ; 422 (`PersonRefusal` sur son champ, motifs) ; 409 (`known` avec l'`existing_id` d'une personne active ; `an_reference_taken` : la référence de l'Assemblée de l'élément est celle d'une autre personne, `existing_id` si le site la montre ; n'attend plus ; compte supprimé) ; 503 (Wikidata) ; 401, 403, 404 | V2 (fait, S25) |
 | `POST /v1/moderation/persons/{id}/rejection` | `{facts, ground}` → la décision ; rien n'est écrit dans `person` ; 409 si elle n'attend plus ; 422 ; 401, 403, 404, 503 | V2 (fait, S25) |
 | `GET /v1/review/queue` | File de relecture (filtrée par privilèges) | V3 |
 | `POST /v1/contributions/{id}/votes` | Vote utile / pas utile, avec motifs | V3 |

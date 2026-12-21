@@ -416,8 +416,11 @@ modération les décide sur le site ; aucune commande ne le fait.
    partis, et la personne du site qui le porte déjà. Choisir le nom affiché parmi ses noms, le type de personne,
    écrire les deux motifs, puis « Ajouter la personne au site » : la personne est créée (couche `community`), on peut
    la chercher et proposer ses propos. Ni alias d'attribution ni compte X vérifié : pour en donner, l'inscrire dans
-   `data/registry/persons.yaml` (`registry sync` l'adopte, même identifiant). Un élément qui n'est pas un être humain,
-   un nom qui n'est pas un de ses libellés, ou un élément déjà sur le site : refusé, la page dit pourquoi.
+   `data/registry/persons.yaml` (`registry sync` l'adopte, même identifiant). La référence de l'élément à l'Assemblée
+   nationale (P4123) est gardée : le prochain `paroles adapt an` puis `paroles import` lui attribuent ses
+   interventions (jamais une que le compte rendu nomme autrement que par son nom affiché). Un élément qui n'est pas un être humain, un nom qui n'est pas un de
+   ses libellés, un élément déjà sur le site, ou dont la référence de l'Assemblée est déjà celle d'une autre
+   personne : refusé, la page dit pourquoi (avec le lien de la personne quand le site la montre).
 
 Tant que le mainteneur est seul, il relit ses propres contributions (ADR-0036). Pour essayer : proposer depuis le
 compte de contributeur des mots hors guillemets d'une page, lancer `uv run paroles contributions work --once`, puis

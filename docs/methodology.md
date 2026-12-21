@@ -184,7 +184,9 @@ qu’un mainteneur, il relit aussi ses propres propositions.
 **Les personnes proposées.** Un contributeur peut proposer une personnalité que le site ne présente pas. Une
 personne de la modération lit alors sa fiche Wikidata, au moment de décider : la personnalité n’est ajoutée que si
 cette fiche est celle d’un être humain, sous un des noms que Wikidata lui donne. Ses partis et fonctions viennent de
-cette fiche. Un nom écrit autrement ne lui attribue aucun propos, et ses tweets sont relus par une personne tant que
+cette fiche. Si la fiche donne son identifiant de député à l’Assemblée nationale, il est gardé : ses interventions en
+séance lui sont attribuées par cet identifiant officiel, sauf celles que le compte rendu attribue à un autre nom que
+son nom affiché. Un nom écrit autrement ne lui attribue aucun propos, et ses tweets sont relus par une personne tant que
 nous n’avons pas vérifié son compte X nous-mêmes.
 
 Limites connues, mesurées mais pas filtrées :

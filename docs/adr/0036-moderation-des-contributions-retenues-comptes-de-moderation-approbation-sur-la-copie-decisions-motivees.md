@@ -137,8 +137,12 @@ Contraintes :
     élément déjà porté par une personne active : 409 avec son identifiant ; une ligne proposée ou refusée de cet
     élément est reprise (même identifiant). **Aucun alias d'attribution, aucun compte X vérifié** : ils restent ceux
     que le mainteneur écrit dans `persons.yaml`. Les alias de recherche et les comptes X de Wikidata sont gardés comme
-    pour toute personne : de la recherche seulement, jamais vérifiés. La révision de la personne renvoie à la
-    proposition.
+    pour toute personne : de la recherche seulement, jamais vérifiés. **La référence de l'Assemblée nationale est
+    gardée** (P4123, quand l'élément en a une seule), comme `registry sync` la garde : `paroles adapt an` attribue à
+    la personne ses interventions par cet identifiant officiel, et n'en garde aucune que le compte rendu nomme
+    autrement que par son nom affiché (le contrôle `Person.is_named`, sur `attribution_names()`). Une référence, une personne : déjà portée par une
+    autre, l'acceptation répond 409 `an_reference_taken` (avec cette personne quand le site la montre) et n'écrit
+    rien. La révision de la personne a pour auteur le modérateur et renvoie à la proposition (`contribution_id`).
 14. **Refuser** (`POST …/rejection`) n'écrit rien dans `person` ; la proposition n'est visible que de son
     contributeur, dans son compte.
 15. **Comme pour une contribution retenue** (points 5 à 7) : la règle de verrouillage par compte, une
@@ -147,7 +151,10 @@ Contraintes :
     proposition d'un compte supprimé qui ne peut qu'être refusée. Le contributeur lit la décision, et le lien de la
     personne ajoutée, sur la page de sa proposition.
 16. **`registry sync` laisse une personne acceptée** telle quelle tant que `persons.yaml` ne la nomme pas ; une
-    entrée de `persons.yaml` pour son élément l'adopte ensuite (même identifiant, créateur gardé).
+    entrée de `persons.yaml` pour son élément l'adopte ensuite (même identifiant, créateur gardé). Une acceptation et
+    `registry sync` tiennent le même verrou consultatif de l'élément (`item_lock`, la synchronisation pour chacune de
+    ses entrées, triés, avant de lire) : deux acceptations du même élément, ou une acceptation et une
+    synchronisation, se suivent, et la seconde trouve la personne que la première a écrite.
 17. **Le profil public se règle** (`POST /v1/account/profile`, case de « Mon compte ») : public par défaut
     (ADR-0035 Q3) ; masqué, `/contributeur/HANDLE` répond comme pour un pseudonyme inconnu. Les propos publiés
     nomment toujours leur contributeur (principe 4). Un compte de modération n'a pas de profil (403). Chaque
@@ -155,7 +162,7 @@ Contraintes :
 
 **Amende ADR-0035, point 1** : `persons.yaml` et `registry sync` ne sont plus la seule entrée d'une personne ; une
 personne acceptée par un modérateur en est une autre, attribuée seulement par son nom affiché, un libellé Wikidata
-qu'un modérateur a confirmé.
+qu'un modérateur a confirmé, et, à l'Assemblée nationale, par sa référence officielle (P4123) avec ce même nom.
 
 ## Conséquences
 
@@ -164,7 +171,9 @@ qu'un modérateur a confirmé.
     contributeur les reçoit ;
   - une approbation ne publie jamais des mots que ni la page ni une personne n'a constatés ; la copie relue est celle
     que la vérification a lue, avec son empreinte ;
-  - un courrier en panne ne bloque ni n'annule une décision.
+  - un courrier en panne ne bloque ni n'annule une décision ;
+  - un pseudonyme dont le profil est masqué est nommé sans lien : rien ne mène à une page « introuvable »
+    (`contributor_profile`, relecture de S25b).
 - Négatives / dettes :
   - le mainteneur relit ses propres contributions tant qu'il est seul (dit ici, et sur la page de méthodologie) ;
   - la file ne montre encore ni les signalements, les recours et les retours de classement (S25c), ni les éléments
@@ -172,7 +181,9 @@ qu'un modérateur a confirmé.
   - une personne acceptée n'a ni alias d'attribution ni compte X vérifié : ses tweets attendent une relecture et un
     nom écrit autrement que son nom affiché ne lui attribue rien, tant que le mainteneur ne l'a pas inscrite dans
     `persons.yaml` ;
-  - le lien d'un propos vers le profil masqué de son contributeur mène à une page « introuvable » ;
+  - une référence de l'Assemblée fausse dans Wikidata, reprise à l'acceptation, ferait attribuer à la personne les
+    interventions d'une autre, si leurs noms dans le compte rendu sont les mêmes (le contrôle du nom arrête les
+    autres) : le modérateur lit la référence sur l'élément avant d'accepter ;
   - `docker-compose.yml` monte le registre et les copies du vérificateur dans l'API, en lecture seule ; le serveur
     (S17b) devra faire de même ;
   - les textes du courriel et le délai de six mois attendent une relecture juridique.
