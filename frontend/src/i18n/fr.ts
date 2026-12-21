@@ -1162,6 +1162,9 @@ export const fr = {
         "La référence de cet élément à l’Assemblée nationale est déjà celle d’une autre personne : une référence ne désigne qu’une personne. Vérifiez l’élément dans Wikidata, ou refusez la proposition.",
       aliases: "Autres noms dans Wikidata (servent à la recherche, jamais à l’attribution)",
       countries: "Pays",
+      reference: (ref: string) => `Référence de député à l’Assemblée nationale : ${ref}`,
+      referenceHelp:
+        "Elle est gardée avec la personne : ses interventions en séance lui seront attribuées par cette référence, sauf celles que le compte rendu donne à un autre nom que le nom affiché. Vérifiez-la sur la fiche Wikidata avant d’ajouter la personne.",
       noAffiliation: "Wikidata ne connaît aucun parti ni aucune fonction à cet élément.",
       displayName: "Nom affiché sur le site",
       displayNameHint: "Un des noms que Wikidata donne à cet élément.",

@@ -541,6 +541,9 @@ class PersonPreviewOut(BaseModel):
     country_codes: list[str]
     affiliations: list[WikidataAffiliationOut]
     known: ReviewedPersonOut | None
+    # The item's reference at the Assembly (P4123) an acceptance keeps: the person's speeches
+    # there are then attributed by it. None when Wikidata gives none, or more than one.
+    an_actor_ref: str | None
 
 
 class PersonPreviewIn(BaseModel):
@@ -714,6 +717,7 @@ async def preview_person(
     found = preview.item
     return PersonPreviewOut(
         wikidata_qid=preview.qid,
+        an_actor_ref=preview.an_actor_ref,
         in_wikidata=found is not None,
         human=found is not None and found.is_human,
         names=[] if found is None else _names(found.labels),

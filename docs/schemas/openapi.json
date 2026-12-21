@@ -5733,6 +5733,17 @@
                 "type": "null"
               }
             ]
+          },
+          "an_actor_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "An Actor Ref"
           }
         },
         "type": "object",
@@ -5744,7 +5755,8 @@
           "aliases",
           "country_codes",
           "affiliations",
-          "known"
+          "known",
+          "an_actor_ref"
         ],
         "title": "PersonPreviewOut",
         "description": "A Wikidata item as an acceptance would read it: whether it exists and is a human's, its\nlabels (``names``: the names an acceptance takes), its other names, its citizenship and\naffiliations, and the person of the site who already holds it. Nothing is stored."

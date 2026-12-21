@@ -1768,6 +1768,8 @@ export interface components {
             /** Affiliations */
             affiliations: components["schemas"]["WikidataAffiliationOut"][];
             known: components["schemas"]["ReviewedPersonOut"] | null;
+            /** An Actor Ref */
+            an_actor_ref: string | null;
         };
         /**
          * PersonProposalIn

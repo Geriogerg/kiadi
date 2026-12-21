@@ -15,7 +15,12 @@ from datetime import datetime
 
 from paroles.application.contributions import audit_transition
 from paroles.application.notify_decisions import DecisionNotifier
-from paroles.application.registry import PERSON_WRITES, check_reference, directory_person
+from paroles.application.registry import (
+    PERSON_WRITES,
+    check_reference,
+    directory_person,
+    kept_reference,
+)
 from paroles.application.review_contributions import (
     QUEUE_PAGE,
     current_moderator,
@@ -93,6 +98,11 @@ class PersonPreview:
     qid: str
     item: DirectoryPerson | None
     known: Person | None
+
+    @property
+    def an_actor_ref(self) -> str | None:
+        """The Assembly reference an acceptance would keep (shown: the moderator checks it)."""
+        return None if self.item is None else kept_reference(self.item)
 
 
 class DecidePersons:

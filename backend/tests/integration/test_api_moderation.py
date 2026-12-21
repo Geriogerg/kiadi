@@ -299,6 +299,7 @@ async def test_a_moderator_lists_previews_and_decides_proposed_persons(
             }
         ],
         "known": None,
+        "an_actor_ref": None,
     }
     assert (missing.status_code, missing.json()["in_wikidata"], missing.json()["names"]) == (
         200,
@@ -634,9 +635,12 @@ async def test_an_assembly_reference_held_by_another_person_is_answered_with_tha
     directory = FakeDirectory(item(an_actor_refs=(AN_REF,)), item(OTHER_QID))
     async with api(directory) as moderator:
         await as_moderator(moderator, mailer)
+        preview = await moderator.post(f"{PERSONS}/{proposed}/preview", json={"wikidata_qid": QID})
         taken = await moderator.post(f"{PERSONS}/{proposed}/acceptance", json=ACCEPTANCE)
         read = await moderator.get(f"{PERSONS}/{proposed}")
 
+    # The reference an acceptance would keep is shown before it: the moderator checks it.
+    assert preview.json()["an_actor_ref"] == AN_REF
     assert taken.status_code == 409, taken.text
     assert taken.headers["content-type"] == "application/problem+json"
     assert [(issue["loc"], issue["type"]) for issue in taken.json()["errors"]] == [

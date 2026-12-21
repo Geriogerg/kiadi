@@ -182,6 +182,12 @@ function Reading({
           <p className={`${muted} [overflow-wrap:anywhere]`}>{read.aliases.join(", ")}</p>
         </div>
       )}
+      {read.an_actor_ref !== null && (
+        <div>
+          <p className="font-medium">{texts.reference(read.an_actor_ref)}</p>
+          <p className={muted}>{texts.referenceHelp}</p>
+        </div>
+      )}
       {read.country_codes.length > 0 && (
         <p>
           <span className="font-medium">{texts.countries}</span>

@@ -155,8 +155,6 @@ def directory_person(
     first author are kept. Used by the registry sync and by a moderator's acceptance (S25).
     """
     excluded = {handle.casefold() for handle in x_accounts_excluded}
-    # The Assembly reference is used only when the directory gives exactly one.
-    an_actor_ref = found.an_actor_refs[0] if len(found.an_actor_refs) == 1 else None
     return Person(
         id=existing.id if existing else PersonId(uuid7()),
         display_name=display_name,
@@ -172,7 +170,7 @@ def directory_person(
         ),
         country_codes=tuple(sorted({*country_codes, *found.country_codes})),
         languages=existing.languages if existing else (),
-        an_actor_ref=an_actor_ref,
+        an_actor_ref=kept_reference(found),
         senat_ref=existing.senat_ref if existing else None,
         is_in_mvp_scope=in_mvp_scope,
         created_by=existing.created_by if existing else created_by,
@@ -328,6 +326,12 @@ async def _sync_registry_fields(
         changed_fields=changed,
         x_accounts=AccountChanges.between(existing.x_accounts, person.x_accounts),
     )
+
+
+def kept_reference(found: DirectoryPerson) -> str | None:
+    """The Assembly reference a person written from the item keeps: the item's only one (two or
+    more: none, an attribution by a wrong one would give words to another person)."""
+    return found.an_actor_refs[0] if len(found.an_actor_refs) == 1 else None
 
 
 PERSON_WRITES = "person-writes"

@@ -242,6 +242,22 @@ describe("ModerationPerson", () => {
     },
   );
 
+  // Review of S25b: the Assembly reference an acceptance keeps is shown, with what it does, so
+  // that the moderator checks it on the item; none is said when Wikidata gives none.
+  it("shows the Assembly reference an acceptance keeps, and says what it is for", async () => {
+    api({ preview: personPreview({ an_actor_ref: "PA999001" }) });
+    render(<ModerationPerson contributionId={PROPOSED_PERSON_ID} />);
+
+    const shown = await readItem();
+
+    expect(shown.textContent).toContain(texts.reference("PA999001"));
+    expect(shown.textContent).toContain(texts.referenceHelp);
+    cleanup();
+    api();
+    render(<ModerationPerson contributionId={PROPOSED_PERSON_ID} />);
+    expect((await readItem()).textContent).not.toContain(texts.referenceHelp);
+  });
+
   it("links to the person who already holds the item", async () => {
     api({ preview: personPreview({ known: { id: PERSON_ID, name: "Personne A" } }) });
     render(<ModerationPerson contributionId={PROPOSED_PERSON_ID} />);
