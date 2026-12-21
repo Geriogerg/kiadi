@@ -25,8 +25,11 @@ from tests.conftest import RecordingMailer
 from paroles.adapters.crypto import FernetCipher
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.application.add_moderator import add_moderator, seal_address
+from paroles.domain.entities import Person
+from paroles.domain.enums import DataLayer, PersonKind, PersonStatus
 from paroles.domain.errors import DirectoryError
-from paroles.domain.ids import ContributionId
+from paroles.domain.ids import ContributionId, PersonId, uuid7
+from paroles.ports.repositories import ChangeContext
 
 from .conftest import (
     AUTH_SECRET,
@@ -38,7 +41,7 @@ from .conftest import (
     link_for,
     signed_up,
 )
-from .test_decide_persons import OTHER_QID, PAGE, QID, ROLE, FakeDirectory, item
+from .test_decide_persons import AN_REF, OTHER_QID, PAGE, QID, ROLE, FakeDirectory, item
 from .test_review_contributions import (
     FACTS,
     GROUND,
@@ -604,6 +607,43 @@ async def test_person_routes_answer_503_while_wikidata_or_the_key_is_missing(
     assert (await site.contribution(ContributionId(UUID(proposed)))).status == "submitted"
     assert await site.rows("SELECT id FROM person WHERE wikidata_qid = :qid", qid=QID) == []
     assert await site.rows("SELECT id FROM moderation_action") == []
+
+
+# Review of S25b: an item whose Assembly reference is already another person's is answered
+# with a fixed word at the item's field and that person's ID, never a bare conflict that a
+# form would take for a changed proposal.
+async def test_an_assembly_reference_held_by_another_person_is_answered_with_that_person(
+    api: Api, mailer: RecordingMailer, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    await a_moderator(session_factory)
+    holder = Person(
+        id=PersonId(uuid7()),
+        display_name="Dominique Exemple",
+        kind=PersonKind.POLITICIAN,
+        layer=DataLayer.CURATED,
+        wikidata_qid=OTHER_QID,
+        status=PersonStatus.ACTIVE,
+        an_actor_ref=AN_REF,
+    )
+    async with SqlUnitOfWork(session_factory) as uow:
+        registry = await uow.users.get_by_handle("bot:registry")
+        assert registry is not None
+        await uow.persons.add(holder, ChangeContext(author_id=registry.id, reason="test"))
+        await uow.commit()
+    proposed = await a_proposed_person(api, mailer)
+    directory = FakeDirectory(item(an_actor_refs=(AN_REF,)), item(OTHER_QID))
+    async with api(directory) as moderator:
+        await as_moderator(moderator, mailer)
+        taken = await moderator.post(f"{PERSONS}/{proposed}/acceptance", json=ACCEPTANCE)
+        read = await moderator.get(f"{PERSONS}/{proposed}")
+
+    assert taken.status_code == 409, taken.text
+    assert taken.headers["content-type"] == "application/problem+json"
+    assert [(issue["loc"], issue["type"]) for issue in taken.json()["errors"]] == [
+        (["body", "wikidata_qid"], "an_reference_taken")
+    ]
+    assert taken.json()["existing_id"] == str(holder.id)
+    assert read.json()["status"] == "submitted"
 
 
 async def a_proposed_person(api: Api, mailer: RecordingMailer) -> str:

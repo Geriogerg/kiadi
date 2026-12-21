@@ -35,6 +35,7 @@ from paroles.domain.enums import (
     UserKind,
 )
 from paroles.domain.errors import (
+    AssemblyReferenceTakenError,
     KnownPersonError,
     NotFoundError,
     PersonNotAcceptableError,
@@ -195,7 +196,7 @@ class DecidePersons:
             InvalidTransition: If the proposal no longer waits for a moderator.
             AccountGoneError: If its account was deleted.
             KnownPersonError: If the item is already a person of the site (their ID).
-            ConflictError: If its Assembly reference is another person's.
+            AssemblyReferenceTakenError: If its Assembly reference is another person's.
         """
         facts, ground = clean_reasons(facts, ground)
         async with self._uow_factory() as uow:
@@ -223,6 +224,7 @@ class DecidePersons:
                 public_figure_basis=PUBLIC_FIGURE_BASIS,
                 created_by=contribution.contributor_id,
             )
+            await _check_reference(uow, person)
             context = ChangeContext(
                 author_id=decider.id, reason=ACCEPTED, contribution_id=contribution.id
             )
@@ -307,6 +309,22 @@ class DecidePersons:
         )
         if self._notifier is not None:
             await self._notifier.notify(decided.id)
+
+
+async def _check_reference(uow: UnitOfWork, person: Person) -> None:
+    """One Assembly reference, one person: the reference the item gives is no other row's.
+
+    Raises:
+        AssemblyReferenceTakenError: If it is (with the ID of the person, when the site shows
+            them).
+    """
+    if person.an_actor_ref is None:
+        return
+    holder = await uow.persons.get_by_an_actor_ref(person.an_actor_ref)
+    if holder is not None and holder.id != person.id:
+        raise AssemblyReferenceTakenError(
+            holder.id if holder.status is PersonStatus.ACTIVE else None
+        )
 
 
 def item_lock(qid: str) -> str:

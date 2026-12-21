@@ -98,6 +98,15 @@ class KnownPersonError(ConflictError):
         self.person_id = person_id
 
 
+class AssemblyReferenceTakenError(ConflictError):
+    """An item's reference at the Assembly is already another person's (S25): one reference,
+    one person. ``person_id``: theirs, when the site shows them."""
+
+    def __init__(self, person_id: UUID | None) -> None:
+        super().__init__("the Assembly reference is another person's")
+        self.person_id = person_id
+
+
 class AccountGoneError(DomainError):
     """The account was deleted while a change of it waited: it is signed out (S20)."""
 

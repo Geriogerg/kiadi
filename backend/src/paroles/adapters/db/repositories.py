@@ -258,6 +258,9 @@ class SqlPersonRepository(_VersionedRepository[Person, PersonRow]):
     async def get_by_wikidata_qid(self, qid: str) -> Person | None:
         return await self._one(PersonRow.wikidata_qid == qid)
 
+    async def get_by_an_actor_ref(self, an_actor_ref: str) -> Person | None:
+        return await self._one(PersonRow.an_actor_ref == an_actor_ref)
+
     async def by_wikidata_qids(self, qids: Collection[str]) -> Mapping[str, Person]:
         if not qids:
             return {}

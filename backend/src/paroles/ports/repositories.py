@@ -94,6 +94,10 @@ class PersonRepository(Protocol):
         those with a word of an alias, then the others; by name within each group."""
         ...
 
+    async def get_by_an_actor_ref(self, an_actor_ref: str) -> Person | None:
+        """The person of this Assembly reference, whatever their status (S25)."""
+        ...
+
     async def by_actor_ref(self) -> Mapping[str, Person]:
         """Active persons with a Wikidata QID, by ``an_actor_ref``: the only persons an adapter
         of Assemblée nationale records may attribute a speech to."""

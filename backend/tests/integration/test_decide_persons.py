@@ -42,6 +42,7 @@ from paroles.domain.enums import (
 )
 from paroles.domain.errors import (
     AccountGoneError,
+    AssemblyReferenceTakenError,
     DirectoryError,
     InvalidCursorError,
     KnownPersonError,
@@ -67,6 +68,7 @@ pytestmark = pytest.mark.integration
 NOW = datetime(2026, 12, 20, 9, tzinfo=UTC)
 QID = "Q987654301"  # made-up items: the fake directory knows them, Wikidata is never asked
 OTHER_QID = "Q987654302"
+AN_REF = "PA999001"  # a made-up reference of the Assembly
 PARTY_QID = "Q987654390"
 PAGE = "https://www.mairie-exemple.fr/le-conseil/la-maire"
 ROLE = "Maire de Village-Exemple depuis 2020."
@@ -366,7 +368,9 @@ async def test_the_display_name_must_be_a_wikidata_label_of_a_human_item(
     ]
 
 
-async def a_person(desk: Desk, qid: str, *, status: PersonStatus, name: str) -> Person:
+async def a_person(
+    desk: Desk, qid: str, *, status: PersonStatus, name: str, an_actor_ref: str | None = None
+) -> Person:
     """A person of the item ``qid``, as the registry (active) or an earlier decision left it."""
     person = Person(
         id=PersonId(uuid7()),
@@ -375,6 +379,7 @@ async def a_person(desk: Desk, qid: str, *, status: PersonStatus, name: str) -> 
         layer=DataLayer.CURATED if status is PersonStatus.ACTIVE else DataLayer.COMMUNITY,
         wikidata_qid=qid,
         status=status,
+        an_actor_ref=an_actor_ref,
     )
     async with desk.uow() as uow:
         registry = await uow.users.get_by_handle("bot:registry")
@@ -799,5 +804,34 @@ async def test_two_acceptances_of_one_item_at_once_answer_the_second_with_the_pe
     assert isinstance(lost, KnownPersonError), lost
     assert lost.person_id == won.person_id
     assert await desk.rows("SELECT status FROM contribution WHERE id = :id", id=second) == [
+        ("submitted",)
+    ]
+
+
+# Review of S25b: an item whose Assembly reference (P4123) is already another person's is not
+# written (one reference, one person): the moderator is told who holds it, nothing is written,
+# the proposal still waits. Never a bare conflict of the database.
+async def test_an_item_whose_assembly_reference_is_another_persons_is_answered_with_that_person(
+    desk: Desk,
+) -> None:
+    holder = await a_person(
+        desk, OTHER_QID, status=PersonStatus.ACTIVE, name="Dominique Exemple", an_actor_ref=AN_REF
+    )
+    proposal = await desk.proposed()
+
+    with pytest.raises(AssemblyReferenceTakenError) as raised:
+        await desk.service(FakeDirectory(item(an_actor_refs=(AN_REF,)))).accept(
+            desk.moderator,
+            proposal,
+            qid=QID,
+            display_name="Paule Exemple",
+            kind=PersonKind.POLITICIAN,
+            facts=FACTS,
+            ground=GROUND,
+        )
+
+    assert raised.value.person_id == holder.id
+    assert await desk.rows("SELECT id FROM person WHERE wikidata_qid = :qid", qid=QID) == []
+    assert await desk.rows("SELECT status FROM contribution WHERE id = :id", id=proposal) == [
         ("submitted",)
     ]

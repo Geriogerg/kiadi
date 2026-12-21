@@ -47,6 +47,7 @@ from paroles.domain.enums import (
 )
 from paroles.domain.errors import (
     AccountGoneError,
+    AssemblyReferenceTakenError,
     AttestationMissingError,
     ChangedSincePreviewError,
     ConflictError,
@@ -322,6 +323,8 @@ def _refused(error: Exception) -> HTTPException:
     for kind, status, detail in _REFUSED:
         if isinstance(error, kind):
             return HTTPException(status, detail=detail)
+    if isinstance(error, ConflictError):  # a write that raced another: read it again
+        return HTTPException(HTTPStatus.CONFLICT, detail="The person changed meanwhile.")
     raise error
 
 
@@ -629,6 +632,13 @@ _REFUSED_FIELD = {
 
 def _person_refused(error: Exception) -> Exception:
     """The answer to what a moderator may not do now with a proposed person."""
+    if isinstance(error, AssemblyReferenceTakenError):
+        return FieldConflictError(
+            "The item's Assembly reference is another person's.",
+            field="wikidata_qid",
+            reason="an_reference_taken",
+            existing_id=error.person_id,
+        )
     if isinstance(error, KnownPersonError):
         return FieldConflictError(
             "This person is on the site.",
@@ -643,10 +653,6 @@ def _person_refused(error: Exception) -> Exception:
     for kind, status, detail in _PERSON_REFUSED:
         if isinstance(error, kind):
             return HTTPException(status, detail=detail)
-    if isinstance(error, ConflictError):  # its Assembly reference is another person's
-        return HTTPException(
-            HTTPStatus.CONFLICT, detail="The item's references are another person's."
-        )
     raise error
 
 
