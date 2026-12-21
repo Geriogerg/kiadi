@@ -846,6 +846,93 @@ async def test_a_registry_sync_waits_for_an_acceptance_of_its_item_then_adopts_t
     ]
 
 
+async def other_account(desk: Desk) -> AppUser:
+    """A second contributor, who has accepted the CGU."""
+    other = AppUser(
+        id=UserId(uuid7()), kind=UserKind.HUMAN, handle="dominique-exemple", created_at=NOW
+    )
+    async with desk.uow() as uow:
+        await uow.users.add(other)
+        await uow.terms.accept(other.id, TERMS_VERSION, at=NOW)
+        await uow.commit()
+    return other
+
+
+# Second review of S25b: two items that carry one Assembly reference (a duplicate in Wikidata),
+# accepted at the same moment. The second waits for the first, then is told the reference is
+# the first person's: never a conflict of the database.
+async def test_two_items_of_one_assembly_reference_accepted_at_once_answer_the_second_with_it(
+    desk: Desk,
+) -> None:
+    first = await desk.proposed()
+    second = await desk.proposed(
+        OTHER_QID, name="Dominique Exemple", account=await other_account(desk)
+    )
+    directory = FakeDirectory(
+        item(an_actor_refs=(AN_REF,)),
+        item(OTHER_QID, labels={"fr": "Dominique Exemple"}, an_actor_refs=(AN_REF,)),
+    )
+
+    def accepting(
+        uow_factory: Callable[[], UnitOfWork], proposal: ContributionId, qid: str, name: str
+    ) -> Any:
+        return desk.service(directory, uow_factory=uow_factory).accept(
+            desk.moderator,
+            proposal,
+            qid=qid,
+            display_name=name,
+            kind=PersonKind.POLITICIAN,
+            facts=FACTS,
+            ground=GROUND,
+        )
+
+    held_uow, reached, go = paused(desk.session_factory)
+    winning = asyncio.create_task(accepting(held_uow, first, QID, "Paule Exemple"))
+    await reached.wait()  # the person is written, not yet committed
+    late = asyncio.create_task(accepting(desk.uow, second, OTHER_QID, "Dominique Exemple"))
+    await waiting_on_a_lock(desk)
+    go.set()
+    won, lost = await asyncio.wait_for(
+        asyncio.gather(winning, late, return_exceptions=True), timeout=30
+    )
+
+    assert not isinstance(won, BaseException), won
+    assert isinstance(lost, AssemblyReferenceTakenError), lost
+    assert lost.person_id == won.person_id
+    assert await desk.rows("SELECT id FROM person WHERE wikidata_qid = :qid", qid=OTHER_QID) == []
+    assert await desk.rows("SELECT status FROM contribution WHERE id = :id", id=second) == [
+        ("submitted",)
+    ]
+
+
+# Second review of S25b: persons.yaml lists an item whose Assembly reference an accepted person
+# of another item already holds. The sync fails whole, saying which items and which reference,
+# and writes nothing: the maintainer decides which item is the person's.
+async def test_a_registry_entry_whose_assembly_reference_is_taken_fails_the_sync_saying_so(
+    desk: Desk,
+) -> None:
+    proposal = await desk.proposed()
+    await desk.service(FakeDirectory(item(an_actor_refs=(AN_REF,)))).accept(
+        desk.moderator,
+        proposal,
+        qid=QID,
+        display_name="Paule Exemple",
+        kind=PersonKind.POLITICIAN,
+        facts=FACTS,
+        ground=GROUND,
+    )
+    listed = RegistryPerson(qid=OTHER_QID, display_name="Dominique Exemple", in_mvp_scope=True)
+    directory = FakeDirectory(
+        item(OTHER_QID, labels={"fr": "Dominique Exemple"}, an_actor_refs=(AN_REF,))
+    )
+
+    with pytest.raises(AssemblyReferenceTakenError) as raised:
+        await sync_registry([listed], directory=directory, uow=desk.uow(), now=desk.clock)
+
+    assert {OTHER_QID, QID, AN_REF} <= set(str(raised.value).replace(",", " ").split())
+    assert await desk.rows("SELECT id FROM person WHERE wikidata_qid = :qid", qid=OTHER_QID) == []
+
+
 # Review of S25b: an item whose Assembly reference (P4123) is already another person's is not
 # written (one reference, one person): the moderator is told who holds it, nothing is written,
 # the proposal still waits. Never a bare conflict of the database.

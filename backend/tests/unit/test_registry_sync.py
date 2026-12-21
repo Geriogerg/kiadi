@@ -20,7 +20,7 @@ from paroles.domain.enums import (
     PersonStatus,
     UserKind,
 )
-from paroles.domain.errors import DirectoryError, NotFoundError
+from paroles.domain.errors import AssemblyReferenceTakenError, DirectoryError, NotFoundError
 from paroles.domain.ids import uuid7
 from paroles.domain.registry import RegistryPerson
 from paroles.ports.person_directory import (
@@ -60,7 +60,7 @@ def found(qid: str = A, **fields: Any) -> DirectoryPerson:
         aliases=("P. Exemple", "exemple"),
         country_codes=("FR",),
         affiliations=(PARTY, SEAT),
-        an_actor_refs=("PA12345",),
+        an_actor_refs=("PA12345" if qid == A else f"PA{qid.removeprefix('Q')}",),
     )
     return replace(person, **fields)
 
@@ -83,7 +83,13 @@ class FakePersons:
         self._store = store
 
     async def get_by_wikidata_qid(self, qid: str) -> Person | None:
+        self._store.events.append(f"read {qid}")
         return self._store.pending_persons.get(qid) or self._store.persons.get(qid)
+
+    async def get_by_an_actor_ref(self, an_actor_ref: str) -> Person | None:
+        self._store.events.append(f"read {an_actor_ref}")
+        found = {**self._store.persons, **self._store.pending_persons}.values()
+        return next((each for each in found if each.an_actor_ref == an_actor_ref), None)
 
     async def _write(self, kind: str, person: Person, context: ChangeContext) -> Person:
         assert person.wikidata_qid is not None
@@ -123,7 +129,7 @@ class Store:
         self.writes: list[tuple[str, Person, ChangeContext]] = []
         self.contributions: list[Contribution] = []
         self.rollbacks = 0
-        self.locks: list[str] = []  # the advisory lock keys held, in order
+        self.events: list[str] = []  # the locks held and the persons read, in order
         self.discard()
 
     def discard(self) -> None:
@@ -137,7 +143,7 @@ class FakeLocks:
         self.store = store
 
     async def hold(self, keys: Sequence[str]) -> None:
-        self.store.locks.extend(keys)
+        self.store.events.extend(f"lock {key}" for key in keys)
 
 
 class FakeUnitOfWork:
@@ -486,18 +492,31 @@ async def test_the_directory_is_asked_once_for_all_the_entries() -> None:
     assert directory.asked == [[A, B]]
 
 
-# Review of S25b: before it reads a person, the sync holds the lock an acceptance of the same
-# item holds (one waits for the other), each item once, in one order whatever the file's.
-async def test_the_sync_holds_each_items_lock_in_order_before_it_reads() -> None:
+# Reviews of S25b: before it reads a person, the sync holds the lock an acceptance holds (one
+# waits for the other, then finds the person the other wrote), once for all its entries.
+async def test_the_sync_holds_the_lock_of_person_writes_once_before_any_read() -> None:
     store = Store()
 
-    await sync(
-        store,
-        [entry(B, "Autre Exemple"), entry(), entry(B, "Autre Exemple")],
-        FakeDirectory(found(), found(B)),
-    )
+    await sync(store, [entry(B, "Autre Exemple"), entry()], FakeDirectory(found(), found(B)))
 
-    assert store.locks == sorted({f"person-item:{A}", f"person-item:{B}"})
+    assert store.events[0] == "lock person-writes"
+    assert store.events.count("lock person-writes") == 1
+    assert {f"read {A}", f"read {B}"} <= set(store.events[1:])
+
+
+# Second review of S25b: one Assembly reference, one person. Two entries whose items carry the
+# same reference (a duplicate in Wikidata) fail the sync, which names them; nothing is written.
+async def test_two_entries_of_one_assembly_reference_fail_the_sync_and_write_nothing() -> None:
+    store = Store()
+
+    with pytest.raises(AssemblyReferenceTakenError, match=f"PA12345 of {B} is already held by {A}"):
+        await sync(
+            store,
+            [entry(), entry(B, "Autre Exemple")],
+            FakeDirectory(found(), found(B, an_actor_refs=("PA12345",))),
+        )
+
+    assert (store.persons, store.contributions) == ({}, [])
 
 
 async def test_nothing_is_written_when_the_directory_cannot_be_read() -> None:

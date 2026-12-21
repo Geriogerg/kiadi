@@ -25,7 +25,7 @@ from paroles.domain.enums import (
     PersonKind,
     PersonStatus,
 )
-from paroles.domain.errors import NotFoundError
+from paroles.domain.errors import AssemblyReferenceTakenError, NotFoundError
 from paroles.domain.ids import ContributionId, PersonId, UserId, uuid7
 from paroles.domain.registry import AffiliationOverride, RegistryPerson
 from paroles.ports.person_directory import DirectoryPerson, PersonDirectory
@@ -273,6 +273,7 @@ async def _sync_one(
     else:
         action, changed = SyncAction.UPDATED, _changed_fields(existing, person)
     if action is not SyncAction.UNCHANGED:
+        await check_reference(uow, person)
         context = await _record_contribution(
             uow, bot, person=person, existing=existing, changed=changed, now=now
         )
@@ -329,10 +330,30 @@ async def _sync_registry_fields(
     )
 
 
-def item_lock(qid: str) -> str:
-    """The key of the advisory lock held on a Wikidata item while a person is written from it:
-    by an acceptance (S25) and by the registry sync, so that one waits for the other."""
-    return f"person-item:{qid}"
+PERSON_WRITES = "person-writes"
+"""The key of the advisory lock held while persons are written from Wikidata: by an acceptance
+(S25) and by the registry sync, one at a time. Each then finds what the other wrote: one item,
+one Assembly reference, one person."""
+
+
+async def check_reference(uow: UnitOfWork, person: Person) -> None:
+    """One Assembly reference, one person: the reference ``person`` carries is no other row's.
+    Under ``PERSON_WRITES``: no other writer can give it meanwhile.
+
+    Raises:
+        AssemblyReferenceTakenError: If it is (with the ID of that person, when the site shows
+            them; its message names both items and the reference, all public).
+    """
+    if person.an_actor_ref is None:
+        return
+    holder = await uow.persons.get_by_an_actor_ref(person.an_actor_ref)
+    if holder is None or holder.id == person.id:
+        return
+    raise AssemblyReferenceTakenError(
+        holder.id if holder.status is PersonStatus.ACTIVE else None,
+        f"the Assembly reference {person.an_actor_ref} of {person.wikidata_qid} is already"
+        f" held by {holder.wikidata_qid or holder.id}",
+    )
 
 
 async def sync_registry(
@@ -359,9 +380,9 @@ async def sync_registry(
             raise NotFoundError(
                 f"the account {REGISTRY_BOT_HANDLE} does not exist: run `paroles admin seed`"
             )
-        # Before any read: an acceptance of one of these items (S25) waits for the sync, or the
-        # sync for it, then finds the person written. Sorted, so that two syncs never deadlock.
-        await uow.locks.hold(sorted({item_lock(entry.qid) for entry in entries}))
+        # Before any read: an acceptance (S25) waits for the sync, or the sync for it, then
+        # finds the person written, under their item and their Assembly reference.
+        await uow.locks.hold((PERSON_WRITES,))
         results = [await _sync_one(entry, found.get(entry.qid), uow, bot, now) for entry in entries]
         if dry_run:
             await uow.rollback()

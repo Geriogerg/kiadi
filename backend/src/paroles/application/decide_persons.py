@@ -15,7 +15,7 @@ from datetime import datetime
 
 from paroles.application.contributions import audit_transition
 from paroles.application.notify_decisions import DecisionNotifier
-from paroles.application.registry import directory_person, item_lock
+from paroles.application.registry import PERSON_WRITES, check_reference, directory_person
 from paroles.application.review_contributions import (
     QUEUE_PAGE,
     current_moderator,
@@ -35,7 +35,6 @@ from paroles.domain.enums import (
     UserKind,
 )
 from paroles.domain.errors import (
-    AssemblyReferenceTakenError,
     KnownPersonError,
     NotFoundError,
     PersonNotAcceptableError,
@@ -208,9 +207,9 @@ class DecidePersons:
             decider = await current_moderator(uow, moderator)
             proposal = await _proposed(uow, contribution_id)
             _, contribution = await held_for_decision(uow, proposal, ContributionEvent.APPROVE)
-            # After the account and the proposal: another acceptance of the item, or the
-            # registry sync, waits here, then finds the person this one writes.
-            await uow.locks.hold((item_lock(qid),))
+            # After the account and the proposal: another acceptance, or the registry sync,
+            # waits here, then finds the person this one writes (by item, by reference).
+            await uow.locks.hold((PERSON_WRITES,))
             existing = await uow.persons.get_by_wikidata_qid(qid)
             if existing is not None and existing.status is PersonStatus.ACTIVE:
                 raise KnownPersonError(existing.id)
@@ -224,7 +223,7 @@ class DecidePersons:
                 public_figure_basis=PUBLIC_FIGURE_BASIS,
                 created_by=contribution.contributor_id,
             )
-            await _check_reference(uow, person)
+            await check_reference(uow, person)
             context = ChangeContext(
                 author_id=decider.id, reason=ACCEPTED, contribution_id=contribution.id
             )
@@ -309,22 +308,6 @@ class DecidePersons:
         )
         if self._notifier is not None:
             await self._notifier.notify(decided.id)
-
-
-async def _check_reference(uow: UnitOfWork, person: Person) -> None:
-    """One Assembly reference, one person: the reference the item gives is no other row's.
-
-    Raises:
-        AssemblyReferenceTakenError: If it is (with the ID of the person, when the site shows
-            them).
-    """
-    if person.an_actor_ref is None:
-        return
-    holder = await uow.persons.get_by_an_actor_ref(person.an_actor_ref)
-    if holder is not None and holder.id != person.id:
-        raise AssemblyReferenceTakenError(
-            holder.id if holder.status is PersonStatus.ACTIVE else None
-        )
 
 
 async def _read(uow: UnitOfWork, contribution: Contribution) -> ProposedPerson:

@@ -102,8 +102,10 @@ class AssemblyReferenceTakenError(ConflictError):
     """An item's reference at the Assembly is already another person's (S25): one reference,
     one person. ``person_id``: theirs, when the site shows them."""
 
-    def __init__(self, person_id: UUID | None) -> None:
-        super().__init__("the Assembly reference is another person's")
+    def __init__(
+        self, person_id: UUID | None, detail: str = "the Assembly reference is another person's"
+    ) -> None:
+        super().__init__(detail)
         self.person_id = person_id
 
 
