@@ -18,7 +18,7 @@ import base64
 import binascii
 import json
 import unicodedata
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
@@ -130,6 +130,9 @@ class Report:
     created_at: datetime | None = None  # set by the database
     acknowledged_at: datetime | None = None
     decided_at: datetime | None = None
+    # The decision that closed it, and when its notifier was told of it (S25c).
+    decision_id: ModerationActionId | None = None
+    decision_sent_at: datetime | None = None
 
 
 def clean_notice(
@@ -553,6 +556,26 @@ class ModerationAction:
             raise InvariantViolationError("Only an approval carries what its moderator attests.")
         if self.report_id is not None and self.target_type is DecisionTarget.CONTRIBUTION:
             raise InvariantViolationError("A decision on a contribution answers no report.")
+
+
+# A notifier's name shorter than this is a word like the others: "Al" is in "légal".
+_NOTIFIER_NAME_MIN_CHARS = 3
+
+
+def names_a_notifier(
+    reasons: Iterable[str], *, names: Iterable[str | None], addresses: Iterable[str]
+) -> bool:
+    """Whether one of the reasons holds the name of a notifier (as stored, of three characters
+    or more) or their address, whatever the case (S25c): the facts go to the contributor and the
+    ground to the notifiers, so neither may say who reported."""
+    looked_for = [
+        name.strip().casefold()
+        for name in names
+        if name is not None and len(name.strip()) >= _NOTIFIER_NAME_MIN_CHARS
+    ]
+    looked_for += [address.strip().casefold() for address in addresses if address.strip()]
+    folded = [reason.casefold() for reason in reasons]
+    return any(needle in reason for needle in looked_for for reason in folded)
 
 
 def clean_reasons(facts: str, ground: str) -> tuple[str, str]:

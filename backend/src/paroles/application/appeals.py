@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 
 from paroles.domain.appeal import Appeal, appealable, last_day
+from paroles.domain.ids import UserId
 from paroles.domain.moderation import ModerationAction
 from paroles.ports.repositories import UnitOfWork
 
@@ -42,6 +43,23 @@ async def standing(
         answers_an_appeal=final,
     )
     return Standing(last_day(decision.created_at) if refusal is None else None, final)
+
+
+async def withdraw_appeals(
+    uow: UnitOfWork, appellant_id: UserId, *, now: datetime, by: UserId
+) -> None:
+    """Withdraw the open appeals of a deleted account (``by``: who asked for the deletion): no
+    answer is sent to nobody. Called by the deletion, which holds the account first."""
+    for appeal in await uow.appeals.lock_open_of_appellant(appellant_id):
+        withdrawn = appeal.withdraw(at=now)
+        await uow.appeals.save(withdrawn)
+        await uow.audit.record(
+            f"appeal.{withdrawn.status.value}",
+            actor_id=by,
+            target_type=APPEAL_AUDIT_TARGET,
+            target_id=withdrawn.id,
+            details={"decision_id": str(withdrawn.decision_id)},
+        )
 
 
 async def close_appeal(

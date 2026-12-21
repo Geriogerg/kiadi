@@ -164,6 +164,11 @@ class StatementRepository(Protocol):
         """Read for the public: None unless the statement is public and its person active."""
         ...
 
+    async def hold_public(self, statement_id: StatementId) -> Statement | None:
+        """Like ``get_public``, and the statement stays as it is until the transaction ends
+        (S25c): a decision on it waits, and one that changed it meanwhile is read."""
+        ...
+
     async def revisions(self, statement_id: StatementId) -> Sequence[Revision]:
         """Every stored version of the statement, oldest first, whatever its visibility."""
         ...

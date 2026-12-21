@@ -489,8 +489,8 @@ async def test_an_action_on_a_report_closes_it(
 
     states = await report_states(session_factory)
     assert states[on_passage.id] == ("actioned", DECIDED)
-    # The other notice about the same statement stays open: each one gets its own decision.
-    assert states[on_statement.id] == ("received", None)
+    # S25c (Q9): the hide closes every open notice about the statement, with the same decision.
+    assert states[on_statement.id] == ("actioned", DECIDED)
     assert states[elsewhere.id] == ("received", None)
     visibility, _, [action], [event] = await written(session_factory, first)
     assert (visibility, action.id, action.report_id) == (
@@ -510,7 +510,7 @@ async def test_an_action_on_a_report_closes_it(
         await reject.run(ReportId(uuid7()), **reasons)
     assert (await report_states(session_factory))[elsewhere.id] == ("received", None)
 
-    await reject.run(elsewhere.id, **reasons)
+    rejection = await reject.run(elsewhere.id, **reasons)
 
     assert (await report_states(session_factory))[elsewhere.id] == ("rejected", DECIDED)
     visibility, revisions, _, _ = await written(session_factory, other)
@@ -518,19 +518,22 @@ async def test_an_action_on_a_report_closes_it(
     [rejected] = await rows(
         session_factory,
         "SELECT actor_id, target_type, target_id, details FROM audit_event"
-        " WHERE action = 'report.rejected'",
+        " WHERE action = 'moderation.reject_report'",
     )
     assert (rejected.actor_id, rejected.target_type, rejected.target_id) == (
         moderator.id,
         "report",
         elsewhere.id,
     )
-    # The one place where the words of a moderator go to the audit log.
-    assert rejected.details == {
-        "facts_and_circumstances": FACTS,
-        "legal_or_policy_ground": GROUND,
-    }
-    assert len((await written(session_factory, first))[2]) == 1  # no action was recorded
+    # S25c: a rejection is a decision; its reasons stay with it, never in the audit log.
+    assert rejected.details == {"action_id": str(rejection.id), "report_id": str(elsewhere.id)}
+    [_, recorded] = (await written(session_factory, first))[2]
+    assert (recorded.id, recorded.target_type, recorded.action) == (
+        rejection.id,
+        "report",
+        "reject_report",
+    )
+    assert (recorded.facts_and_circumstances, recorded.legal_or_policy_ground) == (FACTS, GROUND)
 
     # A closed report never moves, and no decision is taken in its name.
     with pytest.raises(InvalidTransition):

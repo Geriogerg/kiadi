@@ -16,7 +16,7 @@ from sqlalchemy import Engine, text
 from tests.conftest import RecordingMailer
 
 from paroles.adapters.crypto import FernetCipher
-from paroles.adapters.db.retention import purge_snapshot_rows
+from paroles.adapters.db.retention import purge_expired, purge_snapshot_rows
 from paroles.application.accounts import DeleteAccount
 from paroles.application.contributions import Contributions
 from paroles.application.notify_decisions import DecisionNotifier
@@ -438,3 +438,36 @@ async def test_an_appeal_and_a_decision_hold_the_account_first(review: Review) -
     assert isinstance(signed_out, AccountGoneError), signed_out
     assert await site.rows("SELECT id FROM appeal WHERE contribution_id = :id", id=other) == []
     assert (await site.contribution(other)).status == "rejected"
+
+
+# S25c-c44: the deletion of an account withdraws its open appeals (by id, after the account
+# lock, before its waiting contributions), and the next purge erases them: nothing an appellant
+# wrote outlives the account.
+async def test_deleting_the_account_withdraws_its_open_appeals_and_the_purge_erases_them(
+    review: Review,
+) -> None:
+    site = review.site
+    contribution_id, decision_id = await refused(review)
+    view = await contributions(review).appeal(
+        site.account, contribution_id, decision_id=decision_id, explanation=WHY
+    )
+    assert view.appeal is not None
+
+    await DeleteAccount(site.uow, secret="secret-des-tests", clock=site.clock).run(
+        site.account.id, by=site.account.id
+    )
+
+    assert await site.rows("SELECT status, decided_at IS NOT NULL, outcome_id FROM appeal") == [
+        ("withdrawn", True, None)
+    ]
+    assert (await site.contribution(contribution_id)).status == "withdrawn"
+    assert await site.rows(
+        "SELECT action, actor_id, details FROM audit_event WHERE action = 'appeal.withdrawn'"
+    ) == [("appeal.withdrawn", site.account.id, {"decision_id": str(decision_id)})]
+
+    async with site.session_factory() as session:
+        counts = await purge_expired(session)
+        await session.commit()
+
+    assert counts.appeals_deleted == 1
+    assert await site.rows("SELECT id FROM appeal") == []

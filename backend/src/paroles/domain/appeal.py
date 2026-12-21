@@ -15,7 +15,7 @@ that refused it, never the text.
 import calendar
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta
-from enum import Enum
+from enum import Enum, StrEnum
 
 from paroles.domain.enums import AppealStatus, DecisionTarget, ModerationActionKind
 from paroles.domain.errors import AppealRefusal, InvalidTransition, InvariantViolationError
@@ -118,6 +118,21 @@ def appealable(
     if now >= appeal_deadline(decision.created_at):
         return AppealRefusal.TOO_LATE
     return None
+
+
+class AppealAnswer(StrEnum):
+    """How a moderator answers an appeal of a hidden statement on the desk (S25c): a restore
+    reverses the hide, an uphold keeps it."""
+
+    REVERSE = "reverse"
+    UPHOLD = "uphold"
+
+
+# The decision each answer takes on the statement.
+ANSWERED_BY: dict[AppealAnswer, ModerationActionKind] = {
+    AppealAnswer.REVERSE: ModerationActionKind.RESTORE,
+    AppealAnswer.UPHOLD: ModerationActionKind.UPHOLD,
+}
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

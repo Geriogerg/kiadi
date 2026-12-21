@@ -116,7 +116,8 @@ async def _public_statement(
     uow: UnitOfWork, target_type: ReportTargetType, target_id: UUID
 ) -> StatementId | None:
     """The statement a notice is about (or that holds the passage it is about), if a reader
-    can see it: public, of an active person."""
+    can see it: public, of an active person. Held until the notice is recorded (S25c): a hide
+    decided meanwhile waits, then closes it; one committed before leaves nothing to report."""
     if target_type is ReportTargetType.PASSAGE:
         passage = (await uow.passages.get_many([PassageId(target_id)])).get(PassageId(target_id))
         if passage is None:
@@ -124,5 +125,5 @@ async def _public_statement(
         statement_id = passage.statement_id
     else:
         statement_id = StatementId(target_id)
-    statement = await uow.statements.get_public(statement_id)
+    statement = await uow.statements.hold_public(statement_id)
     return None if statement is None else statement.id

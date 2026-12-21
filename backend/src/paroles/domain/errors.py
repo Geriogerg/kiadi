@@ -253,3 +253,12 @@ class VectorFileError(DomainError):
 
 class SourceReadError(DomainError):
     """A source file cannot be read safely: malformed, unsafe (XML entities) or incomplete."""
+
+
+class ReasonsNameANotifierError(InvariantViolationError):
+    """The facts or the ground of a decision name who reported the content, or give their
+    address (S25c): the facts go to the contributor and the ground to the notifiers, so neither
+    may say who reported. The message never holds the reasons nor the name."""
+
+    def __init__(self) -> None:
+        super().__init__("the reasons name who reported: write them without their name or address")

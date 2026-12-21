@@ -233,8 +233,9 @@ async def _views(
                 accepted.get(each.id) if entry is None else persons.get(entry.person.wikidata_qid),
                 attempts=attempts.get(each.id, 0) if waiting else None,
                 checks=public_checks(checks.get(each.id, ())),
-                statement_id=(
-                    written.get(each.id) if each.status is ContributionStatus.PUBLISHED else None
+                statement_id=await _public(
+                    uow,
+                    written.get(each.id) if each.status is ContributionStatus.PUBLISHED else None,
                 ),
                 proposed_person=_proposed_person(each),
                 decision=await _last_decision(uow, each, now=now),
@@ -263,10 +264,27 @@ async def _accepted_persons(
 
 
 async def _in_force(uow: UnitOfWork, contribution: Contribution) -> ModerationAction | None:
-    """The last decision a moderator took on the contribution, if any, whatever came after it
+    """The decision in force on the contribution: the last a moderator took on the statement it
+    published (S25c), else the last on the contribution itself, if any, whatever came after it
     (an appeal reopens it, and the decision stays shown with it)."""
+    if contribution.status is ContributionStatus.PUBLISHED:
+        written = await uow.statements.written_by([contribution.id])
+        statement_id = written.get(contribution.id)
+        if statement_id is not None:
+            on_statement = await uow.moderation_actions.on_target(
+                DecisionTarget.STATEMENT, statement_id
+            )
+            if on_statement:
+                return on_statement[-1]
     found = await uow.moderation_actions.on_target(DecisionTarget.CONTRIBUTION, contribution.id)
     return found[-1] if found else None
+
+
+async def _public(uow: UnitOfWork, statement_id: StatementId | None) -> StatementId | None:
+    """The statement, while a reader sees it: a link to it then leads somewhere (S25c)."""
+    if statement_id is None or await uow.statements.get_public(statement_id) is None:
+        return None
+    return statement_id
 
 
 async def _last_decision(
@@ -531,10 +549,13 @@ class Contributions:
                 explanation=explanation,
             )
             await uow.appeals.add(appeal)
-            # Its refusal stays as decided (its time counts in the tier) until it is answered.
-            reopened = found.apply(ContributionEvent.APPEAL)
-            await uow.contributions.set_status(reopened)
-            await audit_transition(uow, found, reopened, by=contributor.id)
+            if decision.target_type is DecisionTarget.CONTRIBUTION:
+                # Its refusal stays as decided (its time counts in the tier) until it is
+                # answered. A hidden statement's appeal waits on the moderators' desk (S25c):
+                # its contribution stays published.
+                reopened = found.apply(ContributionEvent.APPEAL)
+                await uow.contributions.set_status(reopened)
+                await audit_transition(uow, found, reopened, by=contributor.id)
             await uow.audit.record(
                 "appeal.received",
                 actor_id=contributor.id,

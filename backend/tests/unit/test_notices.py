@@ -11,11 +11,18 @@ from paroles.application.notices import (
     acknowledgment,
     decision_mail,
     reply_acknowledgment,
+    report_decision_mail,
 )
-from paroles.domain.enums import DecisionTarget, ModerationActionKind, ReportCategory
+from paroles.domain.enums import (
+    DecisionTarget,
+    ModerationActionKind,
+    ReportCategory,
+    ReportStatus,
+    ReportTargetType,
+)
 from paroles.domain.errors import InvariantViolationError
-from paroles.domain.ids import ContributionId, ModerationActionId, StatementId, UserId
-from paroles.domain.moderation import ModerationAction
+from paroles.domain.ids import ContributionId, ModerationActionId, ReportId, StatementId, UserId
+from paroles.domain.moderation import ModerationAction, Report
 
 STATEMENT = StatementId(UUID("018f0000-0000-7000-8000-000000000001"))
 REFERENCE = "018f0000-0000-7000-8000-0000000000aa"
@@ -219,3 +226,197 @@ def test_a_refusal_mail_offers_the_appeal_until_its_last_day_and_an_appeals_answ
     assert "Elle répond à votre recours." in reversed_.body
     assert "contester" not in reversed_.body
     assert "extrajudiciaire" not in reversed_.body
+
+
+# --- The decisions on a published statement, and the notifiers (S25c) ------------------------
+
+SITE = "https://paroles.example"
+NOTIFIER_REPORT = ReportId(UUID("018f0000-0000-7000-8000-0000000000e1"))
+EXPLANATION = "Explication inventée : ces mots sont d'un autre orateur de la séance."
+OUTSIDE = "organisme certifié de règlement extrajudiciaire des\nlitiges, ou le juge"
+
+
+def on_statement(action: ModerationActionKind) -> ModerationAction:
+    return ModerationAction(
+        id=ModerationActionId(UUID(REFERENCE)),
+        target_type=DecisionTarget.STATEMENT,
+        target_id=STATEMENT,
+        action=action,
+        facts_and_circumstances=FACTS,
+        legal_or_policy_ground=GROUND,
+        decided_by=MODERATOR,
+        sent_to_author=True,
+        created_at=datetime(2026, 12, 21, 8, 15, tzinfo=UTC),
+    )
+
+
+# S25c-c36 (AC1, ⚠️ lawyer): the contributor of a published statement is told what the decision
+# did and what is visible now, on whose initiative (a report, the moderation, their appeal),
+# with its facts and its ground, and one paragraph of redress: the appeal on the site until its
+# last day for a hide; none for a restore; the contact point and the outside redress for a legal
+# removal or an appeal's answer.
+@pytest.mark.parametrize(
+    ("action", "named", "said", "initiative", "redress"),
+    [
+        (
+            ModerationActionKind.HIDE,
+            {"reported": True, "appealable_until": date(2027, 6, 21)},
+            "Décision : le propos publié à partir de votre contribution est masqué.",
+            "Elle fait suite à un signalement.",
+            "jusqu'au 21 juin 2027 inclus",
+        ),
+        (
+            ModerationActionKind.HIDE,
+            {"appealable_until": date(2027, 6, 21)},
+            "Décision : le propos publié à partir de votre contribution est masqué.",
+            "Elle est prise à l'initiative de la modération.",
+            "jusqu'au 21 juin 2027 inclus",
+        ),
+        (
+            ModerationActionKind.REMOVE_LEGAL,
+            {"reported": True},
+            "Décision : le propos publié à partir de votre contribution est retiré pour un motif",
+            "Elle fait suite à un signalement.",
+            "Ce retrait pour un motif légal ne peut pas être contesté sur le site.",
+        ),
+        (
+            ModerationActionKind.RESTORE,
+            {"answers_an_appeal": True},
+            "Décision : le propos publié à partir de votre contribution est de nouveau public.",
+            "Elle répond à votre recours.",
+            None,
+        ),
+        (
+            ModerationActionKind.UPHOLD,
+            {"answers_an_appeal": True},
+            "Décision : le propos publié à partir de votre contribution reste masqué.",
+            "Elle répond à votre recours.",
+            "Cette décision répond à votre recours : elle est définitive sur le site.",
+        ),
+    ],
+    ids=["hide-reported", "hide-own", "remove-legal", "restore-appeal", "uphold"],
+)
+def test_a_statement_decision_mail_says_what_is_visible_on_whose_initiative_and_how_to_contest(
+    action: ModerationActionKind,
+    named: dict[str, object],
+    said: str,
+    initiative: str,
+    redress: str | None,
+) -> None:
+    mail = decision_mail(
+        "camille@example.org",
+        decision=on_statement(action),
+        statement_id=STATEMENT,
+        site_url=SITE,
+        contribution_id=CONTRIBUTION,
+        **named,  # type: ignore[arg-type]  # the parameters of each case
+    )
+
+    page = f"{SITE}/compte/contributions/{CONTRIBUTION}"
+    assert mail.subject == f"Décision de modération (référence {REFERENCE})"
+    assert "Une décision a été prise sur le propos publié à partir de votre contribution." in (
+        mail.body
+    )
+    assert said in mail.body
+    assert initiative in mail.body
+    assert f"Contribution concernée :\n{page}\n" in mail.body
+    assert FACTS in mail.body
+    assert GROUND in mail.body
+    assert action.value not in mail.body
+    # The statement's page only while it is public.
+    assert (f"{SITE}/parole/{STATEMENT}\n" in mail.body) is (action is ModerationActionKind.RESTORE)
+    if redress is None:
+        assert "contester" not in mail.body
+        assert "extrajudiciaire" not in mail.body
+    else:
+        assert redress in mail.body
+        assert mail.body.count(OUTSIDE) == 1
+        assert (f"{SITE}/contact-dsa\n" in mail.body) is (action is not ModerationActionKind.HIDE)
+
+
+def a_report(category: ReportCategory = ReportCategory.OUT_OF_CONTEXT) -> Report:
+    return Report(
+        id=NOTIFIER_REPORT,
+        target_type=ReportTargetType.STATEMENT,
+        target_id=STATEMENT,
+        statement_id=STATEMENT,
+        category=category,
+        explanation=EXPLANATION,
+        reporter_name="Dominique Exemple",
+        status=ReportStatus.ACTIONED,
+        created_at=datetime(2026, 12, 20, 18, 0, tzinfo=UTC),
+    )
+
+
+# S25c-c37 (AC1, ⚠️ lawyer): the notifier is told the decision on their report in fixed words,
+# when it was taken, its ground (never its facts, which may describe the contributor's case),
+# that a person took it, and how to contest it; nothing they wrote, nothing about anyone.
+@pytest.mark.parametrize(
+    ("action", "public", "said"),
+    [
+        (
+            ModerationActionKind.HIDE,
+            False,
+            "Le contenu signalé est masqué : il n'est plus visible sur le site.",
+        ),
+        (
+            ModerationActionKind.REMOVE_LEGAL,
+            False,
+            "Le contenu signalé est retiré pour un motif légal : il n'est plus visible sur le"
+            " site.",
+        ),
+        (
+            ModerationActionKind.REJECT_REPORT,
+            True,
+            "Aucune mesure n'est prise sur le contenu signalé. Il reste visible sur le site :",
+        ),
+        (ModerationActionKind.REJECT_REPORT, False, "Aucune mesure n'est prise sur le contenu"),
+        (
+            ModerationActionKind.RESTORE,
+            True,
+            "Après un nouvel examen, le contenu signalé est de nouveau visible sur le site :",
+        ),
+    ],
+    ids=["hide", "remove-legal", "reject-public", "reject-hidden", "restore"],
+)
+def test_the_notifier_gets_the_decision_its_ground_and_how_to_contest_never_the_facts(
+    action: ModerationActionKind, said: str, *, public: bool
+) -> None:
+    decision = on_statement(ModerationActionKind.HIDE)
+    if action is ModerationActionKind.REJECT_REPORT:
+        decision = ModerationAction(
+            id=decision.id,
+            target_type=DecisionTarget.REPORT,
+            target_id=NOTIFIER_REPORT,
+            action=action,
+            facts_and_circumstances=FACTS,
+            legal_or_policy_ground=GROUND,
+            decided_by=MODERATOR,
+            report_id=NOTIFIER_REPORT,
+            created_at=decision.created_at,
+        )
+    elif action is not ModerationActionKind.HIDE:
+        decision = on_statement(action)
+
+    mail = report_decision_mail(
+        "dominique@example.org",
+        report=a_report(),
+        decision=decision,
+        statement_public=public,
+        site_url=f"{SITE}/",
+    )
+
+    assert mail.to == "dominique@example.org"
+    assert mail.subject == f"Suite donnée à votre signalement (référence {NOTIFIER_REPORT})"
+    assert said in mail.body
+    assert "reçu le 20 décembre 2026 à 18 h 00 (UTC)" in mail.body
+    assert f"Motif : {CATEGORY_LABELS[ReportCategory.OUT_OF_CONTEXT]}" in mail.body
+    assert "prise le 21 décembre 2026 à 8 h 15 (UTC)" in mail.body
+    assert f"Fondement :\n{GROUND}\n" in mail.body
+    assert "par une personne de la modération, pas de façon automatique" in mail.body
+    assert f"{SITE}/contact-dsa#contester\n" in mail.body
+    assert mail.body.count(OUTSIDE) == 1
+    assert (f"{SITE}/parole/{STATEMENT}\n" in mail.body) is public
+    # Never the facts, what the notifier wrote, their name, nor the contributor.
+    for never in (FACTS, EXPLANATION, "Dominique", "/compte/contributions", action.value):
+        assert never not in mail.body

@@ -24,7 +24,7 @@ from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.adapters.mail.build import build_mailer
 from paroles.application.acknowledge_reports import AcknowledgePending, PendingOutcome
 from paroles.application.handle_reply import HandleReply
-from paroles.application.moderate_statement import ModerateStatement
+from paroles.application.moderate_statement import CLOSE_EVERY_REPORT, ModerateStatement
 from paroles.application.notify_decisions import DecisionNotifier, NotifyPending
 from paroles.application.reject_report import RejectReport
 from paroles.application.review_replies import ReadReply, ReplyQueue, ReplyRead, WaitingReply
@@ -49,11 +49,23 @@ StatementArg = Annotated[UUID, typer.Argument(help="ID of the statement.")]
 ModeratorOpt = Annotated[str, typer.Option("--as", help="Moderator account that decides.")]
 FactsOpt = Annotated[
     str,
-    typer.Option("--facts", help="What was found: the facts and circumstances (required)."),
+    typer.Option(
+        "--facts",
+        help=(
+            "What was found: the facts and circumstances (required). Sent to the contributor:"
+            " do not name who reported."
+        ),
+    ),
 ]
 GroundOpt = Annotated[
     str,
-    typer.Option("--ground", help="The rule or the law the decision rests on (required)."),
+    typer.Option(
+        "--ground",
+        help=(
+            "The rule or the law the decision rests on (required). Sent to the contributor and"
+            " to whoever reported."
+        ),
+    ),
 ]
 ReportOpt = Annotated[
     UUID | None,
@@ -216,6 +228,25 @@ def show(
     _print_report(_run(read))
 
 
+def _teller(uow_factory: UowFactory) -> tuple[PiiCipher | None, DecisionNotifier | None]:
+    """With the key of the addresses: the cipher that reads the notifiers' addresses (the
+    reasons may not give them) and who tells a decision once it is committed (S25c). Without
+    it, nobody is told now: notify-pending tells them once the key is set."""
+    settings = get_settings()
+    cipher = settings_cipher(settings)
+    if cipher is None:
+        return None, None
+    notifier = DecisionNotifier(
+        uow_factory, cipher, build_mailer(settings), site_url=settings.public_site_url, log=_log
+    )
+    return cipher, notifier
+
+
+def _moderate(uow_factory: UowFactory) -> ModerateStatement:
+    cipher, notifier = _teller(uow_factory)
+    return ModerateStatement(uow_factory, cipher=cipher, notifier=notifier)
+
+
 def _decide(
     action: ModerationActionKind,
     statement_id: UUID,
@@ -226,7 +257,7 @@ def _decide(
     report: UUID | None,
 ) -> None:
     decided = _run(
-        lambda uow_factory: ModerateStatement(uow_factory).run(
+        lambda uow_factory: _moderate(uow_factory).run(
             StatementId(statement_id),
             action,
             facts=facts,
@@ -242,6 +273,8 @@ def _decide(
         decision_id=str(decided.id),
     )
     closed = "" if report is None else f"; report {report} is closed (actioned)"
+    if action in CLOSE_EVERY_REPORT:  # S25c: every open report on the statement
+        closed = "; every open report on it is closed (actioned)"
     typer.echo(
         f"Decision {decided.id} recorded: {action.value} on statement {statement_id}{closed}"
     )
@@ -322,13 +355,19 @@ def reject(
     ground: GroundOpt = "",
 ) -> None:
     """Close a notice without acting on its content, with the reasons of the rejection."""
-    _run(
-        lambda uow_factory: RejectReport(uow_factory).run(
+
+    def rejecting(uow_factory: UowFactory) -> RejectReport:
+        cipher, notifier = _teller(uow_factory)
+        return RejectReport(uow_factory, cipher=cipher, notifier=notifier)
+
+    decided = _run(
+        lambda uow_factory: rejecting(uow_factory).run(
             ReportId(report_id), facts=facts, ground=ground, moderator_handle=moderator
         )
     )
-    _log_decision("reject", report_id=str(report_id))
-    typer.echo(f"Report {report_id} is closed (rejected)")
+    # "reject": the command that redoes it after a restore (docs/ops/restore.md).
+    _log_decision("reject", report_id=str(report_id), decision_id=str(decided.id))
+    typer.echo(f"Decision {decided.id} recorded: report {report_id} is closed (rejected)")
 
 
 @moderation_app.command("acknowledge-pending")
@@ -362,8 +401,9 @@ def _log(event: str, /, **fields: str | int) -> None:
 
 @moderation_app.command("notify-pending")
 def notify_pending() -> None:
-    """Tell the contributors the decisions on their contributions they were not told (S25):
-    those a mail server that was down did not take, oldest first. Run by the daily job."""
+    """Tell the contributors the decisions on their contributions they were not told (S25),
+    and the notifiers the decisions on their reports (S25c): those a mail server that was down
+    did not take, oldest first. Run by the daily job."""
     settings = get_settings()
 
     async def send(uow_factory: UowFactory) -> PendingOutcome:

@@ -189,8 +189,9 @@ async def test_a_decision_from_the_command_line_closes_the_report_it_answers(
         "moderation", "restore", statement_id, *who, *REASONS, "--report", elsewhere.id
     )
     restored = await invoke("moderation", "restore", statement_id, *who, *REASONS)
+    third = await reported(session_factory, statement_id)
     removed = await invoke(
-        "moderation", "remove-legal", statement_id, *who, *REASONS, "--report", second.id
+        "moderation", "remove-legal", statement_id, *who, *REASONS, "--report", third.id
     )
     back = await invoke("moderation", "restore", statement_id, *who, *REASONS)
     bare = await invoke("moderation", "reject", elsewhere.id, *who, "--facts", FACTS)
@@ -200,7 +201,7 @@ async def test_a_decision_from_the_command_line_closes_the_report_it_answers(
     for done in (hidden, restored, removed, rejected):
         assert done.exit_code == 0, done.output
         assert "temoin" not in done.output
-    assert f"report {first.id}" in hidden.stdout
+    assert "every open report on it is closed" in hidden.stdout
     # A statement corrected while it was hidden comes back with passages that have neither a
     # vector nor a theme (both are computed for public passages only): restoring says what to run.
     for command in ("paroles index embed", "paroles topics assign"):
@@ -216,20 +217,32 @@ async def test_a_decision_from_the_command_line_closes_the_report_it_answers(
     assert [(action.action, action.report_id) for action in actions] == [
         ("hide", first.id),
         ("restore", None),
-        ("remove_legal", second.id),
+        ("remove_legal", third.id),
+        ("reject_report", elsewhere.id),  # S25c: a rejection is a decision
     ]
     assert reasons == [
         "moderation: hidden pending review",
         "moderation: restored",
         "moderation: removed for a legal reason",
     ]
-    assert events == ["moderation.hide", "moderation.restore", "moderation.remove_legal"]
-    states = await rows(session_factory, "SELECT id, status, decided_at IS NOT NULL FROM report")
+    assert events == [
+        "moderation.hide",
+        "moderation.restore",
+        "moderation.remove_legal",
+        "moderation.reject_report",
+    ]
+    # S25c (Q9): the hide closed both notices about the statement, with its decision.
+    states = await rows(
+        session_factory, "SELECT id, status, decided_at IS NOT NULL, decision_id FROM report"
+    )
+    hide_id, _, remove_id, reject_id = (action.id for action in actions)
     assert {tuple(row) for row in states} == {
-        (first.id, "actioned", True),
-        (second.id, "actioned", True),
-        (elsewhere.id, "rejected", True),
+        (first.id, "actioned", True, hide_id),
+        (second.id, "actioned", True, hide_id),
+        (third.id, "actioned", True, remove_id),
+        (elsewhere.id, "rejected", True, reject_id),
     }
+    assert f"decision {reject_id}" in rejected.stdout.casefold()
 
 
 def listed(result: Result) -> list[str]:
@@ -572,7 +585,10 @@ async def test_acknowledge_pending_reaches_a_report_already_opened_or_decided(
     use_key(commands_use_test_database, KEY)
     statement_id = sitting["9000006"]
     sender = {"reporter_name": NAME, "reporter_email_encrypted": FernetCipher(KEY).encrypt(EMAIL)}
-    opened = await reported(session_factory, statement_id, ReportCategory.DEFAMATION, **sender)
+    # About another statement: the hide closes every notice about its own (S25c).
+    opened = await reported(
+        session_factory, sitting["9000012"], ReportCategory.DEFAMATION, **sender
+    )
     decided = await reported(session_factory, statement_id, ReportCategory.DEFAMATION, **sender)
     who = ("--as", MODERATOR)
     shown = await invoke("moderation", "show", opened.id, *who)
@@ -580,6 +596,11 @@ async def test_acknowledge_pending_reaches_a_report_already_opened_or_decided(
         "moderation", "hide", statement_id, *who, *REASONS, "--report", decided.id
     )
     assert (shown.exit_code, hidden.exit_code) == (0, 0), shown.output + hidden.output
+
+    # S25c: the hide told the notifier of its decision at once.
+    [told] = mailer.sent
+    assert told.subject == f"Suite donnée à votre signalement (référence {decided.id})"
+    mailer.sent.clear()
 
     sent = await invoke("moderation", "acknowledge-pending")
     again = await invoke("moderation", "acknowledge-pending")
@@ -1026,7 +1047,12 @@ async def test_every_moderation_decision_leaves_a_line_in_the_logs(
         on_statement | {"action": "hide", "decision_id": actions[0], "report_id": str(notice.id)},
         on_statement | {"action": "restore", "decision_id": actions[1], "report_id": None},
         on_statement | {"action": "remove_legal", "decision_id": actions[2], "report_id": None},
-        {"event": "moderation_decided", "action": "reject", "report_id": str(elsewhere.id)},
+        {
+            "event": "moderation_decided",
+            "action": "reject",
+            "report_id": str(elsewhere.id),
+            "decision_id": actions[3],  # S25c: a rejection is a decision
+        },
     ]
     for result in done:
         line = json.dumps(logged(result)).casefold()

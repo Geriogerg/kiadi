@@ -11,13 +11,21 @@ from uuid import UUID
 from paroles.domain.appeal import Appeal
 from paroles.domain.enums import DecisionTarget, ReportCategory, ReportStatus
 from paroles.domain.ids import (
+    AppealId,
     ContributionId,
     ModerationActionId,
     ReplyId,
     ReportId,
     StatementId,
+    UserId,
 )
-from paroles.domain.moderation import ModerationAction, PublishedReply, Reply, Report
+from paroles.domain.moderation import (
+    DeskCursor,
+    ModerationAction,
+    PublishedReply,
+    Reply,
+    Report,
+)
 
 
 class ClientLog(Protocol):
@@ -58,6 +66,49 @@ class ReportRepository(ClientLog, AddressStore, Protocol):
         self, report_id: ReportId, status: ReportStatus, *, decided_at: datetime | None = None
     ) -> None:
         """Move the report to ``status``; ``decided_at`` is when a decision closed it."""
+        ...
+
+    async def lock_open_on(self, statement_id: StatementId) -> Sequence[Report]:
+        """The open reports about the statement or one of its passages, each locked until the
+        transaction ends, in the order of their ids (S25c): every decision locks them in this
+        order. A report received before its statement was kept is found by what it names."""
+        ...
+
+    async def close(
+        self,
+        report_ids: Sequence[ReportId],
+        status: ReportStatus,
+        *,
+        decision_id: ModerationActionId,
+        decided_at: datetime,
+    ) -> None:
+        """Close the reports with the decision that answers them (written before them); their
+        notifiers are told of it once it is committed (S25c)."""
+        ...
+
+    async def closed_by(self, decision_id: ModerationActionId) -> Sequence[ReportId]:
+        """The reports this decision closed (S25c)."""
+        ...
+
+    async def lock_closed_by(self, decision_id: ModerationActionId) -> Sequence[Report]:
+        """The reports this decision closed, locked in the order of their ids: a restore on
+        appeal answers them anew (S25c)."""
+        ...
+
+    async def hold_untold_decision(self, report_id: ReportId) -> Report | None:
+        """The report, when the decision that closed it is not told to its notifier yet and
+        this transaction now holds it: until it ends, no one else tells it. None when it was
+        told, is being told, or no decision named it (closed before S25c)."""
+        ...
+
+    async def mark_decision_sent(self, report_id: ReportId, *, at: datetime) -> bool:
+        """Record that its notifier was told of the decision at ``at``; False, and nothing
+        written, if it was already recorded."""
+        ...
+
+    async def pending_decision_mail(self) -> Sequence[ReportId]:
+        """The reports that hold an address and whose decision was not told yet, oldest
+        decision first (S25c)."""
         ...
 
     async def queue(
@@ -154,6 +205,20 @@ class AppealRepository(Protocol):
 
     async def save(self, appeal: Appeal) -> None:
         """Store how the appeal was closed: its status, when, and the answer."""
+        ...
+
+    async def get(self, appeal_id: AppealId) -> Appeal | None:
+        """The appeal, whatever became of it; not locked."""
+        ...
+
+    async def lock_open_of_appellant(self, appellant_id: UserId) -> Sequence[Appeal]:
+        """The open appeals the account sent, locked in the order of their ids: its deletion
+        withdraws them, after the account lock (S25c)."""
+        ...
+
+    async def open_on_statements(self, *, after: DeskCursor | None, limit: int) -> Sequence[Appeal]:
+        """The open appeals of decisions on statements, oldest first, after ``after``: the
+        moderators' desk (a contribution's appeal reopens it in the held queue)."""
         ...
 
 

@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import Any, ClassVar
 from uuid import UUID
 
-from sqlalchemy import case, func, select, text, update
+from sqlalchemy import and_, case, func, literal, or_, select, text, tuple_, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -49,6 +49,7 @@ from paroles.domain.moderation import (
     OPEN_STATUSES,
     PRIORITY_CATEGORIES,
     REPLY_OPEN_STATUSES,
+    DeskCursor,
     IdentityCheck,
     ModerationAction,
     PublishedReply,
@@ -121,6 +122,8 @@ def _report(row: ReportRow) -> Report:
         created_at=row.created_at,
         acknowledged_at=row.acknowledged_at,
         decided_at=row.decided_at,
+        decision_id=None if row.decision_id is None else ModerationActionId(row.decision_id),
+        decision_sent_at=row.decision_sent_at,
     )
 
 
@@ -163,6 +166,109 @@ class SqlReportRepository(_SqlClientLog):
         await self._session.execute(
             update(ReportRow).where(ReportRow.id == report_id).values(**values)
         )
+
+    async def lock_open_on(self, statement_id: StatementId) -> Sequence[Report]:
+        passages = select(PassageRow.id).where(PassageRow.statement_id == statement_id)
+        about = or_(
+            ReportRow.statement_id == statement_id,
+            and_(
+                ReportRow.statement_id.is_(None),
+                or_(
+                    and_(
+                        ReportRow.target_type == ReportTargetType.STATEMENT,
+                        ReportRow.target_id == statement_id,
+                    ),
+                    and_(
+                        ReportRow.target_type == ReportTargetType.PASSAGE,
+                        ReportRow.target_id.in_(passages),
+                    ),
+                ),
+            ),
+        )
+        rows = await self._session.scalars(
+            select(ReportRow)
+            .where(ReportRow.status.in_(OPEN_STATUSES), about)
+            .order_by(ReportRow.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        return [_report(row) for row in rows]
+
+    async def close(
+        self,
+        report_ids: Sequence[ReportId],
+        status: ReportStatus,
+        *,
+        decision_id: ModerationActionId,
+        decided_at: datetime,
+    ) -> None:
+        if not report_ids:
+            return
+        await self._session.execute(
+            update(ReportRow)
+            .where(ReportRow.id.in_(report_ids))
+            .values(
+                status=status,
+                decided_at=decided_at,
+                decision_id=decision_id,
+                decision_sent_at=None,
+            )
+        )
+
+    async def closed_by(self, decision_id: ModerationActionId) -> Sequence[ReportId]:
+        found = await self._session.scalars(
+            select(ReportRow.id).where(ReportRow.decision_id == decision_id).order_by(ReportRow.id)
+        )
+        return [ReportId(each) for each in found]
+
+    async def lock_closed_by(self, decision_id: ModerationActionId) -> Sequence[Report]:
+        rows = await self._session.scalars(
+            select(ReportRow)
+            .where(ReportRow.decision_id == decision_id)
+            .order_by(ReportRow.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        return [_report(row) for row in rows]
+
+    async def hold_untold_decision(self, report_id: ReportId) -> Report | None:
+        # SKIP LOCKED: whoever holds it tells it, the other moves on.
+        row = await self._session.scalar(
+            select(ReportRow)
+            .where(
+                ReportRow.id == report_id,
+                ReportRow.decision_id.is_not(None),
+                ReportRow.decision_sent_at.is_(None),
+            )
+            .with_for_update(skip_locked=True)
+            .execution_options(populate_existing=True)
+        )
+        return None if row is None else _report(row)
+
+    async def mark_decision_sent(self, report_id: ReportId, *, at: datetime) -> bool:
+        marked = await self._session.scalar(
+            update(ReportRow)
+            .where(
+                ReportRow.id == report_id,
+                ReportRow.decision_id.is_not(None),
+                ReportRow.decision_sent_at.is_(None),
+            )
+            .values(decision_sent_at=at)
+            .returning(ReportRow.id)
+        )
+        return marked is not None
+
+    async def pending_decision_mail(self) -> Sequence[ReportId]:
+        found = await self._session.scalars(
+            select(ReportRow.id)
+            .where(
+                ReportRow.decision_id.is_not(None),
+                ReportRow.decision_sent_at.is_(None),
+                ReportRow.reporter_email_encrypted.is_not(None),
+            )
+            .order_by(ReportRow.decided_at, ReportRow.id)
+        )
+        return [ReportId(each) for each in found]
 
     async def queue(
         self, *, status: ReportStatus | None = None, category: ReportCategory | None = None
@@ -263,12 +369,29 @@ class SqlModerationActionRepository:
         return marked is not None
 
     async def pending_notification(self) -> Sequence[ModerationActionId]:
+        # The author of a contribution decided, or of the statement a decision is about (S25c).
         found = await self._session.scalars(
             select(ModerationActionRow.id)
-            .join(ContributionRow, ContributionRow.id == ModerationActionRow.target_id)
-            .join(AppUserRow, AppUserRow.id == ContributionRow.contributor_id)
+            .outerjoin(
+                ContributionRow,
+                and_(
+                    ModerationActionRow.target_type == DecisionTarget.CONTRIBUTION,
+                    ContributionRow.id == ModerationActionRow.target_id,
+                ),
+            )
+            .outerjoin(
+                StatementRow,
+                and_(
+                    ModerationActionRow.target_type == DecisionTarget.STATEMENT,
+                    StatementRow.id == ModerationActionRow.target_id,
+                ),
+            )
+            .join(
+                AppUserRow,
+                AppUserRow.id
+                == func.coalesce(ContributionRow.contributor_id, StatementRow.contributor_id),
+            )
             .where(
-                ModerationActionRow.target_type == DecisionTarget.CONTRIBUTION,
                 ModerationActionRow.sent_to_author.is_(True),
                 ModerationActionRow.notified_at.is_(None),
                 AppUserRow.kind == UserKind.HUMAN,
@@ -348,6 +471,43 @@ class SqlAppealRepository:
             .with_for_update()
         )
         return None if row is None else _appeal(row)
+
+    async def get(self, appeal_id: AppealId) -> Appeal | None:
+        row = await self._session.scalar(
+            select(AppealRow)
+            .where(AppealRow.id == appeal_id)
+            .execution_options(populate_existing=True)
+        )
+        return None if row is None else _appeal(row)
+
+    async def lock_open_of_appellant(self, appellant_id: UserId) -> Sequence[Appeal]:
+        rows = await self._session.scalars(
+            select(AppealRow)
+            .where(AppealRow.appellant_id == appellant_id, AppealRow.status == AppealStatus.OPEN)
+            .order_by(AppealRow.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        return [_appeal(row) for row in rows]
+
+    async def open_on_statements(self, *, after: DeskCursor | None, limit: int) -> Sequence[Appeal]:
+        query = (
+            select(AppealRow)
+            .join(ModerationActionRow, ModerationActionRow.id == AppealRow.decision_id)
+            .where(
+                AppealRow.status == AppealStatus.OPEN,
+                ModerationActionRow.target_type == DecisionTarget.STATEMENT,
+            )
+        )
+        if after is not None:
+            query = query.where(
+                tuple_(AppealRow.created_at, AppealRow.id)
+                > tuple_(literal(after.created_at), literal(after.id))
+            )
+        rows = await self._session.scalars(
+            query.order_by(AppealRow.created_at, AppealRow.id).limit(limit)
+        )
+        return [_appeal(row) for row in rows]
 
     async def save(self, appeal: Appeal) -> None:
         # The application role may change these three columns only (migration 0039).

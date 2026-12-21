@@ -16,6 +16,7 @@ from uuid import UUID
 
 import structlog
 
+from paroles.application.appeals import withdraw_appeals
 from paroles.application.contributions import withdraw_waiting
 from paroles.application.intake import ClientLimit
 from paroles.application.moderate_statement import is_moderator
@@ -137,8 +138,10 @@ class DeleteAccount:
                 retired_handle_fingerprint(user.handle, secret=self._secret)
             )
             await uow.users.anonymize(anonymized(user, handle=new_anonymous_handle(), now=now))
-            # Then the contributions it changes, as every change of them: after the account
-            # (ADR-0033). A change that waited for the account then finds it deleted.
+            # Then its open appeals, by id (S25c), and the contributions it changes, as every
+            # change of them: after the account (ADR-0033). A change that waited for the account
+            # then finds it deleted.
+            await withdraw_appeals(uow, user.id, now=now, by=by)
             await withdraw_waiting(uow, user.id, now=now, by=by)
             await uow.sessions.erase(user.id)
             await uow.audit.record(

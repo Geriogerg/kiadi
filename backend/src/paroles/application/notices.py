@@ -13,10 +13,10 @@ from datetime import UTC, date, datetime
 from types import MappingProxyType
 from uuid import UUID
 
-from paroles.domain.enums import ModerationActionKind, ReportCategory
+from paroles.domain.enums import DecisionTarget, ModerationActionKind, ReportCategory
 from paroles.domain.errors import InvariantViolationError
-from paroles.domain.ids import PersonId, StatementId
-from paroles.domain.moderation import ModerationAction
+from paroles.domain.ids import ContributionId, PersonId, StatementId
+from paroles.domain.moderation import ModerationAction, Report
 from paroles.ports.mail import Mail
 
 CATEGORY_LABELS: Mapping[ReportCategory, str] = MappingProxyType(
@@ -157,6 +157,30 @@ _DECIDED: Mapping[ModerationActionKind, str] = MappingProxyType(
 )
 
 
+# What a decision on a published statement does to it, and what is visible now: fixed words
+# (S25c). Only a restore shows its page again.
+_DECIDED_ON_STATEMENT: Mapping[ModerationActionKind, str] = MappingProxyType(
+    {
+        ModerationActionKind.HIDE: (
+            "Décision : le propos publié à partir de votre contribution est masqué.\n"
+            "Il n'est plus visible sur le site."
+        ),
+        ModerationActionKind.REMOVE_LEGAL: (
+            "Décision : le propos publié à partir de votre contribution est retiré pour un motif\n"
+            "légal. Il n'est plus visible sur le site, et ne le sera plus."
+        ),
+        ModerationActionKind.RESTORE: (
+            "Décision : le propos publié à partir de votre contribution est de nouveau public.\n"
+            "Il est visible sur le site :"
+        ),
+        ModerationActionKind.UPHOLD: (
+            "Décision : le propos publié à partir de votre contribution reste masqué.\n"
+            "Il n'est pas visible sur le site."
+        ),
+    }
+)
+
+
 # What a decision on a proposed person does: fixed words (S25).
 _DECIDED_ON_PERSON: Mapping[ModerationActionKind, str] = MappingProxyType(
     {
@@ -192,14 +216,21 @@ _NOT_CONTESTED = frozenset({ModerationActionKind.APPROVE, ModerationActionKind.R
 def _redress(
     decision: ModerationAction,
     *,
+    page: str,
     site_url: str,
     appealable_until: date | None,
     answers_an_appeal: bool,
 ) -> str:
     """How to contest the decision (⚠️ lawyer): one paragraph, after the decision's own."""
-    page = contribution_url(site_url, decision.target_id)
     if decision.action in _NOT_CONTESTED:
         return ""
+    if decision.action is ModerationActionKind.REMOVE_LEGAL:
+        return f"""
+Ce retrait pour un motif légal ne peut pas être contesté sur le site. La façon de nous
+joindre est décrite ici :
+{_contact(site_url)}
+{_OUTSIDE}
+"""
     if appealable_until is not None:
         return f"""
 Vous pouvez contester cette décision une fois, jusqu'au {french_day(appealable_until)} inclus,
@@ -231,45 +262,70 @@ def decision_mail(
     person_id: PersonId | None = None,
     appealable_until: date | None = None,
     answers_an_appeal: bool = False,
+    contribution_id: ContributionId | None = None,
+    reported: bool = False,
 ) -> Mail:
-    """The message that tells a contributor a moderator's decision on their contribution: the
-    decision in fixed words, on whose initiative, the facts written for them and the ground,
-    who took it, and how to contest it. ``statement_id``: the statement an approval published;
+    """The message that tells a contributor a moderator's decision on their contribution, or on
+    the statement it published (S25c): the decision in fixed words, on whose initiative, the
+    facts written for them and the ground, who took it, and how to contest it.
+    ``statement_id``: the statement an approval published, or a decision is about;
     ``proposed_person``: the contribution proposed a person (S25), whom an acceptance wrote
     (``person_id``). ``appealable_until``: the last day it may be appealed, when it may now
     (S25c); ``answers_an_appeal``: it answers its contributor's appeal, and is final.
+    ``contribution_id``: the contribution that published the statement (a decision on a
+    statement); ``reported``: the decision closed a report.
 
     Raises:
         InvariantViolationError: If the facts of the decision were not written for its author,
-            or it is no decision on a contribution with words for it.
+            or it is no decision with words for it.
     """
     if not decision.sent_to_author:
         raise InvariantViolationError("the facts of this decision were not written for its author")
-    said = (_DECIDED_ON_PERSON if proposed_person else _DECIDED).get(decision.action)
-    if said is None or decision.created_at is None:
+    on_statement = decision.target_type is DecisionTarget.STATEMENT
+    words = (
+        _DECIDED_ON_STATEMENT
+        if on_statement
+        else _DECIDED_ON_PERSON
+        if proposed_person
+        else _DECIDED
+    )
+    said = words.get(decision.action)
+    contribution = contribution_id if on_statement else decision.target_id
+    if said is None or decision.created_at is None or contribution is None:
         raise InvariantViolationError("no message for this decision")
-    shown = "" if statement_id is None else f"\n{statement_url(site_url, statement_id)}"
+    public = not on_statement or decision.action is ModerationActionKind.RESTORE
+    shown = (
+        "" if statement_id is None or not public else f"\n{statement_url(site_url, statement_id)}"
+    )
     if person_id is not None:
         shown = f"\n{person_url(site_url, person_id)}"
-    initiative = (
-        "Elle répond à votre recours."
-        if answers_an_appeal
-        else "Elle fait suite à la relecture de votre contribution."
+    if answers_an_appeal:
+        initiative = "Elle répond à votre recours."
+    elif not on_statement:
+        initiative = "Elle fait suite à la relecture de votre contribution."
+    elif reported:
+        initiative = "Elle fait suite à un signalement."
+    else:
+        initiative = "Elle est prise à l'initiative de la modération."
+    about = (
+        "le propos publié à partir de votre contribution" if on_statement else "votre contribution"
     )
+    page = contribution_url(site_url, contribution)
     redress = _redress(
         decision,
+        page=page,
         site_url=site_url,
         appealable_until=appealable_until,
         answers_an_appeal=answers_an_appeal,
     )
     body = f"""Bonjour,
 
-Une décision a été prise sur votre contribution. {initiative}
+Une décision a été prise sur {about}. {initiative}
 
 Référence de la décision : {decision.id}
 Décision prise le {french_moment(decision.created_at)}
 Contribution concernée :
-{contribution_url(site_url, decision.target_id)}
+{page}
 
 {said}{shown}
 
@@ -284,3 +340,72 @@ Cette décision a été prise par une personne de la modération, pas de façon 
 Ce message est envoyé automatiquement à l'adresse de votre compte.
 """
     return Mail(to=to, subject=f"Décision de modération (référence {decision.id})", body=body)
+
+
+# What a decision did with the content a notifier reported: fixed words (S25c, ⚠️ lawyer).
+_DECIDED_ON_REPORT: Mapping[ModerationActionKind, str] = MappingProxyType(
+    {
+        ModerationActionKind.HIDE: (
+            "Le contenu signalé est masqué : il n'est plus visible sur le site."
+        ),
+        ModerationActionKind.REMOVE_LEGAL: (
+            "Le contenu signalé est retiré pour un motif légal : il n'est plus visible sur le site."
+        ),
+        ModerationActionKind.REJECT_REPORT: "Aucune mesure n'est prise sur le contenu signalé.",
+        ModerationActionKind.RESTORE: (
+            "Après un nouvel examen, le contenu signalé est de nouveau visible sur le site :"
+        ),
+    }
+)
+
+
+def report_decision_mail(
+    to: str,
+    *,
+    report: Report,
+    decision: ModerationAction,
+    statement_public: bool,
+    site_url: str,
+) -> Mail:
+    """The message that tells a notifier the decision on their report (S25c, AC1): the
+    decision in fixed words and when it was taken, its ground, that a person took it, and how to
+    contest it. Never its facts (they may describe the contributor's case), nothing the notifier
+    wrote, nothing about the contributor nor the moderator. ``statement_public``: the content is
+    public now, and its page is linked.
+
+    Raises:
+        InvariantViolationError: If the decision has no words for a notifier.
+    """
+    said = _DECIDED_ON_REPORT.get(decision.action)
+    if said is None or decision.created_at is None or report.created_at is None:
+        raise InvariantViolationError("no message for this decision")
+    shown = ""
+    if statement_public and report.statement_id is not None:
+        if decision.action is ModerationActionKind.REJECT_REPORT:
+            said = f"{said} Il reste visible sur le site :"
+        shown = f"\n{statement_url(site_url, report.statement_id)}"
+    body = f"""Bonjour,
+
+Une décision a été prise sur votre signalement.
+
+Référence du signalement : {report.id}
+Signalement reçu le {french_moment(report.created_at)}
+Motif : {CATEGORY_LABELS[report.category]}
+
+Décision prise le {french_moment(decision.created_at)} :
+{said}{shown}
+
+Fondement :
+{decision.legal_or_policy_ground}
+
+Cette décision a été prise par une personne de la modération, pas de façon automatique.
+
+Pour la contester, la procédure et la façon de nous joindre sont décrites ici :
+{_contact(site_url)}#contester
+{_OUTSIDE}
+
+Ce message est envoyé automatiquement à l'adresse indiquée dans votre signalement.
+"""
+    return Mail(
+        to=to, subject=f"Suite donnée à votre signalement (référence {report.id})", body=body
+    )

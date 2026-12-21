@@ -458,6 +458,17 @@ class SqlStatementRepository(_VersionedRepository[Statement, StatementRow]):
         # default search and lists, not from its own page.
         return await self._one(StatementRow.id == statement_id, *PUBLIC_STATEMENT)
 
+    async def hold_public(self, statement_id: StatementId) -> Statement | None:
+        # FOR KEY SHARE: a decision's FOR UPDATE waits for this transaction; once a decision
+        # committed, the row is read again and must still be public.
+        row = await self._session.scalar(
+            select(StatementRow)
+            .where(StatementRow.id == statement_id, *PUBLIC_STATEMENT)
+            .with_for_update(key_share=True, of=StatementRow)
+            .execution_options(populate_existing=True)
+        )
+        return None if row is None else mappers.statement_to_domain(row)
+
     async def revisions(self, statement_id: StatementId) -> Sequence[Revision]:
         return await list_revisions(self._session, self._entity_type, statement_id)
 
