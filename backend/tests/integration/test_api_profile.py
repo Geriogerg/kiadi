@@ -381,6 +381,7 @@ async def test_timeline_lists_statements_newest_first_with_source_and_topics(
         "verification_level": "official",
         "layer": "curated",
         "contributor": "bot:exemple",
+        "contributor_profile": False,
         "source": {
             "kind": "parliament_record",
             "url": "https://assemblee.example/seances/1",

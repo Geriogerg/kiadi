@@ -6,6 +6,7 @@ No database: the claim search is a fake where a test needs one.
 
 import json
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -15,14 +16,19 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
+from paroles.api.accounts import signed_in
 from paroles.api.app import create_app
 from paroles.api.contract import openapi_document
-from paroles.api.deps import get_search_claim
+from paroles.api.deps import get_decide_persons, get_search_claim
 from paroles.api.errors import Problem
 from paroles.application.search_claim import Progress
+from paroles.domain.entities import AppUser
 from paroles.domain.entry_format import DEFAULT_MAX_TEXT_CHARS
-from paroles.domain.errors import ProposalRefusal, RateLimitedError
+from paroles.domain.enums import UserKind
+from paroles.domain.errors import ConflictError, ProposalRefusal, RateLimitedError
+from paroles.domain.ids import SessionId, UserId, uuid7
 from paroles.domain.public_checks import PUBLIC_CODES
+from paroles.ports.auth import SignedIn
 from paroles.settings import Settings
 
 ORIGIN = "http://localhost:3000"
@@ -108,6 +114,45 @@ async def test_a_429_is_readable_from_another_origin(
     assert {"retry-after", "x-method-version", "location", "x-request-id"} <= exposed
     assert response.headers["retry-after"] == "120"
     assert Problem.model_validate(response.json()).retry_after_s == 120
+
+
+class RacedDecisions:
+    """Decisions on proposed persons whose write meets another one's: a bare conflict of the
+    database, as a unique index raises it."""
+
+    async def accept(self, *_args: Any, **_kwargs: Any) -> Any:
+        raise ConflictError("the write violates constraint uq_person_an_actor_ref")
+
+
+# Review of S25b: an acceptance whose write meets another writer's is a 409 the form reads
+# (the proposal is read again), never a 500 and an error report.
+async def test_an_acceptance_that_meets_another_write_answers_409(
+    app: FastAPI, client: httpx.AsyncClient
+) -> None:
+    moderator = AppUser(
+        id=UserId(uuid7()),
+        kind=UserKind.ADMIN,
+        handle="modo-fictif",
+        created_at=datetime.now(UTC),
+        roles=("moderator",),
+    )
+    app.dependency_overrides[signed_in] = lambda: SignedIn(moderator, SessionId(uuid7()))
+    app.dependency_overrides[get_decide_persons] = RacedDecisions
+    acceptance = {
+        "wikidata_qid": "Q100000002",
+        "display_name": "Personne B",
+        "kind": "politician",
+        "facts": "Les faits, fictifs.",
+        "ground": "Le fondement, fictif.",
+    }
+
+    response = await client.post(
+        f"/v1/moderation/persons/{uuid4()}/acceptance", json=acceptance, headers={"Origin": ORIGIN}
+    )
+
+    assert response.status_code == 409, response.text
+    assert response.headers["content-type"] == "application/problem+json"
+    assert "uq_person" not in response.text
 
 
 def events(stream: str) -> list[tuple[str, Any]]:

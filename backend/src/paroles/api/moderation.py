@@ -323,8 +323,6 @@ def _refused(error: Exception) -> HTTPException:
     for kind, status, detail in _REFUSED:
         if isinstance(error, kind):
             return HTTPException(status, detail=detail)
-    if isinstance(error, ConflictError):  # a write that raced another: read it again
-        return HTTPException(HTTPStatus.CONFLICT, detail="The person changed meanwhile.")
     raise error
 
 
@@ -653,6 +651,8 @@ def _person_refused(error: Exception) -> Exception:
     for kind, status, detail in _PERSON_REFUSED:
         if isinstance(error, kind):
             return HTTPException(status, detail=detail)
+    if isinstance(error, ConflictError):  # a write that met another one's: read it again
+        return HTTPException(HTTPStatus.CONFLICT, detail="The proposal changed meanwhile.")
     raise error
 
 
