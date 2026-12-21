@@ -152,9 +152,11 @@ Contraintes :
     personne ajoutée, sur la page de sa proposition.
 16. **`registry sync` laisse une personne acceptée** telle quelle tant que `persons.yaml` ne la nomme pas ; une
     entrée de `persons.yaml` pour son élément l'adopte ensuite (même identifiant, créateur gardé). Une acceptation et
-    `registry sync` tiennent le même verrou consultatif de l'élément (`item_lock`, la synchronisation pour chacune de
-    ses entrées, triés, avant de lire) : deux acceptations du même élément, ou une acceptation et une
-    synchronisation, se suivent, et la seconde trouve la personne que la première a écrite.
+    `registry sync` tiennent le même verrou consultatif, celui des écritures de personnes (`PERSON_WRITES`, la
+    synchronisation une fois, avant de lire) : deux acceptations, ou une acceptation et une synchronisation, se
+    suivent, et la seconde trouve la personne que la première a écrite, par son élément comme par sa référence de
+    l'Assemblée. Une entrée de `persons.yaml` dont la référence est déjà celle d'une autre personne fait échouer la
+    synchronisation, qui nomme les deux éléments.
 17. **Le profil public se règle** (`POST /v1/account/profile`, case de « Mon compte ») : public par défaut
     (ADR-0035 Q3) ; masqué, `/contributeur/HANDLE` répond comme pour un pseudonyme inconnu. Les propos publiés
     nomment toujours leur contributeur (principe 4). Un compte de modération n'a pas de profil (403). Chaque
@@ -183,7 +185,8 @@ qu'un modérateur a confirmé, et, à l'Assemblée nationale, par sa référence
     `persons.yaml` ;
   - une référence de l'Assemblée fausse dans Wikidata, reprise à l'acceptation, ferait attribuer à la personne les
     interventions d'une autre, si leurs noms dans le compte rendu sont les mêmes (le contrôle du nom arrête les
-    autres) : le modérateur lit la référence sur l'élément avant d'accepter ;
+    autres) : la lecture de l'élément montre la référence que l'acceptation garde, et ce qu'elle fait, pour que le
+    modérateur la vérifie ;
   - `docker-compose.yml` monte le registre et les copies du vérificateur dans l'API, en lecture seule ; le serveur
     (S17b) devra faire de même ;
   - les textes du courriel et le délai de six mois attendent une relecture juridique.

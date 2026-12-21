@@ -596,7 +596,7 @@ sequenceDiagram
   L'API lit Wikidata elle-même (`api/deps.py`, `build_directory` : sans cache disque, deux essais, dix secondes ;
   injoignable : 503). **Accepter** (`…/acceptance`, `{facts, ground, wikidata_qid, display_name, kind}`) relit
   l'élément hors transaction, puis sous les verrous (compte, suppression relue, proposition, puis le verrou
-  consultatif de l'élément, `item_lock`) écrit la personne par le constructeur de `registry sync`
+  consultatif des écritures de personnes, `PERSON_WRITES`) écrit la personne par le constructeur de `registry sync`
   (`application/registry.py`, `directory_person`) : couche `community`, base `moderator_decision`, statut `active`,
   nom affiché pris parmi les libellés de l'élément, sans `match_aliases` ni compte X vérifié. Refus en mots fixes
   (`PersonRefusal`, 422) : `not_in_wikidata`, `not_a_human`, `not_a_wikidata_label` ; un élément déjà porté par une
@@ -605,18 +605,23 @@ sequenceDiagram
   (`revision.contribution_id`) : `PersonRepository.written_by` retrouve par elle la personne écrite (courriel, page de
   la contribution). **Refuser** n'écrit rien dans `person`. La trace, les verrous et le courriel sont ceux d'une
   contribution retenue (« la personne que vous avez proposée est ajoutée au site », avec le lien `/personne/{id}`).
-- **Le verrou de l'élément** (`application/registry.py`, `item_lock`, clé `person-item:{QID}`) : une acceptation le
-  prend après la proposition ; `registry sync` prend celui de chacune de ses entrées, triés, avant de lire une
-  personne. Deux acceptations du même élément, ou une acceptation et une synchronisation, se suivent donc : la seconde
-  trouve la personne que la première a écrite (une acceptation répond 409 `known` ; la synchronisation l'adopte).
+- **Le verrou des écritures de personnes** (`application/registry.py`, `PERSON_WRITES`, clé `person-writes`) : une
+  acceptation le prend après la proposition ; `registry sync` le prend une fois, avant de lire une personne. Deux
+  acceptations, ou une acceptation et une synchronisation, se suivent donc, et la seconde trouve la personne que la
+  première a écrite, par son élément comme par sa référence de l'Assemblée (une acceptation répond 409 `known` ou
+  `an_reference_taken` ; la synchronisation adopte la personne de son élément). Une seule clé plutôt qu'une par
+  élément : les écritures de personnes sont rares, et la référence est un second identifiant unique.
   `registry sync` laisse une personne acceptée ; une entrée de `persons.yaml` pour son élément l'adopte ensuite.
 - **La référence de l'Assemblée est gardée** : comme `registry sync`, l'acceptation reprend la référence de l'élément
   à l'Assemblée nationale (P4123, quand Wikidata en donne une seule) dans `an_actor_ref`. `paroles adapt an` attribue
   alors à la personne ses interventions par cet identifiant officiel, et ne garde pas une intervention que le compte
   rendu nomme autrement que par l'un de ses noms d'attribution (`Person.is_named`, `attribution_names()` : pour une
-  personne acceptée, le nom affiché, choisi parmi les libellés de l'élément). Une référence, une personne : si une autre personne la porte déjà,
-  l'acceptation répond 409 `an_reference_taken` sur `wikidata_qid`, avec `existing_id` quand le site montre cette
-  personne, et n'écrit rien.
+  personne acceptée, le nom affiché, choisi parmi les libellés de l'élément). La lecture de l'élément la montre
+  (`an_actor_ref`, `kept_reference` : la seule que l'élément donne, aucune s'il en donne plusieurs), avec ce qu'elle
+  fait, pour que le modérateur la vérifie. Une référence, une personne (`check_reference`, sous le verrou) : si une
+  autre personne la porte déjà, l'acceptation répond 409 `an_reference_taken` sur `wikidata_qid`, avec `existing_id`
+  quand le site montre cette personne, et n'écrit rien ; `registry sync` échoue tout entier en nommant les deux
+  éléments et la référence (le mainteneur décide lequel est celui de la personne).
 - **Le profil public** (S25b) : `POST /v1/account/profile` `{public_profile}` (case de « Mon compte ») le montre ou
   le masque ; masqué, `GET /v1/users/{handle}` répond le même 404 qu'un pseudonyme inconnu. Un compte de modération
   n'en a pas (403). Audit `app_user.profile_changed` (détails : la valeur seulement). Une prise de parole, sa carte
@@ -1067,7 +1072,7 @@ pipeline_step (id uuid PK, entity_type text, entity_id uuid, step text, status t
 | `POST /v1/moderation/contributions/{id}/rejection` | `{facts, ground}` → la décision ; 409 si elle n'attend plus ; 422 ; 401, 403, 404, 503 | V2 (fait, S25) |
 | `GET /v1/moderation/persons?cursor=&limit=` | Les personnes proposées qui attendent, les plus anciennes d'abord (§3.3.11) : `{items: [{id, status, created_at, contributor_handle, account_deleted, proposed_person, known, decisions}], next_cursor}` ; 401, 403, 422 (curseur), 503 | V2 (fait, S25) |
 | `GET /v1/moderation/persons/{id}` | Une personne proposée telle qu'un modérateur la lit, avec la personne du site qui porte déjà son élément (`known`) et les décisions ; 401, 403, 404, 503 | V2 (fait, S25) |
-| `POST /v1/moderation/persons/{id}/preview` | `{wikidata_qid}` → ce que Wikidata dit de l'élément : `{wikidata_qid, in_wikidata, human, names, aliases, country_codes, affiliations[{org_wikidata_qid, org_label, role, start, end}], known}` ; rien n'est écrit ; 503 si Wikidata ne répond pas ; 401, 403, 404, 422 (identifiant mal formé) | V2 (fait, S25) |
+| `POST /v1/moderation/persons/{id}/preview` | `{wikidata_qid}` → ce que Wikidata dit de l'élément : `{wikidata_qid, in_wikidata, human, names, aliases, country_codes, affiliations[{org_wikidata_qid, org_label, role, start, end}], known, an_actor_ref}` (`an_actor_ref` : la référence de l'Assemblée qu'une acceptation garde) ; rien n'est écrit ; 503 si Wikidata ne répond pas ; 401, 403, 404, 422 (identifiant mal formé) | V2 (fait, S25) |
 | `POST /v1/moderation/persons/{id}/acceptance` | `{facts, ground, wikidata_qid, display_name, kind}` → `{contribution_id, status, person_id, decision_id}` ; 422 (`PersonRefusal` sur son champ, motifs) ; 409 (`known` avec l'`existing_id` d'une personne active ; `an_reference_taken` : la référence de l'Assemblée de l'élément est celle d'une autre personne, `existing_id` si le site la montre ; n'attend plus ; compte supprimé) ; 503 (Wikidata) ; 401, 403, 404 | V2 (fait, S25) |
 | `POST /v1/moderation/persons/{id}/rejection` | `{facts, ground}` → la décision ; rien n'est écrit dans `person` ; 409 si elle n'attend plus ; 422 ; 401, 403, 404, 503 | V2 (fait, S25) |
 | `GET /v1/review/queue` | File de relecture (filtrée par privilèges) | V3 |
@@ -1192,7 +1197,7 @@ Chaque nouveau pays = un adaptateur, des fixtures et un test de parseur, plus un
 ### 3.7.4 Responsabilité et profils publics
 
 - `GET /v1/users/{handle}` (fait, S24, §3.3.9) : pseudonyme, mois d'inscription, nombre de prises de parole publiées et de celles que la modération a masquées ou retirées, liste paginée des publiées. Ce qui attend, a été refusé ou retiré n'y est pas (ADR-0035).
-- Chaque carte de prise de parole communautaire mène au profil de son contributeur (S24) ; celle d'un import ne nomme pas son robot.
+- Chaque carte de prise de parole communautaire nomme son contributeur, avec un lien vers son profil quand le site le montre (S24 ; `contributor_profile`, S25 : masqué, le pseudonyme est nommé sans lien) ; celle d'un import ne nomme pas son robot.
 - Chaque carte de prise de parole communautaire affiche « Ajoutée par @pseudo », le niveau de vérification et la date.
 - **Limites assumées** : un profil public responsabilise un contributeur de bonne foi, pas un compte jetable. D'où les garde-fous suivants :
   - quotas croissants avec l'ancienneté et le taux de contributions non contestées (S21 : 20 par jour pour un

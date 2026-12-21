@@ -413,7 +413,7 @@ modération les décide sur le site ; aucune commande ne le fait.
    (`/moderation/personne/<id>`) montre la proposition ; le champ « Élément Wikidata » est prérempli avec celui du
    contributeur. « Lire l'élément Wikidata » lit l'élément **maintenant** (l'API appelle Wikidata elle-même : il faut
    une connexion ; Wikidata injoignable, 503 et la page le dit) : ses noms, s'il est un être humain, ses pays, ses
-   partis, et la personne du site qui le porte déjà. Choisir le nom affiché parmi ses noms, le type de personne,
+   partis, sa référence de député à l'Assemblée s'il en a une, et la personne du site qui le porte déjà. Choisir le nom affiché parmi ses noms, le type de personne,
    écrire les deux motifs, puis « Ajouter la personne au site » : la personne est créée (couche `community`), on peut
    la chercher et proposer ses propos. Ni alias d'attribution ni compte X vérifié : pour en donner, l'inscrire dans
    `data/registry/persons.yaml` (`registry sync` l'adopte, même identifiant). La référence de l'élément à l'Assemblée
