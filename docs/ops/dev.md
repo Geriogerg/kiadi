@@ -413,14 +413,17 @@ modération les décide sur le site ; aucune commande ne le fait.
    (`/moderation/personne/<id>`) montre la proposition ; le champ « Élément Wikidata » est prérempli avec celui du
    contributeur. « Lire l'élément Wikidata » lit l'élément **maintenant** (l'API appelle Wikidata elle-même : il faut
    une connexion ; Wikidata injoignable, 503 et la page le dit) : ses noms, s'il est un être humain, ses pays, ses
-   partis, sa référence de député à l'Assemblée s'il en a une, et la personne du site qui le porte déjà. Choisir le nom affiché parmi ses noms, le type de personne,
+   partis, sa référence de député à l'Assemblée s'il en a une (avec le lien de la page de l'Assemblée pour cette
+   référence : y vérifier que c'est la même personne), et la personne du site qui porte déjà l'élément ou la
+   référence. Choisir le nom affiché parmi ses noms, le type de personne,
    écrire les deux motifs, puis « Ajouter la personne au site » : la personne est créée (couche `community`), on peut
    la chercher et proposer ses propos. Ni alias d'attribution ni compte X vérifié : pour en donner, l'inscrire dans
    `data/registry/persons.yaml` (`registry sync` l'adopte, même identifiant). La référence de l'élément à l'Assemblée
    nationale (P4123) est gardée : le prochain `paroles adapt an` puis `paroles import` lui attribuent ses
    interventions (jamais une que le compte rendu nomme autrement que par son nom affiché). Un élément qui n'est pas un être humain, un nom qui n'est pas un de
    ses libellés, un élément déjà sur le site, ou dont la référence de l'Assemblée est déjà celle d'une autre
-   personne : refusé, la page dit pourquoi (avec le lien de la personne quand le site la montre).
+   personne : refusé, la page dit pourquoi (avec le lien de la personne quand le site la montre). Si Wikidata change
+   la référence entre la lecture et l'ajout, rien n'est enregistré : relire l'élément.
 
 Tant que le mainteneur est seul, il relit ses propres contributions (ADR-0036). Pour essayer : proposer depuis le
 compte de contributeur des mots hors guillemets d'une page, lancer `uv run paroles contributions work --once`, puis

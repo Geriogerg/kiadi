@@ -592,9 +592,11 @@ sequenceDiagram
   statut `submitted`, dans leur liste (`/moderation`, `GET /v1/moderation/persons`) et sur leur page
   (`/moderation/personne/[id]`). **Lire l'élément** (`…/preview`) : l'élément Wikidata que le modérateur nomme
   (prérempli avec celui du contributeur) est lu au moment de décider : libellés, être humain (P31 = Q5,
-  `DirectoryPerson.is_human`), pays, partis et fonctions, la personne du site qui le porte déjà ; rien n'est écrit.
+  `DirectoryPerson.is_human`), pays, partis et fonctions, référence de l'Assemblée qu'une acceptation garderait et
+  la personne du site qui la porte déjà, la personne du site qui porte déjà l'élément ; rien n'est écrit.
   L'API lit Wikidata elle-même (`api/deps.py`, `build_directory` : sans cache disque, deux essais, dix secondes ;
-  injoignable : 503). **Accepter** (`…/acceptance`, `{facts, ground, wikidata_qid, display_name, kind}`) relit
+  injoignable : 503). **Accepter** (`…/acceptance`, `{facts, ground, wikidata_qid, display_name, kind,
+  an_actor_ref}`, la référence lue) relit
   l'élément hors transaction, puis sous les verrous (compte, suppression relue, proposition, puis le verrou
   consultatif des écritures de personnes, `PERSON_WRITES`) écrit la personne par le constructeur de `registry sync`
   (`application/registry.py`, `directory_person`) : couche `community`, base `moderator_decision`, statut `active`,
@@ -618,10 +620,18 @@ sequenceDiagram
   rendu nomme autrement que par l'un de ses noms d'attribution (`Person.is_named`, `attribution_names()` : pour une
   personne acceptée, le nom affiché, choisi parmi les libellés de l'élément). La lecture de l'élément la montre
   (`an_actor_ref`, `kept_reference` : la seule que l'élément donne, aucune s'il en donne plusieurs), avec ce qu'elle
-  fait, pour que le modérateur la vérifie. Une référence, une personne (`check_reference`, sous le verrou) : si une
-  autre personne la porte déjà, l'acceptation répond 409 `an_reference_taken` sur `wikidata_qid`, avec `existing_id`
-  quand le site montre cette personne, et n'écrit rien ; `registry sync` échoue tout entier en nommant les deux
-  éléments et la référence (le mainteneur décide lequel est celui de la personne).
+  fait et un lien vers la page de l'Assemblée pour cette référence (l'URL de P4123 dans Wikidata) : c'est là que le
+  modérateur vérifie qu'elle est celle de la personne, pas sur l'élément d'où elle vient. L'acceptation envoie la
+  référence lue ; si Wikidata en donne une autre au moment d'accepter, rien n'est écrit (409 `item_changed` sur
+  `an_actor_ref` : relire l'élément). Une référence, une personne (`check_reference`, sous le verrou) : la lecture
+  nomme la personne du site qui la porte déjà (`reference_known` ; le site n'offre alors pas l'acceptation) ; si une
+  autre personne la porte au moment d'accepter, l'acceptation répond 409 `an_reference_taken` sur `wikidata_qid`,
+  avec `existing_id` quand le site montre cette personne, et n'écrit rien ; `registry sync` échoue tout entier en
+  nommant les deux éléments et la référence (le mainteneur décide lequel est celui de la personne). Quand Wikidata
+  déplace une référence d'un élément du registre à un autre (une erreur corrigée), la synchronisation écrit d'abord
+  celui qui la cède, le long d'une chaîne aussi (`_write_order`) : l'index unique tient à chaque écriture, quel que
+  soit l'ordre de `persons.yaml` ; seul un échange de deux références échoue, nommé. Toute autre écriture que la base
+  refuse encore est une faute du site : une 500, signalée, jamais un 409 qui ferait relire la proposition.
 - **Le profil public** (S25b) : `POST /v1/account/profile` `{public_profile}` (case de « Mon compte ») le montre ou
   le masque ; masqué, `GET /v1/users/{handle}` répond le même 404 qu'un pseudonyme inconnu. Un compte de modération
   n'en a pas (403). Audit `app_user.profile_changed` (détails : la valeur seulement). Une prise de parole, sa carte
@@ -1072,8 +1082,8 @@ pipeline_step (id uuid PK, entity_type text, entity_id uuid, step text, status t
 | `POST /v1/moderation/contributions/{id}/rejection` | `{facts, ground}` → la décision ; 409 si elle n'attend plus ; 422 ; 401, 403, 404, 503 | V2 (fait, S25) |
 | `GET /v1/moderation/persons?cursor=&limit=` | Les personnes proposées qui attendent, les plus anciennes d'abord (§3.3.11) : `{items: [{id, status, created_at, contributor_handle, account_deleted, proposed_person, known, decisions}], next_cursor}` ; 401, 403, 422 (curseur), 503 | V2 (fait, S25) |
 | `GET /v1/moderation/persons/{id}` | Une personne proposée telle qu'un modérateur la lit, avec la personne du site qui porte déjà son élément (`known`) et les décisions ; 401, 403, 404, 503 | V2 (fait, S25) |
-| `POST /v1/moderation/persons/{id}/preview` | `{wikidata_qid}` → ce que Wikidata dit de l'élément : `{wikidata_qid, in_wikidata, human, names, aliases, country_codes, affiliations[{org_wikidata_qid, org_label, role, start, end}], known, an_actor_ref}` (`an_actor_ref` : la référence de l'Assemblée qu'une acceptation garde) ; rien n'est écrit ; 503 si Wikidata ne répond pas ; 401, 403, 404, 422 (identifiant mal formé) | V2 (fait, S25) |
-| `POST /v1/moderation/persons/{id}/acceptance` | `{facts, ground, wikidata_qid, display_name, kind}` → `{contribution_id, status, person_id, decision_id}` ; 422 (`PersonRefusal` sur son champ, motifs) ; 409 (`known` avec l'`existing_id` d'une personne active ; `an_reference_taken` : la référence de l'Assemblée de l'élément est celle d'une autre personne, `existing_id` si le site la montre ; n'attend plus ; compte supprimé) ; 503 (Wikidata) ; 401, 403, 404 | V2 (fait, S25) |
+| `POST /v1/moderation/persons/{id}/preview` | `{wikidata_qid}` → ce que Wikidata dit de l'élément : `{wikidata_qid, in_wikidata, human, names, aliases, country_codes, affiliations[{org_wikidata_qid, org_label, role, start, end}], known, an_actor_ref, reference_known}` (`an_actor_ref` : la référence de l'Assemblée qu'une acceptation garde ; `reference_known` : la personne du site qui la porte déjà) ; rien n'est écrit ; 503 si Wikidata ne répond pas ; 401, 403, 404, 422 (identifiant mal formé) | V2 (fait, S25) |
+| `POST /v1/moderation/persons/{id}/acceptance` | `{facts, ground, wikidata_qid, display_name, kind, an_actor_ref}` (la référence de l'Assemblée lue, ou null) → `{contribution_id, status, person_id, decision_id}` ; 422 (`PersonRefusal` sur son champ, motifs) ; 409 (`known` avec l'`existing_id` d'une personne active ; `an_reference_taken` : la référence de l'Assemblée de l'élément est celle d'une autre personne, `existing_id` si le site la montre ; `item_changed` sur `an_actor_ref` : Wikidata a changé la référence depuis la lecture ; n'attend plus ; compte supprimé) ; 503 (Wikidata) ; 401, 403, 404 | V2 (fait, S25) |
 | `POST /v1/moderation/persons/{id}/rejection` | `{facts, ground}` → la décision ; rien n'est écrit dans `person` ; 409 si elle n'attend plus ; 422 ; 401, 403, 404, 503 | V2 (fait, S25) |
 | `GET /v1/review/queue` | File de relecture (filtrée par privilèges) | V3 |
 | `POST /v1/contributions/{id}/votes` | Vote utile / pas utile, avec motifs | V3 |

@@ -126,8 +126,10 @@ Contraintes :
     page (`/moderation/personne/[id]`).
 12. **Lire l'élément avant d'accepter** : `POST …/persons/{id}/preview` lit l'élément Wikidata que le modérateur
     nomme (prérempli avec celui du contributeur, qu'il peut changer) : ses libellés, s'il est un être humain
-    (P31 = Q5, lu par la même requête que `registry sync`), ses pays, ses partis et fonctions, et la personne du
-    site qui le porte déjà. Rien n'est écrit. L'API lit Wikidata sans cache disque, deux essais, dix secondes ;
+    (P31 = Q5, lu par la même requête que `registry sync`), ses pays, ses partis et fonctions, la référence de
+    l'Assemblée qu'une acceptation garderait (avec un lien vers la page de l'Assemblée pour cette référence, où le
+    modérateur la vérifie) et la personne du site qui la porte déjà, et la personne du site qui porte déjà
+    l'élément. Rien n'est écrit. L'API lit Wikidata sans cache disque, deux essais, dix secondes ;
     Wikidata injoignable : 503, rien n'est écrit.
 13. **Accepter** (`POST …/acceptance`) écrit la personne dans `person` (couche `community`, base de notoriété
     `moderator_decision`, statut `active`) par le même constructeur que `registry sync` (`application/registry.py`,
@@ -140,9 +142,10 @@ Contraintes :
     pour toute personne : de la recherche seulement, jamais vérifiés. **La référence de l'Assemblée nationale est
     gardée** (P4123, quand l'élément en a une seule), comme `registry sync` la garde : `paroles adapt an` attribue à
     la personne ses interventions par cet identifiant officiel, et n'en garde aucune que le compte rendu nomme
-    autrement que par son nom affiché (le contrôle `Person.is_named`, sur `attribution_names()`). Une référence, une personne : déjà portée par une
-    autre, l'acceptation répond 409 `an_reference_taken` (avec cette personne quand le site la montre) et n'écrit
-    rien. La révision de la personne a pour auteur le modérateur et renvoie à la proposition (`contribution_id`).
+    autrement que par son nom affiché (le contrôle `Person.is_named`, sur `attribution_names()`). L'acceptation
+    envoie la référence que le modérateur a lue : si Wikidata en donne une autre au moment d'accepter, rien n'est
+    écrit (409 `item_changed`). Une référence, une personne : déjà portée par une autre, l'acceptation répond 409
+    `an_reference_taken` (avec cette personne quand le site la montre) et n'écrit rien. La révision de la personne a pour auteur le modérateur et renvoie à la proposition (`contribution_id`).
 14. **Refuser** (`POST …/rejection`) n'écrit rien dans `person` ; la proposition n'est visible que de son
     contributeur, dans son compte.
 15. **Comme pour une contribution retenue** (points 5 à 7) : la règle de verrouillage par compte, une
@@ -156,7 +159,8 @@ Contraintes :
     synchronisation une fois, avant de lire) : deux acceptations, ou une acceptation et une synchronisation, se
     suivent, et la seconde trouve la personne que la première a écrite, par son élément comme par sa référence de
     l'Assemblée. Une entrée de `persons.yaml` dont la référence est déjà celle d'une autre personne fait échouer la
-    synchronisation, qui nomme les deux éléments.
+    synchronisation, qui nomme les deux éléments ; une référence que Wikidata déplace d'un élément du registre à un
+    autre est écrite dans l'ordre qui la cède d'abord, quel que soit celui du fichier.
 17. **Le profil public se règle** (`POST /v1/account/profile`, case de « Mon compte ») : public par défaut
     (ADR-0035 Q3) ; masqué, `/contributeur/HANDLE` répond comme pour un pseudonyme inconnu. Les propos publiés
     nomment toujours leur contributeur (principe 4). Un compte de modération n'a pas de profil (403). Chaque
@@ -185,8 +189,8 @@ qu'un modérateur a confirmé, et, à l'Assemblée nationale, par sa référence
     `persons.yaml` ;
   - une référence de l'Assemblée fausse dans Wikidata, reprise à l'acceptation, ferait attribuer à la personne les
     interventions d'une autre, si leurs noms dans le compte rendu sont les mêmes (le contrôle du nom arrête les
-    autres) : la lecture de l'élément montre la référence que l'acceptation garde, et ce qu'elle fait, pour que le
-    modérateur la vérifie ;
+    autres) : la lecture de l'élément montre la référence que l'acceptation garde, ce qu'elle fait et un lien vers la
+    page de l'Assemblée pour cette référence, où le modérateur vérifie qu'elle est celle de la personne ;
   - `docker-compose.yml` monte le registre et les copies du vérificateur dans l'API, en lecture seule ; le serveur
     (S17b) devra faire de même ;
   - les textes du courriel et le délai de six mois attendent une relecture juridique.
