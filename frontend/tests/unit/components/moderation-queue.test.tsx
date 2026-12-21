@@ -339,6 +339,8 @@ describe("ModerationQueue", () => {
     expect(first!.textContent).toContain(moderation.appeals.hiddenOn("19 décembre 2026"));
     expect(first!.textContent).toContain(moderation.appeals.sentOn("20 décembre 2026"));
     expect(first!.textContent).toContain(statementAppeal().statement.text);
+    // The words in their own language (review of S25c-1).
+    expect(first!.querySelector("blockquote")?.getAttribute("lang")).toBe("fr");
     expect(
       within(second!).getByRole("link", { name: moderation.appeals.statementNoPerson }),
     ).toBeTruthy();

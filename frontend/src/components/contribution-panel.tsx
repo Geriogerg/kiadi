@@ -95,14 +95,17 @@ function statusHelp(contribution: Contribution): string {
   return HELP[contribution.status];
 }
 
+/** Where the contribution is in its life, in a short label: the page and the list show it. */
+export function statusLabel(contribution: Contribution): string {
+  if (appealed(contribution)) return texts.appeal.waiting;
+  if (personWaiting(contribution)) return texts.person.waiting;
+  return moderated(contribution) ?? STATUSES[contribution.status];
+}
+
 /** Where the contribution is in its life, in a short label and a sentence. */
 function Status({ contribution }: { contribution: Contribution }) {
   const reopened = appealed(contribution);
-  const label = reopened
-    ? texts.appeal.waiting
-    : personWaiting(contribution)
-      ? texts.person.waiting
-      : (moderated(contribution) ?? STATUSES[contribution.status]);
+  const label = statusLabel(contribution);
   const help = statusHelp(contribution);
   return (
     <div className="flex flex-col gap-1">

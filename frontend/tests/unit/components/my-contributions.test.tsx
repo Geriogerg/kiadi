@@ -5,6 +5,8 @@ import { fr } from "@/i18n/fr";
 import { forgetSession } from "@/lib/session";
 import {
   CONTRIBUTION_ID,
+  contributorDecision,
+  DECISION_ID,
   json,
   personContribution,
   problem,
@@ -47,6 +49,40 @@ describe("MyContributions", () => {
     expect(second!.textContent).toContain(statuses.awaiting_review);
     expect(second!.textContent).toContain(statementContribution().text);
     expect(screen.queryByRole("button", { name: mine.more })).toBeNull();
+  });
+
+  // Review of S25c-1: the list labels each contribution as its page does: a published statement
+  // hidden or removed by a moderator since, or one an appeal reopened.
+  it("labels a statement moderated since, or reopened by an appeal, as its page does", async () => {
+    const hidden = statementContribution({
+      status: "published",
+      decision: contributorDecision({ action: "hide" }),
+    });
+    const removed = statementContribution({
+      status: "published",
+      decision: contributorDecision({ action: "remove_legal" }),
+    });
+    const reopened = statementContribution({
+      status: "awaiting_review",
+      decision: contributorDecision(),
+      appeal: {
+        decision_id: DECISION_ID,
+        explanation: "Les mots sont dans l’article, au deuxième paragraphe : relisez la page.",
+        status: "open",
+        created_at: "2026-12-20T08:00:00Z",
+        decided_at: null,
+      },
+    });
+    stubFetch(() => json({ items: [hidden, removed, reopened], next_cursor: null }));
+    render(<MyContributions />);
+
+    const list = await screen.findByRole("list", { name: mine.title });
+    const [first, second, third] = within(list).getAllByRole("listitem");
+    expect(first!.textContent).toContain(fr.contribution.moderated.hidden);
+    expect(first!.textContent).not.toContain(statuses.published);
+    expect(second!.textContent).toContain(fr.contribution.moderated.removed);
+    expect(third!.textContent).toContain(fr.contribution.appeal.waiting);
+    expect(third!.textContent).not.toContain(statuses.awaiting_review);
   });
 
   it("reads the next page when asked, and adds it under the first", async () => {

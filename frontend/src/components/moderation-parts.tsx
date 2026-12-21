@@ -109,11 +109,14 @@ export function ReasonFields({
   ground,
   onFacts,
   onGround,
+  hints = { facts: texts.factsHint, ground: texts.groundHint },
 }: {
   facts: string;
   ground: string;
   onFacts: (facts: string) => void;
   onGround: (ground: string) => void;
+  /** Who reads each reason, when it is not only the contributor of a proposal. */
+  hints?: { facts: string; ground: string };
 }) {
   const id = useId();
   return (
@@ -123,7 +126,7 @@ export function ReasonFields({
           {texts.facts}
         </label>
         <p id={`${id}-facts-hint`} className={muted}>
-          {texts.factsHint}
+          {hints.facts}
         </p>
         <textarea
           id={`${id}-facts`}
@@ -141,7 +144,7 @@ export function ReasonFields({
           {texts.ground}
         </label>
         <p id={`${id}-ground-hint`} className={muted}>
-          {texts.groundHint}
+          {hints.ground}
         </p>
         <textarea
           id={`${id}-ground`}

@@ -180,7 +180,13 @@ export function ModerationStatementAppeal({ appealId }: { appealId: string }) {
       {file.status === "open" && (
         <Section title={decision.decide}>
           <p>{texts.answer}</p>
-          <ReasonFields facts={facts} ground={ground} onFacts={setFacts} onGround={setGround} />
+          <ReasonFields
+            facts={facts}
+            ground={ground}
+            onFacts={setFacts}
+            onGround={setGround}
+            hints={{ facts: texts.factsHint, ground: texts.groundHint }}
+          />
           {error !== null && (
             <p role="alert" className="font-medium">
               {error}

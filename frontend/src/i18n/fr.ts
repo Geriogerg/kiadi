@@ -1226,6 +1226,11 @@ export const fr = {
       sentOn: (day: string) => `Recours envoyé le ${day}.`,
       answer:
         "Votre réponse est définitive sur le site. Elle est envoyée à la personne contributrice ; si vous rétablissez le propos, chaque personne qui l’avait signalé et a laissé son adresse en est informée.",
+      // D4: the facts go to the contributor, the ground to the notifiers too: neither names them.
+      factsHint:
+        "Ce que vous avez constaté. Ils sont envoyés à la personne contributrice : ne nommez pas une personne qui a signalé le propos et ne donnez pas son adresse.",
+      groundHint:
+        "Le point des règles de contribution ou des CGU sur lequel la réponse repose. Elle est envoyée à la personne contributrice et, si vous rétablissez le propos, aux personnes qui l’avaient signalé : ne nommez personne.",
       reverse: "Rétablir le propos",
       reversing: "Rétablissement…",
       uphold: "Maintenir le masquage",

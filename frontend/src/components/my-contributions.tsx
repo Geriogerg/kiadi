@@ -6,19 +6,14 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { fr } from "@/i18n/fr";
 import { formatDay } from "@/lib/format";
-import {
-  ApiError,
-  listContributions,
-  type Contribution,
-  type ContributionStatus,
-} from "@/lib/paroles";
+import { ApiError, listContributions, type Contribution } from "@/lib/paroles";
 import { setSession } from "@/lib/session";
+import { statusLabel } from "@/components/contribution-panel";
 import { NoScript, useInBrowser } from "@/components/intake";
 import { link, muted, panel, quietButton } from "@/components/styles";
 
 const { contribution: texts } = fr;
 const { mine } = texts;
-const STATUSES: Record<ContributionStatus, string> = texts.statuses;
 // The words of a proposal, as long as the list shows them.
 const EXCERPT_MAX_CHARS = 200;
 
@@ -39,7 +34,6 @@ function excerpt(text: string): string {
 }
 
 function Item({ contribution }: { contribution: Contribution }) {
-  const waitingPerson = contribution.kind === "add_person" && contribution.status === "submitted";
   const title =
     contribution.kind === "add_person"
       ? mine.person(contribution.proposed_person.name)
@@ -52,9 +46,7 @@ function Item({ contribution }: { contribution: Contribution }) {
         {title}
       </Link>
       <p className={muted}>
-        <strong className="font-medium text-foreground">
-          {waitingPerson ? texts.person.waiting : STATUSES[contribution.status]}
-        </strong>
+        <strong className="font-medium text-foreground">{statusLabel(contribution)}</strong>
         {fr.separator}
         {mine.proposedOn(formatDay(contribution.created_at))}
       </p>

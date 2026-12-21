@@ -104,7 +104,10 @@ function AppealItem({ item }: { item: StatementAppeal }) {
           `${appeals.hiddenOn(formatDay(item.contested.decided_at))} `}
         {appeals.sentOn(formatDay(item.created_at))}
       </p>
-      <blockquote className="border-l-4 border-border pl-3 [overflow-wrap:anywhere]">
+      <blockquote
+        lang={item.statement.language}
+        className="border-l-4 border-border pl-3 [overflow-wrap:anywhere]"
+      >
         {excerpt(item.statement.text)}
       </blockquote>
     </li>

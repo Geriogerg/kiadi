@@ -96,6 +96,12 @@ describe("ModerationStatementAppeal", () => {
     expect(screen.getByRole("region", { name: moderation.item.decide }).textContent).toContain(
       texts.answer,
     );
+    // Review of S25c-1 (D4): each reason says who reads it, and not to name who reported.
+    const facts = screen.getByRole("textbox", { name: moderation.item.facts });
+    expect(facts.getAttribute("aria-describedby")).toBeTruthy();
+    expect(screen.getByText(texts.factsHint).id).toBe(facts.getAttribute("aria-describedby"));
+    const ground = screen.getByRole("textbox", { name: moderation.item.ground });
+    expect(screen.getByText(texts.groundHint).id).toBe(ground.getAttribute("aria-describedby"));
     expect(sent).toEqual([{ url: ITEM, method: "GET", body: null }]);
   });
 
