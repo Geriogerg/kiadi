@@ -62,6 +62,18 @@ function failure(error: unknown): State {
   return { kind: "failed", message: texts.panel.error };
 }
 
+/**
+ * What a moderator did since to the statement the contribution published, if it is no longer
+ * public (S25c): the label the page shows in place of "published".
+ */
+function moderated(contribution: Contribution): string | null {
+  if (contribution.status !== "published" || contribution.decision === null) return null;
+  const { action } = contribution.decision;
+  if (action === "hide" || action === "uphold") return texts.moderated.hidden;
+  if (action === "remove_legal") return texts.moderated.removed;
+  return null;
+}
+
 /** Whether an appeal reopened the contribution: a moderator reads it again (S25c). */
 function appealed(contribution: Contribution): boolean {
   return contribution.appeal?.status === "open";
@@ -74,6 +86,7 @@ function personWaiting(contribution: Contribution): boolean {
 /** What the status means for this contribution: a person is added, not published. */
 function statusHelp(contribution: Contribution): string {
   if (appealed(contribution)) return texts.appeal.waitingHelp;
+  if (moderated(contribution) !== null) return texts.moderated.help;
   if (contribution.kind === "add_person") {
     if (contribution.status === "submitted") return texts.person.waitingHelp;
     if (contribution.status === "published") return texts.person.publishedHelp;
@@ -89,7 +102,7 @@ function Status({ contribution }: { contribution: Contribution }) {
     ? texts.appeal.waiting
     : personWaiting(contribution)
       ? texts.person.waiting
-      : STATUSES[contribution.status];
+      : (moderated(contribution) ?? STATUSES[contribution.status]);
   const help = statusHelp(contribution);
   return (
     <div className="flex flex-col gap-1">

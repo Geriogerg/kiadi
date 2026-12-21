@@ -1052,6 +1052,12 @@ export const fr = {
       hidden_moderated: "La modération a masqué ce propos : il n’est plus public.",
       withdrawn: "Vous avez retiré cette proposition : elle ne sera pas publiée.",
     },
+    // S25c: the statement a contribution published, hidden or removed by the moderation since.
+    moderated: {
+      hidden: "Propos masqué par la modération",
+      removed: "Propos retiré pour un motif légal",
+      help: "Le propos publié n’est plus visible sur le site, pour les raisons données plus bas.",
+    },
     checks: {
       // What a check looked at.
       kinds: {
@@ -1186,9 +1192,60 @@ export const fr = {
       answer:
         "Votre décision répond à ce recours : publier ou accepter change la décision contestée, refuser la maintient. Elle sera définitive sur le site et envoyée au contributeur.",
     },
+    // S25c: the appeals of hidden statements, each answered on its own page.
+    appeals: {
+      title: "Recours contre un masquage",
+      intro:
+        "Les propos masqués par la modération dont la personne contributrice conteste le masquage, les plus anciens d’abord. Le propos reste masqué tant que le recours n’a pas de réponse.",
+      loading: "Chargement des recours…",
+      error:
+        "Les recours n’ont pas pu être chargés. Vérifiez votre connexion, puis rechargez la page.",
+      empty: "Aucun recours n’attend de réponse.",
+      statement: (name: string) => `Propos masqué de ${name}`,
+      statementNoPerson: "Propos masqué d’une personne inconnue",
+      hiddenOn: (day: string) => `Masqué le ${day},`,
+      sentOn: (day: string) => `recours envoyé le ${day}.`,
+    },
+    // S25c: the appeal of a hidden statement, read and answered once by a moderator.
+    statementAppeal: {
+      title: "Recours à examiner",
+      loading: "Chargement du recours…",
+      error: "Le recours n’a pas pu être chargé. Vérifiez votre connexion, puis rechargez la page.",
+      notFound: "Ce recours n’existe pas, ou ce n’est pas le recours contre un masquage.",
+      statuses: {
+        open: "Recours en attente de réponse",
+        reversed: "Recours accepté : le propos a été rétabli",
+        upheld: "Recours rejeté : le masquage a été maintenu",
+        withdrawn: "Recours retiré : le compte de la personne contributrice a été supprimé",
+      },
+      statement: "Le propos",
+      of: (name: string) => `Propos de ${name}`,
+      noPerson: "Propos d’une personne inconnue",
+      visibility: "Sur le site :",
+      explanation: "Ce que la personne contributrice écrit",
+      sentOn: (day: string) => `Recours envoyé le ${day}.`,
+      answer:
+        "Votre réponse est définitive sur le site. Elle est envoyée à la personne contributrice ; si vous rétablissez le propos, chaque personne qui l’avait signalé et a laissé son adresse en est informée.",
+      reverse: "Rétablir le propos",
+      reversing: "Rétablissement…",
+      uphold: "Maintenir le masquage",
+      upholding: "Envoi…",
+      reversed:
+        "Le propos est de nouveau public. La personne contributrice reçoit la décision par courriel, si son compte existe encore.",
+      upheld:
+        "Le masquage est maintenu. La personne contributrice reçoit la décision par courriel, si son compte existe encore.",
+      seeStatement: "Voir le propos rétabli",
+      closed: "Ce recours a déjà reçu une réponse : il vient d’être relu.",
+      namesANotifier:
+        "Les raisons nomment une personne qui a signalé le propos, ou donnent son adresse : écrivez-les sans son nom ni son adresse.",
+      refused: "La décision a été refusée : vérifiez les deux raisons.",
+    },
     // S25: the persons contributors proposed, decided on their Wikidata item.
     persons: {
       title: "Personnes proposées",
+      loading: "Chargement des personnes proposées…",
+      error:
+        "La liste des personnes proposées n’a pas pu être chargée. Vérifiez votre connexion, puis rechargez la page.",
       intro:
         "Les personnes qu’un contributeur propose d’ajouter au site, les plus anciennes d’abord. Aucune n’est ajoutée sans la décision d’une personne de la modération.",
       empty: "Aucune personne proposée n’attend de décision.",

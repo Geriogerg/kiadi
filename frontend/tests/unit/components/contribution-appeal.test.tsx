@@ -165,6 +165,65 @@ describe("ContributionPanel, an appeal", () => {
     expect(screen.queryByRole("region", { name: texts.title })).toBeNull();
   });
 
+  // S25c: the statement a contribution published, hidden since by a moderator. The page says
+  // so, links to no page that would not show it, and offers to contest the hide.
+  it("says a published statement was hidden, without a link to it, and offers to contest", async () => {
+    api(
+      statementContribution({
+        status: "published",
+        decided_at: "2026-12-18T10:05:00Z",
+        statement_id: null,
+        decision: contributorDecision({ action: "hide", appealable_until: "2027-06-19" }),
+      }),
+    );
+    render(<ContributionPanel contributionId={CONTRIBUTION_ID} />);
+
+    const status = await screen.findByRole("status");
+    expect(status.textContent).toContain(contribution.moderated.hidden);
+    expect(status.textContent).toContain(contribution.moderated.help);
+    expect(screen.queryByRole("link", { name: contribution.panel.published })).toBeNull();
+    const decision = screen.getByRole("region", { name: contribution.panel.decision.title });
+    expect(decision.textContent).toContain(contribution.panel.decision.actions.hide);
+    expect(form().textContent).toContain(texts.until("19 juin 2027"));
+  });
+
+  it("says a statement removed for a legal reason is gone, with no appeal on the site", async () => {
+    api(
+      statementContribution({
+        status: "published",
+        decided_at: "2026-12-18T10:05:00Z",
+        statement_id: null,
+        decision: contributorDecision({ action: "remove_legal" }),
+      }),
+    );
+    render(<ContributionPanel contributionId={CONTRIBUTION_ID} />);
+
+    expect((await screen.findByRole("status")).textContent).toContain(
+      contribution.moderated.removed,
+    );
+    expect(screen.queryByRole("region", { name: texts.title })).toBeNull();
+    expect(
+      screen
+        .getByRole("link", { name: contribution.panel.decision.contestLink })
+        .getAttribute("href"),
+    ).toBe("/contact-dsa");
+  });
+
+  it("shows a hidden statement whose hide is appealed as waiting for the answer", async () => {
+    api(
+      statementContribution({
+        status: "published",
+        decided_at: "2026-12-18T10:05:00Z",
+        decision: contributorDecision({ action: "hide" }),
+        appeal: { ...reopened.appeal!, status: "open" },
+      }),
+    );
+    render(<ContributionPanel contributionId={CONTRIBUTION_ID} />);
+
+    expect((await screen.findByRole("status")).textContent).toContain(texts.waiting);
+    expect(screen.getByRole("region", { name: texts.yours.title }).textContent).toContain(WHY);
+  });
+
   it("shows a proposed person reopened by its appeal as waiting for the answer", async () => {
     api(
       personContribution({

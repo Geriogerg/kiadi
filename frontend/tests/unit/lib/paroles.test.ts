@@ -9,8 +9,11 @@ import {
   previewContribution,
   rejectContribution,
   acceptPerson,
+  answerStatementAppeal,
   getProposedPerson,
+  getStatementAppeal,
   listProposedPersons,
+  listStatementAppeals,
   previewPerson,
   rejectPerson,
   setPublicProfile,
@@ -45,6 +48,8 @@ import {
   streamClaim,
 } from "@/lib/paroles";
 import {
+  APPEAL_ID,
+  appealFile,
   claim,
   CONTRIBUTION_ID,
   contributorProfile,
@@ -55,6 +60,7 @@ import {
   personPreview,
   preview,
   PROPOSED_PERSON_ID,
+  statementAppeal,
   PROPOSED_QID,
   proposedPerson,
   queueItem,
@@ -744,6 +750,39 @@ describe("the calls of the moderation", () => {
       },
       { request: `POST ${item}/acceptance`, credentials: "include", body: acceptance },
       { request: `POST ${item}/rejection`, credentials: "include", body: rejection },
+    ]);
+  });
+
+  it("on appeals of hidden statements carry the session cookie (S25c)", async () => {
+    const decided = {
+      appeal_id: APPEAL_ID,
+      decision_id: "66666666-6666-4666-8666-666666666666",
+      action: "restore",
+      visibility: "public",
+    };
+    const mock = fetchAnswers(
+      json({ items: [statementAppeal()], next_cursor: "a2" }),
+      json({ items: [], next_cursor: null }),
+      json(appealFile()),
+      json(decided),
+    );
+    const answer = {
+      answer: "reverse",
+      facts: "La vidéo de la séance montre la personne dire ces mots.",
+      ground: "Les règles de contribution, point 2.",
+    } as const;
+
+    expect((await listStatementAppeals()).next_cursor).toBe("a2");
+    await listStatementAppeals("a/2");
+    expect((await getStatementAppeal(APPEAL_ID)).status).toBe("open");
+    expect((await answerStatementAppeal(APPEAL_ID, answer)).visibility).toBe("public");
+
+    const base = `http://api.test/v1/moderation/appeals`;
+    expect(sentBy(mock)).toEqual([
+      { request: `GET ${base}`, credentials: "include", body: null },
+      { request: `GET ${base}?cursor=a%2F2`, credentials: "include", body: null },
+      { request: `GET ${base}/${APPEAL_ID}`, credentials: "include", body: null },
+      { request: `POST ${base}/${APPEAL_ID}/decision`, credentials: "include", body: answer },
     ]);
   });
 });

@@ -5,6 +5,7 @@ import { ModerationQueue } from "@/components/moderation-queue";
 import { fr } from "@/i18n/fr";
 import { forgetSession, useSession } from "@/lib/session";
 import {
+  APPEAL_ID,
   CONTRIBUTION_ID,
   CONTRIBUTOR,
   json,
@@ -14,6 +15,7 @@ import {
   PROPOSED_QID,
   proposedPerson,
   queueItem,
+  statementAppeal,
 } from "../support/fixtures";
 import { stubFetch, type Sent } from "../support/fetch";
 
@@ -35,16 +37,29 @@ function personsPage(items: ReturnType<typeof proposedPerson>[], next: string | 
   return json({ items, next_cursor: next });
 }
 
-const PERSONS = "/v1/moderation/persons";
+function appealsPage(items: ReturnType<typeof statementAppeal>[], next: string | null = null) {
+  return json({ items, next_cursor: next });
+}
 
-/** The held contributions answer `held`; the proposed persons, `proposed` (none by default). */
+const HELD = "/v1/moderation/contributions";
+const PERSONS = "/v1/moderation/persons";
+const APPEALS = "/v1/moderation/appeals";
+
+/**
+ * Each list answers by its path: the held contributions `held`, the proposed persons `proposed`
+ * and the appeals of hidden statements `appeals` (none by default).
+ */
 function lists(
   held: (request: Sent) => Response,
   proposed: (request: Sent) => Response = () => personsPage([]),
+  appeals: (request: Sent) => Response = () => appealsPage([]),
 ) {
-  return stubFetch((request) =>
-    request.url.includes(PERSONS) ? proposed(request) : held(request),
-  );
+  return stubFetch((request) => {
+    if (request.url.includes(PERSONS)) return proposed(request);
+    if (request.url.includes(APPEALS)) return appeals(request);
+    if (request.url.includes(HELD)) return held(request);
+    throw new Error(`unexpected request ${request.url}`);
+  });
 }
 
 function SessionProbe() {
@@ -124,7 +139,7 @@ describe("ModerationQueue", () => {
 
     const list = screen.getByRole("list", { name: queue.title });
     await vi.waitFor(() => expect(list.querySelectorAll(":scope > li")).toHaveLength(2));
-    expect(sent.map((request) => request.url).filter((url) => !url.includes(PERSONS))).toEqual([
+    expect(sent.map((request) => request.url).filter((url) => url.includes(HELD))).toEqual([
       "http://api.test/v1/moderation/contributions",
       "http://api.test/v1/moderation/contributions?cursor=c%2F2",
     ]);
@@ -255,14 +270,88 @@ describe("ModerationQueue", () => {
     expect(screen.getByRole("status").textContent).toBe("signed-out");
   });
 
-  it.each([
-    [problem(403), moderation.forbidden],
-    [problem(503), moderation.unavailable],
-    [problem(500), queue.error],
-  ])("says why the queue cannot be shown (%#)", async (answer, message) => {
-    stubFetch(() => answer.clone());
+  it("says the account is not a moderator's in place of every list", async () => {
+    stubFetch(() => problem(403));
     render(<ModerationQueue />);
 
-    expect(await screen.findByText(message)).toBeTruthy();
+    expect(await screen.findByText(moderation.forbidden)).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: queue.title })).toBeNull();
+  });
+
+  it("says in each list why it cannot be shown", async () => {
+    stubFetch(() => problem(503));
+    render(<ModerationQueue />);
+
+    await waitFor(() => expect(screen.getAllByText(moderation.unavailable)).toHaveLength(3));
+  });
+
+  // S25c (Q7): each list loads and fails on its own; the others still show.
+  it("shows the other lists when one cannot be loaded", async () => {
+    lists(
+      () => problem(503),
+      () => personsPage([proposedPerson()]),
+      () => problem(500),
+    );
+    render(<ModerationQueue />);
+
+    expect(await screen.findByRole("list", { name: persons.title })).toBeTruthy();
+    const held = screen.getByRole("region", { name: queue.title });
+    expect((await within(held).findByRole("alert")).textContent).toBe(moderation.unavailable);
+    const appeals = screen.getByRole("region", { name: moderation.appeals.title });
+    expect((await within(appeals).findByRole("alert")).textContent).toBe(moderation.appeals.error);
+  });
+
+  it("shows the held contributions and the appeals when the persons cannot be loaded", async () => {
+    lists(
+      () => page([queueItem()]),
+      () => problem(500),
+      () => appealsPage([statementAppeal()]),
+    );
+    render(<ModerationQueue />);
+
+    expect(await screen.findByRole("list", { name: queue.title })).toBeTruthy();
+    expect(await screen.findByRole("list", { name: moderation.appeals.title })).toBeTruthy();
+    const people = screen.getByRole("region", { name: persons.title });
+    expect((await within(people).findByRole("alert")).textContent).toBe(persons.error);
+  });
+
+  // S25c: the appeals of hidden statements wait in their own list, answered on their own page.
+  it("lists the open appeals of hidden statements, oldest first, each linked to its page", async () => {
+    const sent = lists(
+      () => page([]),
+      () => personsPage([]),
+      (request) =>
+        request.url.includes("cursor=")
+          ? appealsPage([statementAppeal({ id: OTHER_ID, person_name: null })])
+          : appealsPage([statementAppeal()], "a/2"),
+    );
+    render(<ModerationQueue />);
+
+    const list = await screen.findByRole("list", { name: moderation.appeals.title });
+    const appeals = screen.getByRole("region", { name: moderation.appeals.title });
+    fireEvent.click(within(appeals).getByRole("button", { name: queue.more }));
+    await vi.waitFor(() => expect(list.querySelectorAll(":scope > li")).toHaveLength(2));
+    const [first, second] = [...list.querySelectorAll<HTMLElement>(":scope > li")];
+    const link = within(first!).getByRole("link", {
+      name: moderation.appeals.statement("Personne A"),
+    });
+    expect(link.getAttribute("href")).toBe(`/moderation/recours/${APPEAL_ID}`);
+    expect(first!.textContent).toContain(moderation.appeals.hiddenOn("19 décembre 2026"));
+    expect(first!.textContent).toContain(moderation.appeals.sentOn("20 décembre 2026"));
+    expect(first!.textContent).toContain(statementAppeal().statement.text);
+    expect(
+      within(second!).getByRole("link", { name: moderation.appeals.statementNoPerson }),
+    ).toBeTruthy();
+    expect(sent.map((request) => request.url).filter((url) => url.includes(APPEALS))).toEqual([
+      `http://api.test${APPEALS}`,
+      `http://api.test${APPEALS}?cursor=a%2F2`,
+    ]);
+  });
+
+  it("says when no appeal waits for an answer", async () => {
+    lists(() => page([]));
+    render(<ModerationQueue />);
+
+    expect(await screen.findByText(moderation.appeals.empty)).toBeTruthy();
   });
 });

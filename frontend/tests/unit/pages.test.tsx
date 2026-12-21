@@ -24,6 +24,7 @@ import PersonProposalPage, * as personProposalPage from "@/app/contribuer/person
 import ModerationPage, * as moderationPage from "@/app/moderation/page";
 import * as moderationItemPage from "@/app/moderation/contribution/[id]/page";
 import * as moderationPersonPage from "@/app/moderation/personne/[id]/page";
+import * as moderationAppealPage from "@/app/moderation/recours/[id]/page";
 import { ContributionWizard } from "@/components/contribution-wizard";
 import { PersonProposalForm } from "@/components/person-proposal-form";
 import { fr } from "@/i18n/fr";
@@ -288,12 +289,13 @@ describe("the moderation pages", () => {
     ["/moderation", moderationPage, fr.moderation.title],
     ["/moderation/contribution/[id]", moderationItemPage, fr.moderation.item.title],
     ["/moderation/personne/[id]", moderationPersonPage, fr.moderation.person.title],
+    ["/moderation/recours/[id]", moderationAppealPage, fr.moderation.statementAppeal.title],
   ] as const)("%s has a fixed title", (_, module, title) => {
     expect(module.metadata.title).toBe(title);
     expect("generateMetadata" in module).toBe(false);
   });
 
-  it("the moderation page asks for the held contributions and the proposed persons", async () => {
+  it("the moderation page asks for the held contributions, the persons and the appeals", async () => {
     const sent = stubFetch(() =>
       json({ items: [], next_cursor: null, held_imports: 0, waiting_replies: 0 }),
     );
@@ -301,7 +303,9 @@ describe("the moderation pages", () => {
 
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(fr.moderation.title);
     expect(await screen.findByText(fr.moderation.queue.empty)).toBeDefined();
-    expect(sent.map((request) => request.url)).toEqual([
+    expect(await screen.findByText(fr.moderation.appeals.empty)).toBeDefined();
+    expect(sent.map((request) => request.url).sort()).toEqual([
+      "http://api.test/v1/moderation/appeals",
       "http://api.test/v1/moderation/contributions",
       "http://api.test/v1/moderation/persons",
     ]);

@@ -405,6 +405,62 @@ export function moderationAppeal(
   };
 }
 
+export const APPEAL_ID = "99999999-9999-4999-8999-999999999999";
+export const HIDDEN_STATEMENT_ID = "33333333-3333-4333-8333-000000000009";
+
+/** The hide of a statement, as a moderator reads it (S25c). */
+export function hideDecision(
+  changes: Partial<Schemas["ReviewDecisionOut"]> = {},
+): Schemas["ReviewDecisionOut"] {
+  return {
+    id: DECISION_ID,
+    action: "hide",
+    facts: "Les mots publiés sont ceux d’un autre orateur de la séance fictive.",
+    ground: "Règles de contribution, point 2 : les mots de la personne seulement.",
+    attestations: [],
+    decided_at: "2026-12-19T09:00:00Z",
+    ...changes,
+  };
+}
+
+/** An open appeal of a hidden statement, as the moderators' desk lists it (S25c). */
+export function statementAppeal(
+  changes: Partial<Schemas["StatementAppealOut"]> = {},
+): Schemas["StatementAppealOut"] {
+  return {
+    id: APPEAL_ID,
+    created_at: "2026-12-20T08:00:00Z",
+    statement: {
+      id: HIDDEN_STATEMENT_ID,
+      text: "Les petites pensions doivent suivre les prix, chaque année.",
+      language: "fr",
+      visibility: "hidden_moderated",
+    },
+    person_name: "Personne A",
+    contested: hideDecision(),
+    ...changes,
+  };
+}
+
+/** An appeal of a hidden statement, as a moderator reads it (S25c): invented words. */
+export function appealFile(
+  changes: Partial<Schemas["AppealFileOut"]> = {},
+): Schemas["AppealFileOut"] {
+  return {
+    id: APPEAL_ID,
+    decision_id: DECISION_ID,
+    status: "open",
+    created_at: "2026-12-20T08:00:00Z",
+    decided_at: null,
+    outcome_id: null,
+    explanation: "Ce sont bien les mots de la personne : la vidéo de la séance le montre.",
+    statement: statementAppeal().statement,
+    person_name: "Personne A",
+    decisions: [hideDecision()],
+    ...changes,
+  };
+}
+
 /** A held contribution in the moderation queue: invented words of a fictional person. */
 export function queueItem(changes: Partial<Schemas["QueueItemOut"]> = {}): Schemas["QueueItemOut"] {
   return {

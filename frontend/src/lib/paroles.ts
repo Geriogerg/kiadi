@@ -77,6 +77,11 @@ export type PersonAcceptance = Schemas["AcceptanceIn"];
 export type PersonKind = Schemas["PersonKind"];
 export type PersonRefusal = Schemas["PersonRefusal"];
 export type PersonDecided = Schemas["PersonDecidedOut"];
+export type StatementAppeals = Schemas["StatementAppealsOut"];
+export type StatementAppeal = Schemas["StatementAppealOut"];
+export type AppealFile = Schemas["AppealFileOut"];
+export type AppealAnswer = Schemas["AppealAnswerIn"];
+export type AppealDecided = Schemas["AppealDecidedOut"];
 
 /**
  * A request the API refused, or that never reached it (`status` 0). `problem` is the body of
@@ -534,4 +539,33 @@ export async function rejectPerson(
 ): Promise<PersonDecided> {
   const path = `${PROPOSED}/${encodeURIComponent(contributionId)}/rejection`;
   return (await (await post(path, rejection, "include")).json()) as PersonDecided;
+}
+
+// S25c: the appeals of hidden statements wait on the moderators' desk, each answered once.
+const APPEALS = "/v1/moderation/appeals";
+
+/** A page of the open appeals of hidden statements, oldest first. */
+export async function listStatementAppeals(cursor?: string | null): Promise<StatementAppeals> {
+  const suffix = cursor ? `?${new URLSearchParams({ cursor })}` : "";
+  const response = await request(`${APPEALS}${suffix}`, {}, "include");
+  return (await response.json()) as StatementAppeals;
+}
+
+/** An appeal of a hidden statement: what its contributor wrote, the statement, the decisions. */
+export async function getStatementAppeal(
+  appealId: string,
+  signal?: AbortSignal,
+): Promise<AppealFile> {
+  const path = `${APPEALS}/${encodeURIComponent(appealId)}`;
+  const response = await request(path, signal ? { signal } : {}, "include");
+  return (await response.json()) as AppealFile;
+}
+
+/** Answer the appeal: restore the statement, or keep it hidden. Final. */
+export async function answerStatementAppeal(
+  appealId: string,
+  answer: AppealAnswer,
+): Promise<AppealDecided> {
+  const path = `${APPEALS}/${encodeURIComponent(appealId)}/decision`;
+  return (await (await post(path, answer, "include")).json()) as AppealDecided;
 }
