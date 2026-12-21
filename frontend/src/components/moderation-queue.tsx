@@ -29,7 +29,9 @@ const EXCERPT_MAX_CHARS = 200;
 type State =
   | { kind: "loading" }
   | ModerationFailure
-  | { kind: "ready"; held: HeldQueue; proposed: ProposedPersonQueue };
+  // `read`: which reading of the queue this is. Next shows a page it kept hidden again, and the
+  // queue is read again then: each list starts over from what the new reading found.
+  | { kind: "ready"; held: HeldQueue; proposed: ProposedPersonQueue; read: number };
 
 function excerpt(text: string): string {
   return text.length <= EXCERPT_MAX_CHARS ? text : `${text.slice(0, EXCERPT_MAX_CHARS).trimEnd()}…`;
@@ -160,7 +162,14 @@ export function ModerationQueue() {
     let current = true;
     Promise.all([listHeldContributions(), listProposedPersons()]).then(
       ([held, proposed]) => {
-        if (current) setState({ kind: "ready", held, proposed });
+        if (current) {
+          setState((before) => ({
+            kind: "ready",
+            held,
+            proposed,
+            read: before.kind === "ready" ? before.read + 1 : 0,
+          }));
+        }
       },
       (caught: unknown) => {
         if (!current) return;
@@ -180,7 +189,7 @@ export function ModerationQueue() {
   if (!inBrowser) return <NoScript />;
   if (state.kind === "loading") return <p className={muted}>{queue.loading}</p>;
   if (state.kind !== "ready") return <ModerationRefused failure={state} />;
-  const { held, proposed } = state;
+  const { held, proposed, read } = state;
   return (
     <div className="flex flex-col gap-10">
       <section aria-labelledby={`${id}-held`} className="flex flex-col gap-6">
@@ -189,6 +198,7 @@ export function ModerationQueue() {
         </h2>
         <p>{queue.intro}</p>
         <Pages
+          key={read}
           label={queue.title}
           empty={queue.empty}
           first={held}
@@ -209,6 +219,7 @@ export function ModerationQueue() {
         </h2>
         <p>{persons.intro}</p>
         <Pages
+          key={read}
           label={persons.title}
           empty={persons.empty}
           first={proposed}

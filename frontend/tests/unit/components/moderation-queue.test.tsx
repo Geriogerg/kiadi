@@ -1,4 +1,5 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { Activity } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ModerationQueue } from "@/components/moderation-queue";
 import { fr } from "@/i18n/fr";
@@ -193,6 +194,37 @@ describe("ModerationQueue", () => {
 
     expect(await screen.findByText(persons.empty)).toBeTruthy();
     expect(screen.queryByRole("list", { name: persons.title })).toBeNull();
+  });
+
+  // Next keeps the page, hidden, when the moderator leaves it, and shows the same one again
+  // (cacheComponents): the queue is read again, and shows only what waits now.
+  it("shows the queue as it is now when the page is shown again", async () => {
+    let reads = 0;
+    lists(
+      () => {
+        reads += 1;
+        return page(reads === 1 ? [queueItem()] : [queueItem({ id: OTHER_ID, person: null })]);
+      },
+      () => personsPage(reads === 1 ? [proposedPerson()] : []),
+    );
+    const shown = (mode: "visible" | "hidden") => (
+      <Activity mode={mode}>
+        <ModerationQueue />
+      </Activity>
+    );
+    const { rerender } = render(shown("visible"));
+    await screen.findByRole("list", { name: persons.title });
+
+    rerender(shown("hidden"));
+    rerender(shown("visible"));
+
+    await waitFor(() => expect(screen.queryByRole("list", { name: persons.title })).toBeNull());
+    expect(screen.getByText(persons.empty)).toBeTruthy();
+    const list = screen.getByRole("list", { name: queue.title });
+    const links = within(list).getAllByRole("link");
+    expect(links.map((each) => each.getAttribute("href"))).toEqual([
+      `/moderation/contribution/${OTHER_ID}`,
+    ]);
   });
 
   it("asks to sign in when the session ended, and tells every reader", async () => {
