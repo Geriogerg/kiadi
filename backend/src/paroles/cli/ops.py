@@ -77,7 +77,8 @@ def purge(
     stance labels after 12 months, closed reports 3 years after their decision (the decision
     stays), refused reply requests 3 years after their decision and, as long after its
     publication, who sent a published reply (the reply stays); the sign-in links and the
-    sessions of accounts the day after they expired or ended; the copies of checked pages
+    sessions of accounts the day after they expired or ended; withdrawn appeals, the closed ones
+    of deleted accounts, and answered ones 3 years after their answer; the copies of checked pages
     (PAROLES_SNAPSHOT_DIR): the evidence of contributions closed unpublished, every copy past
     PAROLES_SNAPSHOT_RETENTION_DAYS (its archive marked expired), and the files nothing refers
     to, once a day old. Runs as the application role; run it daily."""
@@ -101,6 +102,7 @@ def purge(
         reply_requesters_erased=counts.reply_requesters_erased,
         login_links_deleted=counts.login_links_deleted,
         sessions_deleted=counts.sessions_deleted,
+        appeals_deleted=counts.appeals_deleted,
         evidence_deleted=rows.evidence_deleted,
         archives_expired=rows.archives_expired,
         staged_copies_deleted=files.staged,
@@ -119,7 +121,8 @@ def purge(
         f" {rows.evidence_deleted} evidence records deleted,"
         f" {rows.archives_expired} page copies expired,"
         f" {files.staged} copies set aside deleted,"
-        f" {files.kept} kept page copies deleted"
+        f" {files.kept} kept page copies deleted,"
+        f" {counts.appeals_deleted} appeals deleted"
         + (" (dry run: nothing changed)" if dry_run else "")
     )
 

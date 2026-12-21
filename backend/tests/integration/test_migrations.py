@@ -1071,6 +1071,190 @@ def test_going_back_before_0038_keeps_every_decision_or_refuses(database_url: st
         engine.dispose()
 
 
+# S25c: an appeal contests one decision a person took, once; it stays open until an answer (a
+# later decision) closes it, or it is withdrawn. Synthetic text, a fictional account.
+_APPEAL = (
+    "INSERT INTO appeal (decision_id, contribution_id, appellant_id, explanation, status,"
+    " decided_at, outcome_id) VALUES ({decision}, {contribution}, {appellant}, {explanation},"
+    " '{status}', {decided_at}, {outcome})"
+)
+_AN_APPEAL = {
+    "explanation": "'Les mots sont sur la page, au troisième paragraphe.'",
+    "status": "open",
+    "decided_at": "NULL",
+    "outcome": "NULL",
+}
+_ANSWERED = {"decided_at": "now()", "outcome": "{answer}"}
+
+
+def _a_refused_contribution(connection: Any) -> dict[str, str]:
+    """A refused contribution, the refusal it may appeal, another refusal and an approval."""
+    user = connection.execute(
+        text("INSERT INTO app_user (kind, handle) VALUES ('human', 'exemple_42') RETURNING id")
+    ).scalar_one()
+    contribution = connection.execute(
+        text(
+            "INSERT INTO contribution (contributor_id, kind, payload, status, decided_at)"
+            " VALUES (:user, 'add_statement', '{}', 'rejected', now()) RETURNING id"
+        ),
+        {"user": user},
+    ).scalar_one()
+
+    def decided(action: str) -> str:
+        found = connection.execute(
+            text(
+                "INSERT INTO moderation_action (target_type, target_id, action,"
+                " facts_and_circumstances, legal_or_policy_ground)"
+                " VALUES ('contribution', :contribution, :action, 'Des faits.', 'Un fondement.')"
+                " RETURNING id"
+            ),
+            {"contribution": contribution, "action": action},
+        ).scalar_one()
+        return f"'{found}'"
+
+    return {
+        "appellant": f"'{user}'",
+        "contribution": f"'{contribution}'",
+        "decision": decided("reject"),
+        "other": decided("reject"),
+        "answer": decided("approve"),
+    }
+
+
+@pytest.mark.parametrize(
+    ("changes", "constraint"),
+    [
+        ({"explanation": "'  '"}, "ck_appeal_explanation_not_empty"),
+        ({"explanation": "repeat('a', 2001)"}, "ck_appeal_explanation_length"),
+        ({"status": "lost", "decided_at": "now()"}, "ck_appeal_status_enum"),
+        ({"decided_at": "now()"}, "ck_appeal_decided_at_when_closed"),
+        ({"status": "withdrawn"}, "ck_appeal_decided_at_when_closed"),
+        ({"status": "upheld", "decided_at": "now()"}, "ck_appeal_outcome_when_answered"),
+        ({"status": "withdrawn"} | _ANSWERED, "ck_appeal_outcome_when_answered"),
+        (
+            {"status": "reversed", "decided_at": "now()", "outcome": "{other}"},
+            "ck_appeal_outcome_is_another_decision",
+        ),
+        ({"decision": "uuidv7()"}, "fk_appeal_decision_id_moderation_action"),
+    ],
+    ids=[
+        "blank-explanation",
+        "explanation-too-long",
+        "unknown-status",
+        "open-with-a-decision-time",
+        "closed-without-its-time",
+        "upheld-without-its-answer",
+        "withdrawn-with-an-answer",
+        "answered-by-the-decision-it-contests",
+        "of-no-decision",
+    ],
+)
+def test_an_appeal_names_one_decision_and_closes_with_its_answer(
+    engine: Engine, changes: dict[str, str], constraint: str
+) -> None:
+    with engine.begin() as connection:
+        rows = _a_refused_contribution(connection)
+        answered = rows | _AN_APPEAL | _ANSWERED | {"status": "reversed"}
+        connection.execute(  # a complete one is taken, and closed by its answer
+            text(_APPEAL.format(**answered).format(**rows))
+        )
+
+    statement = _APPEAL.format(**rows | _AN_APPEAL | {"decision": rows["other"]} | changes)
+    with pytest.raises(IntegrityError, match=constraint), engine.begin() as connection:
+        connection.execute(text(statement.format(**rows)))
+
+
+def test_a_decision_is_appealed_once_and_a_contribution_has_one_open_appeal(
+    engine: Engine,
+) -> None:
+    with engine.begin() as connection:
+        rows = _a_refused_contribution(connection)
+        connection.execute(text(_APPEAL.format(**rows | _AN_APPEAL)))
+
+    for changes, constraint in (
+        ({}, "uq_appeal_decision_id"),  # the same decision again
+        ({"decision": rows["other"]}, "uq_appeal_contribution_id_open"),
+    ):
+        statement = _APPEAL.format(**rows | _AN_APPEAL | changes)
+        with pytest.raises(IntegrityError, match=constraint), engine.begin() as connection:
+            connection.execute(text(statement))
+
+    # Once the first is answered, another decision on the same contribution may be appealed;
+    # one answer closes one appeal only.
+    answer, other = (rows[name].strip("'") for name in ("answer", "other"))
+    with engine.begin() as connection:
+        connection.execute(
+            text("UPDATE appeal SET status = 'upheld', decided_at = now(), outcome_id = :answer"),
+            {"answer": answer},
+        )
+        connection.execute(text(_APPEAL.format(**rows | _AN_APPEAL | {"decision": rows["other"]})))
+    with pytest.raises(IntegrityError, match="uq_appeal_outcome_id"), engine.begin() as connection:
+        connection.execute(
+            text(
+                "UPDATE appeal SET status = 'reversed', decided_at = now(), outcome_id = :answer"
+                " WHERE decision_id = :other"
+            ),
+            {"answer": answer, "other": other},
+        )
+
+
+# S25c: a closed notice names the decision that answered it last, and when its sender was told.
+@pytest.mark.parametrize(
+    ("status", "decision", "sent", "constraint"),
+    [
+        ("in_review", "{decision}", "NULL", "ck_report_decision_when_closed"),
+        ("actioned", "NULL", "now()", "ck_report_decision_sent_with_its_decision"),
+        ("rejected", "uuidv7()", "NULL", "fk_report_decision_id_moderation_action"),
+    ],
+    ids=["open-with-a-decision", "told-of-no-decision", "of-no-decision"],
+)
+def test_a_report_names_its_latest_decision_and_when_its_sender_was_told(
+    engine: Engine, status: str, decision: str, sent: str, constraint: str
+) -> None:
+    insert = _REPORT.replace("'received')", "'{status}', {decision_id}, {sent})").replace(
+        "status)", "status, decision_id, decision_sent_at)"
+    )
+    with engine.begin() as connection:
+        answer = connection.execute(text(_ACTION.format(**_AN_ACTION) + " RETURNING id")).scalar()
+        closed = _A_REPORT | {"status": "actioned", "decision_id": f"'{answer}'", "sent": "now()"}
+        connection.execute(text(insert.format(**closed)))  # a closed, told one is taken
+
+    wrong = _A_REPORT | {"status": status, "decision_id": decision, "sent": sent}
+    with pytest.raises(IntegrityError, match=constraint), engine.begin() as connection:
+        connection.execute(text(insert.format(**wrong).format(decision=f"'{answer}'")))
+
+
+def test_going_back_before_0039_refuses_while_any_of_its_rows_exist(database_url: str) -> None:
+    """Migration 0039: an empty appeal table goes back; one appeal, or a notice that names its
+    decision, makes the downgrade refuse: an appeal or a decision is never deleted."""
+    config = alembic_config(database_url)
+    command.upgrade(config, "0039")
+    engine = create_engine(database_url)
+    try:
+        command.downgrade(config, "0038")
+        command.upgrade(config, "0039")
+        with engine.begin() as connection:
+            rows = _a_refused_contribution(connection)
+            connection.execute(text(_APPEAL.format(**rows | _AN_APPEAL)))
+        with pytest.raises(DBAPIError, match="0039"):
+            command.downgrade(config, "0038")
+
+        with engine.begin() as connection:
+            connection.execute(text("DELETE FROM appeal"))
+            answer = connection.execute(text("SELECT id FROM moderation_action LIMIT 1")).scalar()
+            connection.execute(
+                text(
+                    _REPORT.format(**_A_REPORT)
+                    .replace("status)", "status, decision_id)")
+                    .replace("'received')", f"'actioned', '{answer}')")
+                )
+            )
+        with pytest.raises(DBAPIError, match="0039"):
+            command.downgrade(config, "0038")
+    finally:
+        engine.dispose()
+
+
 def test_database_and_models_have_the_same_check_constraints(engine: Engine) -> None:
     """Alembic's comparison ignores CHECK constraints, so compare their names here."""
     expected = set()

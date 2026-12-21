@@ -2,8 +2,8 @@
 """The retention purge of client data (roadmap R15, S12 and S15, docs/legal/retention.md).
 
 The application role runs the owner's function ``purge_expired_client_data()`` (migrations
-0018, 0020, 0026, 0028 and 0030): it holds no DELETE on the searches, the feedback nor the
-notices, and chooses neither the durations nor the clock.
+0018, 0020, 0026, 0028, 0030 and 0039): it holds no DELETE on the searches, the feedback, the
+notices nor the appeals, and chooses neither the durations nor the clock.
 
 The rows of the private copies of checked pages (S21, ADR-0034 point 9) are purged by the role
 itself, which may delete an evidence and mark an archive: their duration is a setting
@@ -35,6 +35,9 @@ class PurgeCounts:
     reply_requesters_erased: int
     login_links_deleted: int  # links sent by mail, the day after they expired (S19)
     sessions_deleted: int  # sessions, the day after they ended (S19)
+    # Withdrawn appeals, the closed ones of deleted accounts, and those answered more than 3
+    # years ago (S25c); an open appeal stays.
+    appeals_deleted: int
 
 
 async def purge_expired(session: AsyncSession) -> PurgeCounts:
@@ -52,6 +55,7 @@ async def purge_expired(session: AsyncSession) -> PurgeCounts:
         reply_requesters_erased=int(row.reply_requesters_erased),
         login_links_deleted=int(row.login_links_deleted),
         sessions_deleted=int(row.sessions_deleted),
+        appeals_deleted=int(row.appeals_deleted),
     )
 
 
@@ -68,6 +72,9 @@ class SnapshotRows:
 
 # Closed without a statement and never appealed: refused by the checks, or withdrawn.
 _CLOSED_UNPUBLISHED = ("auto_rejected", "withdrawn")
+# The last day to appeal is a whole day (domain/appeal.py, S25c): the copy of a refusal stays
+# this much past the window, so that an appeal sent late on that day still finds it.
+_APPEAL_MARGIN_DAYS = 2
 
 
 async def purge_snapshot_rows(session: AsyncSession, *, before: datetime) -> SnapshotRows:
@@ -76,10 +83,12 @@ async def purge_snapshot_rows(session: AsyncSession, *, before: datetime) -> Sna
     session's transaction: the caller commits it, then removes the files nothing refers to.
 
     The evidence of a contribution a moderator refused stays while the refusal can be appealed
-    (APPEAL_WINDOW_MONTHS from the decision, however old the copy; from the reading if the
-    decision has no time), then goes. The evidence of a contribution still waiting for a
-    moderator goes at ``before`` like any other: a decision then finds no copy, and can only
-    refuse.
+    (APPEAL_WINDOW_MONTHS and two days from the decision, however old the copy; from the reading
+    if the decision has no time), then goes; once an appeal upheld the refusal, which is then
+    final, it goes at once. The evidence of a contribution an appeal reopened stays while the
+    appeal is open, however old (S25c). The evidence of a contribution still waiting for a
+    moderator otherwise goes at ``before`` like any other: a decision then finds no copy, and can
+    only refuse.
 
     The rows the purge locks (KEY SHARE, until its commit) make a decision that comes meanwhile
     wait for it: the purge is short and runs once a day.
@@ -93,16 +102,21 @@ async def purge_snapshot_rows(session: AsyncSession, *, before: datetime) -> Sna
             " SELECT c.id FROM contribution c"
             " JOIN contribution_evidence e ON e.contribution_id = c.id"
             " WHERE c.status = ANY(:closed)"
-            " OR (c.status = 'rejected'"
-            " AND COALESCE(c.decided_at, e.captured_at)"
-            " < now() - make_interval(months => :appeal_months))"
-            " OR (c.status <> 'rejected' AND e.captured_at < :before)"
+            " OR (c.status = 'rejected' AND ("
+            " EXISTS (SELECT 1 FROM appeal a"
+            " WHERE a.contribution_id = c.id AND a.status = 'upheld')"
+            " OR COALESCE(c.decided_at, e.captured_at)"
+            " < now() - make_interval(months => :appeal_months, days => :margin)))"
+            " OR (c.status <> 'rejected' AND e.captured_at < :before"
+            " AND NOT EXISTS (SELECT 1 FROM appeal a"
+            " WHERE a.contribution_id = c.id AND a.status = 'open'))"
             " FOR KEY SHARE OF c SKIP LOCKED)"
             " RETURNING contribution_id"
         ),
         {
             "closed": list(_CLOSED_UNPUBLISHED),
             "appeal_months": APPEAL_WINDOW_MONTHS,
+            "margin": _APPEAL_MARGIN_DAYS,
             "before": before,
         },
     )

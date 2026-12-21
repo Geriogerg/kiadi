@@ -53,6 +53,8 @@ SESSION_UPDATES = {"revoked_at"}
 # What a contributor sent stays as it was sent: only its status and its decision change (S20,
 # migration 0033).
 CONTRIBUTION_UPDATES = {"status", "decided_at", "decision_reason"}
+# An appeal keeps its words; only its answer closes it (S25c, migration 0039).
+APPEAL_UPDATES = {"status", "decided_at", "outcome_id"}
 
 
 @pytest.fixture
@@ -96,6 +98,13 @@ def app_engine(engine: Engine) -> Engine:
         # The evidence a contribution is held for review on is kept as it was read (0035).
         "UPDATE contribution_evidence SET sha256 = sha256",
         "UPDATE contribution_evidence SET captured_at = now()",
+        # S25c (0039): an appeal keeps the words it was sent with, and is never deleted by the
+        # application; a review of a feedback is written once.
+        "UPDATE appeal SET explanation = 'Autre chose.'",
+        "UPDATE appeal SET decision_id = decision_id",
+        "DELETE FROM appeal",
+        "UPDATE stance_feedback_review SET outcome = 'kept'",
+        "DELETE FROM stance_feedback_review",
     ],
 )
 def test_app_role_cannot(app_engine: Engine, statement: str) -> None:
@@ -453,6 +462,10 @@ def test_app_role_privileges_are_exactly_the_intended_ones(engine: Engine) -> No
     # S21 (migration 0035, ADR-0034 points 8 and 9): the copy of the page a contribution is held
     # for review on is written once; the purge deletes it with its file.
     expected["contribution_evidence"] = {"SELECT", "INSERT", "DELETE"}
+    # S25c (migration 0039): an appeal changes only in APPEAL_UPDATES; the review of a feedback is
+    # written once and goes with its feedback (ON DELETE CASCADE).
+    expected["appeal"] = {"SELECT", "INSERT"}
+    expected["stance_feedback_review"] = {"SELECT", "INSERT"}
     expected["alembic_version"] = {"SELECT"}
 
     with engine.connect() as connection:
@@ -485,6 +498,7 @@ def test_app_role_privileges_are_exactly_the_intended_ones(engine: Engine) -> No
         | {("login_link", column) for column in LOGIN_LINK_UPDATES}
         | {("user_session", column) for column in SESSION_UPDATES}
         | {("contribution", column) for column in CONTRIBUTION_UPDATES}
+        | {("appeal", column) for column in APPEAL_UPDATES}
     )
 
 

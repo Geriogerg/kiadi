@@ -17,13 +17,14 @@ from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import Engine, text
-from sqlalchemy.exc import ProgrammingError
+from sqlalchemy.exc import IntegrityError, ProgrammingError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from typer.testing import CliRunner
 
 from paroles.adapters.db.retention import purge_expired
 from paroles.adapters.snapshot_files import FileSnapshotStore
 from paroles.cli.main import app as cli
+from paroles.domain.ids import uuid7
 from paroles.settings import get_settings
 
 pytestmark = pytest.mark.integration
@@ -467,6 +468,7 @@ async def test_the_purge_logs_every_count_it_prints(
         "reply_requesters_erased": 1,
         "login_links_deleted": 0,
         "sessions_deleted": 0,
+        "appeals_deleted": 0,
         "evidence_deleted": 0,
         "archives_expired": 0,
         "staged_copies_deleted": 0,
@@ -686,7 +688,7 @@ def evidence_of(engine: Engine) -> set[UUID]:
 # PAROLES_SNAPSHOT_RETENTION_DAYS: its file deleted, its archive marked expired, its evidence
 # deleted. A dry run counts and changes nothing.
 # S25-a36: the copy of a contribution a moderator refused stays while the refusal can be
-# appealed, 6 months from the decision however old the copy, then goes.
+# appealed, 6 months from the decision however old the copy (and two days more, S25c), then goes.
 async def test_purge_removes_orphan_and_unreferenced_snapshots(
     engine: Engine, commands_use_test_database: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -717,8 +719,8 @@ async def test_purge_removes_orphan_and_unreferenced_snapshots(
     refused_late = held(
         engine, user, "rejected", copies["rejected_late"], "400 days", decided="5 months 29 days"
     )
-    held(
-        engine, user, "rejected", copies["rejected_long_ago"], "200 days", decided="6 months 1 day"
+    held(  # S25c: the copy stays two days past the last day to appeal, then goes
+        engine, user, "rejected", copies["rejected_long_ago"], "200 days", decided="6 months 3 days"
     )
     held(engine, user, "awaiting_review", copies["held_long_ago"], "400 days")
     current = archived(engine, copies["published"], "10 days")
@@ -798,3 +800,298 @@ async def test_a_refusal_without_its_time_keeps_its_copy_six_months_from_the_rea
     assert done.exit_code == 0, done.output
     assert evidence_of(engine) == {recent}
     assert late not in evidence_of(engine)
+
+
+# --- S25c: appeals, reviews of feedback, and the copies an appeal needs ----------------------
+
+
+def refused(
+    engine: Engine, user: UUID, *, decided: str = "1 day", status: str = "rejected"
+) -> UUID:
+    """A contribution of ``user`` a moderator refused ``decided`` ago (an interval), held now
+    in ``status`` (an appeal reopens it)."""
+    with engine.begin() as connection:
+        found: UUID = connection.execute(
+            text(
+                "INSERT INTO contribution (contributor_id, kind, payload, status, decided_at)"
+                " VALUES (:user, 'add_statement', '{}', :status,"
+                " now() - CAST(:decided AS interval)) RETURNING id"
+            ),
+            {"user": user, "status": status, "decided": decided},
+        ).scalar_one()
+    return found
+
+
+def appealed(
+    engine: Engine,
+    contribution: UUID,
+    user: UUID,
+    *,
+    status: str = "open",
+    decided: str | None = None,
+) -> UUID:
+    """The appeal ``user`` sent against the refusal of ``contribution``: open, or closed with
+    ``status`` ``decided`` ago (an interval; an upheld or reversed one has its answer)."""
+    with engine.begin() as connection:
+
+        def decision(action: str) -> UUID:
+            found: UUID = connection.execute(
+                text(
+                    "INSERT INTO moderation_action (target_type, target_id, action,"
+                    " facts_and_circumstances, legal_or_policy_ground)"
+                    " VALUES ('contribution', :contribution, :action, 'Des faits synthétiques.',"
+                    " 'Un fondement synthétique.') RETURNING id"
+                ),
+                {"contribution": contribution, "action": action},
+            ).scalar_one()
+            return found
+
+        refusal = decision("reject")
+        answers = {"upheld": "reject", "reversed": "approve"}
+        answer = decision(answers[status]) if status in answers else None
+        found: UUID = connection.execute(
+            text(
+                "INSERT INTO appeal (decision_id, contribution_id, appellant_id, explanation,"
+                " status, decided_at, outcome_id) VALUES (:refusal, :contribution, :user,"
+                " 'Une explication synthétique.', :status, now() - CAST(:decided AS interval),"
+                " :answer) RETURNING id"
+            ),
+            {
+                "refusal": refusal,
+                "contribution": contribution,
+                "user": user,
+                "status": status,
+                "decided": decided,
+                "answer": answer,
+            },
+        ).scalar_one()
+    return found
+
+
+# S25c (Q4, critique): an appeal holds its sender's words. A withdrawn one goes at the next run,
+# and so do the closed appeals of a deleted account (nothing needs them any more); an answered
+# one stays three years after its answer, like the decisions it links; an open one stays.
+async def test_withdrawn_appeals_and_those_of_deleted_accounts_go_at_the_next_purge_and_decided_ones_after_three_years(  # noqa: E501
+    engine: Engine, owner_engine: Engine, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    alive, gone = account(engine), account(engine)
+    with owner_engine.begin() as connection:
+        connection.execute(
+            text("UPDATE app_user SET deleted_at = now() WHERE id = :id"), {"id": gone}
+        )
+
+    def appeal_of(user: UUID, status: str, decided: str | None = None) -> UUID:
+        return appealed(engine, refused(engine, user), user, status=status, decided=decided)
+
+    waiting = appeal_of(alive, "open")
+    appeal_of(alive, "withdrawn", "1 day")
+    answered = appeal_of(alive, "upheld", "35 months")
+    appeal_of(alive, "reversed", "37 months")
+    appeal_of(gone, "upheld", "1 day")
+    appeal_of(gone, "withdrawn", "1 day")
+
+    counts = await purge(session_factory)
+
+    assert ids(engine, "appeal") == {waiting, answered}
+    assert counts.appeals_deleted == 4
+    assert count(engine, "moderation_action") == 9  # the decisions stay: only the appeals go
+    assert (await purge(session_factory)).appeals_deleted == 0
+
+
+def reviewed(engine: Engine, feedback_id: UUID, reviewer: UUID, outcome: str) -> None:
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO stance_feedback_review (feedback_id, outcome, reviewed_by)"
+                " VALUES (:feedback, :outcome, :reviewer)"
+            ),
+            {"feedback": feedback_id, "outcome": outcome, "reviewer": reviewer},
+        )
+
+
+def comments(engine: Engine) -> dict[UUID, str | None]:
+    with engine.connect() as connection:
+        rows = connection.execute(text("SELECT id, comment FROM stance_feedback"))
+        return {row.id: row.comment for row in rows}
+
+
+# S25c (Q11): a moderator reviews a feedback once, kept for the evaluation or dismissed; the
+# review goes with its feedback, at 12 months like it.
+async def test_a_feedback_is_reviewed_once_and_its_review_goes_with_it(
+    engine: Engine, sitting: Any, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    moderator = account(engine)
+    old, recent = feedback(engine, "13 months"), feedback(engine, "1 day")
+    reviewed(engine, old, moderator, "kept")
+    reviewed(engine, recent, moderator, "dismissed")
+
+    for outcome, constraint in (
+        ("kept", "pk_stance_feedback_review"),
+        ("unsure", "ck_stance_feedback_review_outcome_enum"),
+    ):
+        with pytest.raises(IntegrityError, match=constraint):
+            reviewed(engine, recent, moderator, outcome)
+
+    await purge(session_factory)
+
+    with engine.connect() as connection:
+        left = connection.execute(text("SELECT feedback_id FROM stance_feedback_review")).all()
+    assert [row.feedback_id for row in left] == [recent]
+
+
+# S25c (Q11): « sans suite » erases the comment at once; the application role still changes no
+# feedback itself: the owner's function erases only the comment of a dismissed one.
+async def test_only_the_comment_of_a_dismissed_feedback_is_erased(
+    engine: Engine, sitting: Any
+) -> None:
+    moderator = account(engine)
+    dismissed, kept, waiting = (feedback(engine, "1 day") for _ in range(3))
+    reviewed(engine, dismissed, moderator, "dismissed")
+    reviewed(engine, kept, moderator, "kept")
+
+    with engine.begin() as connection:
+        erased = [
+            connection.execute(
+                text("SELECT erase_feedback_comment(:id)"), {"id": found}
+            ).scalar_one()
+            for found in (dismissed, kept, waiting)
+        ]
+
+    assert erased == [True, False, False]
+    assert comments(engine) == {
+        dismissed: None,
+        kept: "Avis synthétique.",
+        waiting: "Avis synthétique.",
+    }
+
+
+# S25c (critique): a contribution an appeal reopened waits for a moderator again; its copy is
+# what the moderator decides on, so the purge keeps it while the appeal is open, however old.
+async def test_a_reopened_contribution_keeps_its_copy_while_its_appeal_is_open(
+    engine: Engine, commands_use_test_database: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    folder = tmp_path / "snapshots"
+    commands_use_test_database.setenv("PAROLES_SNAPSHOT_DIR", str(folder))
+    user = account(engine)
+    reopened = held(
+        engine,
+        user,
+        "awaiting_review",
+        page_copy(folder, "Une page fictive.", days=400),
+        "400 days",
+        decided="1 month",
+    )
+    appealed(engine, reopened, user)
+    forgotten = held(
+        engine, user, "awaiting_review", page_copy(folder, "Une autre page.", days=400), "400 days"
+    )
+
+    done = await asyncio.to_thread(CliRunner().invoke, cli, ["ops", "purge"])
+
+    assert done.exit_code == 0, done.output
+    assert evidence_of(engine) == {reopened}
+    assert forgotten not in evidence_of(engine)
+
+
+# S25c (critique): the last day to appeal is a whole day, at least six months after the
+# refusal; the copy stays two days more, so an appeal sent late on that day still finds it.
+async def test_a_refused_copy_stays_until_two_days_after_the_last_day_to_appeal(
+    engine: Engine, commands_use_test_database: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    folder = tmp_path / "snapshots"
+    commands_use_test_database.setenv("PAROLES_SNAPSHOT_DIR", str(folder))
+    user = account(engine)
+    on_its_last_day = held(
+        engine,
+        user,
+        "rejected",
+        page_copy(folder, "Une page fictive.", days=200),
+        "200 days",
+        decided="6 months 1 day",
+    )
+    held(
+        engine,
+        user,
+        "rejected",
+        page_copy(folder, "Une autre page.", days=200),
+        "200 days",
+        decided="6 months 3 days",
+    )
+
+    done = await asyncio.to_thread(CliRunner().invoke, cli, ["ops", "purge"])
+
+    assert done.exit_code == 0, done.output
+    assert evidence_of(engine) == {on_its_last_day}
+
+
+# S25c: a refusal upheld on appeal is final; its copy has no use left and goes at the next run.
+async def test_the_copy_of_a_refusal_upheld_on_appeal_goes_at_the_next_purge(
+    engine: Engine, commands_use_test_database: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    folder = tmp_path / "snapshots"
+    commands_use_test_database.setenv("PAROLES_SNAPSHOT_DIR", str(folder))
+    user = account(engine)
+    final = held(
+        engine,
+        user,
+        "rejected",
+        page_copy(folder, "Une page fictive.", days=20),
+        "20 days",
+        decided="1 day",
+    )
+    appealed(engine, final, user, status="upheld", decided="1 day")
+    appealable = held(
+        engine,
+        user,
+        "rejected",
+        page_copy(folder, "Une autre page.", days=20),
+        "20 days",
+        decided="1 day",
+    )
+
+    done = await asyncio.to_thread(CliRunner().invoke, cli, ["ops", "purge"])
+
+    assert done.exit_code == 0, done.output
+    assert evidence_of(engine) == {appealable}
+
+
+# S25c (critique): a decision on a statement locks all its open notices in the order of their
+# ids; the purge erases old fingerprints of notices in that order too. In the order of the table
+# it could hold the second while the decision, holding the first, waits for it.
+async def test_the_purge_and_a_decision_lock_reports_in_one_order(
+    engine: Engine, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    statement = uuid7()
+    first, second = sorted([uuid7(), uuid7()])
+    with engine.begin() as connection:
+        for found in (second, first):  # stored the other way round
+            connection.execute(
+                text(
+                    "INSERT INTO report (id, target_type, target_id, category, explanation,"
+                    " good_faith_declared, status, client_fingerprint_hash, created_at)"
+                    " VALUES (:id, 'statement', :statement, 'not_a_quote',"
+                    " 'Une explication synthétique.', true, 'received', :client,"
+                    " now() - interval '31 days')"
+                ),
+                {"id": found, "statement": statement, "client": FINGERPRINT},
+            )
+
+    async def deciding() -> None:
+        async with session_factory() as session:
+            await session.execute(
+                text("SELECT id FROM report WHERE target_id = :statement ORDER BY id FOR UPDATE"),
+                {"statement": statement},
+            )
+            await asyncio.sleep(0.3)  # the purge waits meanwhile, holding nothing
+            await session.commit()
+
+    async with session_factory() as holder:
+        await holder.execute(text("SELECT id FROM report WHERE id = :id FOR UPDATE"), {"id": first})
+        decision = asyncio.create_task(deciding())
+        await asyncio.sleep(0.3)  # the decision waits for the first notice
+        purging = asyncio.create_task(purge(session_factory))
+        await asyncio.sleep(0.3)  # the purge takes what it can before it waits
+        await holder.rollback()
+
+    await asyncio.wait_for(asyncio.gather(decision, purging), timeout=30)
+    assert set(kept_fingerprints(engine, "report").values()) == {None}

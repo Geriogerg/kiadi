@@ -48,6 +48,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from paroles.adapters.db.types import EnumText
 from paroles.domain import enums
 from paroles.domain.enums import (
+    AppealStatus,
     ArchiveProvider,
     ArchiveStatus,
     Attestation,
@@ -60,6 +61,7 @@ from paroles.domain.enums import (
     DataLayer,
     DatePrecision,
     DecisionTarget,
+    FeedbackOutcome,
     LinkPurpose,
     LlmOutcome,
     LlmPurpose,
@@ -935,6 +937,20 @@ class StanceFeedbackRow(Base):
     created_at: Mapped[CreatedAt]
 
 
+class StanceFeedbackReviewRow(Base):
+    """What a moderator made of a feedback, once (S25c): kept for the evaluation, or dismissed,
+    which erases its comment at once. It goes with its feedback (migration 0039)."""
+
+    __tablename__ = "stance_feedback_review"
+
+    feedback_id: Mapped[UUID] = mapped_column(
+        ForeignKey("stance_feedback.id", ondelete="CASCADE"), primary_key=True
+    )
+    outcome: Mapped[FeedbackOutcome]
+    reviewed_by: Mapped[UUID] = mapped_column(ForeignKey("app_user.id"), index=True)
+    reviewed_at: Mapped[CreatedAt]
+
+
 class LlmUsageRow(Base):
     """One classification paid to an LLM provider: what it cost, never what it read.
 
@@ -1040,6 +1056,15 @@ class ReportRow(Base):
         ),
         *_not_empty("explanation"),
         CheckConstraint("good_faith_declared", name="good_faith_declared"),
+        # S25c (migration 0039): only a closed notice names the decision that answered it, and
+        # its sender is told of a decision only.
+        CheckConstraint(
+            "decision_id IS NULL OR status IN ('actioned', 'rejected')", name="decision_when_closed"
+        ),
+        CheckConstraint(
+            "decision_sent_at IS NULL OR decision_id IS NOT NULL",
+            name="decision_sent_with_its_decision",
+        ),
     )
 
     id: Mapped[UuidPk]
@@ -1059,6 +1084,20 @@ class ReportRow(Base):
     acknowledged_at: Mapped[datetime | None]
     # When a decision closed it: the retention purge deletes it 3 years later (migration 0026).
     decided_at: Mapped[datetime | None] = mapped_column(index=True)
+    # The decision that answered it last (S25c): the one that closed it, or a restore that undid
+    # it after an appeal. A decision names its notice too (moderation_action.report_id): the key
+    # is added after both tables, so that they can be created and sorted.
+    decision_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey(
+            "moderation_action.id",
+            use_alter=True,
+            name="fk_report_decision_id_moderation_action",
+        ),
+        index=True,
+    )
+    # When its sender was told of that decision; null while there is one to tell, and for ever
+    # without an address (S25c).
+    decision_sent_at: Mapped[datetime | None]
 
 
 class ModerationActionRow(Base):
@@ -1096,6 +1135,47 @@ class ModerationActionRow(Base):
     # so); a decision of S15 was not: only its fixed words and its ground are ever sent.
     sent_to_author: Mapped[bool] = mapped_column(server_default=false())
     attestations: Mapped[TextArray]
+
+
+class AppealRow(Base):
+    """A contributor's appeal against a moderator's decision on their content (S25c,
+    ADR-0036): once per decision, open until a later decision answers it. Its explanation is the
+    contributor's own words: never public, never logged. The application role closes an appeal
+    and changes nothing else (migration 0039)."""
+
+    __tablename__ = "appeal"
+    __table_args__ = (
+        *_not_empty("explanation"),
+        CheckConstraint("char_length(explanation) <= 2000", name="explanation_length"),
+        CheckConstraint("(status = 'open') = (decided_at IS NULL)", name="decided_at_when_closed"),
+        CheckConstraint(
+            "(outcome_id IS NOT NULL) = (status IN ('upheld', 'reversed'))",
+            name="outcome_when_answered",
+        ),
+        CheckConstraint(
+            "outcome_id IS NULL OR outcome_id <> decision_id", name="outcome_is_another_decision"
+        ),
+        # One appeal at a time on a contribution, or on the statement it published.
+        Index(
+            "uq_appeal_contribution_id_open",
+            "contribution_id",
+            unique=True,
+            postgresql_where=sql("status = 'open'"),
+        ),
+        Index("ix_appeal_contribution_id_created_at", "contribution_id", "created_at"),
+    )
+
+    id: Mapped[UuidPk]
+    decision_id: Mapped[UUID] = mapped_column(ForeignKey("moderation_action.id"), unique=True)
+    # The contribution refused, or the one that published the statement hidden.
+    contribution_id: Mapped[UUID] = mapped_column(ForeignKey("contribution.id"))
+    appellant_id: Mapped[UUID] = mapped_column(ForeignKey("app_user.id"), index=True)
+    explanation: Mapped[str]
+    status: Mapped[AppealStatus] = mapped_column(server_default=AppealStatus.OPEN.value)
+    created_at: Mapped[CreatedAt]
+    decided_at: Mapped[datetime | None]
+    # The decision that answered it.
+    outcome_id: Mapped[UUID | None] = mapped_column(ForeignKey("moderation_action.id"), unique=True)
 
 
 class RightOfReplyRow(Base):

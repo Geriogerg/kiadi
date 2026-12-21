@@ -23,7 +23,16 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from testcontainers.community.postgres import PostgresContainer
 from tests.integration.conftest import APP_PASSWORD, Sitting, as_app_role, postgres_container
-from tests.integration.test_retention_purge import decision, feedback, reply, report, search
+from tests.integration.test_retention_purge import (
+    appealed,
+    decision,
+    feedback,
+    refused,
+    reply,
+    report,
+    reviewed,
+    search,
+)
 from tests.unit.test_backup_scripts import reference
 
 from paroles.adapters.db.retention import purge_expired
@@ -425,6 +434,8 @@ CLIENT_TABLES = (
     "report",
     "moderation_action",
     "right_of_reply",
+    "appeal",  # S25c: the words of whoever contests a decision
+    "stance_feedback_review",
 )
 # Accounts (S19): links, sessions and accepted CGU. They belong to persons' accounts, which the
 # dump refuses outright (below): they are never among the tables it may hold.
@@ -452,9 +463,16 @@ def test_the_demo_dump_holds_no_trace_of_clients_costs_or_moderation(
     with engine.connect() as connection:
         statement = connection.execute(text("SELECT id FROM statement LIMIT 1")).scalar_one()
     search(engine, person, "1 day", summary=True)
-    feedback(engine, "1 day")
+    sent = feedback(engine, "1 day")
     decision(engine, report(engine, "1 day", statement=statement), statement)
     reply(engine, person, "1 day")
+    # The dump refuses any account of a person: an import bot appeals and reviews here.
+    with engine.connect() as connection:
+        bot = connection.execute(
+            text("SELECT id FROM app_user WHERE kind = 'bot' LIMIT 1")
+        ).scalar()
+    appealed(engine, refused(engine, bot), bot)
+    reviewed(engine, sent, bot, "kept")
     kept = ("person", "statement", "passage", "revision")
     before = _counts(engine, kept + CLIENT_TABLES)
     database = make_url(source.owner_url).database
