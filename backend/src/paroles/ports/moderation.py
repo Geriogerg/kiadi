@@ -211,6 +211,10 @@ class AppealRepository(Protocol):
         """The appeal, whatever became of it; not locked."""
         ...
 
+    async def of_appellant(self, appellant_id: UserId) -> Sequence[Appeal]:
+        """Every appeal the account sent, oldest first: its export (S25c)."""
+        ...
+
     async def lock_open_of_appellant(self, appellant_id: UserId) -> Sequence[Appeal]:
         """The open appeals the account sent, locked in the order of their ids: its deletion
         withdraws them, after the account lock (S25c)."""

@@ -8,9 +8,11 @@ from datetime import datetime
 from typing import Protocol
 
 from paroles.domain.accounts import LoginLink, UserSession
+from paroles.domain.appeal import Appeal
 from paroles.domain.entities import AppUser, Contribution
 from paroles.domain.enums import LinkPurpose
 from paroles.domain.ids import LoginLinkId, SessionId
+from paroles.domain.moderation import ModerationAction
 from paroles.domain.public_checks import PublicCheck
 from paroles.ports.repositories import AuditEntry
 
@@ -75,6 +77,11 @@ class AccountExport:
     links: Sequence[LoginLink]
     events: Sequence[AuditEntry]
     contributions: Sequence[ExportedContribution] = ()
+    # S25c: the decisions taken on its contributions and the statements they published, oldest
+    # first (the API writes their facts only if they were written for it, never who took them),
+    # and the appeals it sent.
+    decisions: Sequence[ModerationAction] = ()
+    appeals: Sequence[Appeal] = ()
 
 
 class AuthService(Protocol):

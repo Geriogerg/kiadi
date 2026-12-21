@@ -30,7 +30,15 @@ from paroles.api.errors import FieldConflictError, RetryLaterError, problem_resp
 from paroles.api.intake import RAW
 from paroles.api.security import require_trusted_origin
 from paroles.domain.entities import AppUser
-from paroles.domain.enums import CheckKind, CheckResult, ContributionKind, ContributionStatus
+from paroles.domain.enums import (
+    AppealStatus,
+    CheckKind,
+    CheckResult,
+    ContributionKind,
+    ContributionStatus,
+    DecisionTarget,
+    ModerationActionKind,
+)
 from paroles.domain.errors import (
     AccountGoneError,
     HandleTakenError,
@@ -366,9 +374,37 @@ class ExportedContributionOut(BaseModel):
     checks: list[ExportedCheckOut]
 
 
+class ExportedDecisionOut(BaseModel):
+    """A decision of the moderation on a contribution of the account or on the statement it
+    published (S25c): its facts if they were written for the account, its ground; never who
+    took it."""
+
+    id: UUID
+    about: DecisionTarget
+    target_id: UUID
+    action: ModerationActionKind
+    facts: str | None
+    ground: str
+    decided_at: datetime | None
+
+
+class ExportedAppealOut(BaseModel):
+    """An appeal the account sent (S25c): what it contests, what it wrote, where it stands."""
+
+    id: UUID
+    decision_id: UUID
+    contribution_id: UUID
+    explanation: str
+    status: AppealStatus
+    created_at: datetime | None
+    decided_at: datetime | None
+    outcome_id: UUID | None
+
+
 class AccountExportOut(BaseModel):
     """All an account holds (RGPD art. 15 and 20): never a token, nor a hash; its
-    contributions, oldest first (S24)."""
+    contributions, oldest first (S24); the decisions on them and its appeals (S25c). The
+    events of an administrator account come without their details."""
 
     format: str
     account: ExportedAccountOut
@@ -377,6 +413,8 @@ class AccountExportOut(BaseModel):
     links: list[ExportedLinkOut]
     audit: list[ExportedEventOut]
     contributions: list[ExportedContributionOut]
+    decisions: list[ExportedDecisionOut]
+    appeals: list[ExportedAppealOut]
 
 
 class TermsIn(BaseModel):
@@ -539,6 +577,31 @@ async def export_account(
                 ],
             )
             for kept in exported.contributions
+        ],
+        decisions=[
+            ExportedDecisionOut(
+                id=decision.id,
+                about=decision.target_type,
+                target_id=decision.target_id,
+                action=decision.action,
+                facts=decision.facts_and_circumstances if decision.sent_to_author else None,
+                ground=decision.legal_or_policy_ground,
+                decided_at=decision.created_at,
+            )
+            for decision in exported.decisions
+        ],
+        appeals=[
+            ExportedAppealOut(
+                id=appeal.id,
+                decision_id=appeal.decision_id,
+                contribution_id=appeal.contribution_id,
+                explanation=appeal.explanation,
+                status=appeal.status,
+                created_at=appeal.created_at,
+                decided_at=appeal.decided_at,
+                outcome_id=appeal.outcome_id,
+            )
+            for appeal in exported.appeals
         ],
     )
 

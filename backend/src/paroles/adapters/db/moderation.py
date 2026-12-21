@@ -480,6 +480,14 @@ class SqlAppealRepository:
         )
         return None if row is None else _appeal(row)
 
+    async def of_appellant(self, appellant_id: UserId) -> Sequence[Appeal]:
+        rows = await self._session.scalars(
+            select(AppealRow)
+            .where(AppealRow.appellant_id == appellant_id)
+            .order_by(AppealRow.created_at, AppealRow.id)
+        )
+        return [_appeal(row) for row in rows]
+
     async def lock_open_of_appellant(self, appellant_id: UserId) -> Sequence[Appeal]:
         rows = await self._session.scalars(
             select(AppealRow)

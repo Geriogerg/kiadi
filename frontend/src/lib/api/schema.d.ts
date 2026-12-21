@@ -923,7 +923,8 @@ export interface components {
         /**
          * AccountExportOut
          * @description All an account holds (RGPD art. 15 and 20): never a token, nor a hash; its
-         *     contributions, oldest first (S24).
+         *     contributions, oldest first (S24); the decisions on them and its appeals (S25c). The
+         *     events of an administrator account come without their details.
          */
         AccountExportOut: {
             /** Format */
@@ -939,6 +940,10 @@ export interface components {
             audit: components["schemas"]["ExportedEventOut"][];
             /** Contributions */
             contributions: components["schemas"]["ExportedContributionOut"][];
+            /** Decisions */
+            decisions: components["schemas"]["ExportedDecisionOut"][];
+            /** Appeals */
+            appeals: components["schemas"]["ExportedAppealOut"][];
         };
         /**
          * AccountOut
@@ -1511,6 +1516,13 @@ export interface components {
             final: boolean;
         };
         /**
+         * DecisionTarget
+         * @description What a moderation decision is about: a statement (its passages follow it), a
+         *     contribution (held, or a proposed person) or a notice it closes without acting.
+         * @enum {string}
+         */
+        DecisionTarget: "statement" | "contribution" | "report";
+        /**
          * DeletionIn
          * @description The handle of the account, typed again to confirm its deletion.
          */
@@ -1595,6 +1607,36 @@ export interface components {
              */
             created_at: string;
         };
+        /**
+         * ExportedAppealOut
+         * @description An appeal the account sent (S25c): what it contests, what it wrote, where it stands.
+         */
+        ExportedAppealOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Decision Id
+             * Format: uuid
+             */
+            decision_id: string;
+            /**
+             * Contribution Id
+             * Format: uuid
+             */
+            contribution_id: string;
+            /** Explanation */
+            explanation: string;
+            status: components["schemas"]["AppealStatus"];
+            /** Created At */
+            created_at: string | null;
+            /** Decided At */
+            decided_at: string | null;
+            /** Outcome Id */
+            outcome_id: string | null;
+        };
         /** ExportedCheckOut */
         ExportedCheckOut: {
             kind: components["schemas"]["CheckKind"];
@@ -1629,6 +1671,32 @@ export interface components {
             };
             /** Checks */
             checks: components["schemas"]["ExportedCheckOut"][];
+        };
+        /**
+         * ExportedDecisionOut
+         * @description A decision of the moderation on a contribution of the account or on the statement it
+         *     published (S25c): its facts if they were written for the account, its ground; never who
+         *     took it.
+         */
+        ExportedDecisionOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            about: components["schemas"]["DecisionTarget"];
+            /**
+             * Target Id
+             * Format: uuid
+             */
+            target_id: string;
+            action: components["schemas"]["ModerationActionKind"];
+            /** Facts */
+            facts: string | null;
+            /** Ground */
+            ground: string;
+            /** Decided At */
+            decided_at: string | null;
         };
         /** ExportedEventOut */
         ExportedEventOut: {

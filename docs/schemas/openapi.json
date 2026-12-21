@@ -3686,6 +3686,20 @@
             },
             "type": "array",
             "title": "Contributions"
+          },
+          "decisions": {
+            "items": {
+              "$ref": "#/components/schemas/ExportedDecisionOut"
+            },
+            "type": "array",
+            "title": "Decisions"
+          },
+          "appeals": {
+            "items": {
+              "$ref": "#/components/schemas/ExportedAppealOut"
+            },
+            "type": "array",
+            "title": "Appeals"
           }
         },
         "type": "object",
@@ -3696,10 +3710,12 @@
           "sessions",
           "links",
           "audit",
-          "contributions"
+          "contributions",
+          "decisions",
+          "appeals"
         ],
         "title": "AccountExportOut",
-        "description": "All an account holds (RGPD art. 15 and 20): never a token, nor a hash; its\ncontributions, oldest first (S24)."
+        "description": "All an account holds (RGPD art. 15 and 20): never a token, nor a hash; its\ncontributions, oldest first (S24); the decisions on them and its appeals (S25c). The\nevents of an administrator account come without their details."
       },
       "AccountOut": {
         "properties": {
@@ -5168,6 +5184,16 @@
         "title": "DecisionOut",
         "description": "A moderator's decision on the contribution (S25), or on the statement it published\n(S25c): what it did, the facts written for its contributor (null when none were), the\nground, when, and that a person took it. ``appealable_until``: the last day it may be\nappealed, while it may (null otherwise); ``final``: it answers an appeal."
       },
+      "DecisionTarget": {
+        "type": "string",
+        "enum": [
+          "statement",
+          "contribution",
+          "report"
+        ],
+        "title": "DecisionTarget",
+        "description": "What a moderation decision is about: a statement (its passages follow it), a\ncontribution (held, or a proposed person) or a notice it closes without acting."
+      },
       "DeletionIn": {
         "properties": {
           "handle": {
@@ -5384,6 +5410,81 @@
         ],
         "title": "ExportedAccountOut"
       },
+      "ExportedAppealOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "decision_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Decision Id"
+          },
+          "contribution_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Contribution Id"
+          },
+          "explanation": {
+            "type": "string",
+            "title": "Explanation"
+          },
+          "status": {
+            "$ref": "#/components/schemas/AppealStatus"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "outcome_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "decision_id",
+          "contribution_id",
+          "explanation",
+          "status",
+          "created_at",
+          "decided_at",
+          "outcome_id"
+        ],
+        "title": "ExportedAppealOut",
+        "description": "An appeal the account sent (S25c): what it contests, what it wrote, where it stands."
+      },
       "ExportedCheckOut": {
         "properties": {
           "kind": {
@@ -5471,6 +5572,65 @@
         ],
         "title": "ExportedContributionOut",
         "description": "A contribution of the account (S24): what it proposed, as it was kept (an entry of the\nformat, or a person), where it stands, and the checks of its last decision."
+      },
+      "ExportedDecisionOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "about": {
+            "$ref": "#/components/schemas/DecisionTarget"
+          },
+          "target_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Target Id"
+          },
+          "action": {
+            "$ref": "#/components/schemas/ModerationActionKind"
+          },
+          "facts": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Facts"
+          },
+          "ground": {
+            "type": "string",
+            "title": "Ground"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "about",
+          "target_id",
+          "action",
+          "facts",
+          "ground",
+          "decided_at"
+        ],
+        "title": "ExportedDecisionOut",
+        "description": "A decision of the moderation on a contribution of the account or on the statement it\npublished (S25c): its facts if they were written for the account, its ground; never who\ntook it."
       },
       "ExportedEventOut": {
         "properties": {

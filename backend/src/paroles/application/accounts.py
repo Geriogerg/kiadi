@@ -9,8 +9,8 @@ the answer (``deliver``). A link only ever goes to the address an account stored
 
 import hashlib
 import secrets
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
@@ -32,7 +32,7 @@ from paroles.domain.accounts import (
     retired_handle_fingerprint,
 )
 from paroles.domain.entities import AppUser, VerificationCheck
-from paroles.domain.enums import LinkPurpose, UserKind
+from paroles.domain.enums import DecisionTarget, LinkPurpose, UserKind
 from paroles.domain.errors import (
     AccountGoneError,
     ConflictError,
@@ -47,6 +47,7 @@ from paroles.domain.errors import (
     StaleTermsError,
 )
 from paroles.domain.ids import ContributionId, LoginLinkId, SessionId, UserId, uuid7
+from paroles.domain.moderation import ModerationAction
 from paroles.domain.public_checks import public_checks
 from paroles.ports.auth import (
     AccountExport,
@@ -58,7 +59,7 @@ from paroles.ports.auth import (
 )
 from paroles.ports.crypto import PiiCipher
 from paroles.ports.mail import Mail, Mailer
-from paroles.ports.repositories import UnitOfWork
+from paroles.ports.repositories import AuditEntry, UnitOfWork
 
 logger = structlog.get_logger(__name__)
 
@@ -181,6 +182,33 @@ async def _contributions_of(uow: UnitOfWork, user: AppUser) -> list[ExportedCont
     for check in await uow.checks.of_contributions([each.id for each in found]):
         checks.setdefault(check.contribution_id, []).append(check)
     return [ExportedContribution(each, public_checks(checks.get(each.id, ()))) for each in found]
+
+
+async def _decisions_on(
+    uow: UnitOfWork, contributions: Sequence[ExportedContribution]
+) -> list[ModerationAction]:
+    """The decisions taken on these contributions and on the statements they published, oldest
+    first (S25c)."""
+    ids = [kept.contribution.id for kept in contributions]
+    found: list[ModerationAction] = []
+    for contribution_id in ids:
+        found += await uow.moderation_actions.on_target(
+            DecisionTarget.CONTRIBUTION, contribution_id
+        )
+    for statement_id in (await uow.statements.written_by(ids)).values():
+        found += await uow.moderation_actions.on_target(DecisionTarget.STATEMENT, statement_id)
+    return sorted(found, key=lambda decision: (decision.created_at or _NEVER, decision.id))
+
+
+_NEVER = datetime.min.replace(tzinfo=UTC)  # a decision read from the database has its time
+
+
+def _events(user: AppUser, events: Sequence[AuditEntry]) -> list[AuditEntry]:
+    """The events of the account as its export holds them: an administrator's without their
+    details, which may hold reasons written about others (S25c)."""
+    if user.kind is not UserKind.ADMIN:
+        return list(events)
+    return [replace(event, details={}) for event in events]
 
 
 async def _by_id(uow: UnitOfWork, account: str) -> AppUser | None:
@@ -440,14 +468,17 @@ class Accounts:
             found = {link.id: link for link in await uow.login_links.of_user(user.id)}
             if email_hash is not None:
                 found |= {link.id: link for link in await uow.login_links.of_address(email_hash)}
+            contributions = await _contributions_of(uow, user)
             exported = AccountExport(
                 user=user,
                 email=None if stored is None else self._cipher.decrypt(stored),
                 terms=await uow.terms.of_user(user.id),
                 sessions=await uow.sessions.of_user(user.id),
                 links=sorted(found.values(), key=lambda link: (link.created_at, link.id)),
-                events=await uow.audit.of_actor(user.id),
-                contributions=await _contributions_of(uow, user),
+                events=_events(user, await uow.audit.of_actor(user.id)),
+                contributions=contributions,
+                decisions=await _decisions_on(uow, contributions),
+                appeals=await uow.appeals.of_appellant(user.id),
             )
             await uow.commit()
         return exported

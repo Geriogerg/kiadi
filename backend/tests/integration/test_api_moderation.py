@@ -694,6 +694,93 @@ async def test_a_moderator_lists_reads_and_decides_statement_appeals(
     assert statement.visibility == "hidden_moderated"
 
 
+# S25c-c47 (D8): a contributor's export holds the decisions taken on its contributions and on
+# the statements they published, with their facts and ground, never who took them; and its
+# appeals, with what it wrote and where they stand.
+async def test_the_export_holds_the_decisions_and_appeals_of_the_account(
+    api: Api, mailer: RecordingMailer, site: Site
+) -> None:
+    await a_moderator(site.session_factory)
+    async with api() as contributor, api() as moderator:
+        await signed_up(contributor, mailer, handle=SIGNED_UP)
+        await as_moderator(moderator, mailer)
+        refused = await refused_by_api(contributor, moderator, mailer, site)
+        hidden = await hidden_and_appealed(contributor, site, TYPED)
+        exported = await contributor.post("/v1/account/export")
+
+    assert exported.status_code == 200, exported.text
+    body = exported.json()
+    assert body["format"] == "paroles.account-export/1"
+    rejection, hide = body["decisions"]
+    assert (rejection["about"], rejection["target_id"], rejection["action"]) == (
+        "contribution",
+        refused,
+        "reject",
+    )
+    assert (rejection["facts"], rejection["ground"]) == (REFUSED_FACTS, REFUSED_GROUND)
+    assert (hide["about"], hide["target_id"], hide["action"]) == ("statement", hidden, "hide")
+    assert (hide["facts"], hide["ground"]) == (HIDE_FACTS, HIDE_GROUND)
+    assert set(hide) == {"id", "about", "target_id", "action", "facts", "ground", "decided_at"}
+    [appeal] = body["appeals"]
+    assert (appeal["decision_id"], appeal["explanation"], appeal["status"]) == (
+        hide["id"],
+        WHY,
+        "open",
+    )
+    assert set(appeal) == {
+        "id",
+        "decision_id",
+        "contribution_id",
+        "explanation",
+        "status",
+        "created_at",
+        "decided_at",
+        "outcome_id",
+    }
+    assert MODERATOR_HANDLE not in exported.text
+
+
+# S25c-c48 (D8): a moderator's export holds what it did (each event, its target and its time),
+# never the reasons it wrote, nor any detail an event of an administrator account kept.
+async def test_a_moderator_export_holds_what_it_did_never_the_reasons(
+    api: Api, mailer: RecordingMailer, site: Site, owner_engine: Engine
+) -> None:
+    await a_moderator(site.session_factory)
+    async with api() as contributor, api() as moderator:
+        await signed_up(contributor, mailer, handle=SIGNED_UP)
+        await as_moderator(moderator, mailer)
+        refused = await refused_by_api(contributor, moderator, mailer, site)
+        await hidden_and_appealed(contributor, site, TYPED)
+        [appeal] = (await moderator.get(APPEALS)).json()["items"]
+        upheld = await moderator.post(
+            f"{APPEALS}/{appeal['id']}/decision",
+            json={"answer": "uphold", "facts": FACTS, "ground": GROUND},
+        )
+        assert upheld.status_code == 200, upheld.text
+        with owner_engine.begin() as connection:  # an event of S15 kept its reasons
+            connection.execute(
+                text(
+                    "INSERT INTO audit_event (id, actor_id, action, target_type, details)"
+                    " SELECT gen_random_uuid(), id, 'report.rejected', 'report',"
+                    " jsonb_build_object('facts', CAST(:facts AS text))"
+                    " FROM app_user WHERE handle = :handle"
+                ),
+                {"facts": REFUSED_FACTS, "handle": MODERATOR_HANDLE},
+            )
+        exported = await moderator.post("/v1/account/export")
+
+    assert exported.status_code == 200, exported.text
+    body = exported.json()
+    actions = [event["action"] for event in body["audit"]]
+    assert "moderation.uphold" in actions
+    assert "report.rejected" in actions
+    assert {str(event["target_id"]) for event in body["audit"]} >= {refused}
+    assert all(event["details"] == {} for event in body["audit"])
+    assert (body["decisions"], body["appeals"], body["contributions"]) == ([], [], [])
+    for reason in (FACTS, GROUND, REFUSED_FACTS, REFUSED_GROUND, HIDE_FACTS, HIDE_GROUND, WHY):
+        assert reason not in exported.text
+
+
 # S25c-c27: an item an appeal reopened is flagged in its list (a held contribution, a proposed
 # person), and its page shows the appeal: the decision it contests, when, and what its
 # contributor wrote. An item never refused is not flagged.
