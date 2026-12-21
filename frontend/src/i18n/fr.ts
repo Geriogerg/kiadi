@@ -1156,6 +1156,8 @@ export const fr = {
       notHuman:
         "Cet élément n’est pas celui d’un être humain : il ne peut pas être ajouté comme personne.",
       knownOnSite: "Cet élément est déjà celui d’une personne du site :",
+      noName:
+        "Wikidata ne donne à cet élément aucun nom en français, en anglais ni pour toutes les langues : le nom affiché sur le site doit être l’un d’eux. Ajoutez-en un dans Wikidata, puis lisez l’élément de nouveau, ou refusez la proposition.",
       referenceTaken:
         "La référence de cet élément à l’Assemblée nationale est déjà celle d’une autre personne : une référence ne désigne qu’une personne. Vérifiez l’élément dans Wikidata, ou refusez la proposition.",
       aliases: "Autres noms dans Wikidata (servent à la recherche, jamais à l’attribution)",

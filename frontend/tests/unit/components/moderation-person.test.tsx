@@ -227,6 +227,7 @@ describe("ModerationPerson", () => {
     [personPreview({ in_wikidata: false, human: false, names: [] }), texts.notInWikidata],
     [personPreview({ human: false }), texts.notHuman],
     [personPreview({ known: { id: PERSON_ID, name: "Personne A" } }), texts.knownOnSite],
+    [personPreview({ names: [] }), texts.noName],
   ])(
     "says why the item read cannot be accepted, and offers only the refusal (%#)",
     async (read, why) => {

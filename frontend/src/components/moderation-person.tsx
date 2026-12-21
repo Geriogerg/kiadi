@@ -158,6 +158,7 @@ function Reading({
         <span className={muted}>{read.wikidata_qid}</span>
       </p>
       {!read.human && <p role="note">{texts.notHuman}</p>}
+      {read.human && read.names.length === 0 && <p role="note">{texts.noName}</p>}
       {read.known !== null && (
         <p role="note">
           {texts.knownOnSite}{" "}
