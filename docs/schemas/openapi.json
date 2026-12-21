@@ -3148,6 +3148,19 @@
           },
           "kind": {
             "$ref": "#/components/schemas/PersonKind"
+          },
+          "an_actor_ref": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 17,
+                "pattern": "^PA[1-9][0-9]*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "An Actor Ref"
           }
         },
         "additionalProperties": false,
@@ -3157,7 +3170,8 @@
           "ground",
           "wikidata_qid",
           "display_name",
-          "kind"
+          "kind",
+          "an_actor_ref"
         ],
         "title": "AcceptanceIn",
         "description": "An acceptance: the Wikidata item, one of its labels as the person's name, their kind,\nand both reasons."
@@ -5734,6 +5748,16 @@
               }
             ]
           },
+          "reference_known": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewedPersonOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "an_actor_ref": {
             "anyOf": [
               {
@@ -5756,6 +5780,7 @@
           "country_codes",
           "affiliations",
           "known",
+          "reference_known",
           "an_actor_ref"
         ],
         "title": "PersonPreviewOut",

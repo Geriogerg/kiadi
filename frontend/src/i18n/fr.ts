@@ -1164,7 +1164,12 @@ export const fr = {
       countries: "Pays",
       reference: (ref: string) => `Référence de député à l’Assemblée nationale : ${ref}`,
       referenceHelp:
-        "Elle est gardée avec la personne : ses interventions en séance lui seront attribuées par cette référence, sauf celles que le compte rendu donne à un autre nom que le nom affiché. Vérifiez-la sur la fiche Wikidata avant d’ajouter la personne.",
+        "Elle est gardée avec la personne : ses interventions en séance lui seront attribuées par cette référence, sauf celles que le compte rendu donne à un autre nom que le nom affiché. Vérifiez sur la page de l’Assemblée que cette référence est bien celle de cette personne avant de l’ajouter.",
+      referencePage: "Page de l’Assemblée nationale pour cette référence",
+      referenceKnown:
+        "Cette référence de l’Assemblée nationale est déjà celle d’une personne du site :",
+      itemChanged:
+        "Wikidata a changé la référence de cet élément à l’Assemblée nationale depuis votre lecture : rien n’est enregistré. Lisez l’élément de nouveau.",
       noAffiliation: "Wikidata ne connaît aucun parti ni aucune fonction à cet élément.",
       displayName: "Nom affiché sur le site",
       displayNameHint: "Un des noms que Wikidata donne à cet élément.",

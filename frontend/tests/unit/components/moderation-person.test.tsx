@@ -149,9 +149,41 @@ describe("ModerationPerson", () => {
           wikidata_qid: PROPOSED_QID,
           display_name: "Personne B. Exemple",
           kind: "politician",
+          an_actor_ref: null,
         },
       },
     ]);
+  });
+
+  // Third review of S25b: the acceptance names the Assembly reference read, the one kept.
+  it("sends the Assembly reference read with the acceptance", async () => {
+    const sent = api({ preview: personPreview({ an_actor_ref: "PA999001" }) });
+    render(<ModerationPerson contributionId={PROPOSED_PERSON_ID} />);
+    await readItem();
+    choose("Personne B");
+    choose(texts.kinds.other);
+    write(FACTS, GROUND);
+
+    fireEvent.click(screen.getByRole("button", { name: texts.accept }));
+
+    await screen.findByRole("link", { name: texts.seePerson });
+    expect(posts(sent).at(-1)?.body).toMatchObject({ an_actor_ref: "PA999001" });
+  });
+
+  it("forgets the reading when Wikidata changed the reference since, and says to read it again", async () => {
+    const changed = { loc: ["body", "an_actor_ref"], msg: "item_changed", type: "item_changed" };
+    const sent = api({ acceptance: problem(409, { errors: [changed] }) });
+    render(<ModerationPerson contributionId={PROPOSED_PERSON_ID} />);
+    await readItem();
+    choose(texts.kinds.other);
+    write(FACTS, GROUND);
+
+    fireEvent.click(screen.getByRole("button", { name: texts.accept }));
+
+    expect((await screen.findByRole("alert")).textContent).toBe(texts.itemChanged);
+    expect(screen.queryByRole("region", { name: texts.item })).toBeNull();
+    expect(screen.queryByText(item.conflict)).toBeNull();
+    expect(sent.filter((request) => request.method === "GET")).toHaveLength(1);
   });
 
   it("sends no acceptance before both reasons, a name and a kind", async () => {
@@ -228,6 +260,13 @@ describe("ModerationPerson", () => {
     [personPreview({ human: false }), texts.notHuman],
     [personPreview({ known: { id: PERSON_ID, name: "Personne A" } }), texts.knownOnSite],
     [personPreview({ names: [] }), texts.noName],
+    [
+      personPreview({
+        an_actor_ref: "PA999001",
+        reference_known: { id: PERSON_ID, name: "Personne A" },
+      }),
+      texts.referenceKnown,
+    ],
   ])(
     "says why the item read cannot be accepted, and offers only the refusal (%#)",
     async (read, why) => {
@@ -252,6 +291,10 @@ describe("ModerationPerson", () => {
 
     expect(shown.textContent).toContain(texts.reference("PA999001"));
     expect(shown.textContent).toContain(texts.referenceHelp);
+    // Checked where it comes from: the Assembly's own page of that reference.
+    expect(
+      within(shown).getByRole("link", { name: texts.referencePage }).getAttribute("href"),
+    ).toBe("https://www.assemblee-nationale.fr/dyn/deputes/PA999001");
     cleanup();
     api();
     render(<ModerationPerson contributionId={PROPOSED_PERSON_ID} />);

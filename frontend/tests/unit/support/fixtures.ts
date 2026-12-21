@@ -495,6 +495,7 @@ export function personPreview(
     ],
     known: null,
     an_actor_ref: null,
+    reference_known: null,
     ...changes,
   };
 }

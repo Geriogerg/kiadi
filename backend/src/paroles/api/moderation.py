@@ -50,7 +50,6 @@ from paroles.domain.errors import (
     AssemblyReferenceTakenError,
     AttestationMissingError,
     ChangedSincePreviewError,
-    ConflictError,
     CopyMissingError,
     DirectoryError,
     InvalidCursorError,
@@ -494,6 +493,8 @@ PERSONS = "/persons"
 NO_SUCH_PERSON = "No such proposed person."
 _QID_PATTERN = r"^Q[1-9][0-9]*$"
 _QID_MAX = 16  # Q and up to 15 digits: far beyond Wikidata's items
+_REFERENCE_PATTERN = r"^PA[1-9][0-9]*$"  # the Assembly's reference of a member (P4123)
+_REFERENCE_MAX = 17  # PA and up to 15 digits
 
 
 class ProposedPersonItemOut(BaseModel):
@@ -541,6 +542,9 @@ class PersonPreviewOut(BaseModel):
     country_codes: list[str]
     affiliations: list[WikidataAffiliationOut]
     known: ReviewedPersonOut | None
+    # The person of the site who already holds the item's Assembly reference, if another one:
+    # an acceptance would be refused (an_reference_taken).
+    reference_known: ReviewedPersonOut | None
     # The item's reference at the Assembly (P4123) an acceptance keeps: the person's speeches
     # there are then attributed by it. None when Wikidata gives none, or more than one.
     an_actor_ref: str | None
@@ -559,6 +563,9 @@ class AcceptanceIn(_Reasons):
     wikidata_qid: str = Field(pattern=_QID_PATTERN, max_length=_QID_MAX)
     display_name: str = Field(max_length=RAW * NAME_MAX_CHARS)
     kind: PersonKind
+    # The Assembly reference the preview showed (null: none): the one the person keeps. Another
+    # one in Wikidata now is a 409 (item_changed): read the item again.
+    an_actor_ref: str | None = Field(pattern=_REFERENCE_PATTERN, max_length=_REFERENCE_MAX)
 
 
 class PersonDecidedOut(BaseModel):
@@ -617,11 +624,14 @@ _PERSON_REFUSED: tuple[tuple[type[Exception], HTTPStatus, str], ...] = (
     (DirectoryError, HTTPStatus.SERVICE_UNAVAILABLE, _UNREACHABLE),
     (InvariantViolationError, HTTPStatus.UNPROCESSABLE_ENTITY, "Write the facts and the ground."),
 )
+# Every writer of a person holds one lock and checks what it writes (S25): a write the database
+# still refuses is a fault of the site, a 500 reported, not a refusal.
 _PERSON_REFUSALS: tuple[type[Exception], ...] = (
+    AssemblyReferenceTakenError,
+    ChangedSincePreviewError,
     KnownPersonError,
     PersonNotAcceptableError,
     *(kind for kind, _, _ in _PERSON_REFUSED),
-    ConflictError,
 )
 # The field a refusal of an acceptance is about.
 _REFUSED_FIELD = {
@@ -640,6 +650,12 @@ def _person_refused(error: Exception) -> Exception:
             reason="an_reference_taken",
             existing_id=error.person_id,
         )
+    if isinstance(error, ChangedSincePreviewError):
+        return FieldConflictError(
+            "The item's Assembly reference changed since it was read.",
+            field="an_actor_ref",
+            reason="item_changed",
+        )
     if isinstance(error, KnownPersonError):
         return FieldConflictError(
             "This person is on the site.",
@@ -654,8 +670,6 @@ def _person_refused(error: Exception) -> Exception:
     for kind, status, detail in _PERSON_REFUSED:
         if isinstance(error, kind):
             return HTTPException(status, detail=detail)
-    if isinstance(error, ConflictError):  # a write that met another one's: read it again
-        return HTTPException(HTTPStatus.CONFLICT, detail="The proposal changed meanwhile.")
     raise error
 
 
@@ -736,6 +750,7 @@ async def preview_person(
             for each in found.affiliations
         ],
         known=_person(preview.known),
+        reference_known=_person(preview.reference_known),
     )
 
 
@@ -760,6 +775,7 @@ async def accept_person(
             qid=body.wikidata_qid,
             display_name=body.display_name,
             kind=body.kind,
+            an_actor_ref=body.an_actor_ref,
             facts=body.facts,
             ground=body.ground,
         )

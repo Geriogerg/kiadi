@@ -149,7 +149,8 @@ class PersonNotAcceptableError(DomainError):
 
 
 class ChangedSincePreviewError(ConflictError):
-    """What an approval would publish is no longer what its moderator read (S25)."""
+    """What a decision would write is no longer what its moderator read (S25): the words an
+    approval would publish, or the Assembly reference an acceptance would keep."""
 
 
 class CopyMissingError(DomainError):

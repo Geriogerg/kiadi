@@ -807,6 +807,8 @@ export interface components {
             /** Display Name */
             display_name: string;
             kind: components["schemas"]["PersonKind"];
+            /** An Actor Ref */
+            an_actor_ref: string | null;
         };
         /**
          * AccountDetailsOut
@@ -1768,6 +1770,7 @@ export interface components {
             /** Affiliations */
             affiliations: components["schemas"]["WikidataAffiliationOut"][];
             known: components["schemas"]["ReviewedPersonOut"] | null;
+            reference_known: components["schemas"]["ReviewedPersonOut"] | null;
             /** An Actor Ref */
             an_actor_ref: string | null;
         };

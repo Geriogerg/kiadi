@@ -86,6 +86,7 @@ ACCEPTANCE = {
     "wikidata_qid": QID,
     "display_name": "Paule Exemple",
     "kind": "politician",
+    "an_actor_ref": None,
     "facts": FACTS,
     "ground": GROUND,
 }
@@ -300,6 +301,7 @@ async def test_a_moderator_lists_previews_and_decides_proposed_persons(
         ],
         "known": None,
         "an_actor_ref": None,
+        "reference_known": None,
     }
     assert (missing.status_code, missing.json()["in_wikidata"], missing.json()["names"]) == (
         200,
@@ -636,11 +638,20 @@ async def test_an_assembly_reference_held_by_another_person_is_answered_with_tha
     async with api(directory) as moderator:
         await as_moderator(moderator, mailer)
         preview = await moderator.post(f"{PERSONS}/{proposed}/preview", json={"wikidata_qid": QID})
-        taken = await moderator.post(f"{PERSONS}/{proposed}/acceptance", json=ACCEPTANCE)
+        changed = await moderator.post(f"{PERSONS}/{proposed}/acceptance", json=ACCEPTANCE)
+        taken = await moderator.post(
+            f"{PERSONS}/{proposed}/acceptance", json=ACCEPTANCE | {"an_actor_ref": AN_REF}
+        )
         read = await moderator.get(f"{PERSONS}/{proposed}")
 
-    # The reference an acceptance would keep is shown before it: the moderator checks it.
+    # The reference an acceptance would keep is shown before it, with the person who holds it.
     assert preview.json()["an_actor_ref"] == AN_REF
+    assert preview.json()["reference_known"] == {"id": str(holder.id), "name": "Dominique Exemple"}
+    # An acceptance of another reference than the one read (here: none) is refused, not written.
+    assert changed.status_code == 409, changed.text
+    assert [(issue["loc"], issue["type"]) for issue in changed.json()["errors"]] == [
+        (["body", "an_actor_ref"], "item_changed")
+    ]
     assert taken.status_code == 409, taken.text
     assert taken.headers["content-type"] == "application/problem+json"
     assert [(issue["loc"], issue["type"]) for issue in taken.json()["errors"]] == [

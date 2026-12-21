@@ -43,6 +43,7 @@ from paroles.domain.enums import (
 from paroles.domain.errors import (
     AccountGoneError,
     AssemblyReferenceTakenError,
+    ChangedSincePreviewError,
     DirectoryError,
     InvalidCursorError,
     KnownPersonError,
@@ -206,6 +207,7 @@ async def test_an_accepted_person_becomes_findable_searchable_and_contributable(
         qid=QID,
         display_name="Paule Exemple",
         kind=PersonKind.POLITICIAN,
+        an_actor_ref=None,
         facts=FACTS,
         ground=GROUND,
     )
@@ -356,6 +358,7 @@ async def test_the_display_name_must_be_a_wikidata_label_of_a_human_item(
             qid=QID,
             display_name=name,
             kind=PersonKind.POLITICIAN,
+            an_actor_ref=None,
             facts=FACTS,
             ground=GROUND,
         )
@@ -406,6 +409,7 @@ async def test_a_qid_already_active_is_answered_with_its_id_and_a_proposed_or_re
             qid=QID,
             display_name="Paule Exemple",
             kind=PersonKind.POLITICIAN,
+            an_actor_ref=None,
             facts=FACTS,
             ground=GROUND,
         )
@@ -424,6 +428,7 @@ async def test_a_qid_already_active_is_answered_with_its_id_and_a_proposed_or_re
         qid=OTHER_QID,
         display_name="Paule Example",
         kind=PersonKind.POLITICIAN,
+        an_actor_ref=None,
         facts=FACTS,
         ground=GROUND,
     )
@@ -466,6 +471,7 @@ async def test_a_directory_failure_writes_nothing(desk: Desk) -> None:
             qid=QID,
             display_name="Paule Exemple",
             kind=PersonKind.POLITICIAN,
+            an_actor_ref=None,
             facts=FACTS,
             ground=GROUND,
         )
@@ -513,6 +519,7 @@ async def test_registry_sync_leaves_an_accepted_person_and_adopts_it_when_listed
         qid=QID,
         display_name="Paule Exemple",
         kind=PersonKind.POLITICIAN,
+        an_actor_ref=None,
         facts=FACTS,
         ground=GROUND,
     )
@@ -593,6 +600,7 @@ async def test_a_person_decision_is_notified(desk: Desk) -> None:
         qid=QID,
         display_name="Paule Exemple",
         kind=PersonKind.POLITICIAN,
+        an_actor_ref=None,
         facts=FACTS,
         ground=GROUND,
     )
@@ -706,6 +714,7 @@ async def test_a_person_decision_and_the_deletion_of_the_account_wait_for_each_o
             qid=qid,
             display_name="Paule Exemple",
             kind=PersonKind.POLITICIAN,
+            an_actor_ref=None,
             facts=FACTS,
             ground=GROUND,
         )
@@ -786,6 +795,7 @@ async def test_two_acceptances_of_one_item_at_once_answer_the_second_with_the_pe
             qid=QID,
             display_name="Paule Exemple",
             kind=PersonKind.POLITICIAN,
+            an_actor_ref=None,
             facts=FACTS,
             ground=GROUND,
         )
@@ -824,6 +834,7 @@ async def test_a_registry_sync_waits_for_an_acceptance_of_its_item_then_adopts_t
             qid=QID,
             display_name="Paule Exemple",
             kind=PersonKind.POLITICIAN,
+            an_actor_ref=None,
             facts=FACTS,
             ground=GROUND,
         )
@@ -858,6 +869,31 @@ async def other_account(desk: Desk) -> AppUser:
     return other
 
 
+# Third review of S25b: the reference an acceptance keeps is the one its moderator read. When
+# Wikidata changed it since (added, removed, another one), nothing is written: read it again.
+async def test_an_acceptance_of_a_reference_wikidata_changed_since_it_was_read_writes_nothing(
+    desk: Desk,
+) -> None:
+    proposal = await desk.proposed()
+
+    with pytest.raises(ChangedSincePreviewError):
+        await desk.service(FakeDirectory(item(an_actor_refs=(AN_REF,)))).accept(
+            desk.moderator,
+            proposal,
+            qid=QID,
+            display_name="Paule Exemple",
+            kind=PersonKind.POLITICIAN,
+            an_actor_ref=None,
+            facts=FACTS,
+            ground=GROUND,
+        )
+
+    assert await desk.rows("SELECT id FROM person WHERE wikidata_qid = :qid", qid=QID) == []
+    assert await desk.rows("SELECT status FROM contribution WHERE id = :id", id=proposal) == [
+        ("submitted",)
+    ]
+
+
 # Second review of S25b: two items that carry one Assembly reference (a duplicate in Wikidata),
 # accepted at the same moment. The second waits for the first, then is told the reference is
 # the first person's: never a conflict of the database.
@@ -882,6 +918,7 @@ async def test_two_items_of_one_assembly_reference_accepted_at_once_answer_the_s
             qid=qid,
             display_name=name,
             kind=PersonKind.POLITICIAN,
+            an_actor_ref=AN_REF,
             facts=FACTS,
             ground=GROUND,
         )
@@ -918,6 +955,7 @@ async def test_a_registry_entry_whose_assembly_reference_is_taken_fails_the_sync
         qid=QID,
         display_name="Paule Exemple",
         kind=PersonKind.POLITICIAN,
+        an_actor_ref=AN_REF,
         facts=FACTS,
         ground=GROUND,
     )
@@ -951,6 +989,7 @@ async def test_an_item_whose_assembly_reference_is_another_persons_is_answered_w
             qid=QID,
             display_name="Paule Exemple",
             kind=PersonKind.POLITICIAN,
+            an_actor_ref=AN_REF,
             facts=FACTS,
             ground=GROUND,
         )

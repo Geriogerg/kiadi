@@ -710,6 +710,7 @@ describe("the calls of the moderation", () => {
       wikidata_qid: PROPOSED_QID,
       display_name: "Personne B",
       kind: "politician",
+      an_actor_ref: null,
     } as const;
     const rejection = { facts: "Aucune source ne la montre.", ground: "Les règles, point 4." };
 

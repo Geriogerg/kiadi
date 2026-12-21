@@ -40,6 +40,7 @@ from paroles.domain.enums import (
     UserKind,
 )
 from paroles.domain.errors import (
+    ChangedSincePreviewError,
     KnownPersonError,
     NotFoundError,
     PersonNotAcceptableError,
@@ -98,11 +99,17 @@ class PersonPreview:
     qid: str
     item: DirectoryPerson | None
     known: Person | None
+    reference_known: Person | None = None  # who holds the reference already, if another
 
     @property
     def an_actor_ref(self) -> str | None:
         """The Assembly reference an acceptance would keep (shown: the moderator checks it)."""
         return None if self.item is None else kept_reference(self.item)
+
+
+def _shown(person: Person | None) -> Person | None:
+    """A person the site shows (active), or None."""
+    return person if person is not None and person.status is PersonStatus.ACTIVE else None
 
 
 class DecidePersons:
@@ -173,12 +180,17 @@ class DecidePersons:
             await current_moderator(uow, moderator)
             await _proposed(uow, contribution_id)
         found = (await self._directory.fetch([qid])).get(qid)
+        reference = None if found is None else kept_reference(found)
         async with self._uow_factory() as uow:
             known = await uow.persons.get_by_wikidata_qid(qid)
+            holder = None if reference is None else await uow.persons.get_by_an_actor_ref(reference)
         return PersonPreview(
             qid=qid,
             item=found,
-            known=known if known is not None and known.status is PersonStatus.ACTIVE else None,
+            known=_shown(known),
+            reference_known=None
+            if holder is None or holder.wikidata_qid == qid
+            else _shown(holder),
         )
 
     async def accept(
@@ -189,11 +201,13 @@ class DecidePersons:
         qid: str,
         display_name: str,
         kind: PersonKind,
+        an_actor_ref: str | None,
         facts: str,
         ground: str,
     ) -> PersonDecision:
         """Write the proposed person as their Wikidata item ``qid`` gives them, under
-        ``display_name``; the decision keeps both reasons.
+        ``display_name``; the decision keeps both reasons. ``an_actor_ref``: the Assembly
+        reference the moderator read in the preview, the one the person keeps.
 
         Raises:
             InvariantViolationError: If the facts or the ground are blank or too long.
@@ -206,12 +220,18 @@ class DecidePersons:
             AccountGoneError: If its account was deleted.
             KnownPersonError: If the item is already a person of the site (their ID).
             AssemblyReferenceTakenError: If its Assembly reference is another person's.
+            ChangedSincePreviewError: If the item's reference is no longer ``an_actor_ref``
+                (nothing is written: the moderator reads the item again).
         """
         facts, ground = clean_reasons(facts, ground)
         async with self._uow_factory() as uow:
             await current_moderator(uow, moderator)
             await _proposed(uow, contribution_id)
         found = _acceptable((await self._directory.fetch([qid])).get(qid), display_name)
+        if kept_reference(found) != an_actor_ref:
+            raise ChangedSincePreviewError(
+                "the item's Assembly reference changed since it was read"
+            )
         now = self._clock()
         async with self._uow_factory() as uow:
             decider = await current_moderator(uow, moderator)
@@ -335,7 +355,7 @@ async def _read(uow: UnitOfWork, contribution: Contribution) -> ProposedPerson:
         proposal=proposal,
         contributor_handle=contributor.handle,
         account_deleted=contributor.deleted_at is not None,
-        known=known if known is not None and known.status is PersonStatus.ACTIVE else None,
+        known=_shown(known),
     )
 
 

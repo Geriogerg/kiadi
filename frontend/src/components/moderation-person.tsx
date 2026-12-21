@@ -46,6 +46,8 @@ type Failure = { message: string; personId: string | null };
 
 /** The API's word for an item whose Assembly reference is another person's. */
 const REFERENCE_TAKEN = "an_reference_taken";
+/** The API's word for an item whose Assembly reference changed since it was read. */
+const ITEM_CHANGED = "item_changed";
 
 function wikidataUrl(qid: string): string {
   return `https://www.wikidata.org/wiki/${encodeURIComponent(qid)}`;
@@ -57,7 +59,18 @@ function isRefusal(code: string): code is PersonRefusal {
 
 /** Whether an acceptance can be sent on what Wikidata says of the item. */
 function acceptable(read: PersonPreview): boolean {
-  return read.in_wikidata && read.human && read.known === null && read.names.length > 0;
+  return (
+    read.in_wikidata &&
+    read.human &&
+    read.known === null &&
+    read.reference_known === null &&
+    read.names.length > 0
+  );
+}
+
+/** The Assembly's own page of a member's reference (Wikidata's formatter URL of P4123). */
+function assemblyUrl(reference: string): string {
+  return `https://www.assemblee-nationale.fr/dyn/deputes/${encodeURIComponent(reference)}`;
 }
 
 function Proposal({ item }: { item: ProposedPerson }) {
@@ -186,7 +199,20 @@ function Reading({
         <div>
           <p className="font-medium">{texts.reference(read.an_actor_ref)}</p>
           <p className={muted}>{texts.referenceHelp}</p>
+          <p>
+            <a href={assemblyUrl(read.an_actor_ref)} rel={EXTERNAL} className={link}>
+              {texts.referencePage}
+            </a>
+          </p>
         </div>
+      )}
+      {read.reference_known !== null && (
+        <p role="note">
+          {texts.referenceKnown}{" "}
+          <Link href={`/personne/${read.reference_known.id}`} className={link}>
+            {read.reference_known.name}
+          </Link>
+        </p>
       )}
       {read.country_codes.length > 0 && (
         <p>
@@ -290,6 +316,9 @@ export function ModerationPerson({ contributionId }: { contributionId: string })
       setState({ kind: "signed-out" });
     } else if (caught.status === 403) {
       setState({ kind: "forbidden" });
+    } else if (caught.problem?.errors?.[0]?.type === ITEM_CHANGED) {
+      forgetReading();
+      setError({ message: texts.itemChanged, personId: null });
     } else if (caught.problem?.errors?.[0]?.type === REFERENCE_TAKEN) {
       setError({ message: texts.referenceTaken, personId: caught.existingId });
     } else if (caught.existingId !== null) {
@@ -367,6 +396,7 @@ export function ModerationPerson({ contributionId }: { contributionId: string })
           wikidata_qid: read.wikidata_qid,
           display_name: name,
           kind,
+          an_actor_ref: read.an_actor_ref,
         });
         setOutcome({ kind: "accepted", personId: decided.person_id });
       } else {

@@ -117,16 +117,17 @@ async def test_a_429_is_readable_from_another_origin(
 
 
 class RacedDecisions:
-    """Decisions on proposed persons whose write meets another one's: a bare conflict of the
-    database, as a unique index raises it."""
+    """Decisions on proposed persons whose write breaks a rule of the database: a bare
+    conflict, as a unique index or a check raises it."""
 
     async def accept(self, *_args: Any, **_kwargs: Any) -> Any:
         raise ConflictError("the write violates constraint uq_person_an_actor_ref")
 
 
-# Review of S25b: an acceptance whose write meets another writer's is a 409 the form reads
-# (the proposal is read again), never a 500 and an error report.
-async def test_an_acceptance_that_meets_another_write_answers_409(
+# Reviews of S25b: every writer of a person holds one lock and checks what it writes, so a
+# write the database still refuses is a fault of the site: a 500, reported, never a 409 that
+# would send the moderator to read the proposal again and again.
+async def test_an_acceptance_the_database_refuses_is_an_error_of_the_site(
     app: FastAPI, client: httpx.AsyncClient
 ) -> None:
     moderator = AppUser(
@@ -142,6 +143,7 @@ async def test_an_acceptance_that_meets_another_write_answers_409(
         "wikidata_qid": "Q100000002",
         "display_name": "Personne B",
         "kind": "politician",
+        "an_actor_ref": None,
         "facts": "Les faits, fictifs.",
         "ground": "Le fondement, fictif.",
     }
@@ -150,7 +152,7 @@ async def test_an_acceptance_that_meets_another_write_answers_409(
         f"/v1/moderation/persons/{uuid4()}/acceptance", json=acceptance, headers={"Origin": ORIGIN}
     )
 
-    assert response.status_code == 409, response.text
+    assert response.status_code == 500, response.text
     assert response.headers["content-type"] == "application/problem+json"
     assert "uq_person" not in response.text
 
