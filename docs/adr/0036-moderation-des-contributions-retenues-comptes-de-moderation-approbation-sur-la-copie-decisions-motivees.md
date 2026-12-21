@@ -143,8 +143,8 @@ Contraintes :
     gardée** (P4123, quand l'élément en a une seule), comme `registry sync` la garde : `paroles adapt an` attribue à
     la personne ses interventions par cet identifiant officiel, et n'en garde aucune que le compte rendu nomme
     autrement que par son nom affiché (le contrôle `Person.is_named`, sur `attribution_names()`). L'acceptation
-    envoie la référence que le modérateur a lue : si Wikidata en donne une autre au moment d'accepter, rien n'est
-    écrit (409 `item_changed`). Une référence, une personne : déjà portée par une autre, l'acceptation répond 409
+    envoie la référence que le modérateur a lue : si celle que Wikidata donne au moment d'accepter n'est plus celle-là
+    (une autre, aucune ou plusieurs), rien n'est écrit (409 `item_changed`). Une référence, une personne : déjà portée par une autre, l'acceptation répond 409
     `an_reference_taken` (avec cette personne quand le site la montre) et n'écrit rien. La révision de la personne a pour auteur le modérateur et renvoie à la proposition (`contribution_id`).
 14. **Refuser** (`POST …/rejection`) n'écrit rien dans `person` ; la proposition n'est visible que de son
     contributeur, dans son compte.
@@ -160,7 +160,8 @@ Contraintes :
     suivent, et la seconde trouve la personne que la première a écrite, par son élément comme par sa référence de
     l'Assemblée. Une entrée de `persons.yaml` dont la référence est déjà celle d'une autre personne fait échouer la
     synchronisation, qui nomme les deux éléments ; une référence que Wikidata déplace d'un élément du registre à un
-    autre est écrite dans l'ordre qui la cède d'abord, quel que soit celui du fichier.
+    autre est écrite dans l'ordre qui la cède d'abord, quel que soit celui du fichier ; seul un cycle (un échange, ou
+    des références passées en rond) n'a pas d'ordre et fait échouer la synchronisation, qui le nomme.
 17. **Le profil public se règle** (`POST /v1/account/profile`, case de « Mon compte ») : public par défaut
     (ADR-0035 Q3) ; masqué, `/contributeur/HANDLE` répond comme pour un pseudonyme inconnu. Les propos publiés
     nomment toujours leur contributeur (principe 4). Un compte de modération n'a pas de profil (403). Chaque

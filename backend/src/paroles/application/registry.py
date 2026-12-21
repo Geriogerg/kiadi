@@ -345,8 +345,9 @@ def _reference_move(
 
 def _write_order(moves: Sequence[tuple[str | None, str | None]]) -> list[int]:
     """The order in which to write the entries (indexes of ``moves``): an entry that takes a
-    reference another one gives up comes after it, along a chain too. A swap has no such order:
-    its entries keep the file's, and the reference check names them."""
+    reference another one gives up comes after it, along a chain too. A cycle (a swap, or a
+    rotation through more entries) has no such order: its entries keep the file's, and the
+    reference check fails on the first, naming it."""
     waiting, order = list(range(len(moves))), []
     while waiting:
         given_up = {

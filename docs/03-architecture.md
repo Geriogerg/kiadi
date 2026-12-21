@@ -622,7 +622,8 @@ sequenceDiagram
   (`an_actor_ref`, `kept_reference` : la seule que l'élément donne, aucune s'il en donne plusieurs), avec ce qu'elle
   fait et un lien vers la page de l'Assemblée pour cette référence (l'URL de P4123 dans Wikidata) : c'est là que le
   modérateur vérifie qu'elle est celle de la personne, pas sur l'élément d'où elle vient. L'acceptation envoie la
-  référence lue ; si Wikidata en donne une autre au moment d'accepter, rien n'est écrit (409 `item_changed` sur
+  référence lue ; si celle que Wikidata donne au moment d'accepter n'est plus celle-là (une autre, aucune ou
+  plusieurs), rien n'est écrit (409 `item_changed` sur
   `an_actor_ref` : relire l'élément). Une référence, une personne (`check_reference`, sous le verrou) : la lecture
   nomme la personne du site qui la porte déjà (`reference_known` ; le site n'offre alors pas l'acceptation) ; si une
   autre personne la porte au moment d'accepter, l'acceptation répond 409 `an_reference_taken` sur `wikidata_qid`,
@@ -630,7 +631,8 @@ sequenceDiagram
   nommant les deux éléments et la référence (le mainteneur décide lequel est celui de la personne). Quand Wikidata
   déplace une référence d'un élément du registre à un autre (une erreur corrigée), la synchronisation écrit d'abord
   celui qui la cède, le long d'une chaîne aussi (`_write_order`) : l'index unique tient à chaque écriture, quel que
-  soit l'ordre de `persons.yaml` ; seul un échange de deux références échoue, nommé. Toute autre écriture que la base
+  soit l'ordre de `persons.yaml` ; seul un cycle échoue (deux éléments qui échangent leurs références, ou plus qui se
+  les passent en rond), nommé. Toute autre écriture que la base
   refuse encore est une faute du site : une 500, signalée, jamais un 409 qui ferait relire la proposition.
 - **Le profil public** (S25b) : `POST /v1/account/profile` `{public_profile}` (case de « Mon compte ») le montre ou
   le masque ; masqué, `GET /v1/users/{handle}` répond le même 404 qu'un pseudonyme inconnu. Un compte de modération
