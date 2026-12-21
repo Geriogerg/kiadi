@@ -44,6 +44,9 @@ type Outcome =
 /** A failure shown under the decision; with the person the site already shows, if any. */
 type Failure = { message: string; personId: string | null };
 
+/** The API's word for an item whose Assembly reference is another person's. */
+const REFERENCE_TAKEN = "an_reference_taken";
+
 function wikidataUrl(qid: string): string {
   return `https://www.wikidata.org/wiki/${encodeURIComponent(qid)}`;
 }
@@ -275,6 +278,8 @@ export function ModerationPerson({ contributionId }: { contributionId: string })
       setState({ kind: "signed-out" });
     } else if (caught.status === 403) {
       setState({ kind: "forbidden" });
+    } else if (caught.problem?.errors?.[0]?.type === REFERENCE_TAKEN) {
+      setError({ message: texts.referenceTaken, personId: caught.existingId });
     } else if (caught.existingId !== null) {
       setError({ message: texts.knownOnSite, personId: caught.existingId });
     } else if (caught.status === 409 || caught.status === 404) {

@@ -263,6 +263,35 @@ describe("ModerationPerson", () => {
     expect(within(alert).getByRole("link").getAttribute("href")).toBe(`/personne/${PERSON_ID}`);
   });
 
+  it.each([PERSON_ID, null])(
+    "says the item's Assembly reference is another person's, and keeps the proposal (%s)",
+    async (holder) => {
+      const taken = { loc: ["body", "wikidata_qid"], msg: "an_reference_taken" };
+      const sent = api({
+        acceptance: problem(409, {
+          existing_id: holder,
+          errors: [{ ...taken, type: "an_reference_taken" }],
+        }),
+      });
+      render(<ModerationPerson contributionId={PROPOSED_PERSON_ID} />);
+      await readItem();
+      choose(texts.kinds.other);
+      write(FACTS, GROUND);
+
+      fireEvent.click(screen.getByRole("button", { name: texts.accept }));
+
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toContain(texts.referenceTaken);
+      expect(alert.textContent).not.toContain(texts.knownOnSite);
+      const links = within(alert).queryAllByRole("link");
+      expect(links.map((each) => each.getAttribute("href"))).toEqual(
+        holder === null ? [] : [`/personne/${holder}`],
+      );
+      expect(screen.queryByText(item.conflict)).toBeNull();
+      expect(sent.filter((request) => request.method === "GET")).toHaveLength(1);
+    },
+  );
+
   it.each([
     [problem(503), texts.unreachable],
     [problem(500), texts.readFailed],
