@@ -673,7 +673,7 @@ export const fr = {
       profile: {
         title: "Profil public",
         explanation:
-          "Votre profil public montre votre pseudonyme, le mois de votre inscription et les propos que vous avez fait publier. Masqué, il n’est plus montré à personne. Vos propos publiés restent sur le site et nomment toujours votre pseudonyme : un propos est publié avec la personne qui l’a proposé.",
+          "Votre profil public montre votre pseudonyme, le mois de votre inscription, les propos que vous avez fait publier et le nombre de ceux que la modération a masqués ou retirés. Masqué, il n’est plus montré à personne. Vos propos publiés restent sur le site et nomment toujours votre pseudonyme : un propos est publié avec la personne qui l’a proposé.",
         label: "Montrer mon profil public",
         see: "Voir mon profil public",
         saving: "Enregistrement…",
