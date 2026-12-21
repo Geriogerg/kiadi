@@ -334,6 +334,36 @@ def kept_reference(found: DirectoryPerson) -> str | None:
     return found.an_actor_refs[0] if len(found.an_actor_refs) == 1 else None
 
 
+def _reference_move(
+    existing: Person | None, found: DirectoryPerson | None
+) -> tuple[str | None, str | None]:
+    """The Assembly reference an entry's person holds now, and the one the sync gives them (the
+    same when the directory has no item: only the registry's fields are written then)."""
+    before = None if existing is None else existing.an_actor_ref
+    return before, before if found is None else kept_reference(found)
+
+
+def _write_order(moves: Sequence[tuple[str | None, str | None]]) -> list[int]:
+    """The order in which to write the entries (indexes of ``moves``): an entry that takes a
+    reference another one gives up comes after it, along a chain too. A swap has no such order:
+    its entries keep the file's, and the reference check names them."""
+    waiting, order = list(range(len(moves))), []
+    while waiting:
+        given_up = {
+            moves[index][0]: index
+            for index in waiting
+            if moves[index][0] is not None and moves[index][1] != moves[index][0]
+        }
+        ready = [
+            index
+            for index in waiting
+            if moves[index][1] == moves[index][0] or given_up.get(moves[index][1], index) == index
+        ]
+        order.extend(ready or waiting)
+        waiting = [index for index in waiting if index not in (ready or waiting)]
+    return order
+
+
 PERSON_WRITES = "person-writes"
 """The key of the advisory lock held while persons are written from Wikidata: by an acceptance
 (S25) and by the registry sync, one at a time. Each then finds what the other wrote: one item,
@@ -376,6 +406,8 @@ async def sync_registry(
     Raises:
         DirectoryError: If the directory cannot be read (nothing is written).
         NotFoundError: If the registry bot account is missing (run ``paroles admin seed``).
+        AssemblyReferenceTakenError: If an entry's Assembly reference stays another person's
+            (nothing is written; the message names both items and the reference).
     """
     found = await directory.fetch([entry.qid for entry in entries])
     async with uow:
@@ -387,7 +419,18 @@ async def sync_registry(
         # Before any read: an acceptance (S25) waits for the sync, or the sync for it, then
         # finds the person written, under their item and their Assembly reference.
         await uow.locks.hold((PERSON_WRITES,))
-        results = [await _sync_one(entry, found.get(entry.qid), uow, bot, now) for entry in entries]
+        # A reference Wikidata moved from one item to another (a mistake corrected): the item
+        # that gives it up is written first, so that it is free when the other one is (one
+        # reference, one person, at every write). The report keeps the order of the file.
+        moves = [
+            _reference_move(await uow.persons.get_by_wikidata_qid(entry.qid), found.get(entry.qid))
+            for entry in entries
+        ]
+        done = {
+            index: await _sync_one(entries[index], found.get(entries[index].qid), uow, bot, now)
+            for index in _write_order(moves)
+        }
+        results = [done[index] for index in range(len(entries))]
         if dry_run:
             await uow.rollback()
         else:

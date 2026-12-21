@@ -369,6 +369,33 @@ async def test_sync_writes_one_revision_for_the_person_that_changed(
     ]
 
 
+# Third review of S25b: Wikidata moves an Assembly reference from A to B (a mistake corrected)
+# while persons.yaml lists B first. The sync writes A first, so that the unique index of the
+# reference holds at every write, and both are updated.
+@pytest.mark.usefixtures("context")
+async def test_a_reference_moved_to_an_item_listed_first_passes_the_unique_index(
+    session_factory: async_sessionmaker[AsyncSession], engine: Engine
+) -> None:
+    await _sync(session_factory, FakeDirectory(_found(A), _found(B)))
+    moved = FakeDirectory(
+        replace(_found(A), an_actor_refs=()), replace(_found(B), an_actor_refs=(f"PA{A[1:]}",))
+    )
+
+    report = await sync_registry(
+        list(reversed(ENTRIES)),
+        directory=moved,
+        uow=SqlUnitOfWork(session_factory),
+        now=lambda: NOW,
+    )
+
+    assert _actions(report) == [SyncAction.UPDATED, SyncAction.UPDATED]
+    with engine.connect() as connection:
+        rows = connection.execute(
+            text("SELECT wikidata_qid, an_actor_ref FROM person ORDER BY wikidata_qid")
+        ).all()
+    assert [tuple(row) for row in rows] == [(A, None), (B, f"PA{A[1:]}")]
+
+
 @pytest.mark.usefixtures("context")
 async def test_dry_run_leaves_the_database_untouched(
     session_factory: async_sessionmaker[AsyncSession], engine: Engine

@@ -519,6 +519,46 @@ async def test_two_entries_of_one_assembly_reference_fail_the_sync_and_write_not
     assert (store.persons, store.contributions) == ({}, [])
 
 
+# Third review of S25b: Wikidata moves a reference from one listed item to another (a mistake
+# corrected). Whatever the order of persons.yaml, the item that gives it up is written first,
+# and the sync passes: one reference, one person, at every write.
+async def test_a_reference_wikidata_moves_between_listed_items_moves_whatever_the_order() -> None:
+    store = Store()
+    await sync(store, [entry(), entry(B, "Autre Exemple")], FakeDirectory(found(), found(B)))
+    moved = FakeDirectory(found(an_actor_refs=()), found(B, an_actor_refs=("PA12345",)))
+
+    report = await sync(store, [entry(B, "Autre Exemple"), entry()], moved)
+
+    assert [(result.qid, result.action) for result in report.results] == [
+        (B, SyncAction.UPDATED),
+        (A, SyncAction.UPDATED),
+    ]
+    assert (store.persons[A].an_actor_ref, store.persons[B].an_actor_ref) == (None, "PA12345")
+    assert [person.wikidata_qid for _, person, _ in store.writes[-2:]] == [A, B]
+
+
+# The same along a chain: C takes B's reference, which takes A's, which gives its up.
+async def test_references_moved_along_a_chain_are_written_from_its_end() -> None:
+    third = "Q1000003"
+    store = Store()
+    listed = [entry(), entry(B, "Autre Exemple"), entry(third, "Troisième Exemple")]
+    await sync(store, listed, FakeDirectory(found(), found(B), found(third)))
+    moved = FakeDirectory(
+        found(an_actor_refs=()),
+        found(B, an_actor_refs=("PA12345",)),
+        found(third, an_actor_refs=("PA1000002",)),
+    )
+
+    await sync(store, list(reversed(listed)), moved)
+
+    assert [person.wikidata_qid for _, person, _ in store.writes[-3:]] == [A, B, third]
+    assert [store.persons[qid].an_actor_ref for qid in (A, B, third)] == [
+        None,
+        "PA12345",
+        "PA1000002",
+    ]
+
+
 async def test_nothing_is_written_when_the_directory_cannot_be_read() -> None:
     store = Store()
 
