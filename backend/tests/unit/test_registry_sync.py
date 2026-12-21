@@ -123,12 +123,21 @@ class Store:
         self.writes: list[tuple[str, Person, ChangeContext]] = []
         self.contributions: list[Contribution] = []
         self.rollbacks = 0
+        self.locks: list[str] = []  # the advisory lock keys held, in order
         self.discard()
 
     def discard(self) -> None:
         self.pending_persons: dict[str, Person] = {}
         self.pending_writes: list[tuple[str, Person, ChangeContext]] = []
         self.pending_contributions: list[Contribution] = []
+
+
+class FakeLocks:
+    def __init__(self, store: Store) -> None:
+        self.store = store
+
+    async def hold(self, keys: Sequence[str]) -> None:
+        self.store.locks.extend(keys)
 
 
 class FakeUnitOfWork:
@@ -141,6 +150,7 @@ class FakeUnitOfWork:
         self.persons = FakePersons(self.store)
         self.contributions = FakeContributions(self.store)
         self.users = FakeUsers(self._bot)
+        self.locks = FakeLocks(self.store)
         return self
 
     async def __aexit__(self, *exc_info: object) -> None:
@@ -474,6 +484,20 @@ async def test_the_directory_is_asked_once_for_all_the_entries() -> None:
     await sync(Store(), [entry(), entry(B, "Autre Exemple")], directory)
 
     assert directory.asked == [[A, B]]
+
+
+# Review of S25b: before it reads a person, the sync holds the lock an acceptance of the same
+# item holds (one waits for the other), each item once, in one order whatever the file's.
+async def test_the_sync_holds_each_items_lock_in_order_before_it_reads() -> None:
+    store = Store()
+
+    await sync(
+        store,
+        [entry(B, "Autre Exemple"), entry(), entry(B, "Autre Exemple")],
+        FakeDirectory(found(), found(B)),
+    )
+
+    assert store.locks == sorted({f"person-item:{A}", f"person-item:{B}"})
 
 
 async def test_nothing_is_written_when_the_directory_cannot_be_read() -> None:

@@ -808,6 +808,44 @@ async def test_two_acceptances_of_one_item_at_once_answer_the_second_with_the_pe
     ]
 
 
+# Review of S25b: the registry lists an item while a moderator accepts it. The sync waits for
+# the acceptance, then adopts the person it wrote (one item, one person): never a conflict of
+# the database that fails the whole sync.
+async def test_a_registry_sync_waits_for_an_acceptance_of_its_item_then_adopts_the_person(
+    desk: Desk,
+) -> None:
+    proposal = await desk.proposed()
+    listed = RegistryPerson(qid=QID, display_name="Paule Exemple", in_mvp_scope=True)
+    held_uow, reached, go = paused(desk.session_factory)
+    accepting = asyncio.create_task(
+        desk.service(uow_factory=held_uow).accept(
+            desk.moderator,
+            proposal,
+            qid=QID,
+            display_name="Paule Exemple",
+            kind=PersonKind.POLITICIAN,
+            facts=FACTS,
+            ground=GROUND,
+        )
+    )
+    await reached.wait()  # the person is written, not yet committed
+    syncing = asyncio.create_task(
+        sync_registry([listed], directory=FakeDirectory(item()), uow=desk.uow(), now=desk.clock)
+    )
+    await waiting_on_a_lock(desk)
+    go.set()
+    accepted, synced = await asyncio.wait_for(
+        asyncio.gather(accepting, syncing, return_exceptions=True), timeout=30
+    )
+
+    assert not isinstance(accepted, BaseException), accepted
+    assert not isinstance(synced, BaseException), synced
+    assert [(result.qid, result.action) for result in synced.results] == [(QID, SyncAction.UPDATED)]
+    assert await desk.rows("SELECT id, layer FROM person WHERE wikidata_qid = :qid", qid=QID) == [
+        (accepted.person_id, "curated")
+    ]
+
+
 # Review of S25b: an item whose Assembly reference (P4123) is already another person's is not
 # written (one reference, one person): the moderator is told who holds it, nothing is written,
 # the proposal still waits. Never a bare conflict of the database.

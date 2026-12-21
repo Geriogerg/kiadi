@@ -329,6 +329,12 @@ async def _sync_registry_fields(
     )
 
 
+def item_lock(qid: str) -> str:
+    """The key of the advisory lock held on a Wikidata item while a person is written from it:
+    by an acceptance (S25) and by the registry sync, so that one waits for the other."""
+    return f"person-item:{qid}"
+
+
 async def sync_registry(
     entries: Sequence[RegistryPerson],
     *,
@@ -353,6 +359,9 @@ async def sync_registry(
             raise NotFoundError(
                 f"the account {REGISTRY_BOT_HANDLE} does not exist: run `paroles admin seed`"
             )
+        # Before any read: an acceptance of one of these items (S25) waits for the sync, or the
+        # sync for it, then finds the person written. Sorted, so that two syncs never deadlock.
+        await uow.locks.hold(sorted({item_lock(entry.qid) for entry in entries}))
         results = [await _sync_one(entry, found.get(entry.qid), uow, bot, now) for entry in entries]
         if dry_run:
             await uow.rollback()
