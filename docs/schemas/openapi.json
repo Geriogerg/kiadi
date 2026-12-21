@@ -3763,6 +3763,10 @@
             ],
             "title": "Contributor"
           },
+          "contributor_profile": {
+            "type": "boolean",
+            "title": "Contributor Profile"
+          },
           "source": {
             "$ref": "#/components/schemas/PassageSourceOut"
           },
@@ -3848,6 +3852,7 @@
           "layer",
           "verification_level",
           "contributor",
+          "contributor_profile",
           "source",
           "label",
           "confidence",
@@ -7147,6 +7152,10 @@
             ],
             "title": "Contributor Kind"
           },
+          "contributor_profile": {
+            "type": "boolean",
+            "title": "Contributor Profile"
+          },
           "person": {
             "$ref": "#/components/schemas/PersonOut"
           },
@@ -7191,6 +7200,7 @@
           "layer",
           "contributor",
           "contributor_kind",
+          "contributor_profile",
           "person",
           "source",
           "archives",
@@ -7346,6 +7356,10 @@
             ],
             "title": "Contributor"
           },
+          "contributor_profile": {
+            "type": "boolean",
+            "title": "Contributor Profile"
+          },
           "source": {
             "$ref": "#/components/schemas/TimelineSourceOut"
           },
@@ -7365,6 +7379,7 @@
           "verification_level",
           "layer",
           "contributor",
+          "contributor_profile",
           "source",
           "topics"
         ],

@@ -62,7 +62,7 @@ function Entry({ item }: { item: TimelineItem }) {
         {item.layer === "community" && (
           <>
             {fr.separator}
-            <ContributorName handle={item.contributor} />
+            <ContributorName handle={item.contributor} profile={item.contributor_profile} />
           </>
         )}
       </p>

@@ -146,6 +146,7 @@ class ClaimPassageOut(BaseModel):
     layer: DataLayer
     verification_level: VerificationLevel
     contributor: str | None
+    contributor_profile: bool  # whether the site shows the contributor's page (S24, S25)
     source: PassageSourceOut
     label: StanceLabel | None
     confidence: float | None
@@ -290,6 +291,7 @@ def _passage(item: PassageClassified) -> ClaimPassageOut:
         layer=passage.layer,
         verification_level=passage.verification_level,
         contributor=card.contributor,
+        contributor_profile=card.contributor_profile,
         source=PassageSourceOut(
             kind=card.source_kind,
             url=card.source_url,

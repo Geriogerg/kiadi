@@ -27,6 +27,7 @@ export function passage(
     layer: "curated",
     verification_level: "official",
     contributor: "bot:exemple",
+    contributor_profile: false,
     source: {
       kind: "parliament_record",
       url: "https://exemple.example/seance/1",
@@ -162,6 +163,7 @@ export function statement(): Schemas["StatementOut"] {
     layer: "curated",
     contributor: "bot:exemple",
     contributor_kind: "bot",
+    contributor_profile: false,
     person: { id: PERSON_ID, display_name: "Personne A" },
     source: {
       id: "88888888-8888-4888-8888-888888888888",
@@ -261,6 +263,7 @@ export function timelineItem(
     verification_level: "official",
     layer: "curated",
     contributor: "bot:exemple",
+    contributor_profile: false,
     source: {
       kind: "parliament_record",
       url: "https://exemple.example/seance/1",

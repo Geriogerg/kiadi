@@ -118,11 +118,12 @@ export function ContributorProfileView({
 }
 
 /**
- * Who brought a statement of the community: their handle, linked to their public profile; a
- * statement without one (none to show) names the community.
+ * Who brought a statement of the community: their handle, linked to their public profile when
+ * the site shows one (`profile`; a hidden one is not, S25); a statement without one (none to
+ * show) names the community.
  */
-export function ContributorName({ handle }: { handle: string | null }) {
-  if (handle === null) return <span>{fr.passage.community(null)}</span>;
+export function ContributorName({ handle, profile }: { handle: string | null; profile: boolean }) {
+  if (handle === null || !profile) return <span>{fr.passage.community(handle)}</span>;
   return (
     <Link href={contributorHref(handle)} className={link}>
       {fr.passage.community(handle)}

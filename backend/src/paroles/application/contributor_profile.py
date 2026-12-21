@@ -12,7 +12,6 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 from paroles.domain.entities import AppUser
-from paroles.domain.enums import UserKind
 from paroles.domain.profile import ContributedStatement, ContributorCounts, TimelineCursor
 from paroles.ports.repositories import UnitOfWork
 
@@ -35,11 +34,7 @@ class ContributorProfile:
 
 def _shown(account: AppUser | None) -> bool:
     """A person's account, with a public profile or deleted (its contributions stay public)."""
-    return (
-        account is not None
-        and account.kind is UserKind.HUMAN
-        and (account.public_profile or account.deleted_at is not None)
-    )
+    return account is not None and account.profile_shown
 
 
 class GetContributorProfile:

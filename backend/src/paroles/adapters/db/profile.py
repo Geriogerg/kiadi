@@ -22,7 +22,14 @@ from paroles.adapters.db.models import (
     TopicRow,
 )
 from paroles.adapters.db.repositories import PUBLIC_STATEMENT
-from paroles.domain.enums import DatePrecision, PersonStatus, VerificationLevel, Visibility
+from paroles.domain.entities import profile_shown
+from paroles.domain.enums import (
+    DatePrecision,
+    PersonStatus,
+    UserKind,
+    VerificationLevel,
+    Visibility,
+)
 from paroles.domain.ids import PersonId, UserId
 from paroles.domain.profile import (
     ContributedStatement,
@@ -58,10 +65,20 @@ def _carries(slug: str) -> Any:
 
 def timeline_query(
     person_id: PersonId, filters: TimelineFilters, *, after: TimelineCursor | None, limit: int
-) -> Select[StatementRow, SourceRow, str | None, str | None]:
+) -> Select[
+    StatementRow, SourceRow, str | None, str | None, UserKind | None, bool | None, datetime | None
+]:
     """The statements of one page, in the order of ``ix_statement_person_id_spoken_at``."""
     query = (
-        select(StatementRow, SourceRow, PublisherRow.name, AppUserRow.handle)
+        select(
+            StatementRow,
+            SourceRow,
+            PublisherRow.name,
+            AppUserRow.handle,
+            AppUserRow.kind,
+            AppUserRow.public_profile,
+            AppUserRow.deleted_at,
+        )
         .join(SourceRow, SourceRow.id == StatementRow.source_id)
         .outerjoin(PublisherRow, PublisherRow.id == SourceRow.publisher_id)
         .outerjoin(AppUserRow, AppUserRow.id == StatementRow.contributor_id)
@@ -203,9 +220,12 @@ class SqlProfileReader:
                 excerpt=_excerpt(statement.text, carrying.get(statement.id)),
                 publisher=publisher,
                 contributor=handle,
+                contributor_profile=profile_shown(
+                    kind, public_profile=bool(public), deleted=deleted_at is not None
+                ),
                 topics=by_label(list(topics[statement.id].values())),
             )
-            for statement, source, publisher, handle in rows
+            for statement, source, publisher, handle, kind, public, deleted_at in rows
         ]
 
     async def contributor_counts(self, contributor_id: UserId) -> ContributorCounts:

@@ -161,11 +161,31 @@ describe("StatementView", () => {
     },
   );
 
+  // A contributor who hid their profile is still named; nothing leads to a page that is not.
+  it("names, without a link, a person who hid their profile", () => {
+    const { container } = view({
+      layer: "community",
+      contributor: "alice",
+      contributor_kind: "human",
+      contributor_profile: false,
+    });
+
+    expect(section(fr.statement.verificationTitle).textContent).toContain(
+      fr.statement.contributor.human("alice"),
+    );
+    expect(container.querySelector("a[href^='/contributeur']")).toBeNull();
+  });
+
   it("names the contributor as a bot or as a person", () => {
     view();
     const bot = section(fr.statement.verificationTitle).textContent;
     cleanup();
-    view({ layer: "community", contributor: "alice", contributor_kind: "human" });
+    view({
+      layer: "community",
+      contributor: "alice",
+      contributor_kind: "human",
+      contributor_profile: true,
+    });
     const human = section(fr.statement.verificationTitle).textContent;
 
     expect(bot).toContain(fr.statement.layer.curated);

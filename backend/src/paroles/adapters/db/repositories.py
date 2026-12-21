@@ -71,6 +71,7 @@ from paroles.domain.entities import (
     SpeakerAttribution,
     Statement,
     VerificationCheck,
+    profile_shown,
 )
 from paroles.domain.enums import (
     CheckKind,
@@ -646,7 +647,16 @@ class SqlPassageRepository:
             else PassageRow.is_searchable
         )
         rows = await self._session.execute(
-            select(PassageRow, StatementRow, SourceRow, PublisherRow.name, AppUserRow.handle)
+            select(
+                PassageRow,
+                StatementRow,
+                SourceRow,
+                PublisherRow.name,
+                AppUserRow.handle,
+                AppUserRow.kind,
+                AppUserRow.public_profile,
+                AppUserRow.deleted_at,
+            )
             .join(StatementRow, StatementRow.id == PassageRow.statement_id)
             .join(SourceRow, SourceRow.id == StatementRow.source_id)
             .join(PersonRow, PersonRow.id == PassageRow.person_id)
@@ -668,8 +678,11 @@ class SqlPassageRepository:
                 spoken=mappers.statement_to_domain(statement).spoken_display(),
                 publisher=publisher,
                 contributor=handle,
+                contributor_profile=profile_shown(
+                    kind, public_profile=bool(public), deleted=deleted_at is not None
+                ),
             )
-            for passage, statement, source, publisher, handle in rows
+            for passage, statement, source, publisher, handle, kind, public, deleted_at in rows
         }
 
     async def replace_for_statement(

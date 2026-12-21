@@ -122,7 +122,7 @@ function Archives({ statement }: { statement: Statement }) {
 }
 
 function Verification({ statement }: { statement: Statement }) {
-  const { contributor, contributor_kind: kind } = statement;
+  const { contributor, contributor_kind: kind, contributor_profile: profile } = statement;
   return (
     <Section title={fr.statement.verificationTitle}>
       <p>
@@ -139,9 +139,13 @@ function Verification({ statement }: { statement: Statement }) {
           <>
             {" "}
             {fr.statement.contributor.humanBefore}
-            <Link href={contributorHref(contributor)} className={link}>
-              {fr.contributor.handle(contributor)}
-            </Link>
+            {profile ? (
+              <Link href={contributorHref(contributor)} className={link}>
+                {fr.contributor.handle(contributor)}
+              </Link>
+            ) : (
+              fr.contributor.handle(contributor)
+            )}
             {fr.statement.contributor.humanAfter}
           </>
         )}

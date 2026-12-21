@@ -217,6 +217,7 @@ async def test_statement_page_shape(client: httpx.AsyncClient) -> None:
         "layer": "curated",
         "contributor": "bot:an",
         "contributor_kind": "bot",
+        "contributor_profile": False,
         "person": {"id": str(ALICE.id), "display_name": "Alice Exemple"},
         "source": {
             "id": str(SOURCE.id),

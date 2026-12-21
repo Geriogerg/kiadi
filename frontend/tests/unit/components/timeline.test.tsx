@@ -121,11 +121,23 @@ describe("Timeline", () => {
   });
 
   it("names who brought a statement of the community", () => {
-    show([timelineItem(1, { layer: "community", contributor: "camille" })]);
+    show([
+      timelineItem(1, { layer: "community", contributor: "camille", contributor_profile: true }),
+    ]);
 
     expect(
       screen.getByRole("link", { name: fr.passage.community("camille") }).getAttribute("href"),
     ).toBe("/contributeur/camille");
+  });
+
+  // A contributor who hid their profile is still named; nothing leads to a page that is not.
+  it("names, without a link, who brought it and hid their profile", () => {
+    const { container } = show([
+      timelineItem(1, { layer: "community", contributor: "camille", contributor_profile: false }),
+    ]);
+
+    expect(screen.getByText(fr.passage.community("camille"))).toBeDefined();
+    expect(container.querySelector("a[href^='/contributeur']")).toBeNull();
   });
 
   it("links to no profile for a statement of an import", () => {

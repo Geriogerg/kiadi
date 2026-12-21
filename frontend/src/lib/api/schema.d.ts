@@ -1024,6 +1024,8 @@ export interface components {
             verification_level: components["schemas"]["VerificationLevel"];
             /** Contributor */
             contributor: string | null;
+            /** Contributor Profile */
+            contributor_profile: boolean;
             source: components["schemas"]["PassageSourceOut"];
             label: components["schemas"]["StanceLabel"] | null;
             /** Confidence */
@@ -2287,6 +2289,8 @@ export interface components {
             contributor: string | null;
             /** Contributor Kind */
             contributor_kind: ("bot" | "human") | null;
+            /** Contributor Profile */
+            contributor_profile: boolean;
             person: components["schemas"]["PersonOut"];
             source: components["schemas"]["SourceOut"];
             /** Archives */
@@ -2348,6 +2352,8 @@ export interface components {
             layer: components["schemas"]["DataLayer"];
             /** Contributor */
             contributor: string | null;
+            /** Contributor Profile */
+            contributor_profile: boolean;
             source: components["schemas"]["TimelineSourceOut"];
             /** Topics */
             topics: components["schemas"]["TopicRefOut"][];

@@ -586,6 +586,13 @@ class VerificationCheck:
         return code if isinstance(code, str) else None
 
 
+def profile_shown(kind: UserKind | None, *, public_profile: bool, deleted: bool) -> bool:
+    """Whether the site shows a contributor's page for an account (S24, S25): a person's, with a
+    public profile, or deleted (what it contributed stays public). Never a bot's nor an
+    administrator's; ``kind`` None: no account."""
+    return kind is UserKind.HUMAN and (public_profile or deleted)
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class AppUser:
     """An account: a person, an administrator, or an import bot (handle ``bot:<name>``)."""
@@ -610,3 +617,10 @@ class AppUser:
         )
         _require_aware(self.created_at, "created_at")
         _require_aware(self.deleted_at, "deleted_at")
+
+    @property
+    def profile_shown(self) -> bool:
+        """Whether the site shows this account's contributor page (``profile_shown``)."""
+        return profile_shown(
+            self.kind, public_profile=self.public_profile, deleted=self.deleted_at is not None
+        )

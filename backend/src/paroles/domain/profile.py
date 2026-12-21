@@ -189,6 +189,7 @@ class TimelineEntry:
     excerpt: Excerpt
     publisher: str | None = None
     contributor: str | None = None  # the handle of who brought it
+    contributor_profile: bool = False  # whether the site shows their contributor page
     topics: Sequence[TopicRef] = ()
 
     def cursor(self) -> TimelineCursor:

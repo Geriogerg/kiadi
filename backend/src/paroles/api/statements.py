@@ -93,6 +93,7 @@ class StatementOut(BaseModel):
     layer: DataLayer
     contributor: str | None
     contributor_kind: Literal["bot", "human"] | None  # None without a contributor
+    contributor_profile: bool  # whether the site shows the contributor's page (S24, S25)
     person: PersonOut
     source: SourceOut
     archives: list[ArchiveOut]
@@ -209,6 +210,7 @@ def _page(page: StatementPage) -> StatementOut:
         layer=statement.layer,
         contributor=None if page.contributor is None else page.contributor.handle,
         contributor_kind=None if page.contributor is None else _kind(page.contributor),
+        contributor_profile=page.contributor is not None and page.contributor.profile_shown,
         person=_person(page.person),
         source=SourceOut(
             id=source.id,

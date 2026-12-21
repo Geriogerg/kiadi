@@ -14,6 +14,7 @@ import secrets
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from uuid import UUID
 
 import httpx
 import pytest
@@ -35,7 +36,7 @@ from paroles.cli.main import app as cli
 from paroles.domain.accounts import TERMS_VERSION, email_lookup_hash, retired_handle_fingerprint
 from paroles.domain.enums import ModerationActionKind
 from paroles.domain.errors import ConflictError, HandleTakenError
-from paroles.domain.ids import uuid7
+from paroles.domain.ids import PassageId, uuid7
 from paroles.logging import configure_logging
 from paroles.settings import Settings
 
@@ -826,6 +827,60 @@ async def test_deletion_needs_the_handle_typed_again(
     assert still.status_code == 200
     [user] = await humans(session_factory)
     assert user.deleted_at is None
+
+
+async def profile_links(
+    client: httpx.AsyncClient,
+    session_factory: async_sessionmaker[AsyncSession],
+    statement_id: Any,
+) -> tuple[Any, ...]:
+    """Whether the statement's page, its person's timeline and a search card of it lead to the
+    profile of who brought it."""
+    page = (await client.get(f"/v1/statements/{statement_id}")).json()
+    timeline = (await client.get(f"/v1/persons/{page['person']['id']}/timeline")).json()
+    [item] = [each for each in timeline["items"] if each["statement_id"] == str(statement_id)]
+    async with SqlUnitOfWork(session_factory) as uow:
+        cards = await uow.passages.cards([PassageId(UUID(page["passages"][0]["id"]))])
+    [card] = cards.values()
+    return (
+        page["contributor_profile"],
+        item["contributor_profile"],
+        card.contributor_profile,
+        card.contributor,
+    )
+
+
+# Review of S25b: a statement names who brought it, always; the handle leads to a profile only
+# when the site shows one (a person's account, public, or deleted). Hidden: no profile to show,
+# so nothing leads to a page that answers 404. An import bot has none.
+async def test_a_statement_says_whether_its_contributors_profile_is_shown(
+    api: Api,
+    mailer: Any,
+    session_factory: async_sessionmaker[AsyncSession],
+    owner_engine: Engine,
+) -> None:
+    statements = await load_an_sitting(session_factory)
+    statement_id = statements["9000006"]
+    imported = next(each for record, each in statements.items() if record != "9000006")
+    async with api() as client:
+        await signed_up(client, mailer)
+        [user] = await humans(session_factory)
+        with owner_engine.begin() as connection:
+            connection.execute(
+                text("UPDATE statement SET contributor_id = :user WHERE id = :id"),
+                {"user": user.id, "id": statement_id},
+            )
+        public = await profile_links(client, session_factory, statement_id)
+        bot = await profile_links(client, session_factory, imported)
+        await client.post("/v1/account/profile", json={"public_profile": False})
+        hidden = await profile_links(client, session_factory, statement_id)
+        await client.post("/v1/account/deletion", json={"handle": HANDLE})
+        deleted = await profile_links(client, session_factory, statement_id)
+
+    assert public == (True, True, True, HANDLE)
+    assert bot == (False, False, False, "bot:an")
+    assert hidden == (False, False, False, HANDLE)
+    assert deleted[:3] == (True, True, True)
 
 
 # A link asked for before the deletion opens nothing after it.

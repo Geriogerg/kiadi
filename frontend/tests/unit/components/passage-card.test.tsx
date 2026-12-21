@@ -80,6 +80,7 @@ describe("PassageCard", () => {
       layer: "community",
       verification_level: "quote_found_unrated_source",
       contributor: "zoe",
+      contributor_profile: true,
     });
     render(<PassageCard passage={item} queryId={QUERY_ID} />);
 
@@ -89,6 +90,19 @@ describe("PassageCard", () => {
     expect(
       screen.getByRole("link", { name: fr.passage.community("zoe") }).getAttribute("href"),
     ).toBe("/contributeur/zoe");
+  });
+
+  it("a community passage names, without a link, a contributor who hid their profile", () => {
+    const item = passage(1, "supports", {
+      layer: "community",
+      verification_level: "quote_found_unrated_source",
+      contributor: "zoe",
+      contributor_profile: false,
+    });
+    const { container } = render(<PassageCard passage={item} queryId={QUERY_ID} />);
+
+    expect(screen.getByText(fr.passage.community("zoe"))).toBeDefined();
+    expect(container.querySelector("a[href^='/contributeur']")).toBeNull();
   });
 
   it("a curated passage does not name its import bot", () => {

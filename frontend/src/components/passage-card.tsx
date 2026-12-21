@@ -83,7 +83,7 @@ export function PassageCard({ passage, queryId }: { passage: ClaimPassage; query
         <li className={badge}>{fr.passage.verification[passage.verification_level]}</li>
         {passage.layer === "community" && (
           <li className={badge}>
-            <ContributorName handle={passage.contributor} />
+            <ContributorName handle={passage.contributor} profile={passage.contributor_profile} />
           </li>
         )}
         {passage.confidence !== null && (

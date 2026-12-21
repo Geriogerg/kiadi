@@ -175,3 +175,4 @@ class PassageCard:
     spoken: str | None
     publisher: str | None
     contributor: str | None
+    contributor_profile: bool = False  # whether the site shows the contributor's page

@@ -119,6 +119,7 @@ class TimelineItemOut(BaseModel):
     verification_level: VerificationLevel
     layer: DataLayer
     contributor: str | None
+    contributor_profile: bool  # whether the site shows the contributor's page (S24, S25)
     source: TimelineSourceOut
     topics: list[TopicRefOut]
 
@@ -245,6 +246,7 @@ def _item(entry: TimelineEntry) -> TimelineItemOut:
         verification_level=statement.verification_level,
         layer=statement.layer,
         contributor=entry.contributor,
+        contributor_profile=entry.contributor_profile,
         source=TimelineSourceOut(
             kind=source.kind,
             url=source.canonical_url,
