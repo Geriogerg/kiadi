@@ -51,7 +51,7 @@ Un programme lit la page indiquée et cherche les mots. Ensuite :
 
 Vous suivez chaque proposition sur la page [Mes contributions](/compte/contributions) : son état se met à jour
 pendant la vérification. Vous pouvez la retirer tant que la vérification n’a pas commencé, puis tant qu’elle
-attend la relecture d’une personne.
+attend la relecture d’une personne (sauf quand elle attend la réponse à votre recours).
 
 ## Les limites {#limites}
 
@@ -66,5 +66,12 @@ publique de contributeur montre votre pseudonyme, le mois de votre inscription e
 vous. Ce qui attend une vérification, ce qui a été refusé et ce que vous avez retiré n’y apparaissent pas.
 
 Une contribution publiée suit les mêmes règles de modération que le reste du site : elle peut être signalée,
-masquée ou retirée. Ce que vous ajoutez (le choix du passage, l’adresse de la source, la date) rejoint la base
+masquée ou retirée. Si une personne de l’équipe masque un propos publié grâce à vous, vous recevez sa décision
+avec les faits constatés et la règle appliquée.
+
+Une décision prise par une personne de l’équipe (le refus d’une proposition, le masquage d’un propos publié) peut
+être contestée **une fois**, depuis la page de la proposition, jusqu’à la date que la page et le courriel de la
+décision indiquent. La proposition revient alors devant l’équipe ; un propos masqué le reste en attendant. La
+réponse vous est envoyée et elle est définitive sur le site. Un retrait pour raison légale et un refus décidé
+automatiquement ne se contestent pas sur le site : voir [Contester une décision](/cgu#recours). Ce que vous ajoutez (le choix du passage, l’adresse de la source, la date) rejoint la base
 sous la licence ODbL ; les mots restent ceux de leur auteur, cités brièvement.

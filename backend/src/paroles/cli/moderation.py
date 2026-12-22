@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """`paroles moderation …`: the queue of notices and the decisions of a moderator (roadmap S15).
 
-Moderation is administered from this command line: there is no HTTP interface for it. The
+Notices are also read and decided on the site since S25c (``/moderation/signalements``); both
+go through the same use cases. Requests for a right of reply are handled here only. The
 commands run as the application role. A decision always carries its reasons (``--facts`` and
 ``--ground``) and the account that takes it (``--as``). A request for a right of reply is read,
 verified, then published or refused with ``paroles moderation reply …``; its text, the name and

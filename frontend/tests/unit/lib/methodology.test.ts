@@ -35,7 +35,14 @@ describe("the methodology document", () => {
 
   it("links only to sections it holds, to pages of the site or to other sites", () => {
     const html = page();
-    const pages = ["/recherche", "/signaler", "/droit-de-reponse", "/confidentialite"];
+    const pages = [
+      "/recherche",
+      "/signaler",
+      "/droit-de-reponse",
+      "/confidentialite",
+      "/cgu",
+      "/contact-dsa",
+    ];
 
     for (const link of html.querySelectorAll("a")) {
       const href = link.getAttribute("href") ?? "";

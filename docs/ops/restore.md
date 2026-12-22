@@ -87,6 +87,13 @@ Sur le serveur, depuis `/opt/paroles`, sous le compte `paroles` :
   (`copy_gone`) et seul un refus est possible :
   le contributeur pourra la proposer de nouveau. Une contribution envoyée après la sauvegarde est perdue, comme un
   signalement.
+  Depuis S25c, une décision sur une prise de parole prise sur le site (`hide`, `restore`, `remove_legal`, `uphold`,
+  depuis un signalement ou un recours) et le rejet d'un signalement sur le site laissent la même ligne que la
+  commande (action, identifiants de la prise de parole, du signalement et de la décision) : les refaire depuis le
+  site ou la commande. Un recours reçu après la sauvegarde est perdu, et rien ne le liste : son auteur verra sur la
+  page de sa contribution qu'il n'est plus là et pourra le renvoyer tant que le délai court. La relecture d'un
+  retour de classement faite depuis est perdue aussi (rien ne la journalise) : le retour revient « à relire », et le
+  commentaire d'un retour classé sans suite revient avec lui ; le classer de nouveau sans suite l'efface.
 - **Signalements et demandes de droit de réponse reçus depuis** : perdus, et rien ne les liste ; leurs auteurs ont
   reçu un accusé de réception avec une référence. ⚠️ À construire : une ligne de journal à la réception, avec la
   seule référence.

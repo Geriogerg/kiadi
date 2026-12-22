@@ -61,4 +61,6 @@ Modèle : Gebru et al., « Datasheets for Datasets ». Rempli au 7 décembre 202
 ## Maintenance
 
 - Le split test ne change jamais : une correction ou une extension donne une **v2** du jeu, dans un nouveau dossier.
-- Les erreurs confirmées par des retours d'utilisateurs alimentent `dev` d'une version suivante, jamais `test`.
+- Les erreurs confirmées par des retours d'utilisateurs alimentent `dev` d'une version suivante, jamais `test`. Un
+  cas qui en vient reprend le passage et un classement corrigé, sous une hypothèse réécrite ; jamais le commentaire
+  du lecteur ni l'hypothèse qu'il a saisie (S25c, ADR-0036).

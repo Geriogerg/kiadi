@@ -179,8 +179,11 @@ relance ses contrôles sur cette copie et dit ce qu’une publication montrerait
 Aucune relecture ne publie des mots que la copie contredit ou qui diffèrent de ceux proposés, un retweet, un
 propos dont la page n’a pas pu être lue ni gardée, ni des mots qui recouvrent un propos masqué ou retiré par la
 modération. Le propos publié porte le niveau « Vérifiée par un relecteur ». Chaque décision, publication ou refus,
-est enregistrée avec les faits constatés et la règle appliquée, et envoyée au contributeur. Tant que le site n’a
-qu’un mainteneur, il relit aussi ses propres propositions.
+est enregistrée avec les faits constatés et la règle appliquée, et envoyée au contributeur. Une décision prise par
+une personne (un refus, le masquage d’un propos publié) peut être contestée une fois par le contributeur, depuis la
+page de sa proposition ; la réponse est définitive sur le site ([Contester une décision](/cgu#recours)). Tant que le
+site n’a qu’un mainteneur, il relit aussi ses propres propositions, et répond aux recours contre ses propres
+décisions.
 
 **Les personnes proposées.** Un contributeur peut proposer une personnalité que le site ne présente pas. Une
 personne de la modération lit alors sa fiche Wikidata, au moment de décider : la personnalité n’est ajoutée que si
@@ -285,8 +288,11 @@ avant l’ouverture du site au public.
 ## Signaler une erreur {#erreurs}
 
 - Un classement qui vous semble faux : le bouton « Ce classement me semble faux », sous chaque passage classé.
+  Une personne de la modération relit chaque retour. Un retour retenu peut servir à corriger les exemples qui
+  mesurent le classement : le passage et le bon classement, jamais votre commentaire.
 - Un contenu à signaler : le lien « Signaler » d’un passage ou d’une prise de parole ouvre le formulaire de la
-  page [Signaler](/signaler). Chaque signalement est lu par une personne.
+  page [Signaler](/signaler). Chaque signalement est lu par une personne, qui décide ; si vous avez donné une
+  adresse, la décision vous est envoyée ([Suite donnée](/contact-dsa#suite)).
 - Vous êtes la personne citée, ou vous la représentez : le lien « Droit de réponse » d’une prise de parole ouvre
   le formulaire de la page [Droit de réponse](/droit-de-reponse).
 

@@ -402,7 +402,8 @@ publié en S20** : aucune source, aucune prise de parole, aucun passage n'est é
   (`domain/contributor_tier.py`), lu sous le verrou du compte à chaque envoi. La limite par client (adresse IP)
   attend l'ouverture publique, avec la preuve de travail et OAuth.
 - **CGU** (S24, ADR-0035) : une contribution exige que le compte ait accepté la version des CGU en vigueur
-  (`TERMS_VERSION`, celle du 18 décembre 2026, qui ouvre les contributions) ; sinon 409 sur `terms_version`
+  (`TERMS_VERSION` : celle du 18 décembre 2026 ouvrait les contributions ; depuis S25c, celle du 22 décembre 2026, qui
+  ajoute le recours et la suite donnée aux signalements) ; sinon 409 sur `terms_version`
   (`outdated`), et rien n'est écrit. Le compte l'accepte par `POST /v1/account/terms` (la version que la page a
   montrée ; une autre : 409 `stale`).
 - **Proposer une personne** (S24, ADR-0035) : `POST /v1/persons` garde une contribution `add_person` (nom, rôle
@@ -549,9 +550,10 @@ sequenceDiagram
   relu dans la transaction de chaque décision (`users.get`, jamais verrouillé) : un compte qui l'a perdu ne décide
   plus rien (403).
 - **La file** : les contributions `awaiting_review` d'`add_statement` proposées par un compte humain, les plus
-  anciennes d'abord (curseur sur `(created_at, id)`, 50 au plus), avec les codes des contrôles qui les ont retenues,
-  et le nombre de ce qu'elle ne montre pas encore : éléments d'import retenus (S37), demandes de droit de réponse
-  (ligne de commande). La lecture d'un élément rend l'entrée telle qu'envoyée, chaque contrôle de sa dernière
+  anciennes d'abord (curseur sur `(created_at, id)`, 50 au plus), avec les codes des contrôles qui les ont retenues
+  et, depuis S25c, la marque `appealed` d'une contribution rouverte par un recours. Le compte de chaque section, et de
+  ce que le site ne montre pas encore (éléments d'import retenus, S37 ; demandes de droit de réponse, en ligne de
+  commande), vient de `GET /v1/moderation/queue` (S25c, ci-dessous). La lecture d'un élément rend l'entrée telle qu'envoyée, chaque contrôle de sa dernière
   décision (avec ses détails : la modération les voit, pas le contributeur), les prises de parole qu'elle recouvre
   (texte et visibilité), la preuve (adresse finale, date, type de contenu) et les décisions déjà prises.
 - **Relire** (`domain/review.py`, `approval_basis`) : les contrôles de texte sont relancés sur la **copie gardée**
@@ -640,7 +642,69 @@ sequenceDiagram
   dans une recherche et sa ligne de chronologie disent `contributor_profile` : le site ne lie le pseudonyme à
   `/contributeur/{handle}` que si cette page existe (le compte d'une personne, public ou supprimé :
   `AppUser.profile_shown`, la règle de la page elle-même) ; sinon il le nomme sans lien.
-- **Ce qui attend S25c** : le recours, les signalements et les retours de classement sur le site.
+- **Le recours** (S25c, `domain/appeal.py`, `application/contributions.py`, `application/appeals.py`) : le
+  contributeur conteste une décision prise par une personne, **une fois par élément**, depuis la page de sa
+  contribution (`POST /v1/contributions/{id}/appeal` `{decision_id, explanation}`, 2 000 caractères au plus). Seuls
+  le refus d'une contribution (ou d'une personne proposée) et le masquage d'un propos publié se contestent sur le site
+  (`APPEALABLE`) ; un retrait pour raison légale, un refus automatique ou une décision qui répond à un recours ne se
+  contestent pas (mots fixes `AppealRefusal` : `not_appealable`, `too_late`, `already_appealed`, `final`,
+  `changed`, 409). Le dernier jour est le jour UTC six mois après la décision (`last_day`, ramené à la fin d'un mois
+  court ; `APPEAL_WINDOW_MONTHS`), et le recours est reçu jusqu'à la fin de ce jour ; la page et le courriel donnent
+  cette date. La page envoie la décision qu'elle montre : une autre prise entre-temps, 409 `changed`. Verrous : le
+  compte, la contribution, puis la décision en vigueur relue. Un recours rouvre l'élément : une contribution refusée
+  repasse en `awaiting_review` (une personne proposée en `submitted`) et revient dans la file, marquée ; un propos
+  masqué reste masqué et va dans la liste des recours (`/moderation`, `/moderation/recours/[id]`,
+  `GET /v1/moderation/appeals`, `application/appeal_desk.py`). La réponse est une décision comme les autres :
+  approuver ou accepter **renverse** le refus, refuser le **maintient** ; pour un propos, `POST …/appeals/{id}/decision`
+  `{answer: reverse | uphold, facts, ground}` le rétablit (`restore`) ou le maintient (`uphold`, sans révision). Elle
+  est définitive sur le site (`final`). Un retrait pour raison légale pris pendant le recours d'un masquage le clôt
+  (maintenu). Le recours ouvert ne lève pas le refus pour le niveau du contributeur ; maintenu, il ne relance pas les
+  90 jours ; renversé, il lève le refus. Le contributeur ne peut pas retirer un élément rouvert (409) ; la suppression
+  du compte retire ses recours ouverts (`appeal.withdrawn`). Audit `appeal.received`, `appeal.reversed`,
+  `appeal.upheld` : des identifiants seulement. L'explication n'est jamais journalisée, ni dans l'audit, ni dans une
+  erreur ; les modérateurs la lisent par un GET jamais mis en cache.
+- **Les décisions sur un propos** (`application/moderate_statement.py`, `ModerateStatement`) : un seul cas d'usage
+  pour le site (`decide`) et la ligne de commande (`run`) : masquer, rétablir, retirer pour raison légale, maintenir.
+  Ordre des verrous : le compte du contributeur d'un propos communautaire, la contribution, son recours ouvert, la
+  prise de parole, puis **tous** les signalements ouverts du propos en une requête (`ORDER BY id FOR UPDATE`). Un
+  masquage ou un retrait pour raison légale **clôt tous ces signalements** ; un propos masqué ne peut plus être
+  signalé (`SendReport` lit le propos `FOR KEY SHARE`, public seulement). Les faits sont écrits pour le contributeur
+  (`sent_to_author`) quand le propos est celui d'un compte de personne. Des motifs qui contiennent le nom ou l'adresse
+  de l'auteur d'un signalement clos sont refusés (422 en mots fixes, jamais renvoyés). Un rétablissement après un
+  recours rattache à sa décision les signalements que le masquage avait clos (`decision_sent_at` vidé) : leurs auteurs
+  apprennent le rétablissement. Le journal dit `moderation_decided` (identifiants), pour le site comme pour la
+  commande.
+- **Les signalements sur le site** (`application/report_desk.py`, `ReportDesk`) : `/moderation/signalements` (les
+  signalements ouverts, catégories prioritaires d'abord, puis les plus anciens ; ni nom, ni adresse, ni explication)
+  et `/moderation/signalement/[id]`. La page ne montre rien du signalement tant que le modérateur ne l'a pas **lu**
+  (`POST …/reports/{id}/reading` : le signalement passe `in_review`, l'audit dit `report.identity_read`) :
+  l'explication, le nom de son auteur, s'il a donné une adresse (jamais l'adresse), le propos et le passage visés, les
+  décisions déjà prises et les autres signalements ouverts du propos. Décider : masquer ou retirer pour raison légale
+  (`POST …/action`, par `ModerateStatement`) ou rejeter (`POST …/rejection`, `application/reject_report.py`) : le
+  rejet est une décision (`moderation_action` `reject_report`, cible `report` ; audit `moderation.reject_report`,
+  identifiants seulement ; `report.rejected` n'est plus écrit).
+- **Dire la décision à l'auteur d'un signalement** (`DecisionNotifier.tell_notifier`, `report_decision_mail`) :
+  après la validation, à l'adresse qu'il a donnée : « Suite donnée à votre signalement (référence …) », la décision en
+  mots fixes, son fondement, prise par une personne, comment la contester (`/contact-dsa#contester`), le recours
+  extrajudiciaire ou au juge ; jamais les faits, les mots du propos ni le contributeur. Puis `decision_sent_at` et
+  l'audit `report.decision_sent`. `moderation notify-pending` renvoie aussi ces courriels. Le contributeur d'un propos
+  communautaire reçoit la décision sur ce propos (avec le lien de sa contribution) comme une décision sur sa
+  contribution.
+- **Les retours sur un classement** (`application/feedback_desk.py`, `FeedbackDesk`) : `/moderation/retours`
+  (`GET /v1/moderation/feedback?outcome=`) montre chaque retour avec le passage, le classement affiché et sa méthode
+  (`engine`, `engine_version`, `prompt_version`), le classement proposé, le commentaire et, tant que la recherche est
+  gardée, l'hypothèse. Le modérateur le relit **une fois** (`POST …/feedback/{id}/review` `{outcome}`) : `kept` (gardé
+  pour l'évaluation) ou `dismissed` (sans suite), qui efface aussitôt le commentaire (fonction du propriétaire
+  `erase_feedback_comment`, audit `feedback.comment_erased`). Ni `moderation_action` ni courriel : le lecteur est
+  anonyme. Un retour gardé peut donner un cas d'évaluation : son passage et un classement corrigé, jamais le
+  commentaire (`docs/07-evaluation.md`).
+- **La page d'accueil de la modération** (`application/moderation_desk.py`, `GET /v1/moderation/queue`) : le nombre de
+  ce qui attend dans chaque section (contributions retenues, personnes proposées, recours sur des propos,
+  signalements ouverts et prioritaires, retours non relus, éléments d'import retenus, demandes de réponse), sans
+  donnée personnelle, sans le registre ni Wikidata. Chaque section de `/moderation` se charge et échoue seule.
+- **Réponses 503** : les bureaux des recours, des signalements, des retours et des comptes répondent 503 sans clé
+  des adresses (`PAROLES_PII_KEY`) et n'ont besoin ni du registre ni de Wikidata ; la file des contributions retenues
+  garde son 503 sans registre.
 
 ## 3.4 Modèle de données
 
@@ -870,7 +934,14 @@ claim_summary (                          -- synthèse d'une recherche (ADR-0010)
 stance_feedback (                         -- « Ce classement me semble faux »
   id uuid PK, stance_judgment_id FK, suggested_label stance_label, comment text, created_at, user_id NULL
 )                                         -- created_at indexée (purge après 12 mois, migration 0020) ;
-                                          -- paroles_app : SELECT, INSERT seulement
+                                          -- paroles_app : SELECT, INSERT seulement ; le commentaire d'un retour
+                                          -- classé sans suite est effacé par la fonction du propriétaire
+                                          -- erase_feedback_comment (SECURITY DEFINER, S25c, 0039)
+stance_feedback_review (                  -- la relecture d'un retour par la modération, une fois (S25c, 0039)
+  feedback_id PK FK stance_feedback ON DELETE CASCADE,
+  outcome text,                           -- kept | dismissed (le commentaire est alors effacé)
+  reviewed_by FK app_user, reviewed_at
+)                                         -- paroles_app : SELECT, INSERT seulement
 llm_usage (                               -- une ligne par appel payé à un LLM (S10, migration 0014)
   id uuid PK, purpose text,               -- stance | summary (S11)
   engine text, engine_version text, prompt_version text,
@@ -973,7 +1044,10 @@ report (                                  -- notification de contenu (DSA art. 1
   good_faith_declared boolean,            -- CHECK : toujours vrai
   status report_status,                   -- received | acknowledged | in_review | actioned | rejected
   client_fingerprint_hash text,           -- empreinte à clé de l'adresse (limite de débit) ; effacée après 30 jours
-  created_at, acknowledged_at, decided_at -- decided_at : la purge supprime le signalement 3 ans après
+  created_at, acknowledged_at, decided_at, -- decided_at : la purge supprime le signalement 3 ans après
+  decision_id FK moderation_action NULL,  -- S25c (0039) : la décision qui y répond en dernier (celle qui l'a clos, ou un
+                                          -- rétablissement après recours) ; CHECK : seulement sur un signalement clos
+  decision_sent_at timestamptz            -- quand son auteur l'a apprise ; CHECK : seulement avec une décision
 )
 moderation_action (                        -- exposé des motifs (DSA art. 17) ; jamais public
   id uuid PK,
@@ -992,6 +1066,16 @@ moderation_action (                        -- exposé des motifs (DSA art. 17) ;
   attestations text[]                     -- ce que le modérateur qui approuve atteste avoir vérifié lui-même :
                                           -- read_at_source | persons_words (S25)
 )
+appeal (                                   -- recours d'un contributeur (S25c, migration 0039)
+  id uuid PK,
+  decision_id FK moderation_action UNIQUE,-- la décision contestée : un recours par décision
+  contribution_id FK contribution,        -- la contribution refusée, ou celle qui a écrit le propos masqué
+  appellant_id FK app_user,
+  explanation text,                       -- CHECK non vide, 2 000 caractères au plus ; jamais publique ni journalisée
+  status appeal_status,                   -- open | upheld | reversed | withdrawn ; un seul ouvert par contribution
+  created_at, decided_at,                 -- CHECK : decided_at si et seulement si le recours n'est plus ouvert
+  outcome_id FK moderation_action UNIQUE NULL -- la décision qui répond ; CHECK : avec upheld ou reversed, ≠ decision_id
+)                                         -- paroles_app : SELECT, INSERT, UPDATE (status, decided_at, outcome_id)
 right_of_reply (
   id uuid PK, person_id FK,
   target_type text, target_id uuid,       -- toujours une prise de parole (CHECK)
@@ -1011,8 +1095,8 @@ right_of_reply (
 ```
 
 - **Réception** (`POST /v1/reports`, `POST /v1/replies`) : la ligne et son événement d'audit (`report.received`, `reply.received`) sont écrits dans une seule transaction, puis l'accusé de réception part par e-mail. Si l'envoi échoue, la demande reste enregistrée et la réponse le dit (`acknowledged: false`) ; `paroles moderation acknowledge-pending` renvoie les accusés des signalements restés sans (`acknowledged_at IS NULL`). Le nom, l'adresse, l'explication et le texte d'une réponse non publiée ne sont ni journalisés, ni renvoyés dans une erreur, ni écrits dans `audit_event.details`. Limite par client : 5 demandes par heure et par formulaire (`PAROLES_REPORT_RATE_LIMIT`, `PAROLES_REPORT_RATE_WINDOW_S`), comptées sur l'empreinte.
-- **File de modération** : en ligne de commande seulement (`paroles moderation …`, pas de route `/admin`). `queue` liste les signalements ouverts, catégories prioritaires d'abord (`wrong_attribution`, `out_of_context`, `fake_or_deepfake`, `private_person`), puis les demandes de réponse, avec une marque à partir de J+2. `show` et `reply show` déchiffrent l'identité et écrivent `report.identity_read` ou `reply.identity_read` dans l'audit ; si la clé du serveur ne lit plus l'adresse, le reste de la demande s'affiche quand même.
-- **Décision** (`hide`, `restore`, `remove-legal`) : exige les faits et le fondement (domaine, commande et base). Une seule transaction : verrou de la prise de parole, nouvelle visibilité (`hidden_moderated`, `public`, `removed_legal`) par le dépôt, donc une révision au motif public fixe, ligne `moderation_action`, clôture du signalement nommé par `--report`, événement d'audit. Les passages suivent par la clé étrangère composite : `is_searchable` passe à faux dans la même transaction et la prise de parole quitte la recherche, les listes, sa page et son historique. `reject` clôt un signalement sans toucher au contenu (`report.rejected`).
+- **File de modération** : en ligne de commande jusqu'à S25c ; depuis, les signalements se lisent et se décident aussi sur le site (§3.3.11), les demandes de réponse restent en ligne de commande (`paroles moderation …`, pas de route `/admin`). `queue` liste les signalements ouverts, catégories prioritaires d'abord (`wrong_attribution`, `out_of_context`, `fake_or_deepfake`, `private_person`), puis les demandes de réponse, avec une marque à partir de J+2. `show` et `reply show` déchiffrent l'identité et écrivent `report.identity_read` ou `reply.identity_read` dans l'audit ; si la clé du serveur ne lit plus l'adresse, le reste de la demande s'affiche quand même.
+- **Décision** (`hide`, `restore`, `remove-legal`) : exige les faits et le fondement (domaine, commande et base). Une seule transaction : verrou de la prise de parole, nouvelle visibilité (`hidden_moderated`, `public`, `removed_legal`) par le dépôt, donc une révision au motif public fixe, ligne `moderation_action`, clôture du signalement nommé par `--report`, événement d'audit. Les passages suivent par la clé étrangère composite : `is_searchable` passe à faux dans la même transaction et la prise de parole quitte la recherche, les listes, sa page et son historique. `reject` clôt un signalement sans toucher au contenu : depuis S25c, c'est une décision (`reject_report`, audit `moderation.reject_report`). Depuis S25c, la commande et le site passent par le même cas d'usage (§3.3.11) : un masquage ou un retrait clôt tous les signalements ouverts du propos, et chaque auteur de signalement qui a donné une adresse reçoit la décision.
 - **Suppression pour raison légale** : c'est une visibilité (`removed_legal`), pas un effacement. `restore` ne la lève pas. Un nouvel import ne rend jamais publique une prise de parole masquée et ne touche pas une prise de parole retirée (résultat `withheld`) ; les mêmes mots de la même personne, sous un autre identifiant d'enregistrement ou depuis une autre source, ne sont pas recréés (`withheld` aussi).
 - **Droit de réponse** : `reply verify --means …`, puis `reply publish` ou `reply refuse --reason …`. La publication exige que la prise de parole soit publique à ce moment-là. Une réponse publiée est renvoyée par `GET /v1/statements/{id}` (`replies` : texte, qualité, date) et affichée sous son propre titre, à côté des propos. Ce n'est ni une prise de parole ni un passage : jamais cherchée, jamais classée.
 - **Modérateurs** : comptes `app_user` de rôle `moderator`, créés par `paroles admin add-moderator HANDLE` (depuis
@@ -1074,10 +1158,11 @@ pipeline_step (id uuid PK, entity_type text, entity_id uuid, step text, status t
 | `GET /v1/contributions?cursor=&limit=` | Les contributions du compte, les plus récentes d'abord : `{items: [{id, kind, version, status, created_at, decided_at, person{id, name}, text, language, spoken_at, source{url, kind}, timestamp, attempts, checks[{kind, result, code}], statement_id}], next_cursor}` ; depuis S24, une union sur `kind` : une personne proposée (`add_person`) rend `proposed_person{name, public_role, source_url, wikidata_qid}` à la place des champs d'une prise de parole ; `code` est un mot de `PublicCheckCode` ; `limit` de 1 à 50 (20) ; 422 (curseur illisible), 401, 503 | V2 (fait, S20 ; contrôles S21) |
 | `GET /v1/contributions/{id}` | Une contribution du compte ; celle d'un autre : le même 404 qu'un identifiant inconnu ; 401, 503. Contrôles de la dernière décision, tentatives, prise de parole publiée (§3.3.9) | V2 (fait, S20 ; contrôles S21) |
 | `POST /v1/contributions/{id}/withdrawal` | Retirer une contribution qui attend ses vérifications ou, depuis S25, un modérateur → `200` (la contribution, `withdrawn`) ; 409 si elle n'attend plus ; 404, 401, 403, 503 | V2 (fait, S20) |
+| `POST /v1/contributions/{id}/appeal` | Contester une décision (§3.3.11, S25c) : `{decision_id, explanation}` → `200` (la contribution) ; 409 `AppealRefusal` sur `decision_id` (`not_appealable`, `too_late`, `already_appealed`, `final`, `changed`) ; 403 (autre origine, compte de modération) ; 404, 401, 422, 503. Depuis S25c, la vue d'une contribution donne `decision` (la dernière sur elle ou son propos : `id`, `action`, faits écrits pour le compte, fondement, `appealable_until`, `final`) et `appeal` | V2 (fait, S25c) |
 | `POST /v1/account/terms` | Accepter les CGU en vigueur : `{terms_version}` (celle que la page a montrée) → 204 ; 409 `stale` pour une autre ; 401, 403, 422, 503 | V2 (fait, S24) |
 | `POST /v1/persons` | Proposer une personne que le site ne montre pas (§3.3.9) : `{name, public_role, source{url}, wikidata_qid?}` → `201` (la contribution `add_person`) et `Location` ; 409 avec `existing_id` pour un QID déjà actif, 409 `terms_version` ; 422, 429 + `Retry-After`, 401, 403, 503 | V2 (fait, S24) |
 | `GET /v1/users/{handle}?cursor=&limit=` | Profil public d'un contributeur (§3.3.9) : `{handle, since, deleted, published, moderated, statements[{statement_id, person{id, name}, spoken_date, excerpt, verification_level, source}], next_cursor}` ; `limit` de 1 à 50 (20) ; le même 404 pour un pseudonyme inconnu, retiré, d'un robot ou privé ; 422 (curseur illisible) | V2 (fait, S24) |
-| `GET /v1/moderation/contributions?cursor=&limit=` | La file des contributions retenues, les plus anciennes d'abord (§3.3.11) : `{items: [{id, created_at, person, contributor_handle, account_deleted, text, source_url, source_kind, held_for}], next_cursor, held_imports, waiting_replies}` ; 401, 403 (pas un compte de modération), 422 (curseur), 503 | V2 (fait, S25) |
+| `GET /v1/moderation/contributions?cursor=&limit=` | La file des contributions retenues, les plus anciennes d'abord (§3.3.11) : `{items: [{id, created_at, person, contributor_handle, account_deleted, text, source_url, source_kind, held_for}], next_cursor}` (depuis S25c, `appealed` et `appeal` sur un élément rouvert ; les nombres sont passés à `/queue`) ; 401, 403 (pas un compte de modération), 422 (curseur), 503 | V2 (fait, S25) |
 | `GET /v1/moderation/contributions/{id}` | Une contribution retenue telle qu'un modérateur la lit : `{id, status, created_at, person, contributor_handle, account_deleted, entry, checks[{kind, result, code, details}], overlaps[{id, text, visibility}], evidence, decisions}` ; 401, 403, 404, 503 | V2 (fait, S25) |
 | `POST /v1/moderation/contributions/{id}/preview` | Relancer les contrôles sur la copie gardée : `{findings, basis{approvable, text, from_page, needs, refusal}, page}` ; rien n'est écrit ; une copie partie depuis le dit (`copy_gone`, seul le refus reste) ; 401, 403, 404, 503 | V2 (fait, S25) |
 | `POST /v1/moderation/contributions/{id}/approval` | `{facts, ground, expected_text, attestations}` → `{contribution_id, status, statement_id, decision_id}` ; 409 (n'attend plus, mots changés, copie partie, compte supprimé, refus des contrôles) ; 422 (motifs, attestations) ; 401, 403, 404, 503 | V2 (fait, S25) |
@@ -1087,6 +1172,16 @@ pipeline_step (id uuid PK, entity_type text, entity_id uuid, step text, status t
 | `POST /v1/moderation/persons/{id}/preview` | `{wikidata_qid}` → ce que Wikidata dit de l'élément : `{wikidata_qid, in_wikidata, human, names, aliases, country_codes, affiliations[{org_wikidata_qid, org_label, role, start, end}], known, an_actor_ref, reference_known}` (`an_actor_ref` : la référence de l'Assemblée qu'une acceptation garde ; `reference_known` : la personne du site qui la porte déjà) ; rien n'est écrit ; 503 si Wikidata ne répond pas ; 401, 403, 404, 422 (identifiant mal formé) | V2 (fait, S25) |
 | `POST /v1/moderation/persons/{id}/acceptance` | `{facts, ground, wikidata_qid, display_name, kind, an_actor_ref}` (la référence de l'Assemblée lue, ou null) → `{contribution_id, status, person_id, decision_id}` ; 422 (`PersonRefusal` sur son champ, motifs) ; 409 (`known` avec l'`existing_id` d'une personne active ; `an_reference_taken` : la référence de l'Assemblée de l'élément est celle d'une autre personne, `existing_id` si le site la montre ; `item_changed` sur `an_actor_ref` : Wikidata a changé la référence depuis la lecture ; n'attend plus ; compte supprimé) ; 503 (Wikidata) ; 401, 403, 404 | V2 (fait, S25) |
 | `POST /v1/moderation/persons/{id}/rejection` | `{facts, ground}` → la décision ; rien n'est écrit dans `person` ; 409 si elle n'attend plus ; 422 ; 401, 403, 404, 503 | V2 (fait, S25) |
+| `GET /v1/moderation/queue` | Ce qui attend dans chaque section : `{held, persons, statement_appeals, open_reports, priority_reports, unreviewed_feedback, held_imports, waiting_replies}` ; aucune donnée personnelle ; 401, 403, 503 (clé des adresses) | V2 (fait, S25c) |
+| `GET /v1/moderation/appeals?cursor=&limit=` | Les recours ouverts sur des propos masqués, les plus anciens d'abord : `{items: [{id, created_at, statement{id, text, language, visibility}, person_name, contested}], next_cursor}` ; 401, 403, 422, 503 | V2 (fait, S25c) |
+| `GET /v1/moderation/appeals/{id}` | Un recours : `{id, decision_id, status, created_at, decided_at, outcome_id, explanation, statement, person_name, decisions}` ; 404 pour un recours qui ne vise pas un propos ; 401, 403, 503 | V2 (fait, S25c) |
+| `POST /v1/moderation/appeals/{id}/decision` | `{answer: reverse \| uphold, facts, ground}` → `{appeal_id, decision_id, action, visibility}` (`restore` ou `uphold`) ; 409 (recours clos, décision impossible sur la visibilité du propos) ; 422 ; 401, 403, 404, 503 | V2 (fait, S25c) |
+| `GET /v1/moderation/reports?cursor=&limit=` | Les signalements ouverts, prioritaires d'abord : `{items: [{id, created_at, category, priority, status, target_type, statement, person_name}], next_cursor}` ; ni nom, ni adresse, ni explication ; 401, 403, 422, 503 | V2 (fait, S25c) |
+| `POST /v1/moderation/reports/{id}/reading` | Lire un signalement (audité `report.identity_read`, passe `in_review`) : `{…, explanation, reporter_name, has_address, email_unreadable, statement, passage_text, decisions, other_reports}` ; jamais l'adresse ; 401, 403, 404, 503 | V2 (fait, S25c) |
+| `POST /v1/moderation/reports/{id}/action` | `{action: hide \| remove_legal, facts, ground}` → `{report_id, decision_id, action, visibility}` ; clôt tous les signalements ouverts du propos ; 409 (clos, impossible sur sa visibilité) ; 422 (motifs, nom ou adresse d'un auteur de signalement dans les motifs) ; 401, 403, 404, 503 | V2 (fait, S25c) |
+| `POST /v1/moderation/reports/{id}/rejection` | `{facts, ground}` → la décision `reject_report` ; 409 (clos) ; 422 ; 401, 403, 404, 503 | V2 (fait, S25c) |
+| `GET /v1/moderation/feedback?outcome=&cursor=&limit=` | Les retours sur un classement, non relus (sans `outcome`) ou relus avec cette issue : `{items: [{id, created_at, shown, method, suggested, comment, passage, person_name, hypothesis, review}], next_cursor}` ; 401, 403, 422, 503 | V2 (fait, S25c) |
+| `POST /v1/moderation/feedback/{id}/review` | `{outcome: kept \| dismissed}` → `{feedback_id, outcome, reviewed_at}` ; `dismissed` efface le commentaire ; 409 (déjà relu) ; 404 (parti) ; 401, 403, 422, 503 | V2 (fait, S25c) |
 | `GET /v1/review/queue` | File de relecture (filtrée par privilèges) | V3 |
 | `POST /v1/contributions/{id}/votes` | Vote utile / pas utile, avec motifs | V3 |
 | `/admin/*` | Modération, annotation ; transcriptions et validation des attributions (avec l'audio, après le MVP) | MVP (admin) |
@@ -1120,11 +1215,13 @@ stateDiagram-v2
     under_dispute --> hidden_moderated
     submitted --> withdrawn
     awaiting_review --> withdrawn: retrait (S25)
+    rejected --> awaiting_review: recours d'un refus (S25c)
+    rejected --> submitted: recours d'une personne refusée (add_person, S25c)
     auto_rejected --> [*]
     rejected --> [*]
 ```
 
-Depuis S20, la contribution d'un compte naît en `submitted` et y attend ses vérifications (§3.3.9) : rien n'est écrit d'autre. Les flèches dépendent du type (`transition(status, event, kind=…)`) : une personne proposée (`add_person`) n'est pas lue par le worker et a deux flèches à elle, `submitted` → `published` (acceptée par un modérateur) et `submitted` → `rejected` (refusée), depuis S25 (`PERSON_TRANSITIONS`) ; une prise de parole ne les a jamais. Depuis S21, le worker (§3.3.10) la fait passer, dans la transaction de sa décision, par `auto_checking` jusqu'à `published`, `awaiting_review` ou `auto_rejected` ; elle reste `submitted` pendant la lecture de sa source. Elle n'en sort sinon que par un retrait (`withdraw`), de son auteur ou de la suppression de son compte, qui l'emporte sur une lecture en cours. Depuis S25, son auteur peut aussi la retirer tant qu'elle attend un modérateur (`awaiting_review`). L'import, lui, écrit chaque contribution directement dans son état final.
+Depuis S20, la contribution d'un compte naît en `submitted` et y attend ses vérifications (§3.3.9) : rien n'est écrit d'autre. Les flèches dépendent du type (`transition(status, event, kind=…)`) : une personne proposée (`add_person`) n'est pas lue par le worker et a deux flèches à elle, `submitted` → `published` (acceptée par un modérateur) et `submitted` → `rejected` (refusée), depuis S25 (`PERSON_TRANSITIONS`) ; une prise de parole ne les a jamais. Depuis S21, le worker (§3.3.10) la fait passer, dans la transaction de sa décision, par `auto_checking` jusqu'à `published`, `awaiting_review` ou `auto_rejected` ; elle reste `submitted` pendant la lecture de sa source. Elle n'en sort sinon que par un retrait (`withdraw`), de son auteur ou de la suppression de son compte, qui l'emporte sur une lecture en cours. Depuis S25, son auteur peut aussi la retirer tant qu'elle attend un modérateur (`awaiting_review`). Depuis S25c, un recours (`ContributionEvent.APPEAL`) rouvre une contribution refusée par une personne : `rejected` n'est plus un état final ; une contribution rouverte ne se retire pas (la suppression du compte la retire). L'import, lui, écrit chaque contribution directement dans son état final.
 
 Depuis S15, la modération agit sur la **visibilité de la prise de parole** (`public` → `hidden_moderated` → `public`, ou → `removed_legal`), pas sur le statut de la contribution : `under_dispute` n'est écrit par aucun code ; il reste réservé aux contributions de la V2.
 

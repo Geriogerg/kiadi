@@ -197,7 +197,8 @@ uv run paroles moderation restore <id de la prise de parole> --as … --facts �
 uv run paroles moderation remove-legal <id de la prise de parole> --as … --facts … --ground … [--report …]
 uv run paroles moderation reject <id du signalement> --as … --facts … --ground …
 uv run paroles moderation acknowledge-pending               # renvoie les accusés de réception qui ne sont pas partis
-uv run paroles moderation notify-pending                    # renvoie les décisions sur les contributions non parties (S25)
+uv run paroles moderation notify-pending                    # renvoie les décisions non parties : aux contributeurs (S25),
+                                                            # puis aux auteurs de signalements (S25c)
 uv run paroles moderation reply show <id de la demande> --as <pseudonyme>
 uv run paroles moderation reply verify <id> --as … --means "<comment le demandeur a été vérifié>"
 uv run paroles moderation reply publish <id> --as …
@@ -214,10 +215,14 @@ uv run paroles moderation reply refuse <id> --as … --reason "<pourquoi>"
   n'ont ni vecteur ni thème : lancer `paroles index embed`, puis `paroles topics assign` (la commande le rappelle).
 - `reply publish` est refusée si la prise de parole n'est plus publique : la remettre en ligne d'abord, ou refuser la
   réponse.
-- `--report` clôt le signalement nommé avec la décision. Les autres signalements du même contenu se clôturent un par
-  un avec `reject`.
+- `--report` nomme le signalement auquel la décision répond. Depuis S25c, `hide` et `remove-legal` closent **tous**
+  les signalements ouverts de la prise de parole, et chaque auteur qui a donné une adresse reçoit la décision (son
+  fondement, jamais les faits) ; `reject` est une décision comme les autres (`reject_report`), dite elle aussi. Les
+  faits sont envoyés au contributeur d'un propos de la communauté : n'y nommez pas qui a signalé (des motifs qui
+  contiennent le nom ou l'adresse d'un auteur de signalement sont refusés). Le site fait la même chose (« Sur le site »
+  ci-dessous).
 - `acknowledge-pending` sort avec le code 1 s'il reste un accusé non envoyé ou une adresse illisible (clé changée) ;
-  `notify-pending` de même pour les décisions sur les contributions.
+  `notify-pending` de même pour les décisions non parties.
 - Les faits, le fondement, le moyen de vérification et le motif d'un refus ne sont jamais publics. L'historique public
   d'une prise de parole dit seulement qu'elle a été modérée, signé « la modération » : le modérateur n'y est pas nommé.
 - Dans la file, une demande de réponse reçue depuis plus de deux jours est marquée `J+2`, vérifiée ou non, jusqu'à sa
@@ -299,8 +304,9 @@ Avec `make api`, `make web` et `make worker` lancés, connecté (`/connexion`) :
   l'envoi. La page de la contribution s'ouvre (`/compte/contributions/<id>`) et se relit toutes les 2 s tant que
   le worker la vérifie ; elle dit l'état et chaque contrôle en français. Un refus de l'API s'affiche à côté du
   champ concerné, à son étape.
-- **Les CGU du 18 décembre 2026** ouvrent les contributions : un compte créé avant les accepte une fois, depuis
-  l'encadré qui s'affiche à l'envoi (`POST /v1/account/terms`). Votre compte local de S19 est dans ce cas.
+- **Les CGU du 22 décembre 2026** (S25c : le recours, la suite donnée aux signalements ; celles du 18 décembre
+  ouvraient les contributions) : un compte qui a accepté une version plus ancienne les accepte une fois, depuis
+  l'encadré qui s'affiche à l'envoi (`POST /v1/account/terms`). Votre compte local est dans ce cas.
 - **Mes contributions** (`/compte/contributions`, lien de « Mon compte ») : la liste, les plus récentes d'abord.
 - **Proposer une personne** (`/contribuer/personne`) : elle attend en `submitted` qu'un modérateur la décide
   (S25) ; le worker ne la prend pas. Un QID déjà présent renvoie vers sa fiche.
@@ -428,6 +434,34 @@ modération les décide sur le site ; aucune commande ne le fait.
 Tant que le mainteneur est seul, il relit ses propres contributions (ADR-0036). Pour essayer : proposer depuis le
 compte de contributeur des mots hors guillemets d'une page, lancer `uv run paroles contributions work --once`, puis
 décider depuis une autre fenêtre de navigation privée connectée au compte de modération.
+
+### Recours, signalements et retours de classement, sur le site (S25c, ADR-0036)
+
+La migration 0039 est nécessaire (`make migrate`). Ces pages demandent `PAROLES_PII_KEY` (sinon 503), ni le registre
+ni Wikidata.
+
+- **La page `/moderation`** commence par le nombre de ce qui attend dans chaque section (`GET /v1/moderation/queue`) ;
+  chaque section se charge seule.
+- **Recours** : sur la page de sa contribution, le contributeur conteste une décision prise par une personne (un
+  refus, ou le masquage d'un propos publié), une fois, jusqu'à la date que la page et le courriel donnent (six mois,
+  `APPEAL_WINDOW_MONTHS`). Une contribution ou une personne refusée revient dans sa file, marquée comme recours, et se
+  décide comme avant : l'approuver renverse le refus, la refuser le maintient. Le recours d'un propos masqué est dans
+  « Recours contre un masquage » (`/moderation/recours/<id>`) : rétablir le propos ou maintenir le masquage, avec
+  les deux motifs. La réponse est définitive sur le site. Après un rétablissement, lancer `paroles index embed` puis
+  `paroles topics assign` si la page le demande. Un retrait pour raison légale et un refus automatique ne se
+  contestent pas sur le site.
+- **Signalements** (`/moderation/signalements`, `/moderation/signalement/<id>`) : la liste ne montre ni le nom ni
+  l'explication. « Lire le signalement » les montre (lecture notée dans l'audit, le signalement passe « en examen ») ;
+  l'adresse n'est jamais montrée, seulement si elle existe. Puis masquer, retirer pour raison légale ou rejeter, avec
+  les deux motifs (les faits vont au contributeur, le fondement aussi à l'auteur du signalement). Un masquage clôt
+  tous les signalements ouverts du propos.
+- **Retours sur un classement** (`/moderation/retours`) : chaque « ce classement me semble faux », avec le passage, le
+  classement et sa méthode, et l'hypothèse tant que la recherche est gardée. « Garder pour l'évaluation » ou
+  « Sans suite » (le commentaire est effacé aussitôt) ; l'onglet « Gardés » les retrouve. Un retour gardé
+  n'est jamais copié tel quel dans le jeu d'évaluation : seulement son passage et un classement corrigé, avec une
+  hypothèse réécrite.
+- Les décisions partent par courriel après la validation (en local : imprimées par `make api`) ; celles qui ne
+  partent pas repartent avec `uv run paroles moderation notify-pending`.
 
 ## Vérification des contributions (S21, ADR-0034)
 

@@ -2,7 +2,8 @@
 
 - Statut : proposed
 - Date : 2026-12-19
-- Décideur(s) : mainteneur (choix Q1 à Q6 du plan de S25, approuvé le 19 décembre 2026)
+- Décideur(s) : mainteneur (choix Q1 à Q6 du plan de S25, approuvé le 19 décembre 2026 ; Q7 à Q13 du plan de S25c,
+  approuvé le 21 décembre 2026 ; complété le 22 décembre 2026)
 
 ## Contexte
 
@@ -14,9 +15,9 @@ n'existait qu'en ligne de commande, et pour les propos publiés seulement (S15, 
 
 S25 (`docs/05-roadmap.md`) réunissait beaucoup : la file, les personnes proposées (suite de S24), les recours, les
 signalements et les retours de classement sur le site. Six questions demandaient une décision ; leurs réponses sont
-celles du plan approuvé. Ce document dit les parties **S25a** (les contributions retenues décidées sur le site) et
-**S25b** (les personnes proposées, le profil public) ; la partie S25c (recours, signalements et retours de
-classement sur le site) le complétera avant qu'il soit accepté.
+celles du plan approuvé. Ce document dit les parties **S25a** (les contributions retenues décidées sur le site),
+**S25b** (les personnes proposées, le profil public) et **S25c** (recours, signalements et retours de classement sur
+le site ; sept autres questions, Q7 à Q13, tranchées par le plan de S25c).
 
 Contraintes :
 
@@ -171,6 +172,107 @@ Contraintes :
 personne acceptée par un modérateur en est une autre, attribuée seulement par son nom affiché, un libellé Wikidata
 qu'un modérateur a confirmé, et, à l'Assemblée nationale, par sa référence officielle (P4123) avec ce même nom.
 
+**S25c : le recours, les décisions sur un propos, les signalements et les retours de classement sur le site.**
+
+Options écartées par le plan de S25c : une route qui rend la première page de chaque liste (Q7 b : une seule 503
+vidait toute la page) ; garder la ligne de commande de S15 à part (Q8 b : jamais dite, autre ordre des verrous) ;
+une décision par signalement (Q9 b) ; pas de relecture des retours (Q11 b) ; un recours possible contre un retrait
+pour raison légale, toujours maintenu (Q12 b) ou réversible (Q12 c : changerait ADR-0027 point 6) ; une seule
+poussée (Q13 b).
+
+18. **Le recours** (Q4 de S25, Q10, Q12 ; `domain/appeal.py`) : le contributeur conteste, depuis la page de sa
+    contribution (`POST /v1/contributions/{id}/appeal`), une décision **prise par une personne** sur son élément :
+    le refus d'une contribution ou d'une personne proposée, le masquage d'un propos qu'elle a publié (`APPEALABLE`).
+    **Une fois par décision**, et la réponse est définitive sur le site (`final`). Ni un retrait pour raison légale
+    (rien ne lève `removed_legal`, ADR-0027 point 6 ; la page et le courriel donnent le point de contact, l'organe
+    extrajudiciaire et le juge ⚠️), ni un refus automatique (son exposé est sur la page de la contribution, en mots
+    fixes : art. 17 ⚠️) ne se contestent sur le site. Le dernier jour est le jour UTC six mois après la décision
+    (ramené à la fin d'un mois court), et le recours est reçu jusqu'à la fin de ce jour (minuit UTC, jamais plus tôt
+    que la journée d'un lecteur à Paris) ; la page et le courriel donnent cette date. La page envoie la décision
+    qu'elle montre (`decision_id`) : une autre prise depuis, 409 `changed`. Accepter les CGU n'est pas demandé pour
+    contester. L'explication (2 000 caractères au plus) n'est jamais journalisée, ni dans l'audit, ni dans une
+    erreur ; les modérateurs la lisent par un GET jamais mis en cache, son auteur sur sa page et dans son export.
+19. **Un recours rouvre l'élément** : une contribution refusée repasse en `awaiting_review` (une personne proposée
+    en `submitted` : `ContributionEvent.APPEAL`), dans la file, marquée ; `rejected` n'est plus un état final. Elle
+    se décide comme avant : approuver ou accepter **renverse** le refus, refuser le **maintient**. Un propos masqué
+    reste masqué ; son recours attend dans sa liste (`/moderation/recours/[id]`, `application/appeal_desk.py`) :
+    rétablir (`restore`) ou maintenir (`uphold`, sans révision), avec les deux motifs. Un retrait pour raison légale
+    pris pendant le recours d'un masquage le clôt (maintenu). Un élément rouvert ne se retire pas (409 : le retrait
+    lèverait le refus contesté) ; la suppression du compte retire ses recours ouverts (`appeal.withdrawn`). Pour le
+    niveau du contributeur, un recours ouvert ne lève pas le refus, un maintien ne relance pas les 90 jours, un
+    renversement le lève. Audit `appeal.received`, `appeal.reversed`, `appeal.upheld` : des identifiants seulement.
+20. **Les décisions sur un propos** (Q8) : un seul cas d'usage (`ModerateStatement`) pour le site et la ligne de
+    commande, qui tient les verrous dans l'ordre de l'ADR-0033 point 8 : le compte du contributeur d'un propos
+    communautaire, sa contribution, son recours ouvert, la prise de parole, puis **tous** ses signalements ouverts en
+    une requête (`ORDER BY id FOR UPDATE`). Les faits sont écrits pour le contributeur (`sent_to_author`) quand le
+    propos est celui d'un compte de personne ; la décision lui est envoyée comme une décision sur sa contribution.
+    Des motifs qui contiennent le nom (trois caractères au moins) ou l'adresse de l'auteur d'un signalement qu'ils
+    closent sont refusés (422 en mots fixes, jamais renvoyés) ; les deux champs le rappellent. Le journal dit
+    `moderation_decided` (identifiants), du site comme de la commande. Les décisions de S15 (faits jamais écrits pour
+    personne) restent non dites.
+21. **Un masquage ou un retrait pour raison légale clôt tous les signalements ouverts du propos** (Q9) ; chaque
+    signalement clos garde la décision qui y répond (`report.decision_id`). Un propos masqué ne peut plus être
+    signalé : l'envoi lit le propos `FOR KEY SHARE`, public seulement, et un masquage qui croise un signalement
+    l'emporte. Un rétablissement après un recours rattache à sa décision les signalements que le masquage avait
+    clos (leur `decision_id` est réécrit, `decision_sent_at` vidé) : leurs auteurs l'apprennent ; le lien de la
+    première décision à ces signalements reste dans son événement d'audit (`report_ids`, identifiants seulement). Le
+    rejet d'un signalement est une décision (`reject_report`, cible `report`,
+    audit `moderation.reject_report` avec les identifiants) ; `report.rejected`, qui gardait les motifs dans l'audit,
+    n'est plus écrit.
+22. **Dire la décision à l'auteur d'un signalement** (art. 16, paragraphe 5 ⚠️) : après la validation, à l'adresse
+    qu'il a donnée, « Suite donnée à votre signalement (référence …) » : la date de réception et de décision, la
+    catégorie, la décision en mots fixes, son fondement, prise par une personne, comment la contester
+    (`/contact-dsa#contester`), l'organe extrajudiciaire ou le juge ; jamais les faits, les mots du propos ni le
+    contributeur. Puis `decision_sent_at` et l'audit `report.decision_sent`. `moderation notify-pending` renvoie
+    aussi ces courriels. Un signalement clos avant la migration 0039 n'a pas de décision : il n'est jamais envoyé.
+23. **Les signalements sur le site** (`application/report_desk.py`) : une liste sans nom, sans adresse, sans
+    explication (prioritaires d'abord) ; la page ne montre le signalement qu'après sa **lecture**, un POST audité
+    (`report.identity_read`) qui le passe `in_review` : l'explication, le nom, si une adresse existe (jamais
+    l'adresse, que le site utilise lui-même pour envoyer la décision ; la commande `show` la montre encore), le
+    propos, les décisions passées et les autres signalements ouverts. Puis masquer, retirer pour raison légale ou
+    rejeter.
+24. **Les retours de classement** (Q11, `application/feedback_desk.py`) : relus **une fois**, « gardé pour
+    l'évaluation » (`kept`) ou « sans suite » (`dismissed`) ; sans suite, le commentaire est effacé dans la même
+    transaction par une fonction du propriétaire (`erase_feedback_comment`, `SECURITY DEFINER` : le rôle de
+    l'application ne peut toujours pas modifier un retour), audit `feedback.reviewed` (l'issue) et
+    `feedback.comment_erased` (sans détail). Ni `moderation_action` ni courriel : le lecteur est anonyme. Un retour
+    gardé peut donner au jeu d'évaluation son passage et un classement corrigé, sous une hypothèse réécrite, jamais les
+    mots du lecteur (le dépôt est public). La relecture montre l'hypothèse tant que la recherche est gardée.
+25. **La page d'accueil de la modération** (Q7) : `GET /v1/moderation/queue` rend le nombre de ce qui attend dans
+    chaque section, sans donnée personnelle, sans registre ni Wikidata ; chaque section de `/moderation` se charge
+    et échoue seule. Les bureaux des recours, des signalements, des retours et des nombres répondent 503 sans clé des
+    adresses ; la file des contributions retenues garde son 503 sans registre.
+26. **L'export** d'un compte rend les décisions sur ses contributions et leurs propos (les faits seulement s'ils lui
+    ont été écrits, jamais le modérateur) et ses recours ; un compte de modération rend ses événements d'audit sans
+    leurs détails.
+27. **Les CGU du 22 décembre 2026** (`TERMS_VERSION`) disent le recours (#recours), la modération des contributions,
+    des personnes et des signalements, le refus automatique ; la page de contact dit la suite d'un signalement et
+    comment la contester (#contester) ; la politique de confidentialité, qui lit un recours et un retour, et combien
+    de temps ils restent. Une seule nouvelle acceptation pour tout S25. Le délai de six mois est écrit dans les CGU
+    et la page de contact : un test le garde égal à `APPEAL_WINDOW_MONTHS`. ⚠️ Textes à relire par un juriste.
+28. **Rétention** (migration 0039) : un recours retiré, ou d'un compte supprimé, part à la purge suivante ; un
+    recours qui a reçu une réponse, 3 ans après elle ⚠️ ; un recours ouvert jamais. La copie d'une contribution
+    refusée reste jusqu'à deux jours après le dernier jour du recours ; celle d'une contribution dont le recours est
+    ouvert, tant qu'il l'est ; celle d'un refus maintenu part au passage suivant. Une relecture de retour part avec
+    son retour (12 mois). La migration 0039 ne se défait pas une fois utilisée (elle refuse tant qu'un recours, une
+    relecture ou une décision de signalement existe).
+
+**Amende** :
+
+- **ADR-0023** (retours de classement) : un retour n'est plus seulement lu par le mainteneur ; la modération le
+  relit sur le site, et un retour classé sans suite perd son commentaire (par la fonction du propriétaire, pas par
+  le rôle de l'application).
+- **ADR-0027, points 2 à 6** : l'identité de l'auteur d'un signalement se lit aussi sur le site (le nom ; un POST
+  audité), et son adresse sert à lui envoyer la décision (point 2) ; la modération n'est plus seulement en ligne de
+  commande (point 3) ; `uphold` et `reject_report` s'ajoutent aux actions (point 4) ; une décision sur un propos
+  clôt tous ses signalements ouverts et les prévient (point 5) ; un rétablissement peut être la réponse à un recours,
+  et rien ne lève toujours un retrait pour raison légale (point 6).
+- **ADR-0032, point 13** : l'export rend aussi les décisions sur les contributions du compte et ses recours.
+- **ADR-0033, point 8** : l'ordre des verrous s'allonge (compte, contribution, recours ouvert, verrous de décision,
+  propos, signalements) ; la suppression retire aussi les recours ouverts du compte.
+- **ADR-0034, point 9** : la purge ne touche pas la copie d'une contribution dont le recours est ouvert, et garde
+  celle d'un refus jusqu'à deux jours après son dernier jour de recours.
+
 ## Conséquences
 
 - Positives :
@@ -180,11 +282,22 @@ qu'un modérateur a confirmé, et, à l'Assemblée nationale, par sa référence
     que la vérification a lue, avec son empreinte ;
   - un courrier en panne ne bloque ni n'annule une décision ;
   - un pseudonyme dont le profil est masqué est nommé sans lien : rien ne mène à une page « introuvable »
-    (`contributor_profile`, relecture de S25b).
+    (`contributor_profile`, relecture de S25b) ;
+  - (S25c) chaque décision prise par une personne peut être contestée une fois, et sa réponse dite ; chaque auteur
+    de signalement qui a donné une adresse apprend la suite donnée, sans que le contributeur apprenne qui il est ;
+  - (S25c) la commande et le site prennent les mêmes décisions sur un propos, par le même code, dans le même ordre
+    de verrous ;
+  - (S25c) un retour de classement n'est plus lu au hasard : il est relu une fois, et un commentaire sans suite ne
+    reste pas un an.
 - Négatives / dettes :
   - le mainteneur relit ses propres contributions tant qu'il est seul (dit ici, et sur la page de méthodologie) ;
-  - la file ne montre encore ni les signalements, les recours et les retours de classement (S25c), ni les éléments
-    d'import retenus (S37) : elle en donne le nombre quand elle le peut ;
+  - les éléments d'import retenus (S37) et les demandes de droit de réponse (ligne de commande) ne sont pas sur le
+    site : la page d'accueil de la modération en donne le nombre ;
+  - (S25c) un retrait pour raison légale ne se conteste pas sur le site : un contributeur qui le conteste écrit au
+    point de contact ; si le DSA (art. 20) le demande malgré l'art. 19, il faudra un recours qui ne peut que le
+    maintenir, ou qui le lève (une modification de l'ADR-0027 point 6) ⚠️ ;
+  - (S25c) tant qu'il est seul, le mainteneur répond aux recours contre ses propres décisions ; ⚠️ à relire par un
+    juriste (art. 20 : un examen sous la supervision d'un personnel qualifié, qui ne soit pas arbitraire) ;
   - une personne acceptée n'a ni alias d'attribution ni compte X vérifié : ses tweets attendent une relecture et un
     nom écrit autrement que son nom affiché ne lui attribue rien, tant que le mainteneur ne l'a pas inscrite dans
     `persons.yaml` ;
@@ -196,12 +309,14 @@ qu'un modérateur a confirmé, et, à l'Assemblée nationale, par sa référence
     (S17b) devra faire de même ;
   - les textes du courriel et le délai de six mois attendent une relecture juridique.
 - Suivi (conditions pour réviser cette décision) :
-  - S25c : le recours (une fois par élément, dans les six mois, pour une décision prise par une personne), les
-    signalements et les retours de classement sur le site ;
   - un deuxième modérateur : lier un compte de modération au compte de la personne qui le tient, pour qu'elle ne
-    décide pas ses propres contributions ;
+    décide pas ses propres contributions, et qu'un recours soit relu par une autre personne que celle qui a décidé ;
   - S22 : quand la transcription sera branchée, un son ou une vidéo ne demandera plus l'attestation « lu tel quel à la
     source ».
+  - Écarts au plan de S25c : les décisions sur un propos prises sur le site écrivent aussi `moderation_decided` dans
+    le journal ; la page d'un signalement ne lit rien avant le bouton « Lire le signalement » ; l'effacement d'un
+    commentaire a son propre événement d'audit (`feedback.comment_erased`) ; le modèle `AppealedStatementOut` est
+    devenu `ModeratedStatementOut` (il sert aussi aux signalements).
   - Écart à la décision Q5 du plan (relecture de S25a) : les mots du contributeur demandent aussi `persons_words`.
     Q5 ne demandait que `read_at_source` ; or, lus à la source par la seule personne de l'équipe, rien ne dit qu'ils
     étaient entre guillemets, ni que la voix entendue était celle de la personne.

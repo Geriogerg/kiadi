@@ -176,4 +176,4 @@ configurations Mistral (c, d, e) se mesurent avec la couche LLM, sur le même sp
 - **Hebdomadaire** (workflow manuel ou cron) : eval complète sur dev avec les vraies API, pour détecter la **dérive du fournisseur** (même version annoncée, comportement différent).
 - **Chaque changement de modèle ou de prompt en production** exige un résultat sur `test` et un ADR (ou une mise à jour de l'ADR-0005).
 - La page `/methodologie` affiche les **métriques de la version en production**, avec leur date.
-- **Boucle de retour** : les retours « Ce classement me semble faux » sont relus chaque mois. Les cas confirmés alimentent `dev` (jamais `test`) et la jurisprudence du guide.
+- **Boucle de retour** : les retours « Ce classement me semble faux » sont relus par la modération sur le site (`/moderation/retours`, S25c, ADR-0036) : gardés pour l'évaluation, ou sans suite (leur commentaire est alors effacé). Les cas gardés et confirmés alimentent `dev` (jamais `test`) et la jurisprudence du guide, par leur passage et un classement corrigé, sous une hypothèse réécrite par l'annotateur : jamais les mots du lecteur (commentaire, hypothèse saisie), car le dépôt est public.
