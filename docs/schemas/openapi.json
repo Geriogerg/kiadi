@@ -4126,6 +4126,78 @@
         }
       }
     },
+    "/v1/moderation/queue": {
+      "get": {
+        "tags": [
+          "moderation"
+        ],
+        "summary": "Moderation Queue",
+        "description": "What waits in each section of the desk, counted: no word, name nor address. It needs\nneither the registry of publishers nor Wikidata.",
+        "operationId": "moderation_queue",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueueCountsOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/methodology": {
       "get": {
         "tags": [
@@ -7953,6 +8025,55 @@
         "title": "PublicCheckCode",
         "description": "The codes a contributor may read: why the words were found or not, what the page was,\nwhat its fetch met, who the person is. Any other code is shown as none (a check added later\nsays its codes here when it is built). The site says each in plain French (roadmap S24)."
       },
+      "QueueCountsOut": {
+        "properties": {
+          "held": {
+            "type": "integer",
+            "title": "Held"
+          },
+          "persons": {
+            "type": "integer",
+            "title": "Persons"
+          },
+          "statement_appeals": {
+            "type": "integer",
+            "title": "Statement Appeals"
+          },
+          "open_reports": {
+            "type": "integer",
+            "title": "Open Reports"
+          },
+          "priority_reports": {
+            "type": "integer",
+            "title": "Priority Reports"
+          },
+          "unreviewed_feedback": {
+            "type": "integer",
+            "title": "Unreviewed Feedback"
+          },
+          "held_imports": {
+            "type": "integer",
+            "title": "Held Imports"
+          },
+          "waiting_replies": {
+            "type": "integer",
+            "title": "Waiting Replies"
+          }
+        },
+        "type": "object",
+        "required": [
+          "held",
+          "persons",
+          "statement_appeals",
+          "open_reports",
+          "priority_reports",
+          "unreviewed_feedback",
+          "held_imports",
+          "waiting_replies"
+        ],
+        "title": "QueueCountsOut",
+        "description": "What waits in each section of the desk: counts only. ``priority_reports`` are among\n``open_reports``; the held items of the imports (S37) and the requests for a right of reply\n(command line) are not decided on the site yet."
+      },
       "QueueItemOut": {
         "properties": {
           "id": {
@@ -8041,25 +8162,15 @@
               }
             ],
             "title": "Next Cursor"
-          },
-          "held_imports": {
-            "type": "integer",
-            "title": "Held Imports"
-          },
-          "waiting_replies": {
-            "type": "integer",
-            "title": "Waiting Replies"
           }
         },
         "type": "object",
         "required": [
           "items",
-          "next_cursor",
-          "held_imports",
-          "waiting_replies"
+          "next_cursor"
         ],
         "title": "QueueOut",
-        "description": "A page of the held contributions, oldest first, and what the queue does not show: the\nheld items of the imports (S37) and the requests for a right of reply (command line)."
+        "description": "A page of the held contributions, oldest first."
       },
       "ReceiptOut": {
         "properties": {

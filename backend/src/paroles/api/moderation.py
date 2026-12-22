@@ -25,6 +25,7 @@ from paroles.api.deps import (
     get_appeal_desk,
     get_decide_persons,
     get_feedback_desk,
+    get_moderation_desk,
     get_report_desk,
     get_review,
     no_index,
@@ -36,6 +37,7 @@ from paroles.api.security import require_trusted_origin
 from paroles.application.appeal_desk import AppealDesk
 from paroles.application.decide_persons import DecidePersons, PersonDecision, ProposedPerson
 from paroles.application.feedback_desk import FeedbackDesk
+from paroles.application.moderation_desk import ModerationDesk
 from paroles.application.report_desk import ReportDesk, ReportFile, ReportItem, priority_rank
 from paroles.application.review_contributions import (
     QueueItem,
@@ -138,13 +140,10 @@ class QueueItemOut(BaseModel):
 
 
 class QueueOut(BaseModel):
-    """A page of the held contributions, oldest first, and what the queue does not show: the
-    held items of the imports (S37) and the requests for a right of reply (command line)."""
+    """A page of the held contributions, oldest first."""
 
     items: list[QueueItemOut]
     next_cursor: str | None
-    held_imports: int
-    waiting_replies: int
 
 
 class EntryOut(BaseModel):
@@ -392,8 +391,6 @@ async def held_contributions(
     return QueueOut(
         items=[_queue_item(item) for item in queue.items],
         next_cursor=queue.next_cursor,
-        held_imports=queue.held_imports,
-        waiting_replies=queue.waiting_replies,
     )
 
 
@@ -1461,4 +1458,42 @@ async def review_feedback(
         ) from None
     return FeedbackReviewedOut(
         feedback_id=feedback_id, outcome=review.outcome, reviewed_at=review.reviewed_at
+    )
+
+
+class QueueCountsOut(BaseModel):
+    """What waits in each section of the desk: counts only. ``priority_reports`` are among
+    ``open_reports``; the held items of the imports (S37) and the requests for a right of reply
+    (command line) are not decided on the site yet."""
+
+    held: int
+    persons: int
+    statement_appeals: int
+    open_reports: int
+    priority_reports: int
+    unreviewed_feedback: int
+    held_imports: int
+    waiting_replies: int
+
+
+@router.get("/queue", responses=_READ)
+async def moderation_queue(
+    session: Annotated[SignedIn, Depends(signed_in)],
+    desk: Annotated[ModerationDesk, Depends(get_moderation_desk)],
+) -> QueueCountsOut:
+    """What waits in each section of the desk, counted: no word, name nor address. It needs
+    neither the registry of publishers nor Wikidata."""
+    try:
+        counts = await desk.counts(session.user)
+    except ModerationRefusedError:
+        raise HTTPException(HTTPStatus.FORBIDDEN, detail=NOT_A_MODERATOR) from None
+    return QueueCountsOut(
+        held=counts.held,
+        persons=counts.persons,
+        statement_appeals=counts.statement_appeals,
+        open_reports=counts.open_reports,
+        priority_reports=counts.priority_reports,
+        unreviewed_feedback=counts.unreviewed_feedback,
+        held_imports=counts.held_imports,
+        waiting_replies=counts.waiting_replies,
     )

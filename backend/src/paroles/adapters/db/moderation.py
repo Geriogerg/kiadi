@@ -308,6 +308,17 @@ class SqlReportRepository(_SqlClientLog):
         )
         return [_report(row) for row in rows]
 
+    async def count_open(self) -> tuple[int, int]:
+        priority = ReportRow.category.in_(PRIORITY_CATEGORIES)
+        found = (
+            await self._session.execute(
+                select(func.count(), func.count().filter(priority)).where(
+                    ReportRow.status.in_(OPEN_STATUSES)
+                )
+            )
+        ).one()
+        return int(found[0]), int(found[1])
+
     async def open_page(self, *, after: DeskCursor | None, limit: int) -> Sequence[Report]:
         rank = case((ReportRow.category.in_(PRIORITY_CATEGORIES), 0), else_=1)
         query = select(ReportRow).where(ReportRow.status.in_(OPEN_STATUSES))
@@ -536,6 +547,18 @@ class SqlAppealRepository:
         )
         return [_appeal(row) for row in rows]
 
+    async def count_open_on_statements(self) -> int:
+        counted = await self._session.scalar(
+            select(func.count())
+            .select_from(AppealRow)
+            .join(ModerationActionRow, ModerationActionRow.id == AppealRow.decision_id)
+            .where(
+                AppealRow.status == AppealStatus.OPEN,
+                ModerationActionRow.target_type == DecisionTarget.STATEMENT,
+            )
+        )
+        return int(counted or 0)
+
     async def open_on_statements(self, *, after: DeskCursor | None, limit: int) -> Sequence[Appeal]:
         query = (
             select(AppealRow)
@@ -682,6 +705,14 @@ class SqlReplyRepository(_SqlClientLog):
                 decided_at=reply.decided_at,
             )
         )
+
+    async def count_waiting(self) -> int:
+        counted = await self._session.scalar(
+            select(func.count())
+            .select_from(RightOfReplyRow)
+            .where(RightOfReplyRow.status.in_(REPLY_OPEN_STATUSES))
+        )
+        return int(counted or 0)
 
     async def queue(self) -> Sequence[Reply]:
         rows = await self._session.scalars(

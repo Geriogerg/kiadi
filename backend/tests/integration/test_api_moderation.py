@@ -30,8 +30,15 @@ from paroles.application.moderate_statement import ModerateStatement
 from paroles.application.notices import french_day
 from paroles.application.reject_report import RejectReport
 from paroles.domain.appeal import last_day
-from paroles.domain.entities import Person
-from paroles.domain.enums import DataLayer, ModerationActionKind, PersonKind, PersonStatus
+from paroles.domain.entities import Contribution, Person
+from paroles.domain.enums import (
+    ContributionKind,
+    ContributionStatus,
+    DataLayer,
+    ModerationActionKind,
+    PersonKind,
+    PersonStatus,
+)
 from paroles.domain.errors import DirectoryError
 from paroles.domain.ids import ContributionId, PersonId, ReportId, StatementId, uuid7
 from paroles.ports.repositories import ChangeContext
@@ -235,7 +242,8 @@ async def test_a_moderator_reads_previews_and_decides_held_contributions(
     assert first["held_for"] == ["partial_sentence"]
     assert (first["text"], first["source_url"]) == (PART, KNOWN)
     assert first["person"]["id"] == str(site.person.id)
-    assert (page["next_cursor"], page["held_imports"], page["waiting_replies"]) == (None, 0, 0)
+    assert page["next_cursor"] is None
+    assert set(page) == {"items", "next_cursor"}  # the counts are the queue's (c58)
     assert item.status_code == 200, item.text
     read = item.json()
     assert read["entry"]["text"] == PART
@@ -842,6 +850,7 @@ async def test_moderation_routes_need_a_moderator_session(
         + appeal_routes(NOBODY)
         + report_routes(NOBODY)
         + feedback_routes(NOBODY)
+        + [("GET", QUEUE, None)]
     )
     async with api() as client:
         anonymous = [await client.request(m, p, json=b) for m, p, b in every]
@@ -1592,3 +1601,85 @@ async def test_feedback_is_reviewed_once_a_dismissed_comment_erased_kept_ones_li
     assert READER_COMMENT.casefold() not in logged.casefold()
     assert waiting.headers["cache-control"] == "no-store"
     assert {answer.status_code for answer in without_key} == {503}
+
+
+QUEUE = "/v1/moderation/queue"
+REPLY = {
+    "requester_name": "Alex Exemple",
+    "requester_capacity": "representative",
+    "requester_email": "alex-reponse@example.org",
+    "text": "Réponse inventée : la personne fictive précise sa pensée sur ce point.",
+}
+
+
+# S25c-c58 (Q7, D7): the front page of the desk counts what waits in each section: the held
+# contributions, the proposed persons, the appeals of hidden statements, the open reports and
+# the priority ones among them, the feedback to review, the held items of the imports and the
+# requests for a right of reply. Counts only, never a word, a name nor an address; it needs
+# neither the registry nor Wikidata.
+async def test_the_queue_counts_each_section_without_personal_data_even_without_the_registry(
+    api: Api, mailer: RecordingMailer, site: Site, tmp_path: Path
+) -> None:
+    await a_moderator(site.session_factory)
+    await held(site, PART)
+    async with api() as contributor, api() as public:
+        await signed_up(contributor, mailer, handle=SIGNED_UP)
+        proposed = await contributor.post("/v1/persons", json=PROPOSED)
+        assert proposed.status_code == 201, proposed.text
+        reported = await statement_of(site, await published_by_api(contributor, site, TYPED))
+        await hidden_and_appealed(contributor, site, SECOND_SAID)
+        await reported_by_api(public, reported, named=True)
+        await reported_by_api(public, reported, "wrong_attribution", named=False)
+        replied = await public.post("/v1/replies", json=REPLY | {"statement_id": reported})
+        assert replied.status_code == 201, replied.text
+    first, second = await passages(site.session_factory)
+    for passage in (first, second):
+        await feedback_on(
+            site.session_factory,
+            passage,
+            age="1 hour",
+            suggested="contradicts",
+            comment=READER_COMMENT,
+            stored=None,
+        )
+    async with site.uow() as uow:
+        bot = await uow.users.get_by_handle("bot:an")
+        assert bot is not None
+        await uow.contributions.add(
+            Contribution(
+                id=ContributionId(uuid7()),
+                contributor_id=bot.id,
+                kind=ContributionKind.ADD_STATEMENT,
+                payload={"held": "an item of an import, reviewed with its batch (S37)"},
+                created_at=site.clock(),
+                status=ContributionStatus.AWAITING_REVIEW,
+            )
+        )
+        await uow.commit()
+    down = FakeDirectory(error=DirectoryError("Wikidata could not be reached"))
+    async with api(registry_dir=tmp_path / "no", directory=down) as moderator:
+        anonymous = await moderator.get(QUEUE)
+        await as_moderator(moderator, mailer)
+        reviewed = await moderator.get(FEEDBACK)
+        await moderator.post(
+            f"{FEEDBACK}/{reviewed.json()['items'][0]['id']}/review", json={"outcome": "kept"}
+        )
+        counted = await moderator.get(QUEUE)
+    async with api(pii_key=None) as keyless:
+        keyless.cookies.set(COOKIE, "x" * 43)
+        without_key = await keyless.get(QUEUE)
+
+    assert anonymous.status_code == 401
+    assert counted.status_code == 200, counted.text
+    assert counted.json() == {
+        "held": 1,
+        "persons": 1,
+        "statement_appeals": 1,
+        "open_reports": 2,
+        "priority_reports": 1,
+        "unreviewed_feedback": 1,
+        "held_imports": 1,
+        "waiting_replies": 1,
+    }
+    assert counted.headers["cache-control"] == "no-store"
+    assert without_key.status_code == 503

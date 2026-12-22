@@ -1158,6 +1158,49 @@ export const fr = {
     signedOut: "Vous n’êtes pas connecté. Connectez-vous avec un compte de modération.",
     forbidden: "Ce compte n’est pas un compte de modération : seule la modération décide.",
     unavailable: "La modération n’est pas disponible sur ce serveur pour le moment.",
+    // S25c: what waits in each section of the desk, counted; the reports and the feedback have
+    // pages of their own.
+    summary: {
+      title: "Ce qui attend la modération",
+      loading: "Décompte en cours…",
+      error:
+        "Le décompte n’a pas pu être chargé. Les listes ci-dessous restent à jour ; rechargez la page pour le décompte.",
+      held: (count: number) =>
+        count === 0
+          ? "Aucune contribution retenue"
+          : count === 1
+            ? "1 contribution retenue"
+            : `${count} contributions retenues`,
+      persons: (count: number) =>
+        count === 0
+          ? "Aucune personne proposée"
+          : count === 1
+            ? "1 personne proposée"
+            : `${count} personnes proposées`,
+      appeals: (count: number) =>
+        count === 0
+          ? "Aucun recours contre un masquage"
+          : count === 1
+            ? "1 recours contre un masquage"
+            : `${count} recours contre un masquage`,
+      reports: (count: number, priority: number) =>
+        (count === 0
+          ? "Aucun signalement ouvert"
+          : count === 1
+            ? "1 signalement ouvert"
+            : `${count} signalements ouverts`) +
+        (priority === 0
+          ? ""
+          : priority === 1
+            ? ", dont 1 prioritaire"
+            : `, dont ${priority} prioritaires`),
+      feedback: (count: number) =>
+        count === 0
+          ? "Aucun retour sur un classement à relire"
+          : count === 1
+            ? "1 retour sur un classement à relire"
+            : `${count} retours sur un classement à relire`,
+    },
     queue: {
       title: "Contributions en attente de décision",
       intro:

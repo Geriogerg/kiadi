@@ -1079,6 +1079,31 @@ class SqlContributionRepository:
         )
         return [mappers.contribution_to_domain(row) for row in rows]
 
+    async def count_held(self) -> int:
+        return await self._count_of_persons(
+            ContributionKind.ADD_STATEMENT, ContributionStatus.AWAITING_REVIEW
+        )
+
+    async def count_proposed_persons(self) -> int:
+        return await self._count_of_persons(
+            ContributionKind.ADD_PERSON, ContributionStatus.SUBMITTED
+        )
+
+    async def _count_of_persons(self, kind: ContributionKind, status: ContributionStatus) -> int:
+        """How many contributions of ``kind`` in ``status`` persons' accounts sent: what
+        ``_of_persons`` pages through."""
+        counted = await self._session.scalar(
+            select(func.count())
+            .select_from(ContributionRow)
+            .join(AppUserRow, AppUserRow.id == ContributionRow.contributor_id)
+            .where(
+                ContributionRow.kind == kind,
+                ContributionRow.status == status,
+                AppUserRow.kind == UserKind.HUMAN,
+            )
+        )
+        return int(counted or 0)
+
     async def held_imports(self) -> int:
         counted = await self._session.scalar(
             select(func.count())

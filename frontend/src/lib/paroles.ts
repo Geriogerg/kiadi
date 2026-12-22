@@ -55,6 +55,7 @@ export type ContributionAppeal = Schemas["ContributionAppealOut"];
 export type AppealRequest = Schemas["AppealIn"];
 export type AppealStatus = Schemas["AppealStatus"];
 export type HeldQueue = Schemas["QueueOut"];
+export type DeskCounts = Schemas["QueueCountsOut"];
 export type HeldItem = Schemas["QueueItemOut"];
 export type HeldContribution = Schemas["ReviewItemOut"];
 export type ReviewCheck = Schemas["ReviewCheckOut"];
@@ -468,6 +469,11 @@ export function getContributor(
 const HELD = "/v1/moderation/contributions";
 
 /** A page of the contributions the checks held for a moderator, oldest first. */
+/** What waits in each section of the moderators' desk, counted (S25c). */
+export async function moderationCounts(): Promise<DeskCounts> {
+  return (await (await request("/v1/moderation/queue", {}, "include")).json()) as DeskCounts;
+}
+
 export async function listHeldContributions(cursor?: string | null): Promise<HeldQueue> {
   const suffix = cursor ? `?${new URLSearchParams({ cursor })}` : "";
   return (await (await request(`${HELD}${suffix}`, {}, "include")).json()) as HeldQueue;

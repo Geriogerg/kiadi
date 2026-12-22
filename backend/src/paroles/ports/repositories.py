@@ -384,6 +384,14 @@ class ContributionRepository(Protocol):
         batch, S37)."""
         ...
 
+    async def count_held(self) -> int:
+        """How many proposals of statements ``held_for_review`` lists, in all (S25c)."""
+        ...
+
+    async def count_proposed_persons(self) -> int:
+        """How many persons ``proposed_persons`` lists, in all (S25c)."""
+        ...
+
     async def add(self, contribution: Contribution) -> Contribution: ...
     async def set_status(self, contribution: Contribution) -> Contribution:
         """Write the status and the decision of ``contribution``: what was sent never changes.

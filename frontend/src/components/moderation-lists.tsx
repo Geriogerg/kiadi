@@ -109,7 +109,6 @@ export function ModerationList<T extends { id: string }, P extends Page<T>>({
   load,
   onRefused,
   render,
-  footer,
 }: {
   title: string;
   intro: string;
@@ -119,7 +118,6 @@ export function ModerationList<T extends { id: string }, P extends Page<T>>({
   load: (cursor?: string | null) => Promise<P>;
   onRefused: (failure: ModerationFailure) => void;
   render: (item: T) => ReactNode;
-  footer?: (first: P) => ReactNode;
 }) {
   const id = useId();
   const [state, setState] = useState<ListState<P>>({ kind: "loading" });
@@ -161,18 +159,15 @@ export function ModerationList<T extends { id: string }, P extends Page<T>>({
       {state.kind === "loading" && <p className={muted}>{loading}</p>}
       {state.kind === "failed" && <p role="alert">{state.message}</p>}
       {state.kind === "ready" && (
-        <>
-          <Pages
-            key={state.read}
-            label={title}
-            empty={empty}
-            first={state.first}
-            load={load}
-            onRefused={onRefused}
-            render={render}
-          />
-          {footer?.(state.first)}
-        </>
+        <Pages
+          key={state.read}
+          label={title}
+          empty={empty}
+          first={state.first}
+          load={load}
+          onRefused={onRefused}
+          render={render}
+        />
       )}
     </section>
   );

@@ -165,8 +165,6 @@ class ReviewDecision:
 class ReviewQueue:
     items: tuple[QueueItem, ...]
     next_cursor: str | None
-    held_imports: int
-    waiting_replies: int
 
 
 class ReviewContributions:
@@ -215,16 +213,12 @@ class ReviewContributions:
                     for each in shown
                 ]
             )
-            held_imports = await uow.contributions.held_imports()
-            waiting_replies = len(await uow.replies.queue())
         last = shown[-1] if len(found) > limit else None
         return ReviewQueue(
             items=items,
             next_cursor=None
             if last is None
             else ContributionCursor(last.created_at, last.id).encode(),
-            held_imports=held_imports,
-            waiting_replies=waiting_replies,
         )
 
     async def preview(self, moderator: AppUser, contribution_id: ContributionId) -> ReviewPreview:

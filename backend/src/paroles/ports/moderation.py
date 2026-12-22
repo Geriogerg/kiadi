@@ -130,6 +130,10 @@ class ReportRepository(ClientLog, AddressStore, Protocol):
         given; priority categories first, then oldest first."""
         ...
 
+    async def count_open(self) -> tuple[int, int]:
+        """How many reports are open, and how many of them are of a priority category."""
+        ...
+
     async def open_page(self, *, after: DeskCursor | None, limit: int) -> Sequence[Report]:
         """The open reports after ``after``, at most ``limit``: priority categories first
         (``DeskCursor.rank`` 0, the others 1), then oldest first (S25c, the moderators' desk)."""
@@ -237,6 +241,10 @@ class AppealRepository(Protocol):
         withdraws them, after the account lock (S25c)."""
         ...
 
+    async def count_open_on_statements(self) -> int:
+        """How many appeals of decisions on statements wait for an answer (S25c)."""
+        ...
+
     async def open_on_statements(self, *, after: DeskCursor | None, limit: int) -> Sequence[Appeal]:
         """The open appeals of decisions on statements, oldest first, after ``after``: the
         moderators' desk (a contribution's appeal reopens it in the held queue)."""
@@ -253,6 +261,10 @@ class ReplyRepository(ClientLog, AddressStore, Protocol):
     async def save(self, reply: Reply) -> None:
         """Store what a moderator decided: the status, the check of who asks, the publication
         time, the reason of a refusal. What was sent never changes."""
+        ...
+
+    async def count_waiting(self) -> int:
+        """How many requests ``queue`` lists, without reading them (S25c)."""
         ...
 
     async def queue(self) -> Sequence[Reply]:

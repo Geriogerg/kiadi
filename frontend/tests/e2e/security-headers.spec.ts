@@ -17,6 +17,8 @@ const PAGES = [
   "/connexion/lien",
   "/compte",
   "/moderation",
+  "/moderation/signalements",
+  "/moderation/retours",
 ];
 
 test("every page comes with its security headers", async ({ page }) => {

@@ -990,6 +990,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/moderation/queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Moderation Queue
+         * @description What waits in each section of the desk, counted: no word, name nor address. It needs
+         *     neither the registry of publishers nor Wikidata.
+         */
+        get: operations["moderation_queue"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/methodology": {
         parameters: {
             query?: never;
@@ -2486,6 +2507,30 @@ export interface components {
          */
         PublicCheckCode: "verbatim" | "not_found" | "not_found_partial_page" | "near_match" | "accents" | "too_short" | "partial_sentence" | "outside_quotation_marks" | "across_quotations" | "incise" | "incise_removed" | "question_turn" | "elided" | "final_mark" | "outside_article" | "paywalled" | "unreadable" | "no_text" | "extraction_timeout" | "page_not_found" | "could_not_be_checked" | "transcription_not_connected" | "tweet_reader_not_connected" | "reachable" | "forbidden" | "http_status" | "robots_disallow" | "redirected_elsewhere" | "too_many_redirects" | "not_text" | "too_large" | "bad_encoding" | "private_address" | "unsupported_address" | "x_address" | "valid" | "x_address_not_a_tweet" | "registered" | "unknown_publisher" | "plain_http" | "staged" | "not_staged" | "active_person" | "person_not_active" | "already_present" | "tweet_not_found" | "tweet_forbidden" | "tweet_no_embed" | "tweet_day_unread" | "tweet_day_disagrees" | "tweet_unavailable" | "checked_account" | "wikidata_account" | "other_account" | "retweet" | "author_not_established" | "quoted_in_tweet";
         /**
+         * QueueCountsOut
+         * @description What waits in each section of the desk: counts only. ``priority_reports`` are among
+         *     ``open_reports``; the held items of the imports (S37) and the requests for a right of reply
+         *     (command line) are not decided on the site yet.
+         */
+        QueueCountsOut: {
+            /** Held */
+            held: number;
+            /** Persons */
+            persons: number;
+            /** Statement Appeals */
+            statement_appeals: number;
+            /** Open Reports */
+            open_reports: number;
+            /** Priority Reports */
+            priority_reports: number;
+            /** Unreviewed Feedback */
+            unreviewed_feedback: number;
+            /** Held Imports */
+            held_imports: number;
+            /** Waiting Replies */
+            waiting_replies: number;
+        };
+        /**
          * QueueItemOut
          * @description A held contribution in the queue: whose words, who sent them, and the codes of the checks
          *     that held it.
@@ -2518,18 +2563,13 @@ export interface components {
         };
         /**
          * QueueOut
-         * @description A page of the held contributions, oldest first, and what the queue does not show: the
-         *     held items of the imports (S37) and the requests for a right of reply (command line).
+         * @description A page of the held contributions, oldest first.
          */
         QueueOut: {
             /** Items */
             items: components["schemas"]["QueueItemOut"][];
             /** Next Cursor */
             next_cursor: string | null;
-            /** Held Imports */
-            held_imports: number;
-            /** Waiting Replies */
-            waiting_replies: number;
         };
         /** ReceiptOut */
         ReceiptOut: {
@@ -6336,6 +6376,71 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    moderation_queue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueueCountsOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

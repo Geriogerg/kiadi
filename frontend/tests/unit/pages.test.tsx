@@ -301,19 +301,31 @@ describe("the moderation pages", () => {
     expect("generateMetadata" in module).toBe(false);
   });
 
-  it("the moderation page asks for the held contributions, the persons and the appeals", async () => {
-    const sent = stubFetch(() =>
-      json({ items: [], next_cursor: null, held_imports: 0, waiting_replies: 0 }),
+  it("the moderation page asks for the counts, the held contributions, the persons and the appeals", async () => {
+    const counts = {
+      held: 0,
+      persons: 0,
+      statement_appeals: 0,
+      open_reports: 0,
+      priority_reports: 0,
+      unreviewed_feedback: 0,
+      held_imports: 0,
+      waiting_replies: 0,
+    };
+    const sent = stubFetch((request) =>
+      request.url.endsWith("/queue") ? json(counts) : json({ items: [], next_cursor: null }),
     );
     render(<ModerationPage />);
 
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(fr.moderation.title);
     expect(await screen.findByText(fr.moderation.queue.empty)).toBeDefined();
     expect(await screen.findByText(fr.moderation.appeals.empty)).toBeDefined();
+    expect(await screen.findByRole("list", { name: fr.moderation.summary.title })).toBeDefined();
     expect(sent.map((request) => request.url).sort()).toEqual([
       "http://api.test/v1/moderation/appeals",
       "http://api.test/v1/moderation/contributions",
       "http://api.test/v1/moderation/persons",
+      "http://api.test/v1/moderation/queue",
     ]);
   });
 });

@@ -1,20 +1,23 @@
 "use client";
 
-// The moderation queue (S25): the contributions the checks held for a person, oldest first,
-// each with the codes of the checks that held it; then the persons contributors proposed, each
-// with the Wikidata item it names; then the appeals of hidden statements (S25c). Each list loads
-// and fails on its own (Q7); only a session that ended, or an account no longer a moderator's,
-// takes the place of the whole queue. Read with the session cookie of a moderator: the page
-// itself is static.
+// The moderation queue (S25): what waits in each section, counted, with the pages of the reports
+// and the feedback (S25c); the contributions the checks held for a person, oldest first, each
+// with the codes of the checks that held it; then the persons contributors proposed, each with
+// the Wikidata item it names; then the appeals of hidden statements (S25c). The counts and each
+// list load and fail on their own (Q7); only a session that ended, or an account no longer a
+// moderator's, takes the place of the whole queue. Read with the session cookie of a moderator:
+// the page itself is static.
 import Link from "next/link";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { fr } from "@/i18n/fr";
 import { formatDay } from "@/lib/format";
-import { codeInWords, type ModerationFailure } from "@/lib/moderation";
+import { codeInWords, moderationFailure, type ModerationFailure } from "@/lib/moderation";
 import {
   listHeldContributions,
   listProposedPersons,
   listStatementAppeals,
+  moderationCounts,
+  type DeskCounts,
   type HeldItem,
   type HeldQueue,
   type ProposedPerson,
@@ -26,7 +29,7 @@ import { excerpt, ModerationList } from "@/components/moderation-lists";
 import { ModerationRefused } from "@/components/moderation-refused";
 import { link, muted, panel } from "@/components/styles";
 
-const { queue, persons, appeals } = fr.moderation;
+const { queue, persons, appeals, summary } = fr.moderation;
 
 function Proposed({ handle, createdAt }: { handle: string; createdAt: string }) {
   return (
@@ -100,13 +103,61 @@ function AppealItem({ item }: { item: StatementAppeal }) {
   );
 }
 
-function NotShown({ held }: { held: HeldQueue }) {
-  if (held.held_imports === 0 && held.waiting_replies === 0) return null;
+type CountsState =
+  { kind: "loading" } | { kind: "failed"; message: string } | { kind: "ready"; counts: DeskCounts };
+
+/**
+ * What waits in each section, counted, with the pages of the reports and the feedback (always
+ * linked: they are reached from here only). The held items of the imports and the requests for a
+ * right of reply are not decided on the site yet: said only when some wait.
+ */
+function Summary({ onRefused }: { onRefused: (failure: ModerationFailure) => void }) {
+  const [state, setState] = useState<CountsState>({ kind: "loading" });
+
+  // Run again when the page is shown again (Next keeps it, hidden, cacheComponents).
+  useEffect(() => {
+    let current = true;
+    moderationCounts().then(
+      (counts) => {
+        if (current) setState({ kind: "ready", counts });
+      },
+      (caught: unknown) => {
+        if (!current) return;
+        const failure = moderationFailure(caught, summary.error);
+        if (failure.kind === "signed-out" || failure.kind === "forbidden") onRefused(failure);
+        else setState({ kind: "failed", message: summary.error });
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [onRefused]);
+
+  if (state.kind === "loading") return <p className={muted}>{summary.loading}</p>;
+  if (state.kind === "failed") return <p role="alert">{state.message}</p>;
+  const { counts } = state;
   return (
-    <div className={muted}>
-      {held.held_imports > 0 && <p>{queue.heldImports(held.held_imports)}</p>}
-      {held.waiting_replies > 0 && <p>{queue.waitingReplies(held.waiting_replies)}</p>}
-    </div>
+    <ul aria-label={summary.title} className={`${panel} flex list-none flex-col gap-1`}>
+      <li>{summary.held(counts.held)}</li>
+      <li>{summary.persons(counts.persons)}</li>
+      <li>{summary.appeals(counts.statement_appeals)}</li>
+      <li>
+        <Link href="/moderation/signalements" className={link}>
+          {summary.reports(counts.open_reports, counts.priority_reports)}
+        </Link>
+      </li>
+      <li>
+        <Link href="/moderation/retours" className={link}>
+          {summary.feedback(counts.unreviewed_feedback)}
+        </Link>
+      </li>
+      {counts.held_imports > 0 && (
+        <li className={muted}>{queue.heldImports(counts.held_imports)}</li>
+      )}
+      {counts.waiting_replies > 0 && (
+        <li className={muted}>{queue.waitingReplies(counts.waiting_replies)}</li>
+      )}
+    </ul>
   );
 }
 
@@ -123,6 +174,7 @@ export function ModerationQueue() {
   if (refusal !== null) return <ModerationRefused failure={refusal} />;
   return (
     <div className="flex flex-col gap-10">
+      <Summary onRefused={refused} />
       <ModerationList<HeldItem, HeldQueue>
         title={queue.title}
         intro={queue.intro}
@@ -132,7 +184,6 @@ export function ModerationQueue() {
         load={listHeldContributions}
         onRefused={refused}
         render={(item) => <Item item={item} />}
-        footer={(first) => <NotShown held={first} />}
       />
       <ModerationList
         title={persons.title}

@@ -34,6 +34,7 @@ from paroles.application.entry_writer import EntryWriter
 from paroles.application.feedback_desk import FeedbackDesk
 from paroles.application.find_persons import FindPersons
 from paroles.application.moderate_statement import ModerateStatement
+from paroles.application.moderation_desk import ModerationDesk
 from paroles.application.notify_decisions import DecisionNotifier
 from paroles.application.passage_context import PassageContexts
 from paroles.application.person_profile import GetPersonProfile
@@ -527,6 +528,33 @@ def get_feedback_desk(request: Request) -> FeedbackDesk:
                 HTTPStatus.SERVICE_UNAVAILABLE, detail="Moderation is not available on this server."
             )
         state.feedback_desk = desk
+    return desk
+
+
+def build_moderation_desk(engine: AsyncEngine, settings: Settings) -> ModerationDesk | None:
+    """The front page of the desk (S25c): what waits in each section. It needs no registry
+    nor Wikidata. None without the key of the addresses, as every desk of moderation."""
+    if settings_cipher(settings) is None:
+        return None
+    session_factory = create_session_factory(engine)
+    return ModerationDesk(lambda: SqlUnitOfWork(session_factory))
+
+
+def get_moderation_desk(request: Request) -> ModerationDesk:
+    """The front page of the desk of the app, made at its first use.
+
+    Raises:
+        HTTPException: 503 while it cannot be made.
+    """
+    state = request.app.state
+    desk: ModerationDesk | None = state.moderation_desk
+    if desk is None:
+        desk = build_moderation_desk(state.engine, state.settings)
+        if desk is None:
+            raise HTTPException(
+                HTTPStatus.SERVICE_UNAVAILABLE, detail="Moderation is not available on this server."
+            )
+        state.moderation_desk = desk
     return desk
 
 

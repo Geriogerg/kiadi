@@ -123,6 +123,7 @@ def create_app(
     app.state.appeal_desk = None
     app.state.report_desk = None
     app.state.feedback_desk = None
+    app.state.moderation_desk = None
     salt = settings.fingerprint_salt
     app.state.fingerprint_salt = secrets.token_hex(32) if salt is None else salt.get_secret_value()
     app.state.stream_slots = ClientSlots(settings.claim_concurrent_streams)

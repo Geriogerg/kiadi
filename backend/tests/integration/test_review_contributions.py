@@ -168,8 +168,8 @@ async def review(session_factory: async_sessionmaker[AsyncSession], tmp_path: Pa
 
 
 # S25-a22: the queue lists the proposals of persons the checks held, oldest first, page by page;
-# it counts what it does not show (held import items: S37). Only a moderator reads it.
-async def test_the_queue_lists_held_contributions_by_age_and_counts_what_it_does_not_show(
+# never the held items of an import (S37: the desk counts them, c58). Only a moderator reads it.
+async def test_the_queue_lists_held_contributions_by_age_never_the_held_imports(
     review: Review,
 ) -> None:
     site = review.site
@@ -207,7 +207,6 @@ async def test_the_queue_lists_held_contributions_by_age_and_counts_what_it_does
     assert {published, waiting}.isdisjoint(
         item.contribution.id for item in (*page.items, *rest.items)
     )
-    assert (page.held_imports, page.waiting_replies) == (1, 0)
     [held_part, held_outside] = page.items
     assert (held_part.person.display_name, held_part.contributor_handle) == (
         site.person.display_name,

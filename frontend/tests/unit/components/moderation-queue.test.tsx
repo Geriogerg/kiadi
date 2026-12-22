@@ -20,7 +20,7 @@ import {
 import { stubFetch, type Sent } from "../support/fetch";
 
 const { moderation } = fr;
-const { queue, persons } = moderation;
+const { queue, persons, summary } = moderation;
 const OTHER_ID = "77777777-7777-4777-8777-777777777777";
 
 afterEach(() => {
@@ -29,9 +29,20 @@ afterEach(() => {
   forgetSession();
 });
 
-function page(items: ReturnType<typeof queueItem>[], extra: Record<string, unknown> = {}) {
-  return json({ items, next_cursor: null, held_imports: 0, waiting_replies: 0, ...extra });
+function page(items: ReturnType<typeof queueItem>[]) {
+  return json({ items, next_cursor: null });
 }
+
+const NOTHING = {
+  held: 0,
+  persons: 0,
+  statement_appeals: 0,
+  open_reports: 0,
+  priority_reports: 0,
+  unreviewed_feedback: 0,
+  held_imports: 0,
+  waiting_replies: 0,
+};
 
 function personsPage(items: ReturnType<typeof proposedPerson>[], next: string | null = null) {
   return json({ items, next_cursor: next });
@@ -44,17 +55,21 @@ function appealsPage(items: ReturnType<typeof statementAppeal>[], next: string |
 const HELD = "/v1/moderation/contributions";
 const PERSONS = "/v1/moderation/persons";
 const APPEALS = "/v1/moderation/appeals";
+const QUEUE = "/v1/moderation/queue";
 
 /**
  * Each list answers by its path: the held contributions `held`, the proposed persons `proposed`
- * and the appeals of hidden statements `appeals` (none by default).
+ * and the appeals of hidden statements `appeals` (none by default); the counts `counted`
+ * (nothing waits, by default).
  */
 function lists(
   held: (request: Sent) => Response,
   proposed: (request: Sent) => Response = () => personsPage([]),
   appeals: (request: Sent) => Response = () => appealsPage([]),
+  counted: (request: Sent) => Response = () => json(NOTHING),
 ) {
   return stubFetch((request) => {
+    if (request.url.includes(QUEUE)) return counted(request);
     if (request.url.includes(PERSONS)) return proposed(request);
     if (request.url.includes(APPEALS)) return appeals(request);
     if (request.url.includes(HELD)) return held(request);
@@ -113,25 +128,69 @@ describe("ModerationQueue", () => {
     expect(people.textContent).toContain(queue.appealed);
   });
 
-  it("says what the queue does not show: the held imports and the replies", async () => {
-    lists(() => page([], { held_imports: 2, waiting_replies: 1 }));
+  it("counts what waits in each section, and leads to the reports and the feedback", async () => {
+    const counts = {
+      held: 3,
+      persons: 1,
+      statement_appeals: 2,
+      open_reports: 4,
+      priority_reports: 1,
+      unreviewed_feedback: 5,
+      held_imports: 2,
+      waiting_replies: 1,
+    };
+    const sent = lists(
+      () => page([]),
+      undefined,
+      undefined,
+      () => json(counts),
+    );
     render(<ModerationQueue />);
 
+    const waiting = await screen.findByRole("list", { name: summary.title });
+    expect(waiting.textContent).toContain(summary.held(3));
+    expect(waiting.textContent).toContain(summary.persons(1));
+    expect(waiting.textContent).toContain(summary.appeals(2));
+    const reports = within(waiting).getByRole("link", { name: summary.reports(4, 1) });
+    expect(reports.getAttribute("href")).toBe("/moderation/signalements");
+    const feedback = within(waiting).getByRole("link", { name: summary.feedback(5) });
+    expect(feedback.getAttribute("href")).toBe("/moderation/retours");
+    expect(waiting.textContent).toContain(queue.heldImports(2));
+    expect(waiting.textContent).toContain(queue.waitingReplies(1));
+    expect(sent.filter((request) => request.url.includes(QUEUE)).map((r) => r.url)).toEqual([
+      "http://api.test/v1/moderation/queue",
+    ]);
+  });
+
+  it("leads to the reports and the feedback even when nothing waits; no import nor reply", async () => {
+    lists(() => page([]));
+    render(<ModerationQueue />);
+
+    const waiting = await screen.findByRole("list", { name: summary.title });
+    expect(within(waiting).getByRole("link", { name: summary.reports(0, 0) })).toBeTruthy();
+    expect(within(waiting).getByRole("link", { name: summary.feedback(0) })).toBeTruthy();
+    expect(waiting.textContent).not.toContain(queue.heldImports(0));
+    expect(screen.queryByText(queue.waitingReplies(0))).toBeNull();
+  });
+
+  it("says when the counts could not be loaded, the lists still shown", async () => {
+    lists(
+      () => page([]),
+      undefined,
+      undefined,
+      () => problem(500),
+    );
+    render(<ModerationQueue />);
+
+    expect((await screen.findByRole("alert")).textContent).toBe(summary.error);
     expect(await screen.findByText(queue.empty)).toBeTruthy();
-    expect(screen.getByText(queue.heldImports(2))).toBeTruthy();
-    expect(screen.getByText(queue.waitingReplies(1))).toBeTruthy();
   });
 
   it("reads the next page when asked, and adds it under the first", async () => {
     const sent = lists((request) =>
       request.url.includes("cursor=")
         ? page([queueItem({ id: OTHER_ID })])
-        : json({
-            items: [queueItem()],
-            next_cursor: "c/2",
-            held_imports: 0,
-            waiting_replies: 0,
-          }),
+        : json({ items: [queueItem()], next_cursor: "c/2" }),
     );
     render(<ModerationQueue />);
 
@@ -149,7 +208,7 @@ describe("ModerationQueue", () => {
     lists((request) =>
       request.url.includes("cursor=")
         ? problem(403)
-        : json({ items: [queueItem()], next_cursor: "c/2", held_imports: 0, waiting_replies: 0 }),
+        : json({ items: [queueItem()], next_cursor: "c/2" }),
     );
     render(<ModerationQueue />);
 
