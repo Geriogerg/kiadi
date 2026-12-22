@@ -1463,8 +1463,9 @@ async def review_feedback(
 
 class QueueCountsOut(BaseModel):
     """What waits in each section of the desk: counts only. ``priority_reports`` are among
-    ``open_reports``; the held items of the imports (S37) and the requests for a right of reply
-    (command line) are not decided on the site yet."""
+    ``open_reports``; ``batches`` wait for a decision on the site (S37); the held items of the
+    maintainer's imports (S35) and the requests for a right of reply (command line) are not
+    decided on the site yet."""
 
     held: int
     persons: int

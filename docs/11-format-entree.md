@@ -181,11 +181,28 @@ provenance viennent de la contribution qui a écrit l'état actuel de la prise d
 
 ## 11.9 Qui peut importer
 
-- **Import en masse** (`paroles import`) : réservé au mainteneur, en ligne de commande, jusqu'à la V2 (ADR-0011).
+- **Import en masse** (`paroles import`) : réservé au mainteneur, en ligne de commande (ADR-0011) ; la communauté
+  passe par un fichier déposé (ci-dessous) ou, à S37b, par un adaptateur (ADR-0031).
 - **Contribution unitaire** d'un utilisateur : V2 seulement, avec les comptes, la modération et la vérification
   automatique (S19 à S25). Depuis S20 (ADR-0033), `POST /v1/contributions` construit et valide l'entrée au moment
   de la soumission (`domain/contribution_entry.py`) et la garde dans la contribution ; depuis S21, le worker la
   vérifie et l'écrit (ADR-0034) ; voir l'adaptateur `contribution` ci-dessous.
+- **Fichier déposé par un importateur** (S37a, voie B d'ADR-0031, ADR-0037) : un compte de personne qui a le rôle
+  `importer` (`paroles admin add-importer HANDLE`) envoie un fichier de ce format depuis `/importer`
+  (`POST /v1/imports?licence=…`, les octets tels quels, `application/x-ndjson`). Le serveur le lit avec le même code
+  que `paroles import` (11.2 et 11.6 : marque d'ordre des octets et UTF-8 invalide refusés), sous des plafonds plus
+  bas : 4 Mio (`PAROLES_IMPORT_UPLOAD_MAX_BYTES`), 5 000 lignes (`PAROLES_IMPORT_UPLOAD_MAX_ENTRIES`). Chaque ligne
+  suit aussi les règles d'une contribution (ADR-0033 point 4) : une page publique, jamais une adresse de X ni un
+  `social_post`, jamais `audio` ni `video` ; `source.license` égale à la licence déclarée pour le fichier ;
+  `publisher_domain` absent ou celui du registre pour l'adresse ; au plus 3 000 caractères sous
+  `all-rights-reserved` ; pas deux fois les mêmes mots sur la même page. Une erreur refuse tout le fichier, avec un
+  rapport (ligne, champ, code d'une liste fermée `EntryErrorCode`). Les entrées validées forment un **lot** : une
+  contribution `import_batch` dont le `payload` est un document `paroles.import_batch/1`
+  (`{format, licence, entries: [{line, entry}], skipped: [line…]}`, `domain/import_batch.py`) ; le fichier n'est pas
+  gardé. Le travailleur vérifie un échantillon ; une personne de la modération accepte ou refuse le lot entier ; les
+  lignes publiées le sont au niveau `sample_checked`, chacune par une contribution `add_statement` qui nomme son lot
+  (`batch_id`). La voie A (un adaptateur proposé par *pull request*, lancé par le mainteneur sous `bot:<source>`)
+  est S37b.
 
 ## 11.10 Adaptateurs
 

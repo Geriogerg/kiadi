@@ -39,6 +39,9 @@ passe. Le site enregistre :
   changement de votre page publique, vos contributions et vos recours, et la suppression du compte, sans votre
   adresse ni ce que vous avez écrit.
 
+Si l’équipe vous donne le rôle d’import (pour envoyer un fichier de propos, voir plus bas), le site l’enregistre
+avec votre compte, et son journal note la date où il est donné ou retiré, avec le seul nom du rôle.
+
 Quand vous ouvrez un lien de connexion, le site dépose un cookie de session. Il sert seulement à vous reconnaître
 quand vous êtes connecté : votre navigateur l’envoie avec chaque demande faite au site, mais le site ne le lit que
 pour les demandes de votre compte et de vos contributions (et, pour un compte de la modération, pour ses
@@ -133,6 +136,14 @@ l’ajoute, la personne est présentée sur le site sous un des noms que Wikidat
 publiques de cette fiche ; la décision vous est envoyée comme pour un propos. Si elle la refuse, rien n’est publié à
 son sujet.
 
+Un fichier de propos envoyé avec le rôle d’import n’est pas gardé : le site le lit, puis enregistre seulement ses
+lignes validées, la licence déclarée, la date de l’envoi et votre compte, comme un **lot**. Si le fichier est
+refusé, rien n’en est enregistré. Pour vérifier le lot, le site tire au hasard quelques lignes et lit leurs pages,
+sans en garder de copie ; il enregistre le tirage et le résultat de chaque vérification. Ce tirage ne vous est pas
+montré, ni dans vos données téléchargées. Les décisions sur un lot (acceptation, refus, retrait) vous sont envoyées
+et se contestent comme celles sur une proposition. Un lot accepté publie ses propos sous votre pseudonyme, avec la
+licence déclarée ; vos données téléchargées contiennent le lot, ses décisions et les propos qu’il a publiés.
+
 Votre page publique de contributeur, à l’adresse /contributeur/ suivie de votre pseudonyme, montre votre
 pseudonyme, le mois de votre inscription, le nombre de vos propos publiés et de ceux que la modération a masqués ou
 retirés, et la liste des propos publiés grâce à vous. Ce qui attend une vérification, ce qui a été refusé et ce que
@@ -177,6 +188,8 @@ site au public. Cette page est la seule à les indiquer.
   déconnecté.
 - **Contribution** (les mots proposés, l’adresse de leur source, la date de l’envoi) : gardée avec les propos
   une fois publiés. Pour une contribution retirée ou refusée, la durée reste à fixer.
+- **Lot de propos** (ses lignes validées, la licence, la date de l’envoi, le tirage de ses lignes vérifiées et leurs
+  vérifications) : comme une contribution. Le fichier envoyé n’est jamais gardé.
 - **Copie privée d’une page lue pour vérifier une contribution** : gardée 365 jours après sa lecture. Celle d’une
   contribution retirée ou refusée par la vérification automatique est supprimée à la purge suivante. Celle d’une
   contribution refusée par la modération est gardée jusqu’à deux jours après le dernier jour pour contester la

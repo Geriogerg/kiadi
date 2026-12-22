@@ -1443,7 +1443,12 @@ Check first that the oEmbed endpoint still answers without a key, and stop and t
   - importer, découper, vectoriser, attribuer les thèmes ; noter les volumes ;
   - mesurer la taille de la base et la latence de la recherche (EXPLAIN de la recherche vectorielle et plein texte) ;
   - écrire dans `docs/ops/dev.md` comment passer plus tard à un Postgres hébergé (Supabase ou autre, région UE) :
-    extensions nécessaires (pgvector, `unaccent`), configuration `paroles_fr`, sauvegarde puis restauration.
+    extensions nécessaires (pgvector, `unaccent`), configuration `paroles_fr`, sauvegarde puis restauration ;
+  - venus de S25 par S37 (décision du mainteneur du 2026-12-22) : les éléments qu'un import du mainteneur
+    (`paroles import`) met en attente d'un modérateur sont décidés sur le site, comme une contribution retenue (la file
+    en donne aujourd'hui le nombre, « S35, pas encore sur le site ») ; et la « suite de S20 » : une entrée d'import aux
+    mots inchangés dont seule la source change, et que ses vérifications retiendraient, va dans la file comme une
+    correction à relire.
 - **Critères d'acceptation** :
   - Jean-Luc Mélenchon (député de 2017 à 2022) a des prises de parole de la 15ᵉ législature ;
   - un réimport ne crée pas de doublon ;
@@ -1899,7 +1904,8 @@ Goal: automatic verification of text contributions + archiving.
     (`test_api_moderation.py::test_every_kind_of_decision_writes_one_complete_action_and_its_notification`) ; un
     recours rouvre l'élément (`test_appeals.py`, e2e `moderation-report.spec.ts`).
   - Déplacé (rien d'abandonné) : `relabel` après S08b ; `correct_attribution` en V3 ; le droit de réponse reste en
-    ligne de commande ; les éléments retenus d'un import et la « suite de S20 » vont à S37.
+    ligne de commande ; les éléments retenus d'un import et la « suite de S20 » vont à S37, puis à S35 (décision
+    du mainteneur du 2026-12-22, à l'ouverture de S37 : S37 ne relit que les lots déposés sur le site).
 
 ### S37 · Jeux de données de la communauté : par un adaptateur ou par un fichier (ADR-0031)
 
@@ -1934,6 +1940,19 @@ Goal: automatic verification of text contributions + archiving.
 - **Risques** : erreur systématique à grande échelle (seul l'échantillon est vérifié) ; licences incompatibles (point 16
   de la checklist juridique) ; taille des lots et temps de vectorisation.
 - **Durée** : 10 h.
+- **Avancement** (ADR-0037) : en deux parties.
+  - **S37a, voie B, faite le 2026-12-23** : rôle `importer` (`paroles admin add-importer|remove-importer`) ; dépôt
+    sur `/importer` (`POST /v1/imports?licence=…`, octets JSON Lines, 4 Mio et 5 000 lignes au plus, une erreur refuse
+    tout le fichier avec un rapport en mots) ; un lot `import_batch` dont le travailleur tire et relit un échantillon
+    de 20 lignes (`batch_sample`, jamais montré à l'importateur) ; la fiche du lot à `/moderation/lot/[id]` (lignes
+    contredites en tête) ; acceptation en une transaction (niveau « Vérifiée sur un échantillon »), refus, retrait
+    d'un lot accepté, recours, rétablissement ; CGU du 23 décembre 2026. Critères couverts : rien de public avant
+    l'acceptation (`test_pending_never_public.py`, toutes les routes de lecture) ; refus en entier
+    (`test_import_batches.py`) ; compte sans le rôle refusé (`test_api_imports.py`) ; acceptation puis recherche et
+    retrait (`test_batch_desk.py`) ; échantillon reproductible (`test_import_batch.py`) ; ligne contredite en tête de
+    la fiche (`moderation-batch.test.tsx`, e2e `import-batch.spec.ts`).
+  - **S37b, voie A, à faire** : `CONTRIBUTING.md`, liste de contrôle et adaptateur d'exemple de bout en bout.
+  - Déplacé à S35 : les éléments retenus d'un import du mainteneur et la « suite de S20 » (voir S35).
 
 **Prompt Claude Code :**
 ```
@@ -2012,7 +2031,7 @@ Goal: bridging-based validation of contributions.
 - Revue du backend, avant S08b : [x] R09 (base reconstruite le 2026-12-09 : 2 436 prises de parole, 5 083 passages, `docs/ops/dev.md`) · [x] R11 · [x] R12 (22 hypothèses sur 78 sans résultat plein texte au lieu de 60, inchangé après R09 ; le critère se compte sur les 64 attendues dans le corpus : 12, décision du mainteneur du 2026-12-09, ADR-0022) · [x] R13 (pool à 20 : 1 729 candidats au lieu de 936 sur la base reconstruite après R09 ; révision d'ADR-0016)
 - Revue du backend, sous condition : [ ] R08 (si les mesures de R06 montrent une cible de latence manquée) · [ ] R10 (si l'adaptateur change après l'annotation)
 - [x] S15 · [x] R07 · [x] R14 · [x] R15 (`docs/legal/retention.md` à jour le 2026-12-09 ; purge quotidienne en production depuis S17) · [x] S16 (code fait le 2026-12-10 ; restent à vérifier sur le serveur, S17b : l'erreur dans GlitchTip, le compte Langfuse, la note Observatory) · [x] S17a (code fait le 2026-12-15, ADR-0029)
-- Recentrage (ADR-0030, ADR-0031), dans cet ordre : [x] S32 (recherche sans LLM, NLI ; code fait le 2026-12-16) · [x] S19 (comptes par lien envoyé par courriel ; fait le 2026-12-16) · [x] S20 (API de contribution, rien publié avant S21 ; fait le 2026-12-17) · [x] S21 (vérification des textes et des tweets ; fait le 2026-12-18 ; Wayback reportée à S17b ; ADR-0034) · [x] S24 (interface de contribution, absorbe S33 ; fait le 2026-12-18 ; ADR-0035) · [x] S25 (en trois parties, ADR-0036 : S25a, les contributions retenues décidées sur le site, faite le 2026-12-19 ; S25b, personnes proposées et profil public, faite le 2026-12-20 ; S25c, recours, signalements et retours de classement sur le site, faite le 2026-12-22) · [ ] S37 (jeux de données de la communauté) · [ ] S22 (relecture humaine tant que la transcription n'est pas branchée) · [ ] S35 (autres législatures) · [ ] S36 (refonte, à définir)
+- Recentrage (ADR-0030, ADR-0031), dans cet ordre : [x] S32 (recherche sans LLM, NLI ; code fait le 2026-12-16) · [x] S19 (comptes par lien envoyé par courriel ; fait le 2026-12-16) · [x] S20 (API de contribution, rien publié avant S21 ; fait le 2026-12-17) · [x] S21 (vérification des textes et des tweets ; fait le 2026-12-18 ; Wayback reportée à S17b ; ADR-0034) · [x] S24 (interface de contribution, absorbe S33 ; fait le 2026-12-18 ; ADR-0035) · [x] S25 (en trois parties, ADR-0036 : S25a, les contributions retenues décidées sur le site, faite le 2026-12-19 ; S25b, personnes proposées et profil public, faite le 2026-12-20 ; S25c, recours, signalements et retours de classement sur le site, faite le 2026-12-22) · [ ] S37 (jeux de données de la communauté, en deux parties, ADR-0037 : S37a, la voie B, un fichier déposé sur le site et décidé en entier, faite le 2026-12-23 ; S37b, la voie A, à faire) · [ ] S22 (relecture humaine tant que la transcription n'est pas branchée) · [ ] S35 (autres législatures) · [ ] S36 (refonte, à définir)
 - Puis : [ ] S08b (annotation, puis mesures du NLI, de S09 et de S14) · [ ] S17b (le serveur, avec le mainteneur) · [ ] checklist juridique · [ ] S18 → **Démo MVP**
 - Couche LLM, après un produit qui marche : R06 et R08 (ci-dessus) · [ ] synthèse rallumée · [ ] Mistral comparé au NLI sur le même split · [ ] S23
 - **V2** : S19 à S25 et S37 sont dans la liste du recentrage ci-dessus (ADR-0031) ; S33 et S34 y sont absorbées

@@ -168,7 +168,7 @@ async def review(session_factory: async_sessionmaker[AsyncSession], tmp_path: Pa
 
 
 # S25-a22: the queue lists the proposals of persons the checks held, oldest first, page by page;
-# never the held items of an import (S37: the desk counts them, c58). Only a moderator reads it.
+# never the held items of an import (S35: the desk counts them, c58). Only a moderator reads it.
 async def test_the_queue_lists_held_contributions_by_age_never_the_held_imports(
     review: Review,
 ) -> None:
@@ -190,7 +190,7 @@ async def test_the_queue_lists_held_contributions_by_age_never_the_held_imports(
                 id=ContributionId(uuid7()),
                 contributor_id=bot.id,
                 kind=ContributionKind.ADD_STATEMENT,
-                payload={"held": "an item of an import, reviewed with its batch (S37)"},
+                payload={"held": "an item of an import, decided on the site from S35"},
                 created_at=site.clock(),
                 status=ContributionStatus.AWAITING_REVIEW,
             )
@@ -530,7 +530,7 @@ async def test_only_a_persons_proposal_of_a_statement_is_reviewed_here(review: R
                 id=ContributionId(uuid7()),
                 contributor_id=bot.id,
                 kind=ContributionKind.ADD_STATEMENT,
-                payload={"held": "an item of an import, reviewed with its batch (S37)"},
+                payload={"held": "an item of an import, decided on the site from S35"},
                 created_at=site.clock(),
                 status=ContributionStatus.AWAITING_REVIEW,
             ),

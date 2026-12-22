@@ -11,8 +11,8 @@ accepté, comment une proposition est vérifiée et ce qui est publié. Les
   mots entre guillemets comptent.
 - **Un passage court** : 3 000 caractères au plus. Le site cite, la source reste la référence.
 - **L’adresse d’une page publique** où ces mots se trouvent : un compte rendu officiel, un discours, un article,
-  une vidéo, un enregistrement ou un tweet. Le site ne reçoit aucun fichier : ni document, ni image, ni son, ni
-  vidéo.
+  une vidéo, un enregistrement ou un tweet. Le formulaire ne reçoit aucun fichier : ni document, ni image, ni son,
+  ni vidéo (pour un jeu de propos déjà préparé, voir [Envoyer un fichier d’entrées](#fichier)).
 - **Une personnalité publique** : une élue, un ministre, une dirigeante de parti… Les propos d’une personne
   privée ne sont jamais acceptés.
 
@@ -75,3 +75,46 @@ décision indiquent. La proposition revient alors devant l’équipe ; un propos
 réponse vous est envoyée et elle est définitive sur le site. Un retrait pour raison légale et un refus décidé
 automatiquement ne se contestent pas sur le site : voir [Contester une décision](/cgu#recours). Ce que vous ajoutez (le choix du passage, l’adresse de la source, la date) rejoint la base
 sous la licence ODbL ; les mots restent ceux de leur auteur, cités brièvement.
+
+## Envoyer un fichier d’entrées {#fichier}
+
+Un grand jeu de propos (par exemple les débats d’une autre assemblée) peut entrer d’un coup, par un fichier. Il faut
+pour cela le rôle d’importateur, que l’équipe donne à un compte qui a déjà contribué : la page
+[Importer un jeu](/importer) apparaît alors dans le menu.
+
+**Le fichier.** Un fichier texte en UTF-8, au format JSON Lines : une entrée par ligne, chaque entrée au format
+`paroles.statement/1`, sans ligne vide. Exemple d’une ligne, avec une personne, des mots et une adresse inventés :
+
+```json
+{"format":"paroles.statement/1","person":{"wikidata_qid":"Q123456789"},"text":"Texte d’exemple : ces mots sont inventés pour illustrer le format.","language":"fr","spoken_at":"2026-11-26","source":{"url":"https://exemple.example/debat/42","kind":"press_article","license":"cc-by-4.0"},"attribution":{"method":"manual"},"provenance":{"adapter":"mon-tableur","adapter_version":"1","retrieved_at":"2026-12-16T10:00:00+00:00"}}
+```
+
+- `person.wikidata_qid` : l’identifiant Wikidata d’une personnalité que le site présente déjà (sinon,
+  [proposez-la](/contribuer/personne) d’abord) ;
+- `text` : les mots exacts de la personne, tels que la page les écrit ; `language` : leur langue (`fr`, `en`…) ;
+- `spoken_at`, si la source la donne : l’année, le mois ou le jour, avec la précision de la source ;
+- `source.url` : l’adresse d’une page publique où se trouvent ces mots ; `source.kind` : ce qu’elle est (un
+  discours, un compte rendu officiel ou un article) ; `source.license` : la licence de la source, la même pour
+  tout le fichier ;
+- `attribution.method` : `manual` (vous avez vérifié que ce sont les mots de cette personne) ;
+- `provenance` : le nom et la version de l’outil qui a préparé le fichier, et la date où les données ont été
+  récupérées (avec le fuseau horaire).
+
+Tout autre champ est refusé, comme un champ mal orthographié.
+
+**Les règles.** Chaque ligne suit celles d’une proposition : une page d’un site public, ni tweet, ni son, ni vidéo
+(ils passent par le [formulaire](/contribuer)), et 3 000 caractères au plus sous `all-rights-reserved` (une licence
+ouverte permet des textes plus longs). La même page ne peut pas porter deux fois les mêmes mots. Un fichier fait au
+plus 4 Mio et 5 000 lignes ; un compte envoie au plus 3 fichiers par jour.
+
+**Le rapport.** Le fichier est lu en entier avant que rien ne soit gardé. Une seule erreur le refuse tout entier :
+la page dit, pour chaque erreur, la ligne, le champ et la raison. Corrigez-les et envoyez-le de nouveau. Les lignes
+dont les mots sont déjà publiés depuis la même page sont laissées de côté, et la page le dit.
+
+**La décision.** Le fichier devient un lot, que vous suivez sur la page [Mes contributions](/compte/contributions) ;
+rien n’en est public en attendant. Le vérificateur tire au hasard jusqu’à 20 lignes et cherche leurs mots dans leurs
+pages ; ce tirage ne vous est pas montré. Une personne de l’équipe lit le résultat, puis accepte ou refuse le lot en
+entier, avec ses raisons. Accepté, le lot publie ses propos sous votre pseudonyme, avec le niveau « Vérifiée sur un
+échantillon » et la licence déclarée ; une ligne dont la vérification n’a pas trouvé les mots, ou que la base écarte,
+n’est pas publiée. Vous pouvez retirer le lot tant qu’il attend une décision. L’équipe peut retirer un lot accepté
+en entier ; un refus ou un retrait se conteste une fois, comme une autre décision.

@@ -35,7 +35,9 @@ aura donc peu de passages, ou aucun. « Aucun passage trouvé » veut dire « ri
 
 Des contributeurs inscrits peuvent aussi proposer un propos tiré d’une autre page publique, ou un tweet. Il n’est
 publié qu’après les vérifications décrites plus bas ([Les propos proposés par les contributeurs](#contributions),
-[Les tweets](#tweets)).
+[Les tweets](#tweets)). Un compte d’import peut envoyer tout un jeu de propos en un fichier ; le jeu n’est publié
+qu’après la vérification d’un échantillon et la décision d’une personne de l’équipe ([Les jeux de propos envoyés en
+un fichier](#jeux)).
 
 ## Comment les passages sont trouvés {#recherche}
 
@@ -208,6 +210,31 @@ acceptée (entre guillemets, dans un compte rendu officiel, dans un tweet) l’o
 attendent une personne. Sur de vraies pages, la mesure viendra plus tard.
 
 Un propos publié à tort peut être signalé (voir plus bas).
+
+## Les jeux de propos envoyés en un fichier {#jeux}
+
+Un grand jeu de propos (par exemple les débats d’une autre assemblée) peut être apporté par un contributeur à qui
+l’équipe a donné le rôle d’import. Il le convertit d’abord au format d’entrée du site, une ligne par propos, avec la
+page publique de chaque propos, puis envoie le fichier sous une seule licence.
+
+1. Le fichier est lu en entier, avec les règles de toute proposition (une page publique, ni tweet, ni son, ni vidéo)
+   et celles du format. Une seule erreur le refuse tout entier ; le rapport dit la ligne, le champ et la raison.
+2. Le fichier devient un **lot**. Rien n’en est public tant qu’une personne de l’équipe ne l’a pas décidé.
+3. Le vérificateur automatique tire au hasard jusqu’à 20 lignes du lot et cherche leurs mots, tels quels, dans leurs
+   pages. Le tirage est enregistré ; ni la personne qui a envoyé le lot, ni personne d’autre ne le choisit ni ne le
+   voit avant la décision.
+4. Une personne de l’équipe lit le résultat, les lignes contredites en tête (des mots absents de leur page), puis
+   accepte ou refuse le lot entier, avec les faits et la règle appliquée.
+5. À l’acceptation, seules sont publiées les lignes non tirées et les lignes tirées dont les mots ont été trouvés.
+   Une ligne contredite, ou que le vérificateur n’a pas pu confirmer, n’est jamais publiée ; une ligne déjà sur le
+   site non plus.
+6. Les propos publiés portent le niveau « Vérifiée sur un échantillon », le pseudonyme du compte d’import et la
+   licence du jeu. Le lot ne garde aucune copie des pages.
+7. L’équipe peut retirer un lot accepté en entier : ses propos ne sont plus publics. La personne qui l’a envoyé peut
+   contester ce retrait une fois.
+
+Limite : une ligne qui n’a pas été tirée n’a pas été comparée à sa page. Une erreur rare dans un grand jeu peut donc
+passer ; si vous en voyez une, signalez le propos (voir plus bas).
 
 ## Les tweets {#tweets}
 

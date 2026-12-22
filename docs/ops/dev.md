@@ -600,6 +600,40 @@ puis `uv run paroles contributions work --once`. Le worker appelle alors vraimen
 retentée plus tard (`dns_failure`, `unreachable`). Ce que décident les contrôles d'un tweet :
 `docs/11-format-entree.md`, « Un tweet ».
 
+## Lots d'entrées déposés sur le site (S37, ADR-0037)
+
+Un compte de personne qui a le rôle `importer` envoie un fichier d'entrées `paroles.statement/1` depuis `/importer` ;
+le fichier devient un **lot** (une contribution `import_batch`), le worker en vérifie un échantillon, puis une
+personne de la modération l'accepte ou le refuse en entier sur `/moderation/lot/[id]`. Prérequis : `make migrate`
+(migrations jusqu'à 0040), un compte de modération (`paroles admin add-moderator`), le format et les règles d'un
+fichier : `docs/contribuer.md` (« Envoyer un fichier d'entrées ») et `docs/11-format-entree.md` §11.9.
+
+```bash
+# 1. Donner le rôle à un compte de personne (créé depuis /inscription) ; le reprendre plus tard.
+cd backend && uv run paroles admin add-importer HANDLE
+uv run paroles admin remove-importer HANDLE
+# 2. Connecté avec ce compte : /importer (licence, déclaration, fichier .jsonl), ou en curl avec la session de
+#    « Essayer avec curl » plus haut ($API, $ORIGIN, $JAR) ; 201 et l'identifiant du lot, ou 422 et le rapport.
+curl -s -X POST "$API/v1/imports?licence=cc-by-4.0" -H "$ORIGIN" -H 'Content-Type: application/x-ndjson' \
+  -b "$JAR" --data-binary @lot.jsonl
+# 3. Le worker tire l'échantillon et vérifie ses lignes, une par passage (le lot passe en `awaiting_review`).
+uv run paroles contributions work --once
+# 4. Avec le compte de modération : /moderation (section « Lots d'entrées à décider »), puis la fiche du lot.
+```
+
+Rien d'un lot n'est public avant son acceptation. L'importateur suit son lot sur `/compte/contributions`, sans jamais
+voir l'échantillon. Un lot accepté se retire en entier depuis sa fiche ; un refus ou un retrait se conteste une fois.
+
+### Réglages
+
+| Variable | Effet | Défaut |
+|---|---|---|
+| `PAROLES_IMPORT_UPLOAD_MAX_BYTES` | Taille la plus grande d'un fichier envoyé (au-delà : 413) ; cette route seule accepte un corps aussi grand, le proxy aussi (`deploy/security.caddy`) | 4 194 304 (4 Mio) |
+| `PAROLES_IMPORT_UPLOAD_MAX_ENTRIES` | Lignes au plus dans un fichier | 5 000 |
+| `PAROLES_IMPORT_UPLOAD_MAX_ERRORS` | Erreurs au plus dans un rapport, puis un dernier code qui dit qu'il est coupé | 100 |
+| `PAROLES_IMPORT_UPLOAD_LIMIT` / `PAROLES_IMPORT_UPLOAD_WINDOW_S` | Fichiers par compte dans la fenêtre (un lot retiré compte ; au-delà : 429) | 3 par 24 h |
+| `PAROLES_IMPORT_SAMPLE_SIZE` | Lignes d'un lot vérifiées par le worker avant la décision | 20 |
+
 ## Observabilité, coûts et sécurité (S16, ADR-0028)
 
 Rien de tout cela n'est nécessaire en local : sans réglage, rien ne part vers un service extérieur.

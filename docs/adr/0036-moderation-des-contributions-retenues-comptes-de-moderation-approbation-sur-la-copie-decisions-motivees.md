@@ -1,6 +1,7 @@
 # 0036. Modération des contributions retenues : comptes de modération à part, approbation sur la copie gardée, décisions motivées envoyées par courriel (S25)
 
-- Statut : proposed
+- Statut : proposed (point 3 amendé par ADR-0037 pour les lots d'import : un lot se décide sur les vérifications de
+  son échantillon, sans copie gardée ; point 6 : les éléments retenus d'un import et la « suite de S20 » vont à S35)
 - Date : 2026-12-19
 - Décideur(s) : mainteneur (choix Q1 à Q6 du plan de S25, approuvé le 19 décembre 2026 ; Q7 à Q13 du plan de S25c,
   approuvé le 21 décembre 2026 ; complété le 22 décembre 2026)

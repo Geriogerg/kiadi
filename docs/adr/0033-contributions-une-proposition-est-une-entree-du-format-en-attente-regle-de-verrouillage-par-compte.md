@@ -1,6 +1,7 @@
 # 0033. Contributions : une proposition est une entrée du format qui attend ses vérifications, une règle de verrouillage par compte (S20)
 
-- Statut : proposed
+- Statut : proposed (point 3 amendé par ADR-0037 pour les lots d'import : le `payload` d'un lot est un document
+  `paroles.import_batch/1` de plusieurs entrées, sous la licence que déclare l'importateur)
 - Date : 2026-12-17
 - Décideur(s) : mainteneur
 

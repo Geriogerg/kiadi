@@ -445,8 +445,8 @@ class ContributionRepository(Protocol):
         ...
 
     async def held_imports(self) -> int:
-        """How many contributions of the import bots wait for a moderator (reviewed with their
-        batch, S37)."""
+        """How many contributions of the import bots wait for a moderator (decided on the site
+        from S35)."""
         ...
 
     async def count_held(self) -> int:
