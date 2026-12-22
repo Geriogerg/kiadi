@@ -23,7 +23,7 @@ import pytest
 from fastapi.routing import iter_route_contexts
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-from tests.integration.test_verify_contributions import FakeTweets
+from tests.integration.test_verify_contributions import FakeTweets, article, received
 
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.adapters.snapshot_files import FileSnapshotStore
@@ -36,12 +36,16 @@ from paroles.application.contributions import Contributions
 from paroles.application.embed_passages import EmbedPassages
 from paroles.application.entry_writer import EntryWriter
 from paroles.application.export_statements import ExportStatements
+from paroles.application.import_batches import ImportBatches
 from paroles.application.import_statements import ImportStatements
+from paroles.application.importer_role import grant_importer
+from paroles.application.review_batches import ReviewBatches
+from paroles.application.sample_batches import SampleBatches
 from paroles.application.verify_contributions import VerifyContributions
 from paroles.domain.contribution_entry import StatementProposal
 from paroles.domain.contributor_tier import TierRule
-from paroles.domain.entities import Contribution, Person, Source, Statement
-from paroles.domain.entry_format import EntryV1
+from paroles.domain.entities import AppUser, Contribution, Person, Source, Statement
+from paroles.domain.entry_format import EntryV1, Licence
 from paroles.domain.enums import (
     ContributionKind,
     ContributionStatus,
@@ -50,10 +54,19 @@ from paroles.domain.enums import (
     PersonKind,
     PersonStatus,
     SourceKind,
+    UserKind,
     VerificationLevel,
     Visibility,
 )
-from paroles.domain.ids import ContributionId, PassageId, PersonId, SourceId, StatementId, uuid7
+from paroles.domain.ids import (
+    ContributionId,
+    PassageId,
+    PersonId,
+    SourceId,
+    StatementId,
+    UserId,
+    uuid7,
+)
 from paroles.domain.person_proposal import PersonProposal
 from paroles.domain.publishers import RegisteredPublishers
 from paroles.domain.segmentation import segment_statement
@@ -102,6 +115,23 @@ PERSON_PROPOSAL_NAME = "Dorine Exemple"  # found by the same search, if it leake
 PERSON_PROPOSAL_ROLE = "Marqueur-personne-proposee : maire d'un village fictif."
 PERSON_PROPOSAL_URL = "https://personne-proposee.example.org/marqueur"
 PERSON_PROPOSAL_QID = "Q987654398"
+# Batches of entries an importer uploaded (S37, ADR-0037), one line each: one waiting for its
+# sample, one sampled and waiting for a moderator, one refused, one withdrawn by its importer.
+BATCH_UPLOADED_TEXT = "Marqueur-lot-envoye : Bruno Exemple répond dans un lot pas encore lu."
+BATCH_UPLOADED_URL = "https://lot-envoye.example.org/marqueur"
+BATCH_SAMPLED_TEXT = "Marqueur-lot-echantillonne : Bruno Exemple répond dans un lot à décider."
+BATCH_SAMPLED_URL = "https://lot-echantillonne.example.org/marqueur"
+BATCH_REFUSED_TEXT = "Marqueur-lot-refuse : Bruno Exemple répond dans un lot refusé."
+BATCH_REFUSED_URL = "https://lot-refuse.example.org/marqueur"
+BATCH_WITHDRAWN_TEXT = "Marqueur-lot-retire : Bruno Exemple répond dans un lot retiré."
+BATCH_WITHDRAWN_URL = "https://lot-retire.example.org/marqueur"
+# An accepted batch: one line published, one its sample contradicted, left out.
+BATCH_PUBLISHED_TEXT = "Bruno Exemple répond dans un lot accepté, une ligne publiée."
+BATCH_PUBLISHED_URL = "https://lot-accepte.example.org/publiee"
+BATCH_LEFT_OUT_TEXT = "Marqueur-lot-ecarte : Bruno Exemple répond dans une ligne écartée."
+BATCH_LEFT_OUT_URL = "https://lot-accepte.example.org/marqueur-ecartee"
+BATCH_FACTS = "Des faits inventés pour la décision sur un lot."
+BATCH_GROUND = "Un motif inventé pour la décision sur un lot."
 MARKERS = (
     PERSON_PROPOSAL_NAME,
     PERSON_PROPOSAL_ROLE,
@@ -121,6 +151,14 @@ MARKERS = (
     RETRY_TEXT,
     RETRY_URL,
     PROPOSED_NAME,
+    BATCH_UPLOADED_TEXT,
+    BATCH_UPLOADED_URL,
+    BATCH_SAMPLED_TEXT,
+    BATCH_SAMPLED_URL,
+    BATCH_REFUSED_TEXT,
+    BATCH_REFUSED_URL,
+    BATCH_WITHDRAWN_TEXT,
+    BATCH_WITHDRAWN_URL,
 )
 TAXONOMY = Taxonomy(load_topics(Path(__file__).parents[1] / "fixtures" / "topics" / "topics.yaml"))
 METHOD = TopicMethod(
@@ -516,6 +554,127 @@ async def _checked_by_the_worker(
     return held, retried
 
 
+def _batch_entry(said: str, url: str) -> EntryV1:
+    """A line of a batch: Bruno's words on a page of a fictional newspaper."""
+    return EntryV1.model_validate(
+        {
+            "format": "paroles.statement/1",
+            "person": {"wikidata_qid": BRUNO},
+            "text": said,
+            "language": "fr",
+            "source": {"url": url, "kind": "press_article", "license": "cc-by-4.0"},
+            "attribution": {"method": "manual"},
+            "provenance": {
+                "adapter": "tableur-fictif",
+                "adapter_version": "1",
+                "retrieved_at": "2026-12-16T10:00:00+00:00",
+            },
+        }
+    )
+
+
+class _Batches:
+    """The upload, the worker that samples, and the desk of the batches (S37), on pages set up:
+    each page holds the words of its line, unless it is told otherwise."""
+
+    def __init__(
+        self, session_factory: async_sessionmaker[AsyncSession], pages: dict[str, str]
+    ) -> None:
+        self._uow = lambda: SqlUnitOfWork(session_factory)
+        self._pages = pages
+        self.moderator = AppUser(
+            id=UserId(uuid7()),
+            kind=UserKind.ADMIN,
+            handle="modo-exemple",
+            created_at=datetime.now(UTC),
+            roles=("moderator",),
+        )
+
+    async def open(self) -> "_Batches":
+        await grant_importer(self._uow(), HANDLE)
+        async with self._uow() as uow:
+            await uow.users.add(self.moderator)
+            await uow.commit()
+        return self
+
+    async def importer(self) -> AppUser:
+        async with self._uow() as uow:
+            found = await uow.users.get_by_handle(HANDLE)
+        assert found is not None
+        return found
+
+    async def upload(self, *lines: tuple[str, str]) -> ContributionId:
+        batch = await ImportBatches(
+            self._uow,
+            publishers=RegisteredPublishers(()),
+            max_quote_chars=3000,
+            max_entries=5000,
+            limit=10,
+        ).upload(
+            await self.importer(),
+            licence=Licence.CC_BY_4_0,
+            lines=[(n, _batch_entry(said, url)) for n, (said, url) in enumerate(lines, 1)],
+        )
+        return batch.contribution.id
+
+    async def sample(self) -> None:
+        pages = {url: received(url, article(said)) for url, said in self._pages.items()}
+        await SampleBatches(
+            self._uow,
+            fetcher=_Pages(dict(pages)),
+            reader=InProcessReader(),
+            publishers=RegisteredPublishers(()),
+            policy=RetryPolicy(),
+            sample_size=20,
+            work_timeout_s=30,
+            engine_version="test",
+            clock=lambda: datetime.now(UTC),
+        ).run_once()
+
+    def desk(self) -> ReviewBatches:
+        return ReviewBatches(
+            self._uow,
+            writer=EntryWriter(publishers={}),
+            engine_version="test",
+            clock=lambda: datetime.now(UTC),
+        )
+
+    async def withdraw(self, batch_id: ContributionId) -> None:
+        await Contributions(self._uow, max_quote_chars=3000).withdraw(
+            await self.importer(), batch_id
+        )
+
+
+async def _waiting_batches(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> tuple[ContributionId, ...]:
+    """Four batches of one line (S37): sampled and waiting for a moderator, refused, waiting
+    for its sample, withdrawn by its importer. None of them writes a statement."""
+    batches = await _Batches(
+        session_factory,
+        {BATCH_SAMPLED_URL: BATCH_SAMPLED_TEXT, BATCH_REFUSED_URL: BATCH_REFUSED_TEXT},
+    ).open()
+    sampled = await batches.upload((BATCH_SAMPLED_TEXT, BATCH_SAMPLED_URL))
+    refused = await batches.upload((BATCH_REFUSED_TEXT, BATCH_REFUSED_URL))
+    await batches.sample()
+    await batches.desk().refuse(batches.moderator, refused, facts=BATCH_FACTS, ground=BATCH_GROUND)
+    uploaded = await batches.upload((BATCH_UPLOADED_TEXT, BATCH_UPLOADED_URL))
+    withdrawn = await batches.upload((BATCH_WITHDRAWN_TEXT, BATCH_WITHDRAWN_URL))
+    await batches.withdraw(withdrawn)
+    async with session_factory() as session:
+        statuses = await session.execute(
+            text("SELECT status FROM contribution WHERE kind = 'import_batch' ORDER BY id")
+        )
+        # What the seeding means to leave.
+        assert [row.status for row in statuses] == [
+            "awaiting_review",
+            "rejected",
+            "submitted",
+            "withdrawn",
+        ]
+    return sampled, refused, uploaded, withdrawn
+
+
 async def _waiting(session_factory: async_sessionmaker[AsyncSession], folder: Path) -> Waiting:
     """Add everything that waits for a decision, after the first reading."""
     await _held_by_the_import(session_factory)
@@ -598,6 +757,7 @@ async def _waiting(session_factory: async_sessionmaker[AsyncSession], folder: Pa
             wikidata_qid=PERSON_PROPOSAL_QID,
         ),
     )
+    batches = await _waiting_batches(session_factory)
     await _label_every_passage(session_factory)
     async with session_factory() as session:
         hidden = list(
@@ -609,7 +769,7 @@ async def _waiting(session_factory: async_sessionmaker[AsyncSession], folder: Pa
         statements=tuple(sorted({StatementId(row.statement_id) for row in hidden})),
         passages=tuple(PassageId(row.id) for row in hidden),
         person=proposed.id,
-        contributions=checked,
+        contributions=(*checked, *batches),
     )
 
 
@@ -683,6 +843,7 @@ async def test_content_that_waits_never_reaches_a_public_read(
             ("add_statement", RETRY_TEXT, RETRY_URL),
             ("add_statement", SUBMITTED_TEXT, SUBMITTED_URL),
             ("add_person", PERSON_PROPOSAL_NAME, PERSON_PROPOSAL_URL),
+            ("import_batch", None, None),  # its lines are in its entries
         ]
     # Nothing changed for a reader.
     for route in PUBLIC_READS:
@@ -690,6 +851,51 @@ async def test_content_that_waits_never_reaches_a_public_read(
     assert exported_after == exported_before
     leaked = json.dumps([list(after.values()), exported_after], ensure_ascii=False)
     assert [marker for marker in MARKERS if marker in leaked] == []
+
+
+# S37-a69 (criterion 1): a batch accepted publishes the lines it may, and only those: a line its
+# sample contradicted is left out, and no public read nor the export ever shows its words.
+async def test_the_lines_an_acceptance_leaves_out_never_reach_a_public_read(
+    session_factory: async_sessionmaker[AsyncSession],
+    hashing_embedder: Any,
+    app_factory: Callable[..., Any],
+) -> None:
+    embedder = hashing_embedder()
+    ids = await _sitting(session_factory, embedder)
+    batches = await _Batches(
+        session_factory,
+        {
+            BATCH_PUBLISHED_URL: BATCH_PUBLISHED_TEXT,
+            BATCH_LEFT_OUT_URL: "Bruno Exemple a dit tout autre chose ce jour-là.",
+        },
+    ).open()
+    batch_id = await batches.upload(
+        (BATCH_PUBLISHED_TEXT, BATCH_PUBLISHED_URL),
+        (BATCH_LEFT_OUT_TEXT, BATCH_LEFT_OUT_URL),
+    )
+    await batches.sample()
+    accepted = await batches.desk().accept(
+        batches.moderator, batch_id, facts=BATCH_FACTS, ground=BATCH_GROUND
+    )
+    await EmbedPassages(lambda: SqlUnitOfWork(session_factory), embedder).run()
+    await _label_every_passage(session_factory)
+    app = app_factory(embedder)
+    try:
+        after = await _read_everything(app, ids)
+        exported = await _exported(session_factory)
+    finally:
+        await app.state.engine.dispose()
+
+    assert (accepted.statements, accepted.left_out) == (1, 1)
+    shown = json.dumps([list(after.values()), exported], ensure_ascii=False)
+    assert BATCH_PUBLISHED_TEXT in shown
+    assert BATCH_LEFT_OUT_TEXT not in shown
+    assert BATCH_LEFT_OUT_URL not in shown
+    async with session_factory() as session:
+        written = await session.scalar(
+            text("SELECT count(*) FROM statement WHERE text = :said"), {"said": BATCH_LEFT_OUT_TEXT}
+        )
+    assert written == 0
 
 
 async def _asked_about(client: httpx.AsyncClient, waiting: Waiting, target: Any) -> list[Any]:
