@@ -56,6 +56,7 @@ from .test_review_contributions import (
     REFUSED_FACTS,
     REFUSED_GROUND,
 )
+from .test_review_feedback import feedback_on, passages
 from .test_verify_contributions import (
     KNOWN,
     ON_THE_PAGE,
@@ -835,7 +836,13 @@ async def test_moderation_routes_need_a_moderator_session(
     owner_engine: Engine,
 ) -> None:
     await a_moderator(session_factory)
-    every = routes(NOBODY) + person_routes(NOBODY) + appeal_routes(NOBODY) + report_routes(NOBODY)
+    every = (
+        routes(NOBODY)
+        + person_routes(NOBODY)
+        + appeal_routes(NOBODY)
+        + report_routes(NOBODY)
+        + feedback_routes(NOBODY)
+    )
     async with api() as client:
         anonymous = [await client.request(m, p, json=b) for m, p, b in every]
         client.cookies.set(COOKIE, "x" * 43)
@@ -886,6 +893,9 @@ async def test_unsafe_moderation_routes_refuse_another_origin_even_for_a_moderat
         ]
         answers += [
             await client.post(p, json=b) for m, p, b in report_routes(NOBODY) if m == "POST"
+        ]
+        answers += [
+            await client.post(p, json=b) for m, p, b in feedback_routes(NOBODY) if m == "POST"
         ]
 
     assert {answer.status_code for answer in answers} == {403}
@@ -1454,3 +1464,131 @@ async def test_a_report_rejected_on_the_site_is_a_decision_told_to_its_notifier(
     assert REFUSED_FACTS not in to_notifier.body
     assert "Il reste visible sur le site" in to_notifier.body
     assert f"/parole/{statement_id}" in to_notifier.body
+
+
+FEEDBACK = "/v1/moderation/feedback"
+# ASCII on purpose: the JSON logs escape accented letters, which would hide a leak.
+READER_COMMENT = "Commentaire temoin : ce passage parle d'un autre sujet."
+
+
+def feedback_routes(feedback_id: str) -> list[tuple[str, str, Any]]:
+    return [
+        ("GET", FEEDBACK, None),
+        ("POST", f"{FEEDBACK}/{feedback_id}/review", {"outcome": "kept"}),
+    ]
+
+
+# S25c-c56 (Q11): a moderator reviews each feedback once, from the site: kept for the
+# evaluation, or dismissed, which erases its comment at once; the kept ones and the dismissed
+# ones are listed on demand. Each review is in the audit log with its outcome, never the
+# comment, nor is the comment ever logged. The desk needs no registry.
+async def test_feedback_is_reviewed_once_a_dismissed_comment_erased_kept_ones_listed(
+    api: Api,
+    mailer: RecordingMailer,
+    site: Site,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    await a_moderator(site.session_factory)
+    async with api() as contributor:
+        await signed_up(contributor, mailer, handle=SIGNED_UP)
+        await published_by_api(contributor, site, TYPED)
+        await published_by_api(contributor, site, SECOND_SAID)
+    first, second = await passages(site.session_factory)
+    kept = await feedback_on(
+        site.session_factory,
+        first,
+        age="2 hours",
+        suggested="contradicts",
+        comment=READER_COMMENT,
+        stored=None,
+    )
+    dismissed = await feedback_on(
+        site.session_factory,
+        second,
+        age="1 hour",
+        suggested="nuanced",
+        comment=READER_COMMENT,
+        stored=None,
+    )
+    capsys.readouterr()
+    async with api(registry_dir=tmp_path / "no", log_level="DEBUG") as moderator:
+        await as_moderator(moderator, mailer)
+        waiting = await moderator.get(FEEDBACK)
+        keep = await moderator.post(f"{FEEDBACK}/{kept}/review", json={"outcome": "kept"})
+        again = await moderator.post(f"{FEEDBACK}/{kept}/review", json={"outcome": "dismissed"})
+        dismiss = await moderator.post(
+            f"{FEEDBACK}/{dismissed}/review", json={"outcome": "dismissed"}
+        )
+        gone = await moderator.post(f"{FEEDBACK}/{NOBODY}/review", json={"outcome": "kept"})
+        unknown = await moderator.post(f"{FEEDBACK}/{kept}/review", json={"outcome": "maybe"})
+        left = await moderator.get(FEEDBACK)
+        kept_ones = await moderator.get(FEEDBACK, params={"outcome": "kept"})
+        dismissed_ones = await moderator.get(FEEDBACK, params={"outcome": "dismissed"})
+    logged = capsys.readouterr().out
+    async with api(pii_key=None) as keyless:
+        keyless.cookies.set(COOKIE, "x" * 43)
+        without_key = [
+            await keyless.request(m, p, json=b) for m, p, b in feedback_routes(str(kept))
+        ]
+
+    assert waiting.status_code == 200, waiting.text
+    assert [item["id"] for item in waiting.json()["items"]] == [str(kept), str(dismissed)]
+    listed = waiting.json()["items"][0]
+    assert listed == {
+        "id": str(kept),
+        "created_at": listed["created_at"],
+        "shown": "supports",
+        "method": {
+            "engine": "nli",
+            "engine_version": "nli-fictif@1",
+            "prompt_version": "nli.md@abc123",
+        },
+        "suggested": "contradicts",
+        "comment": READER_COMMENT,
+        "passage": {
+            "id": str(first.id),
+            "text": first.text,
+            "language": "fr",
+            "visibility": "public",
+            "statement_id": str(first.statement_id),
+        },
+        "person_name": site.person.display_name,
+        "hypothesis": None,
+        "review": None,
+    }
+    assert keep.status_code == 200, keep.text
+    assert keep.json() == {
+        "feedback_id": str(kept),
+        "outcome": "kept",
+        "reviewed_at": keep.json()["reviewed_at"],
+    }
+    assert (again.status_code, again.json()["errors"][0]["type"]) == (409, "reviewed")
+    assert dismiss.status_code == 200, dismiss.text
+    assert gone.status_code == 404
+    assert unknown.status_code == 422
+    assert left.json() == {"items": [], "next_cursor": None}
+    [one] = kept_ones.json()["items"]
+    assert (one["id"], one["comment"]) == (str(kept), READER_COMMENT)
+    assert one["review"] == {"outcome": "kept", "reviewed_at": keep.json()["reviewed_at"]}
+    [other] = dismissed_ones.json()["items"]
+    assert (other["id"], other["comment"], other["review"]["outcome"]) == (
+        str(dismissed),
+        None,
+        "dismissed",
+    )
+    stored = await site.rows("SELECT id, comment FROM stance_feedback ORDER BY created_at")
+    assert [(row.id, row.comment) for row in stored] == [(kept, READER_COMMENT), (dismissed, None)]
+    events = await site.rows(
+        "SELECT action, target_type, target_id, details FROM audit_event"
+        " WHERE action LIKE 'feedback.%' ORDER BY id"
+    )
+    assert [(e.action, e.target_type, e.target_id, e.details) for e in events] == [
+        ("feedback.reviewed", "stance_feedback", kept, {"outcome": "kept"}),
+        ("feedback.reviewed", "stance_feedback", dismissed, {"outcome": "dismissed"}),
+        ("feedback.comment_erased", "stance_feedback", dismissed, {}),
+    ]
+    assert f"{FEEDBACK}/{{feedback_id}}/review" in logged  # the route, never its IDs
+    assert READER_COMMENT.casefold() not in logged.casefold()
+    assert waiting.headers["cache-control"] == "no-store"
+    assert {answer.status_code for answer in without_key} == {503}

@@ -58,7 +58,8 @@ class StanceFeedbackIn(BaseModel):
 async def send_stance_feedback(
     body: StanceFeedbackIn, feedback: Annotated[SendStanceFeedback, Depends(get_send_feedback)]
 ) -> None:
-    """Record the feedback. It is kept 12 months and never shown."""
+    """Record the feedback. It is kept 12 months and never public: the moderators read it, and
+    a dismissed one loses its comment at once (S25c)."""
     try:
         await feedback.run(
             ClaimQueryId(body.query_id),

@@ -251,6 +251,8 @@ def test_every_operation_has_a_short_id(document: dict[str, Any]) -> None:
         "read_report",
         "act_on_report",
         "reject_report",
+        "feedback_cases",
+        "review_feedback",
         "set_public_profile",
         "get_contributor",
     }

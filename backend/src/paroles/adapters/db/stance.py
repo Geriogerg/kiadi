@@ -5,20 +5,28 @@ readers' feedback on a label (roadmap S12, migration 0020)."""
 from collections.abc import Mapping, Sequence
 from datetime import datetime
 from decimal import Decimal
+from typing import Any
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import Select, func, literal, select, tuple_
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from paroles.adapters.db.models import (
+    ClaimQueryRow,
     LlmUsageRow,
     PassageRow,
+    PersonRow,
+    StanceFeedbackReviewRow,
     StanceFeedbackRow,
     StanceJudgmentRow,
 )
-from paroles.domain.enums import StanceFlag, StanceLabel
-from paroles.domain.ids import PassageId
+from paroles.domain.enums import FeedbackOutcome, StanceFlag, StanceLabel
+from paroles.domain.errors import NotFoundError
+from paroles.domain.feedback import FeedbackCase, FeedbackReview
+from paroles.domain.ids import PassageId, StatementId, UserId
+from paroles.domain.moderation import DeskCursor
 from paroles.domain.stance import JudgmentKey, LlmDayCost, LlmSpending, Span, StanceResult
 
 _KEY = ("passage_id", "hypothesis_hash", "engine", "engine_version", "prompt_version")
@@ -121,6 +129,127 @@ class SqlStanceFeedbackRepository:
             )
         )
         await self._session.flush()
+
+    async def page(
+        self, *, after: DeskCursor | None, limit: int, outcome: FeedbackOutcome | None
+    ) -> Sequence[FeedbackCase]:
+        query = _cases()
+        reviewed = StanceFeedbackReviewRow
+        query = query.where(
+            reviewed.feedback_id.is_(None) if outcome is None else reviewed.outcome == outcome
+        )
+        if after is not None:
+            query = query.where(
+                tuple_(StanceFeedbackRow.created_at, StanceFeedbackRow.id)
+                > tuple_(literal(after.created_at), literal(after.id))
+            )
+        found = await self._session.execute(
+            query.order_by(StanceFeedbackRow.created_at, StanceFeedbackRow.id).limit(limit)
+        )
+        return [_case(row) for row in found]
+
+    async def review(
+        self, feedback_id: UUID, outcome: FeedbackOutcome, reviewer: UserId
+    ) -> FeedbackReview | None:
+        columns = StanceFeedbackReviewRow.__table__.c
+        write = (
+            insert(StanceFeedbackReviewRow)
+            .from_select(
+                ["feedback_id", "outcome", "reviewed_by"],
+                select(
+                    StanceFeedbackRow.id,
+                    literal(outcome, columns.outcome.type),
+                    literal(reviewer, columns.reviewed_by.type),
+                ).where(StanceFeedbackRow.id == feedback_id),
+            )
+            .on_conflict_do_nothing(index_elements=["feedback_id"])
+            .returning(StanceFeedbackReviewRow.reviewed_at)
+        )
+        try:
+            async with self._session.begin_nested():
+                reviewed_at: datetime | None = await self._session.scalar(write)
+        except IntegrityError:  # its label went (a new cut) while the review was written
+            raise NotFoundError(f"no feedback {feedback_id}") from None
+        if reviewed_at is not None:
+            return FeedbackReview(outcome, reviewer, reviewed_at)
+        if await self._session.get(StanceFeedbackRow, feedback_id) is None:
+            raise NotFoundError(f"no feedback {feedback_id}")
+        return None
+
+    async def erase_comment(self, feedback_id: UUID) -> bool:
+        erased = await self._session.scalar(select(func.erase_feedback_comment(feedback_id)))
+        return bool(erased)
+
+    async def count_unreviewed(self) -> int:
+        counted = await self._session.scalar(
+            select(func.count())
+            .select_from(StanceFeedbackRow)
+            .outerjoin(
+                StanceFeedbackReviewRow,
+                StanceFeedbackReviewRow.feedback_id == StanceFeedbackRow.id,
+            )
+            .where(StanceFeedbackReviewRow.feedback_id.is_(None))
+        )
+        return int(counted or 0)
+
+
+def _cases() -> Select[Any]:
+    """Each feedback with its label, the passage and who spoke, its review if any, and the
+    normalized hypothesis of a stored search of that person under the label's hash (every
+    search under one hash has the same normalized form)."""
+    stored = (
+        select(ClaimQueryRow.hypothesis_norm)
+        .where(
+            ClaimQueryRow.person_id == PassageRow.person_id,
+            ClaimQueryRow.hypothesis_hash == StanceJudgmentRow.hypothesis_hash,
+        )
+        .limit(1)
+        .scalar_subquery()
+    )
+    return (
+        select(
+            StanceFeedbackRow,
+            StanceJudgmentRow,
+            PassageRow.text,
+            PassageRow.language,
+            PassageRow.visibility,
+            PassageRow.statement_id,
+            PersonRow.display_name,
+            stored.label("hypothesis"),
+            StanceFeedbackReviewRow,
+        )
+        .join(StanceJudgmentRow, StanceJudgmentRow.id == StanceFeedbackRow.stance_judgment_id)
+        .join(PassageRow, PassageRow.id == StanceJudgmentRow.passage_id)
+        .join(PersonRow, PersonRow.id == PassageRow.person_id)
+        .outerjoin(
+            StanceFeedbackReviewRow, StanceFeedbackReviewRow.feedback_id == StanceFeedbackRow.id
+        )
+    )
+
+
+def _case(row: Sequence[Any]) -> FeedbackCase:
+    """A row of ``_cases()``, in its order."""
+    feedback, judgment, text, language, visibility, statement_id, name, stored, review = row
+    return FeedbackCase(
+        id=feedback.id,
+        created_at=feedback.created_at,
+        shown=judgment.label,
+        engine=judgment.engine,
+        engine_version=judgment.engine_version,
+        prompt_version=judgment.prompt_version,
+        suggested=feedback.suggested_label,
+        comment=feedback.comment,
+        passage_id=PassageId(judgment.passage_id),
+        passage_text=text,
+        language=language,
+        visibility=visibility,
+        statement_id=StatementId(statement_id),
+        person_name=name,
+        hypothesis=stored,
+        review=None
+        if review is None
+        else FeedbackReview(review.outcome, UserId(review.reviewed_by), review.reviewed_at),
+    )
 
 
 class SqlLlmUsageRepository:

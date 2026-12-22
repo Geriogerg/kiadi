@@ -919,8 +919,10 @@ class StanceJudgmentRow(Base):
 class StanceFeedbackRow(Base):
     """A reader's disagreement with one stance label ("Ce classement me semble faux", S12).
 
-    Written once, never public; its comment may hold personal data, so the retention purge
-    deletes it after 12 months (migration 0020, docs/legal/retention.md).
+    Written once, never public; the moderators read it and review it once (S25c,
+    ``stance_feedback_review``). Its comment may hold personal data, so the retention purge
+    deletes it after 12 months (migration 0020, docs/legal/retention.md), and a dismissed one
+    loses it at once (the owner's ``erase_feedback_comment``, migration 0039).
     """
 
     __tablename__ = "stance_feedback"

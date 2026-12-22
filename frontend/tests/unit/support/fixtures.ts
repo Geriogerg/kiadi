@@ -520,6 +520,34 @@ export function reportFile(
   };
 }
 
+export const FEEDBACK_ID = "88888888-8888-4888-8888-888888888888";
+export const OTHER_FEEDBACK_ID = "88888888-8888-4888-8888-000000000002";
+
+/** A reader's feedback on a label, as the moderators' desk lists it (S25c): an invented comment. */
+export function feedbackCase(
+  changes: Partial<Schemas["FeedbackOut"]> = {},
+): Schemas["FeedbackOut"] {
+  return {
+    id: FEEDBACK_ID,
+    created_at: "2026-12-21T09:00:00Z",
+    shown: "supports",
+    method: { engine: "nli", engine_version: "nli-fictif@1", prompt_version: "nli.md@abc123" },
+    suggested: "contradicts",
+    comment: "Commentaire inventé : ce passage parle d’un autre sujet.",
+    passage: {
+      id: "99999999-9999-4999-8999-999999999999",
+      text: "Les petites pensions doivent suivre les prix, chaque année.",
+      language: "fr",
+      visibility: "public",
+      statement_id: STATEMENT_ID,
+    },
+    person_name: "Personne A",
+    hypothesis: "il faut indexer les petites pensions sur les prix",
+    review: null,
+    ...changes,
+  };
+}
+
 /** A held contribution in the moderation queue: invented words of a fictional person. */
 export function queueItem(changes: Partial<Schemas["QueueItemOut"]> = {}): Schemas["QueueItemOut"] {
   return {

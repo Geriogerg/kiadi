@@ -14,8 +14,10 @@ import {
   getProposedPerson,
   getStatementAppeal,
   listProposedPersons,
+  listFeedback,
   listReports,
   readReport,
+  reviewFeedback,
   rejectReport,
   listStatementAppeals,
   previewPerson,
@@ -54,6 +56,8 @@ import {
 import {
   APPEAL_ID,
   appealFile,
+  FEEDBACK_ID,
+  feedbackCase,
   REPORT_ID,
   reportFile,
   reportItem,
@@ -826,6 +830,37 @@ describe("the calls of the moderation", () => {
       { request: `POST ${base}/${REPORT_ID}/reading`, credentials: "include", body: null },
       { request: `POST ${base}/${REPORT_ID}/action`, credentials: "include", body: measure },
       { request: `POST ${base}/${REPORT_ID}/rejection`, credentials: "include", body: reasons },
+    ]);
+  });
+
+  it("on feedback carry the session cookie; a list names the outcome it asks for (S25c)", async () => {
+    const reviewed = {
+      feedback_id: FEEDBACK_ID,
+      outcome: "dismissed",
+      reviewed_at: "2026-12-22T09:00:00Z",
+    };
+    const mock = fetchAnswers(
+      json({ items: [feedbackCase()], next_cursor: "f/2" }),
+      json({ items: [], next_cursor: null }),
+      json({ items: [], next_cursor: null }),
+      json(reviewed),
+    );
+
+    expect((await listFeedback(null)).next_cursor).toBe("f/2");
+    await listFeedback(null, "f/2");
+    await listFeedback("kept", "f/3");
+    expect((await reviewFeedback(FEEDBACK_ID, "dismissed")).outcome).toBe("dismissed");
+
+    const base = `http://api.test/v1/moderation/feedback`;
+    expect(sentBy(mock)).toEqual([
+      { request: `GET ${base}`, credentials: "include", body: null },
+      { request: `GET ${base}?cursor=f%2F2`, credentials: "include", body: null },
+      { request: `GET ${base}?outcome=kept&cursor=f%2F3`, credentials: "include", body: null },
+      {
+        request: `POST ${base}/${FEEDBACK_ID}/review`,
+        credentials: "include",
+        body: { outcome: "dismissed" },
+      },
     ]);
   });
 });

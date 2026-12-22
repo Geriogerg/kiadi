@@ -88,6 +88,10 @@ export type ReportFile = Schemas["ReportFileOut"];
 export type ReportMeasure = Schemas["ReportActionIn"];
 export type ReportDecided = Schemas["ReportDecidedOut"];
 export type ReportStatus = Schemas["ReportStatus"];
+export type FeedbackQueue = Schemas["FeedbackListOut"];
+export type FeedbackCase = Schemas["FeedbackOut"];
+export type FeedbackOutcome = Schemas["FeedbackOutcome"];
+export type FeedbackReviewed = Schemas["FeedbackReviewedOut"];
 
 /**
  * A request the API refused, or that never reached it (`status` 0). `problem` is the body of
@@ -605,4 +609,31 @@ export async function actOnReport(
 export async function rejectReport(reportId: string, rejection: Rejection): Promise<ReportDecided> {
   const path = `${REPORTS}/${encodeURIComponent(reportId)}/rejection`;
   return (await (await post(path, rejection, "include")).json()) as ReportDecided;
+}
+
+const FEEDBACK = "/v1/moderation/feedback";
+
+/**
+ * Readers' feedback on stance labels (S25c): the ones no moderator reviewed yet (`outcome`
+ * null), or the ones reviewed so, oldest first.
+ */
+export async function listFeedback(
+  outcome: FeedbackOutcome | null,
+  cursor?: string | null,
+): Promise<FeedbackQueue> {
+  const query = new URLSearchParams();
+  if (outcome !== null) query.set("outcome", outcome);
+  if (cursor) query.set("cursor", cursor);
+  const suffix = query.size > 0 ? `?${query}` : "";
+  const response = await request(`${FEEDBACK}${suffix}`, {}, "include");
+  return (await response.json()) as FeedbackQueue;
+}
+
+/** Review a feedback once: kept for the evaluation, or dismissed (its comment is erased). */
+export async function reviewFeedback(
+  feedbackId: string,
+  outcome: FeedbackOutcome,
+): Promise<FeedbackReviewed> {
+  const path = `${FEEDBACK}/${encodeURIComponent(feedbackId)}/review`;
+  return (await (await post(path, { outcome }, "include")).json()) as FeedbackReviewed;
 }

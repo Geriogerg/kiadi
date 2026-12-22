@@ -826,7 +826,7 @@
           "feedback"
         ],
         "summary": "Send Stance Feedback",
-        "description": "Record the feedback. It is kept 12 months and never shown.",
+        "description": "Record the feedback. It is kept 12 months and never public: the moderators read it, and\na dismissed one loses its comment at once (S25c).",
         "operationId": "send_stance_feedback",
         "requestBody": {
           "content": {
@@ -3903,6 +3903,229 @@
         }
       }
     },
+    "/v1/moderation/feedback": {
+      "get": {
+        "tags": [
+          "moderation"
+        ],
+        "summary": "Feedback Cases",
+        "description": "Readers' feedback on stance labels, oldest first, page by page: the ones no moderator\nreviewed yet, or with ``outcome`` the ones reviewed so. A comment is read here by the\nmoderators only, never logged, and erased once its feedback is dismissed.",
+        "operationId": "feedback_cases",
+        "parameters": [
+          {
+            "name": "outcome",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/FeedbackOutcome"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Outcome"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackListOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/moderation/feedback/{feedback_id}/review": {
+      "post": {
+        "tags": [
+          "moderation"
+        ],
+        "summary": "Review Feedback",
+        "description": "Review a feedback once: ``kept`` for the evaluation, or ``dismissed``, which erases its\ncomment at once. Nobody is told: the reader left no address. A feedback reviewed already\nis refused (409 ``reviewed``).",
+        "operationId": "review_feedback",
+        "parameters": [
+          {
+            "name": "feedback_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Feedback Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedbackReviewIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackReviewedOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/methodology": {
       "get": {
         "tags": [
@@ -6137,6 +6360,243 @@
           "accepted_at"
         ],
         "title": "ExportedTermsOut"
+      },
+      "FeedbackListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FeedbackOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "FeedbackListOut"
+      },
+      "FeedbackMethodOut": {
+        "properties": {
+          "engine": {
+            "type": "string",
+            "title": "Engine"
+          },
+          "engine_version": {
+            "type": "string",
+            "title": "Engine Version"
+          },
+          "prompt_version": {
+            "type": "string",
+            "title": "Prompt Version"
+          }
+        },
+        "type": "object",
+        "required": [
+          "engine",
+          "engine_version",
+          "prompt_version"
+        ],
+        "title": "FeedbackMethodOut",
+        "description": "The method that gave the label: its family, its exact model and its prompt."
+      },
+      "FeedbackOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "shown": {
+            "$ref": "#/components/schemas/StanceLabel"
+          },
+          "method": {
+            "$ref": "#/components/schemas/FeedbackMethodOut"
+          },
+          "suggested": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StanceLabel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "comment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comment"
+          },
+          "passage": {
+            "$ref": "#/components/schemas/FeedbackPassageOut"
+          },
+          "person_name": {
+            "type": "string",
+            "title": "Person Name"
+          },
+          "hypothesis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hypothesis"
+          },
+          "review": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeedbackReviewOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "created_at",
+          "shown",
+          "method",
+          "suggested",
+          "comment",
+          "passage",
+          "person_name",
+          "hypothesis",
+          "review"
+        ],
+        "title": "FeedbackOut",
+        "description": "A reader's feedback on a label, as a moderator reads it: the label shown and its\nmethod, the label the reader suggested (none if they only disagreed) and their comment\n(none, or erased once dismissed), the passage and who spoke, and the normalized hypothesis\nwhile a search of it is still stored."
+      },
+      "FeedbackOutcome": {
+        "type": "string",
+        "enum": [
+          "kept",
+          "dismissed"
+        ],
+        "title": "FeedbackOutcome",
+        "description": "What a moderator made of a reader's feedback on a stance label (S25c)."
+      },
+      "FeedbackPassageOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "language": {
+            "type": "string",
+            "title": "Language"
+          },
+          "visibility": {
+            "$ref": "#/components/schemas/Visibility"
+          },
+          "statement_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Statement Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "text",
+          "language",
+          "visibility",
+          "statement_id"
+        ],
+        "title": "FeedbackPassageOut",
+        "description": "The passage the label is about, public or not since."
+      },
+      "FeedbackReviewIn": {
+        "properties": {
+          "outcome": {
+            "$ref": "#/components/schemas/FeedbackOutcome"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "outcome"
+        ],
+        "title": "FeedbackReviewIn",
+        "description": "``kept`` for the evaluation, or ``dismissed``: its comment is erased at once."
+      },
+      "FeedbackReviewOut": {
+        "properties": {
+          "outcome": {
+            "$ref": "#/components/schemas/FeedbackOutcome"
+          },
+          "reviewed_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Reviewed At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "outcome",
+          "reviewed_at"
+        ],
+        "title": "FeedbackReviewOut",
+        "description": "What a moderator made of the feedback; the moderator is not named."
+      },
+      "FeedbackReviewedOut": {
+        "properties": {
+          "feedback_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Feedback Id"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/FeedbackOutcome"
+          },
+          "reviewed_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Reviewed At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "feedback_id",
+          "outcome",
+          "reviewed_at"
+        ],
+        "title": "FeedbackReviewedOut"
       },
       "FieldChangeOut": {
         "properties": {

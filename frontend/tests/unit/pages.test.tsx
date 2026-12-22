@@ -27,6 +27,7 @@ import * as moderationPersonPage from "@/app/moderation/personne/[id]/page";
 import * as moderationAppealPage from "@/app/moderation/recours/[id]/page";
 import * as moderationReportPage from "@/app/moderation/signalement/[id]/page";
 import * as moderationReportsPage from "@/app/moderation/signalements/page";
+import * as moderationFeedbackPage from "@/app/moderation/retours/page";
 import { ContributionWizard } from "@/components/contribution-wizard";
 import { PersonProposalForm } from "@/components/person-proposal-form";
 import { fr } from "@/i18n/fr";
@@ -293,6 +294,7 @@ describe("the moderation pages", () => {
     ["/moderation/personne/[id]", moderationPersonPage, fr.moderation.person.title],
     ["/moderation/recours/[id]", moderationAppealPage, fr.moderation.statementAppeal.title],
     ["/moderation/signalements", moderationReportsPage, fr.moderation.reports.title],
+    ["/moderation/retours", moderationFeedbackPage, fr.moderation.feedback.title],
     ["/moderation/signalement/[id]", moderationReportPage, fr.moderation.report.title],
   ] as const)("%s has a fixed title", (_, module, title) => {
     expect(module.metadata.title).toBe(title);

@@ -228,7 +228,8 @@ export interface paths {
         put?: never;
         /**
          * Send Stance Feedback
-         * @description Record the feedback. It is kept 12 months and never shown.
+         * @description Record the feedback. It is kept 12 months and never public: the moderators read it, and
+         *     a dismissed one loses its comment at once (S25c).
          */
         post: operations["send_stance_feedback"];
         delete?: never;
@@ -939,6 +940,50 @@ export interface paths {
          *     ``names_a_notifier``).
          */
         post: operations["reject_report"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/moderation/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Feedback Cases
+         * @description Readers' feedback on stance labels, oldest first, page by page: the ones no moderator
+         *     reviewed yet, or with ``outcome`` the ones reviewed so. A comment is read here by the
+         *     moderators only, never logged, and erased once its feedback is dismissed.
+         */
+        get: operations["feedback_cases"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/moderation/feedback/{feedback_id}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Review Feedback
+         * @description Review a feedback once: ``kept`` for the evaluation, or ``dismissed``, which erases its
+         *     comment at once. Nobody is told: the reader left no address. A feedback reviewed already
+         *     is refused (409 ``reviewed``).
+         */
+        post: operations["review_feedback"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1829,6 +1874,115 @@ export interface components {
              * Format: date-time
              */
             accepted_at: string;
+        };
+        /** FeedbackListOut */
+        FeedbackListOut: {
+            /** Items */
+            items: components["schemas"]["FeedbackOut"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
+        /**
+         * FeedbackMethodOut
+         * @description The method that gave the label: its family, its exact model and its prompt.
+         */
+        FeedbackMethodOut: {
+            /** Engine */
+            engine: string;
+            /** Engine Version */
+            engine_version: string;
+            /** Prompt Version */
+            prompt_version: string;
+        };
+        /**
+         * FeedbackOut
+         * @description A reader's feedback on a label, as a moderator reads it: the label shown and its
+         *     method, the label the reader suggested (none if they only disagreed) and their comment
+         *     (none, or erased once dismissed), the passage and who spoke, and the normalized hypothesis
+         *     while a search of it is still stored.
+         */
+        FeedbackOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            shown: components["schemas"]["StanceLabel"];
+            method: components["schemas"]["FeedbackMethodOut"];
+            suggested: components["schemas"]["StanceLabel"] | null;
+            /** Comment */
+            comment: string | null;
+            passage: components["schemas"]["FeedbackPassageOut"];
+            /** Person Name */
+            person_name: string;
+            /** Hypothesis */
+            hypothesis: string | null;
+            review: components["schemas"]["FeedbackReviewOut"] | null;
+        };
+        /**
+         * FeedbackOutcome
+         * @description What a moderator made of a reader's feedback on a stance label (S25c).
+         * @enum {string}
+         */
+        FeedbackOutcome: "kept" | "dismissed";
+        /**
+         * FeedbackPassageOut
+         * @description The passage the label is about, public or not since.
+         */
+        FeedbackPassageOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Text */
+            text: string;
+            /** Language */
+            language: string;
+            visibility: components["schemas"]["Visibility"];
+            /**
+             * Statement Id
+             * Format: uuid
+             */
+            statement_id: string;
+        };
+        /**
+         * FeedbackReviewIn
+         * @description ``kept`` for the evaluation, or ``dismissed``: its comment is erased at once.
+         */
+        FeedbackReviewIn: {
+            outcome: components["schemas"]["FeedbackOutcome"];
+        };
+        /**
+         * FeedbackReviewOut
+         * @description What a moderator made of the feedback; the moderator is not named.
+         */
+        FeedbackReviewOut: {
+            outcome: components["schemas"]["FeedbackOutcome"];
+            /**
+             * Reviewed At
+             * Format: date-time
+             */
+            reviewed_at: string;
+        };
+        /** FeedbackReviewedOut */
+        FeedbackReviewedOut: {
+            /**
+             * Feedback Id
+             * Format: uuid
+             */
+            feedback_id: string;
+            outcome: components["schemas"]["FeedbackOutcome"];
+            /**
+             * Reviewed At
+             * Format: date-time
+             */
+            reviewed_at: string;
         };
         /** FieldChangeOut */
         FieldChangeOut: {
@@ -6002,6 +6156,155 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReportDecidedOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    feedback_cases: {
+        parameters: {
+            query?: {
+                outcome?: components["schemas"]["FeedbackOutcome"] | null;
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedbackListOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    review_feedback: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                feedback_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeedbackReviewIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedbackReviewedOut"];
                 };
             };
             /** @description Unauthorized */

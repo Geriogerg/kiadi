@@ -6,8 +6,10 @@ from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
-from paroles.domain.enums import StanceLabel
-from paroles.domain.ids import PassageId
+from paroles.domain.enums import FeedbackOutcome, StanceLabel
+from paroles.domain.feedback import FeedbackCase, FeedbackReview
+from paroles.domain.ids import PassageId, UserId
+from paroles.domain.moderation import DeskCursor
 from paroles.domain.stance import (
     JudgmentKey,
     LlmDayCost,
@@ -71,7 +73,8 @@ class StanceJudgmentRepository(Protocol):
 
 class StanceFeedbackRepository(Protocol):
     """Readers' feedback on stance labels (``stance_feedback``): written once, purged after
-    12 months, gone with its label."""
+    12 months, gone with its label; reviewed once by a moderator (S25c), the review gone with
+    it."""
 
     async def lock_judgment(self, passage_id: PassageId, key: JudgmentKey) -> UUID | None:
         """The id of the passage's judgment under exactly ``key``, or ``None``. Holds its lock
@@ -86,6 +89,33 @@ class StanceFeedbackRepository(Protocol):
     async def add(
         self, judgment_id: UUID, suggested_label: StanceLabel, comment: str | None
     ) -> None: ...
+
+    async def page(
+        self, *, after: DeskCursor | None, limit: int, outcome: FeedbackOutcome | None
+    ) -> Sequence[FeedbackCase]:
+        """The feedback not reviewed yet (``outcome`` ``None``), or reviewed so, oldest first,
+        from just after ``after``."""
+        ...
+
+    async def review(
+        self, feedback_id: UUID, outcome: FeedbackOutcome, reviewer: UserId
+    ) -> FeedbackReview | None:
+        """Record the review of a feedback; ``None`` if it was reviewed already (the first
+        review stands).
+
+        Raises:
+            NotFoundError: If there is no such feedback (purged, or gone with its label).
+        """
+        ...
+
+    async def erase_comment(self, feedback_id: UUID) -> bool:
+        """Erase the comment of a dismissed feedback (the owner's ``erase_feedback_comment``:
+        the application role changes no feedback itself); whether there was one to erase."""
+        ...
+
+    async def count_unreviewed(self) -> int:
+        """How much feedback no moderator has reviewed yet."""
+        ...
 
 
 class LlmUsageRepository(Protocol):

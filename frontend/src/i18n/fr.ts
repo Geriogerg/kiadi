@@ -224,7 +224,7 @@ export const fr = {
     },
     commentLabel: "Commentaire (facultatif)",
     commentHint: (max: number) =>
-      `${max} caractères au plus. N’y mettez aucune donnée personnelle : il est conservé douze mois et n’est jamais publié.`,
+      `${max} caractères au plus. N’y mettez aucune donnée personnelle : il est lu par l’équipe de modération, conservé douze mois au plus, effacé aussitôt s’il reste sans suite, et n’est jamais publié.`,
     submit: "Envoyer",
     sending: "Envoi…",
     cancel: "Annuler",
@@ -1267,6 +1267,50 @@ export const fr = {
         actioned: "Clos : une mesure a été prise sur le propos",
         rejected: "Clos : le signalement a été rejeté",
       },
+    },
+    // S25c: readers' feedback on stance labels, reviewed once: kept for the evaluation, or
+    // dismissed, which erases its comment. Nobody is told: the reader left no address.
+    feedback: {
+      title: "Retours sur les classements",
+      views: "Retours à afficher",
+      waiting: "À relire",
+      kept: "Gardés",
+      waitingTitle: "Retours à relire",
+      keptTitle: "Retours gardés pour l’évaluation",
+      intro:
+        "Les retours des lecteurs qui trouvent un classement faux, les plus anciens d’abord. Relisez chacun une fois : gardez-le pour l’évaluation, ou classez-le sans suite, ce qui efface son commentaire aussitôt. Personne n’en est informé : le lecteur n’a pas laissé d’adresse.",
+      keptIntro:
+        "Les retours gardés pour l’évaluation, les plus anciens d’abord. Un cas de l’évaluation reprend le passage et le classement corrigé, jamais les mots du lecteur ; le commentaire est effacé douze mois après l’envoi.",
+      loading: "Chargement des retours…",
+      error:
+        "Les retours n’ont pas pu être chargés. Vérifiez votre connexion, puis rechargez la page.",
+      empty: "Aucun retour n’attend de relecture.",
+      keptEmpty: "Aucun retour n’a été gardé.",
+      of: (name: string) => `Passage de ${name}`,
+      seeStatement: "Voir la prise de parole",
+      visibility: "Sur le site :",
+      hypothesis: "Hypothèse cherchée :",
+      noHypothesis:
+        "L’hypothèse n’est plus conservée : les recherches sont effacées douze mois après.",
+      shown: "Classement affiché :",
+      method: (engine: string, version: string, prompt: string) =>
+        `(méthode ${engine}, ${version}, ${prompt})`,
+      suggested: "Classement proposé par le lecteur :",
+      noSuggestion: "Aucun classement proposé",
+      comment: "Commentaire du lecteur :",
+      noComment: "Pas de commentaire.",
+      sentOn: (day: string) => `Envoyé le ${day}.`,
+      keep: "Garder pour l’évaluation",
+      dismiss: "Sans suite",
+      sending: "Envoi…",
+      outcomes: {
+        kept: "Gardé pour l’évaluation",
+        dismissed: "Classé sans suite : le commentaire est effacé",
+      },
+      reviewedOn: (day: string) => `Relu le ${day}.`,
+      already: "Ce retour a déjà été relu : rechargez la page pour voir la relecture.",
+      gone: "Ce retour n’existe plus : il a été effacé.",
+      failed: "La relecture n’a pas pu être envoyée. Vérifiez votre connexion, puis réessayez.",
     },
     // S25c: one report, read (each reading is recorded), then decided once.
     report: {

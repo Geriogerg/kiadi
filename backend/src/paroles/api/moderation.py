@@ -24,6 +24,7 @@ from paroles.api.contributions import CONTRIBUTIONS_PAGE_MAX, ProposedPersonOut
 from paroles.api.deps import (
     get_appeal_desk,
     get_decide_persons,
+    get_feedback_desk,
     get_report_desk,
     get_review,
     no_index,
@@ -34,6 +35,7 @@ from paroles.api.intake import RAW
 from paroles.api.security import require_trusted_origin
 from paroles.application.appeal_desk import AppealDesk
 from paroles.application.decide_persons import DecidePersons, PersonDecision, ProposedPerson
+from paroles.application.feedback_desk import FeedbackDesk
 from paroles.application.report_desk import ReportDesk, ReportFile, ReportItem, priority_rank
 from paroles.application.review_contributions import (
     QueueItem,
@@ -51,12 +53,14 @@ from paroles.domain.enums import (
     CheckResult,
     ContributionStatus,
     DatePrecision,
+    FeedbackOutcome,
     ModerationActionKind,
     PersonKind,
     ReportCategory,
     ReportStatus,
     ReportTargetType,
     SourceKind,
+    StanceLabel,
     Visibility,
 )
 from paroles.domain.errors import (
@@ -78,6 +82,7 @@ from paroles.domain.errors import (
     PersonRefusal,
     ReasonsNameANotifierError,
 )
+from paroles.domain.feedback import FeedbackCase, FeedbackReview
 from paroles.domain.ids import AppealId, ContributionId, ReportId
 from paroles.domain.moderation import REASON_MAX_CHARS, ModerationAction, Report, ReportMeasure
 from paroles.domain.person_proposal import NAME_MAX_CHARS
@@ -1306,4 +1311,154 @@ async def reject_report(
         raise _report_refused(error) from None
     return ReportDecidedOut(
         report_id=report_id, decision_id=decided.id, action=decided.action, visibility=None
+    )
+
+
+FEEDBACK = "/feedback"
+NO_SUCH_FEEDBACK = "No such feedback."
+
+
+class FeedbackMethodOut(BaseModel):
+    """The method that gave the label: its family, its exact model and its prompt."""
+
+    engine: str
+    engine_version: str
+    prompt_version: str
+
+
+class FeedbackPassageOut(BaseModel):
+    """The passage the label is about, public or not since."""
+
+    id: UUID
+    text: str
+    language: str
+    visibility: Visibility
+    statement_id: UUID
+
+
+class FeedbackReviewOut(BaseModel):
+    """What a moderator made of the feedback; the moderator is not named."""
+
+    outcome: FeedbackOutcome
+    reviewed_at: datetime
+
+
+class FeedbackOut(BaseModel):
+    """A reader's feedback on a label, as a moderator reads it: the label shown and its
+    method, the label the reader suggested (none if they only disagreed) and their comment
+    (none, or erased once dismissed), the passage and who spoke, and the normalized hypothesis
+    while a search of it is still stored."""
+
+    id: UUID
+    created_at: datetime
+    shown: StanceLabel
+    method: FeedbackMethodOut
+    suggested: StanceLabel | None
+    comment: str | None
+    passage: FeedbackPassageOut
+    person_name: str
+    hypothesis: str | None
+    review: FeedbackReviewOut | None
+
+
+class FeedbackListOut(BaseModel):
+    items: list[FeedbackOut]
+    next_cursor: str | None
+
+
+class FeedbackReviewIn(BaseModel):
+    """``kept`` for the evaluation, or ``dismissed``: its comment is erased at once."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    outcome: FeedbackOutcome
+
+
+class FeedbackReviewedOut(BaseModel):
+    feedback_id: UUID
+    outcome: FeedbackOutcome
+    reviewed_at: datetime
+
+
+def _review(review: FeedbackReview | None) -> FeedbackReviewOut | None:
+    if review is None:
+        return None
+    return FeedbackReviewOut(outcome=review.outcome, reviewed_at=review.reviewed_at)
+
+
+def _feedback(case: FeedbackCase) -> FeedbackOut:
+    return FeedbackOut(
+        id=case.id,
+        created_at=case.created_at,
+        shown=case.shown,
+        method=FeedbackMethodOut(
+            engine=case.engine,
+            engine_version=case.engine_version,
+            prompt_version=case.prompt_version,
+        ),
+        suggested=case.suggested,
+        comment=case.comment,
+        passage=FeedbackPassageOut(
+            id=case.passage_id,
+            text=case.passage_text,
+            language=case.language,
+            visibility=case.visibility,
+            statement_id=case.statement_id,
+        ),
+        person_name=case.person_name,
+        hypothesis=case.hypothesis,
+        review=_review(case.review),
+    )
+
+
+@router.get(FEEDBACK, responses=_READ)
+async def feedback_cases(
+    session: Annotated[SignedIn, Depends(signed_in)],
+    desk: Annotated[FeedbackDesk, Depends(get_feedback_desk)],
+    outcome: FeedbackOutcome | None = None,
+    cursor: Annotated[str | None, Query(max_length=200)] = None,
+    limit: Annotated[int, Query(ge=1, le=CONTRIBUTIONS_PAGE_MAX)] = CONTRIBUTIONS_PAGE_MAX,
+) -> FeedbackListOut:
+    """Readers' feedback on stance labels, oldest first, page by page: the ones no moderator
+    reviewed yet, or with ``outcome`` the ones reviewed so. A comment is read here by the
+    moderators only, never logged, and erased once its feedback is dismissed."""
+    try:
+        page = await desk.page(session.user, outcome=outcome, cursor=cursor, limit=limit)
+    except InvalidCursorError:
+        raise HTTPException(
+            HTTPStatus.UNPROCESSABLE_ENTITY, detail="The cursor is not one of this server."
+        ) from None
+    except ModerationRefusedError:
+        raise HTTPException(HTTPStatus.FORBIDDEN, detail=NOT_A_MODERATOR) from None
+    return FeedbackListOut(
+        items=[_feedback(case) for case in page.items], next_cursor=page.next_cursor
+    )
+
+
+@router.post(
+    FEEDBACK + "/{feedback_id}/review",
+    dependencies=[Depends(require_trusted_origin)],
+    responses=_DECIDE,
+)
+async def review_feedback(
+    feedback_id: UUID,
+    body: FeedbackReviewIn,
+    session: Annotated[SignedIn, Depends(signed_in)],
+    desk: Annotated[FeedbackDesk, Depends(get_feedback_desk)],
+) -> FeedbackReviewedOut:
+    """Review a feedback once: ``kept`` for the evaluation, or ``dismissed``, which erases its
+    comment at once. Nobody is told: the reader left no address. A feedback reviewed already
+    is refused (409 ``reviewed``)."""
+    try:
+        review = await desk.review(session.user, feedback_id, body.outcome)
+    except ModerationRefusedError:
+        raise HTTPException(HTTPStatus.FORBIDDEN, detail=NOT_A_MODERATOR) from None
+    except NotFoundError:
+        raise HTTPException(HTTPStatus.NOT_FOUND, detail=NO_SUCH_FEEDBACK) from None
+    except ConflictError:
+        raise FieldConflictError(
+            "The feedback is reviewed already.", field="outcome", reason="reviewed"
+        ) from None
+    return FeedbackReviewedOut(
+        feedback_id=feedback_id, outcome=review.outcome, reviewed_at=review.reviewed_at
     )
