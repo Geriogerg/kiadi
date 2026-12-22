@@ -331,6 +331,18 @@ class Settings(BaseSettings):
     contribution_limit: int = Field(default=20, ge=1)
     contribution_limit_regular: int = Field(default=100, ge=1)
     contribution_window_s: int = Field(default=24 * 3600, ge=1)
+    # Files of entries uploaded on the site by an importer (S37, ADR-0037): the largest file, in
+    # bytes (this route alone takes a body this large: the API and the proxy, deploy/
+    # security.caddy); the most entries a file holds; the errors its report tells at most; the
+    # files an account may upload in its window (withdrawn ones count); over it, 429.
+    import_upload_max_bytes: int = Field(default=4 * 1024 * 1024, ge=1024)
+    import_upload_max_entries: int = Field(default=5_000, ge=1)
+    import_upload_max_errors: int = Field(default=100, ge=1)
+    import_upload_limit: int = Field(default=3, ge=1)
+    import_upload_window_s: int = Field(default=24 * 3600, ge=1)
+    # The lines of each batch the worker checks against their sources before a moderator
+    # decides it (ADR-0037): each its own claim, under ``worker_*`` as a contribution is.
+    import_sample_size: int = Field(default=20, ge=1, le=100)
     # When an account is regular (ADR-0034 point 5): at least this many days old, this many
     # contributions that published a new statement, nothing hidden or removed by moderation, and
     # no contradiction nor refusal in the last clean days. A new account's unverifiable

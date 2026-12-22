@@ -235,18 +235,22 @@ def test_a_moderation_action_is_never_automated() -> None:
 
 
 # S25-a4: a decision names what it is about; what each kind of target allows; what a moderator
-# attests goes with an approval only.
+# attests goes with an approval only. S37: a batch, a contribution, is also withdrawn whole (a
+# hide) and its withdrawal restored or kept on appeal.
+_TAKEN_ON = {
+    ModerationActionKind.HIDE: {DecisionTarget.STATEMENT, DecisionTarget.CONTRIBUTION},
+    ModerationActionKind.RESTORE: {DecisionTarget.STATEMENT, DecisionTarget.CONTRIBUTION},
+    ModerationActionKind.REMOVE_LEGAL: {DecisionTarget.STATEMENT},
+    ModerationActionKind.UPHOLD: {DecisionTarget.STATEMENT, DecisionTarget.CONTRIBUTION},
+    ModerationActionKind.APPROVE: {DecisionTarget.CONTRIBUTION},
+    ModerationActionKind.REJECT: {DecisionTarget.CONTRIBUTION},
+    ModerationActionKind.REJECT_REPORT: {DecisionTarget.REPORT},
+}
+
+
 @pytest.mark.parametrize(
     ("target", "kind"),
-    [
-        (DecisionTarget.STATEMENT, ModerationActionKind.HIDE),
-        (DecisionTarget.STATEMENT, ModerationActionKind.RESTORE),
-        (DecisionTarget.STATEMENT, ModerationActionKind.REMOVE_LEGAL),
-        (DecisionTarget.STATEMENT, ModerationActionKind.UPHOLD),
-        (DecisionTarget.CONTRIBUTION, ModerationActionKind.APPROVE),
-        (DecisionTarget.CONTRIBUTION, ModerationActionKind.REJECT),
-        (DecisionTarget.REPORT, ModerationActionKind.REJECT_REPORT),
-    ],
+    [(target, kind) for kind, targets in _TAKEN_ON.items() for target in sorted(targets)],
 )
 def test_a_decision_names_its_target_and_keeps_both_reasons(
     target: DecisionTarget, kind: ModerationActionKind
@@ -255,8 +259,7 @@ def test_a_decision_names_its_target_and_keeps_both_reasons(
 
     assert (decided.target_type, decided.action, decided.sent_to_author) == (target, kind, True)
     assert decided.attestations == frozenset()
-    others = set(DecisionTarget) - {target}
-    for other in others:
+    for other in set(DecisionTarget) - _TAKEN_ON[kind]:
         with pytest.raises(InvariantViolationError, match=kind.value):
             action(target_type=other, action=kind)
 

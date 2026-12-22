@@ -8,6 +8,7 @@ timestamps set by the database) are not part of the domain and are left untouche
 
 from paroles.adapters.db.models import (
     AppUserRow,
+    BatchSampleRow,
     ContributionEvidenceRow,
     ContributionRow,
     PassageRow,
@@ -46,6 +47,7 @@ from paroles.domain.ids import (
     UserId,
     VerificationCheckId,
 )
+from paroles.domain.import_batch import BatchSample
 from paroles.domain.verification_queue import ContributionEvidence, PipelineStep
 
 
@@ -203,6 +205,24 @@ def contribution_evidence_to_row(evidence: ContributionEvidence) -> Contribution
         final_url=evidence.final_url,
         captured_at=evidence.captured_at,
         content_type=evidence.content_type,
+    )
+
+
+def batch_sample_to_domain(row: BatchSampleRow) -> BatchSample:
+    return BatchSample(
+        batch_id=ContributionId(row.batch_id),
+        seed=row.seed,
+        lines=tuple(row.lines),
+        drawn_at=row.drawn_at,
+    )
+
+
+def batch_sample_to_row(sample: BatchSample) -> BatchSampleRow:
+    return BatchSampleRow(
+        batch_id=sample.batch_id,
+        seed=sample.seed,
+        lines=list(sample.lines),
+        drawn_at=sample.drawn_at,
     )
 
 
@@ -390,6 +410,7 @@ def contribution_to_domain(row: ContributionRow) -> Contribution:
         target_id=row.target_id,
         decided_at=row.decided_at,
         decision_reason=row.decision_reason,
+        batch_id=None if row.batch_id is None else ContributionId(row.batch_id),
     )
 
 
@@ -406,6 +427,7 @@ def contribution_to_row(contribution: Contribution) -> ContributionRow:
         target_id=contribution.target_id,
         decided_at=contribution.decided_at,
         decision_reason=contribution.decision_reason,
+        batch_id=contribution.batch_id,
     )
 
 

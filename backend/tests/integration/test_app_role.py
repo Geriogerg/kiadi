@@ -105,6 +105,10 @@ def app_engine(engine: Engine) -> Engine:
         "DELETE FROM appeal",
         "UPDATE stance_feedback_review SET outcome = 'kept'",
         "DELETE FROM stance_feedback_review",
+        # S37 (0040): a batch's sample is drawn once and never changed.
+        "UPDATE batch_sample SET seed = seed",
+        "UPDATE batch_sample SET lines = lines",
+        "DELETE FROM batch_sample",
     ],
 )
 def test_app_role_cannot(app_engine: Engine, statement: str) -> None:
@@ -466,6 +470,8 @@ def test_app_role_privileges_are_exactly_the_intended_ones(engine: Engine) -> No
     # written once and goes with its feedback (ON DELETE CASCADE).
     expected["appeal"] = {"SELECT", "INSERT"}
     expected["stance_feedback_review"] = {"SELECT", "INSERT"}
+    # S37 (migration 0040, ADR-0037): the sample of a batch is drawn once, never changed.
+    expected["batch_sample"] = {"SELECT", "INSERT"}
     expected["alembic_version"] = {"SELECT"}
 
     with engine.connect() as connection:

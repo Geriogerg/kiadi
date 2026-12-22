@@ -19,7 +19,6 @@ from paroles.application.entry_writer import EntryWriter
 from paroles.application.moderate_statement import is_moderator
 from paroles.application.notify_decisions import DecisionNotifier
 from paroles.application.verify_contributions import (
-    WorkLog,
     archive_copy,
     duplicate_finding,
     person_finding,
@@ -34,6 +33,7 @@ from paroles.application.verify_entry import (
     needs_tweet,
     verify_entry,
 )
+from paroles.application.worker_loop import WorkLog
 from paroles.domain.appeal import Appeal
 from paroles.domain.contribution import (
     ContributionCursor,

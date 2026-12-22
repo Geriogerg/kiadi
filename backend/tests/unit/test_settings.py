@@ -698,3 +698,28 @@ def test_the_lease_of_a_claim_outlasts_the_work() -> None:
             worker_work_timeout_s=55,
             extraction_timeout_s=10,
         )
+
+
+# S37 (ADR-0037): a file of entries holds at most 4 MiB and 5,000 lines; a report lists 100
+# errors at most; an importer sends 3 files a day; the worker checks 20 lines of each against
+# their sources, each line its own claim, under the lease and the time limit of S21.
+def test_the_import_settings_are_adr_0037() -> None:
+    settings = Settings(_env_file=None, database_url=DB_URL)  # type: ignore[arg-type]  # parsed
+    assert settings.import_upload_max_bytes == 4 * 1024 * 1024
+    assert settings.import_upload_max_entries == 5_000
+    assert settings.import_upload_max_errors == 100
+    assert settings.import_upload_limit == 3
+    assert settings.import_upload_window_s == 86_400
+    assert settings.import_sample_size == 20
+
+    for name, refused in (
+        ("import_upload_max_bytes", 1023),
+        ("import_upload_max_entries", 0),
+        ("import_upload_max_errors", 0),
+        ("import_upload_limit", 0),
+        ("import_upload_window_s", 0),
+        ("import_sample_size", 0),
+        ("import_sample_size", 101),
+    ):
+        with pytest.raises(ValidationError, match=name):
+            Settings(_env_file=None, database_url=DB_URL, **{name: refused})  # type: ignore[arg-type]  # parsed

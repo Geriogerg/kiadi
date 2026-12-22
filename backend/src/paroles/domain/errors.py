@@ -4,7 +4,11 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import Enum, StrEnum
+from typing import TYPE_CHECKING
 from uuid import UUID
+
+if TYPE_CHECKING:
+    from paroles.domain.entry_format import EntryError
 
 
 class DomainError(Exception):
@@ -115,6 +119,21 @@ class AccountGoneError(DomainError):
 
 class NotAContributorError(DomainError):
     """An account that is not a person's (a moderator's) does not contribute (S25, ADR-0036)."""
+
+
+class NotAnImporterError(DomainError):
+    """Only a person's account with the importer's role uploads a file of entries (S37)."""
+
+
+class BatchRefusedError(DomainError):
+    """A file of entries uploaded on the site is refused as a whole (S37, ADR-0037):
+    ``errors`` are what breaks the rules (``entry_format.EntryError``, line 0 for the whole
+    file), each with its fixed code; ``truncated`` when more were found than are told."""
+
+    def __init__(self, errors: Sequence["EntryError"], *, truncated: bool = False) -> None:
+        super().__init__(f"{len(errors)} errors: the file is refused")
+        self.errors = tuple(errors)
+        self.truncated = truncated
 
 
 class AttestationMissingError(InvariantViolationError):

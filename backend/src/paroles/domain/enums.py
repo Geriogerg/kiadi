@@ -104,6 +104,9 @@ class VerificationLevel(StrEnum):
     QUOTE_FOUND_UNRATED_SOURCE = "quote_found_unrated_source"
     UNVERIFIABLE = "unverifiable"
     HUMAN_VERIFIED = "human_verified"
+    # In a batch a moderator accepted whole on the reading of a sample of its sources: these
+    # words were not read one by one (S37, ADR-0037).
+    SAMPLE_CHECKED = "sample_checked"
     PENDING = "pending"
     REJECTED = "rejected"
 
@@ -164,6 +167,8 @@ class ContributionKind(StrEnum):
     CORRECT_STATEMENT = "correct_statement"
     FIX_ATTRIBUTION = "fix_attribution"
     ADD_CONTEXT = "add_context"
+    # Entries a person with the importer role uploaded in one file, decided whole (S37).
+    IMPORT_BATCH = "import_batch"
 
 
 class ContributionStatus(StrEnum):

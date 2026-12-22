@@ -2167,6 +2167,138 @@
         }
       }
     },
+    "/v1/imports": {
+      "post": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Upload Batch",
+        "description": "Upload a file of entries under one licence: it becomes one batch, which waits for the\ncheck of a sample, then for a moderator. Nothing is published before.",
+        "operationId": "upload_batch",
+        "parameters": [
+          {
+            "name": "licence",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Licence",
+              "description": "The licence every line declares."
+            },
+            "description": "The licence every line declares."
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchUploadOut"
+                }
+              }
+            },
+            "headers": {
+              "Location": {
+                "description": "Where the batch lives.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Content Too Large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "description": "The file of entries, one paroles.statement/1 entry a line.",
+          "content": {
+            "application/x-ndjson": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/users/{handle}": {
       "get": {
         "tags": [
@@ -4881,6 +5013,34 @@
         "title": "BasisOut",
         "description": "What an approval would publish (``text``: the page's own characters when ``from_page``),\nand what its moderator must attest; or why none can (``refusal``, a fixed word)."
       },
+      "BatchUploadOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "entries": {
+            "type": "integer",
+            "title": "Entries"
+          },
+          "skipped": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Skipped"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "entries",
+          "skipped"
+        ],
+        "title": "BatchUploadOut",
+        "description": "The batch a file became: how many of its lines it keeps, and the lines left out because\nthe site already shows their words."
+      },
       "CheckKind": {
         "type": "string",
         "enum": [
@@ -5512,7 +5672,8 @@
           "add_statement",
           "correct_statement",
           "fix_attribution",
-          "add_context"
+          "add_context",
+          "import_batch"
         ],
         "title": "ContributionKind"
       },
@@ -6821,6 +6982,18 @@
         ],
         "title": "Health",
         "description": "Service status and the result of a real database round trip."
+      },
+      "Licence": {
+        "type": "string",
+        "enum": [
+          "etalab-2.0",
+          "cc-by-4.0",
+          "cc-by-sa-4.0",
+          "cc0-1.0",
+          "all-rights-reserved"
+        ],
+        "title": "Licence",
+        "description": "What may be republished. Unknown means the entry is refused (docs/11-format-entree.md)."
       },
       "LinkSentOut": {
         "properties": {
@@ -9850,6 +10023,7 @@
           "quote_found_unrated_source",
           "unverifiable",
           "human_verified",
+          "sample_checked",
           "pending",
           "rejected"
         ],

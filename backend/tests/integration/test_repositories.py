@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 from sqlalchemy import func, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from paroles.adapters.db.models import AuditEventRow, PassageRow, RevisionRow, TranscriptRow
@@ -44,6 +45,8 @@ from paroles.domain.enums import (
 )
 from paroles.domain.errors import ChangeContextError, ConflictError, NotFoundError
 from paroles.domain.ids import TranscriptId, uuid7
+from paroles.domain.import_batch import BatchSample
+from paroles.domain.verification_queue import DECISIONS_GATE
 from paroles.ports.repositories import ChangeContext
 
 pytestmark = pytest.mark.integration
@@ -802,3 +805,160 @@ async def test_hiding_a_statement_removes_it_from_public_reads_at_once(
         # Same transaction, before commit.
         assert await uow.statements.get_public(statement.id) is None
         assert await uow.statements.list_public_for_person(statement.person_id) == []
+
+
+# --- Batches of entries (S37, ADR-0037) -----------------------------------------------------
+
+
+def _a_contribution(author: AppUser, **overrides: Any) -> Contribution:
+    values: dict[str, Any] = {
+        "id": uuid7(),
+        "contributor_id": author.id,
+        "kind": ContributionKind.ADD_STATEMENT,
+        "payload": {"format": "paroles.statement/1"},
+        "created_at": NOW,
+    }
+    return Contribution(**(values | overrides))
+
+
+async def test_a_batch_its_sample_and_the_children_of_its_acceptance_are_stored_and_read_back(
+    uow: SqlUnitOfWork, author: AppUser
+) -> None:
+    batch = _a_contribution(
+        author,
+        kind=ContributionKind.IMPORT_BATCH,
+        payload={"format": "paroles.import_batch/1", "licence": "etalab-2.0", "entries": []},
+    )
+    sample = BatchSample(batch_id=batch.id, seed="graine-exemple", lines=(1, 4, 9), drawn_at=NOW)
+    child = _a_contribution(author, status=ContributionStatus.PUBLISHED, batch_id=batch.id)
+    async with uow:
+        await uow.contributions.add(batch)
+        await uow.batch_samples.add(sample)
+        await uow.contributions.add(child)
+        await uow.commit()
+
+    async with uow:
+        assert await uow.contributions.get(batch.id) == batch
+        assert await uow.batch_samples.get(batch.id) == sample
+        assert await uow.batch_samples.get(child.id) is None
+        assert await uow.contributions.get(child.id) == child
+    # A sample is drawn once: it is never drawn again nor changed.
+    async with uow:
+        with pytest.raises(ConflictError):
+            await uow.batch_samples.add(replace(sample, seed="autre-graine"))
+
+
+async def test_a_child_of_a_batch_is_always_a_statement_proposal(
+    session_factory: async_sessionmaker[AsyncSession], uow: SqlUnitOfWork, author: AppUser
+) -> None:
+    batch = _a_contribution(author, kind=ContributionKind.IMPORT_BATCH, payload={})
+    async with uow:
+        await uow.contributions.add(batch)
+        await uow.commit()
+
+    # The entity refuses it too; the database is the last guard.
+    async with session_factory() as session:
+        with pytest.raises(IntegrityError, match="ck_contribution_batch_of_a_statement"):
+            await session.execute(
+                text(
+                    "INSERT INTO contribution (contributor_id, kind, payload, status, batch_id)"
+                    " VALUES (:author, 'add_person', '{}', 'submitted', :batch)"
+                ),
+                {"author": author.id, "batch": batch.id},
+            )
+    async with session_factory() as session:
+        with pytest.raises(IntegrityError, match="fk_contribution_batch_id_contribution"):
+            await session.execute(
+                text(
+                    "INSERT INTO contribution (contributor_id, kind, payload, status, batch_id)"
+                    " VALUES (:author, 'add_statement', '{}', 'submitted', :batch)"
+                ),
+                {"author": author.id, "batch": uuid7()},
+            )
+
+
+@pytest.mark.parametrize(
+    ("kind", "roles", "accepted"),
+    [
+        (UserKind.ADMIN, ("moderator",), True),
+        (UserKind.HUMAN, ("importer",), True),
+        (UserKind.HUMAN, (), True),
+        (UserKind.HUMAN, ("moderator",), False),  # a moderator is an administrator account
+        (UserKind.ADMIN, ("importer",), False),  # an administrator never contributes
+        (UserKind.BOT, ("importer",), False),  # a bot imports by the command line
+        (UserKind.HUMAN, ("reviewer",), False),  # no role but these two
+    ],
+)
+async def test_a_role_is_only_for_its_kind_of_account(
+    uow: SqlUnitOfWork, kind: UserKind, roles: tuple[str, ...], *, accepted: bool
+) -> None:
+    handle = "bot:exemple-role" if kind is UserKind.BOT else "exemple-role"
+    account = AppUser(id=uuid7(), kind=kind, handle=handle, created_at=NOW, roles=roles)
+
+    async with uow:
+        if accepted:
+            await uow.users.add(account)
+            await uow.commit()
+            assert await uow.users.get(account.id) == account
+        else:
+            with pytest.raises(ConflictError, match="ck_app_user_roles_by_kind"):
+                await uow.users.add(account)
+
+
+async def test_a_statement_checked_on_a_sample_may_be_public(
+    uow: SqlUnitOfWork, session_factory: async_sessionmaker[AsyncSession], author: AppUser
+) -> None:
+    statement, _ = await _stored_statement(
+        uow,
+        author,
+        layer=DataLayer.COMMUNITY,
+        contributor_id=author.id,
+        verification_level=VerificationLevel.SAMPLE_CHECKED,
+    )
+    passage_id = uuid7()
+    async with session_factory() as session, session.begin():
+        session.add(
+            PassageRow(
+                id=passage_id,
+                statement_id=statement.id,
+                person_id=statement.person_id,
+                ordinal=0,
+                text=statement.text,
+                language="fr",
+                layer=statement.layer,
+                verification_level=statement.verification_level,
+                visibility=statement.visibility,
+                spoken_at=statement.spoken_at,
+                segmenter_version="1",
+            )
+        )
+
+    async with uow:
+        assert await uow.statements.get_public(statement.id) == statement
+        listed = await uow.statements.list_public_for_person(statement.person_id)
+        assert [found.id for found in listed] == [statement.id]
+    async with session_factory() as session:
+        assert (await session.get_one(PassageRow, passage_id)).is_searchable is True
+
+
+# A batch's acceptance holds the gate alone; every other decision shares it (ADR-0037).
+async def test_a_gate_held_shared_lets_others_share_and_holds_the_exclusive(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    first, second, exclusive = (SqlUnitOfWork(session_factory) for _ in range(3))
+    async with first, second:
+        await asyncio.wait_for(first.locks.hold_shared((DECISIONS_GATE,)), timeout=5)
+        await asyncio.wait_for(second.locks.hold_shared((DECISIONS_GATE,)), timeout=5)
+
+        async def accept() -> None:
+            async with exclusive:
+                await exclusive.locks.hold((DECISIONS_GATE,))
+
+        waiting = asyncio.create_task(accept())
+        await asyncio.sleep(0.3)
+        assert not waiting.done()
+        await first.rollback()
+        await asyncio.sleep(0.2)
+        assert not waiting.done()
+        await second.rollback()
+    await asyncio.wait_for(waiting, timeout=5)

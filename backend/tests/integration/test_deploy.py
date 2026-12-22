@@ -187,6 +187,22 @@ def test_the_staging_keeps_hsts_and_the_body_cap(staging: Staging) -> None:
     assert too_large.status_code == 413
 
 
+# S37-a40: the upload of a file of entries alone takes a larger body through the proxy, as in
+# the API (PAROLES_IMPORT_UPLOAD_MAX_BYTES); every other route keeps the common limit.
+def test_only_the_upload_route_takes_a_larger_body_through_the_proxy(staging: Staging) -> None:
+    settings = Settings(_env_file=None)
+    limit, upload = settings.max_body_bytes, settings.import_upload_max_bytes
+
+    def post(path: str, size: int) -> int:
+        return staging.client.post(path, content=b"a" * size, auth=AUTH).status_code
+
+    assert post("/v1/imports?licence=cc-by-4.0", limit + 1) == 200
+    assert post("/v1/imports", upload) == 200
+    assert post("/v1/imports", upload + 1) == 413
+    assert post("/v1/imports/autre", limit + 1) == 413
+    assert post("/v1/reports", limit + 1) == 413
+
+
 # The metrics are read from inside the network, never through the proxy, even when the API
 # itself would serve them.
 def test_the_metrics_stay_closed_even_when_the_api_serves_them(staging: Staging) -> None:

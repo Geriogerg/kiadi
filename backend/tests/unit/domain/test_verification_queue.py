@@ -64,6 +64,13 @@ def test_a_step_is_due_after_its_lease_or_its_pause(
     assert due_at(found, created_at=CREATED, policy=POLICY) == expected, case
 
 
+def test_a_claim_names_the_step_it_takes() -> None:
+    """The sample of a batch takes one step per line (S37): ``sample:<line>``."""
+    first = claimed(None, entity_id=CONTRIBUTION, now=NOW, step_name="sample:4")
+
+    assert (first.entity_type, first.step, first.attempts) == ("contribution", "sample:4", 1)
+
+
 def test_a_claim_counts_an_attempt_and_a_failure_keeps_only_a_code() -> None:
     first = claimed(None, entity_id=CONTRIBUTION, now=NOW)
     broken = failed(first, "http_503", now=NOW + MINUTE)

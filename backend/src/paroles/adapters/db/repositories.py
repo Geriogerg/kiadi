@@ -38,6 +38,7 @@ from paroles.adapters.db.models import (
     AppUserRow,
     AuditEventRow,
     Base,
+    BatchSampleRow,
     ContributionEvidenceRow,
     ContributionRow,
     ModerationActionRow,
@@ -105,6 +106,7 @@ from paroles.domain.ids import (
     StatementId,
     UserId,
 )
+from paroles.domain.import_batch import BatchSample
 from paroles.domain.revisions import Revision
 from paroles.domain.segmentation import carry_ids
 from paroles.domain.verification_queue import (
@@ -394,6 +396,20 @@ class SqlSourceRepository(_VersionedRepository[Source, SourceRow]):
             SourceRow.canonical_url == canonical_url, SourceRow.external_id.is_(None)
         )
 
+    async def shown_at(
+        self, urls: Collection[str], externals: Collection[tuple[SourceKind, str]]
+    ) -> Sequence[Source]:
+        wanted: list[ColumnElement[bool]] = [SourceRow.canonical_url.in_(list(urls))]
+        wanted.extend(
+            and_(SourceRow.kind == kind, SourceRow.external_id == external_id)
+            for kind, external_id in externals
+        )
+        shown = exists().where(StatementRow.source_id == SourceRow.id, *PUBLIC_STATEMENT)
+        rows = await self._session.scalars(
+            select(SourceRow).where(or_(*wanted), shown).order_by(SourceRow.id)
+        )
+        return [self._to_domain(row) for row in rows]
+
     async def first_at_url(self, canonical_url: str) -> Source | None:
         row = await self._session.scalar(
             select(SourceRow)
@@ -545,6 +561,14 @@ class SqlStatementRepository(_VersionedRepository[Statement, StatementRow]):
             select(StatementRow)
             .join(SourceRow, SourceRow.id == StatementRow.source_id)
             .where(same_source)
+            .order_by(StatementRow.id)
+        )
+        return [mappers.statement_to_domain(row) for row in rows]
+
+    async def public_in_sources(self, source_ids: Collection[SourceId]) -> Sequence[Statement]:
+        rows = await self._session.scalars(
+            select(StatementRow)
+            .where(StatementRow.source_id.in_(list(source_ids)), *PUBLIC_STATEMENT)
             .order_by(StatementRow.id)
         )
         return [mappers.statement_to_domain(row) for row in rows]
@@ -963,11 +987,24 @@ class SqlContributionRepository:
     async def recent(
         self, contributor_id: UserId, *, since: datetime
     ) -> tuple[int, datetime | None]:
+        return await self._recent(contributor_id, since=since)
+
+    async def recent_batches(
+        self, contributor_id: UserId, *, since: datetime
+    ) -> tuple[int, datetime | None]:
+        return await self._recent(
+            contributor_id, ContributionRow.kind == ContributionKind.IMPORT_BATCH, since=since
+        )
+
+    async def _recent(
+        self, contributor_id: UserId, *where: ColumnElement[bool], since: datetime
+    ) -> tuple[int, datetime | None]:
         row = (
             await self._session.execute(
                 select(func.count(), func.min(ContributionRow.created_at)).where(
                     ContributionRow.contributor_id == contributor_id,
                     ContributionRow.created_at >= since,
+                    *where,
                 )
             )
         ).one()
@@ -1034,6 +1071,19 @@ class SqlContributionRepository:
             query = query.where(ContributionRow.id.not_in(list(skip)))
         row = await self._session.scalar(query)
         return None if row is None else mappers.contribution_to_domain(row)
+
+    async def batches_to_sample(self) -> Sequence[tuple[ContributionId, UserId]]:
+        rows = await self._session.execute(
+            select(ContributionRow.id, ContributionRow.contributor_id)
+            .join(AppUserRow, AppUserRow.id == ContributionRow.contributor_id)
+            .where(
+                ContributionRow.status == ContributionStatus.SUBMITTED,
+                ContributionRow.kind == ContributionKind.IMPORT_BATCH,
+                AppUserRow.deleted_at.is_(None),
+            )
+            .order_by(ContributionRow.created_at, ContributionRow.id)
+        )
+        return [(ContributionId(id_), UserId(user)) for id_, user in rows.all()]
 
     async def held_for_review(
         self, *, after: ContributionCursor | None, limit: int
@@ -1289,9 +1339,27 @@ class SqlContributionEvidenceRepository:
         return evidence
 
 
+class SqlBatchSampleRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def get(self, batch_id: ContributionId) -> BatchSample | None:
+        row = await self._session.get(BatchSampleRow, batch_id)
+        return None if row is None else mappers.batch_sample_to_domain(row)
+
+    async def add(self, sample: BatchSample) -> BatchSample:
+        self._session.add(mappers.batch_sample_to_row(sample))
+        await _flush(self._session)
+        return sample
+
+
 # The seed of the decisions' advisory locks: apart from the searches' (0), the forms' (1, 2) and
 # the accounts' (3, 4) on the same hash.
 _DECISION_LOCK_SEED = 5
+_HOLD = text("SELECT pg_advisory_xact_lock(hashtextextended(:key, CAST(:seed AS bigint)))")
+_HOLD_SHARED = text(
+    "SELECT pg_advisory_xact_lock_shared(hashtextextended(:key, CAST(:seed AS bigint)))"
+)
 
 
 class SqlAdvisoryLocks:
@@ -1300,10 +1368,11 @@ class SqlAdvisoryLocks:
 
     async def hold(self, keys: Sequence[str]) -> None:
         for key in keys:
-            await self._session.execute(
-                text("SELECT pg_advisory_xact_lock(hashtextextended(:key, CAST(:seed AS bigint)))"),
-                {"key": key, "seed": _DECISION_LOCK_SEED},
-            )
+            await self._session.execute(_HOLD, {"key": key, "seed": _DECISION_LOCK_SEED})
+
+    async def hold_shared(self, keys: Sequence[str]) -> None:
+        for key in keys:
+            await self._session.execute(_HOLD_SHARED, {"key": key, "seed": _DECISION_LOCK_SEED})
 
 
 class SqlUserRepository:
@@ -1381,6 +1450,12 @@ class SqlUserRepository:
         await _write(
             self._session,
             update(AppUserRow).where(AppUserRow.id == user_id).values(public_profile=public),
+        )
+
+    async def set_roles(self, user_id: UserId, roles: Sequence[str]) -> None:
+        await _write(
+            self._session,
+            update(AppUserRow).where(AppUserRow.id == user_id).values(roles=list(roles)),
         )
 
     async def anonymize(self, user: AppUser) -> None:

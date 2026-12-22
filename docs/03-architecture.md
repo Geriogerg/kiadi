@@ -836,7 +836,8 @@ statement 🕓 (                           -- « prise de parole » : interventi
   spoken_at_precision text,               -- day | month | year, présent ssi spoken_at ; afficher via spoken_display()
   is_direct_quote boolean NOT NULL DEFAULT true,  -- CHECK (is_direct_quote) au MVP
   attribution_confidence real,
-  verification_level verification_level NOT NULL, -- official | auto_verified | human_verified | pending | rejected
+  verification_level verification_level NOT NULL, -- official | auto_verified | quote_found_unrated_source | unverifiable
+                                                   -- | human_verified | sample_checked (S37 : un lot accepté) | pending | rejected
   visibility visibility NOT NULL,         -- public | hidden_pending | hidden_moderated | removed_legal
   contribution_id FK contribution NOT NULL,  -- d'où elle vient (y compris l'import par robot)
   contributor_id FK app_user,             -- dénormalisé depuis la contribution ; obligatoire si layer = community
@@ -961,15 +962,21 @@ llm_usage (                               -- une ligne par appel payé à un LLM
 contribution (
   id uuid PK, contributor_id FK app_user,  -- le robot d'import est un app_user de kind=bot
   kind contribution_kind,                 -- add_person | add_source | add_statement | correct_statement | fix_attribution | add_context
+                                          -- | import_batch (S37 : un fichier d'entrées envoyé sur le site, un lot)
                                           -- add_person : aussi utilisé par `registry sync` (contribution du robot)
   payload jsonb NOT NULL,                 -- validé par un schéma Pydantic versionné (payload_schema_version) ;
                                           -- add_statement : une entrée paroles.statement/1 (import, S20)
+                                          -- import_batch : {format: paroles.import_batch/1, licence, entries[{line, entry}],
+                                          --   skipped[]} : les entrées validées du fichier, jamais le fichier
   payload_schema_version int,
   status contribution_status,             -- voir la machine à états §3.6
   target_type text, target_id uuid,       -- pour les corrections
-  created_at, decided_at, decision_reason text
+  created_at, decided_at, decision_reason text,
+  batch_id uuid NULL FK contribution      -- S37 : le lot avec lequel un modérateur a accepté ce propos ;
+                                          -- seul un add_statement en nomme un (CHECK batch_of_a_statement)
 )
 -- index (contributor_id, created_at, id) : les contributions d'un compte et son quota (migration 0033)
+-- index partiel (batch_id) WHERE batch_id IS NOT NULL : les propos d'un lot (migration 0040)
 -- la file du vérificateur (S21) lit les contributions qui attendent par l'index de status (migration 0001) ;
 -- son ordre se calcule depuis leurs étapes (pipeline_step), qu'aucun index ne sert
 -- le rôle applicatif ne modifie que status, decided_at et decision_reason : ce qui a été envoyé ne change jamais
@@ -994,6 +1001,14 @@ contribution_evidence (                   -- S21 : la preuve d'une contribution 
 )
 -- écrite une fois par la décision ; le rôle applicatif la lit, l'ajoute et la supprime (la purge, avec son
 -- fichier), jamais ne la modifie (migration 0035) ; S25 relance les contrôles sur cette copie
+batch_sample (                            -- S37 : l'échantillon d'un lot (ADR-0037)
+  batch_id uuid PK FK contribution,
+  seed text NOT NULL,                     -- la graine du tirage, non vide
+  lines int[] NOT NULL,                   -- les lignes tirées (au moins une) : les k plus petits sha256(graine:ligne)
+  drawn_at timestamptz NOT NULL           -- tiré par le worker à la première prise du lot
+)
+-- écrit une fois, jamais modifié ni supprimé par le rôle applicatif (migration 0040) ; jamais dans la charge du
+-- lot, jamais exporté, jamais montré à celui qui l'a envoyé : le connaître permettrait de n'y mettre que de bonnes lignes
 ```
 
 ### 3.4.6 Utilisateurs, votes et réputation (V2/V3 ; tables créées au MVP)
@@ -1003,7 +1018,8 @@ app_user (
   id uuid PK, kind user_kind,             -- human | bot | admin
   handle text UNIQUE, email_hash text, email_encrypted bytea,  -- empreinte HMAC (PAROLES_AUTH_SECRET) ; adresse chiffrée (PAROLES_PII_KEY)
   created_at, deleted_at, roles text[]    -- suppression = anonymisation : handle deleted-user-…, adresse effacée (S19, ADR-0032)
-)
+)                                         -- roles ⊆ {moderator, importer} : moderator sur un compte admin seulement, importer
+                                          -- sur un compte de personne seulement (CHECK roles_by_kind, migration 0040, S37)
 login_link (                              -- S19 : lien envoyé par courriel (inscription ou connexion), ou demande sans compte
   id uuid PK, purpose text,               -- sign_up | login
   token_hash text UNIQUE NULL,            -- SHA-256 du jeton, jamais le jeton ; NULL : adresse sans compte, rien n'est envoyé

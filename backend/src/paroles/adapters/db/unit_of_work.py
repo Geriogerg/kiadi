@@ -25,6 +25,7 @@ from paroles.adapters.db.profile import SqlProfileReader
 from paroles.adapters.db.repositories import (
     SqlAdvisoryLocks,
     SqlAuditLog,
+    SqlBatchSampleRepository,
     SqlContributionEvidenceRepository,
     SqlContributionRepository,
     SqlPassageRepository,
@@ -62,6 +63,7 @@ from paroles.ports.profile import ProfileReader
 from paroles.ports.repositories import (
     AdvisoryLocks,
     AuditLog,
+    BatchSampleRepository,
     ContributionEvidenceRepository,
     ContributionRepository,
     PassageRepository,
@@ -97,6 +99,7 @@ class SqlUnitOfWork:
     checks: VerificationCheckRepository
     steps: PipelineStepRepository
     evidence: ContributionEvidenceRepository
+    batch_samples: BatchSampleRepository
     locks: AdvisoryLocks
     users: UserRepository
     audit: AuditLog
@@ -139,6 +142,7 @@ class SqlUnitOfWork:
         self.checks = SqlVerificationCheckRepository(session)
         self.steps = SqlPipelineStepRepository(session)
         self.evidence = SqlContributionEvidenceRepository(session)
+        self.batch_samples = SqlBatchSampleRepository(session)
         self.locks = SqlAdvisoryLocks(session)
         self.users = SqlUserRepository(session)
         self.audit = SqlAuditLog(session)

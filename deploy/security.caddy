@@ -12,9 +12,15 @@
 	}
 
 	# The longest request body: the value of PAROLES_MAX_BODY_BYTES (the API refuses the
-	# same). A body over it is answered 413 and never reaches the API.
-	request_body {
+	# same). A body over it is answered 413 and never reaches the API. The upload of a file of
+	# entries alone takes a larger one: PAROLES_IMPORT_UPLOAD_MAX_BYTES (S37).
+	@capped not path /v1/imports
+	request_body @capped {
 		max_size 128KiB
+	}
+	@upload path /v1/imports
+	request_body @upload {
+		max_size 4MiB
 	}
 
 	# The metrics of the API are for the operator, read from inside the network: never

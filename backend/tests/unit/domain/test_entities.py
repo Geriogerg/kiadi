@@ -416,6 +416,29 @@ def test_contributions_that_modify_a_record_need_a_target(kind: ContributionKind
     assert contribution(kind=kind, target_type="statement", target_id=uuid7()).kind is kind
 
 
+# S37 (ADR-0037): a batch's accepted lines are each a proposal of a statement that names it.
+@pytest.mark.parametrize(
+    "kind", [kind for kind in ContributionKind if kind is not ContributionKind.ADD_STATEMENT]
+)
+def test_only_a_statement_proposal_belongs_to_a_batch(kind: ContributionKind) -> None:
+    batch = uuid7()
+    target = (
+        {"target_type": "statement", "target_id": uuid7()}
+        if kind
+        in {
+            ContributionKind.CORRECT_STATEMENT,
+            ContributionKind.FIX_ATTRIBUTION,
+            ContributionKind.ADD_CONTEXT,
+        }
+        else {}
+    )
+
+    with pytest.raises(InvariantViolationError, match="batch"):
+        contribution(kind=kind, batch_id=batch, **target)
+    assert contribution(batch_id=batch).batch_id == batch
+    assert contribution().batch_id is None
+
+
 @pytest.mark.parametrize(
     ("overrides", "message"),
     [

@@ -528,6 +528,8 @@ class Contribution:
     target_id: UUID | None = None
     decided_at: datetime | None = None
     decision_reason: str | None = None
+    # The batch a moderator accepted this proposal with (S37, ADR-0037), if any.
+    batch_id: ContributionId | None = None
 
     def __post_init__(self) -> None:
         # Detach from the caller's dict so the contribution cannot change after creation.
@@ -542,6 +544,10 @@ class Contribution:
         _require(
             self.kind not in _KINDS_WITH_TARGET or self.target_id is not None,
             f"a {self.kind.value} contribution needs a target",
+        )
+        _require(
+            self.batch_id is None or self.kind is ContributionKind.ADD_STATEMENT,
+            "only the proposal of a statement belongs to a batch",
         )
 
     def apply(self, event: ContributionEvent) -> "Contribution":

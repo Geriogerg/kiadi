@@ -175,6 +175,7 @@ export const fr = {
       quote_found_unrated_source: "Citation retrouvée, source non évaluée",
       unverifiable: "Non vérifiable",
       human_verified: "Vérifiée par un relecteur",
+      sample_checked: "Vérifiée sur un échantillon",
       pending: "Vérification en attente",
       rejected: "Rejetée",
     },
@@ -327,6 +328,8 @@ export const fr = {
       unverifiable:
         "La source n’a pas pu être lue automatiquement. Ce propos est écarté de la recherche, sauf demande explicite.",
       human_verified: "Une personne a comparé le propos à sa source.",
+      sample_checked:
+        "Ce propos vient d’un jeu de données apporté par un contributeur. Une personne de l’équipe a accepté le jeu entier après la vérification automatique d’un échantillon tiré au hasard : ce propos n’a pas été comparé à sa source un par un.",
       pending: "La vérification de ce propos n’est pas terminée.",
       rejected: "Le contrôle de la source a rejeté ce propos.",
     },

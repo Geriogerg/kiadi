@@ -21,7 +21,7 @@ from enum import StrEnum
 from paroles.application.acknowledge_reports import PendingOutcome
 from paroles.application.appeals import Standing, standing
 from paroles.application.notices import decision_mail, report_decision_mail
-from paroles.application.verify_contributions import WorkLog
+from paroles.application.worker_loop import WorkLog
 from paroles.domain.entities import Contribution, Statement
 from paroles.domain.enums import ContributionKind, ContributionStatus, DecisionTarget, UserKind
 from paroles.domain.errors import InvariantViolationError, MailError, PiiCipherError

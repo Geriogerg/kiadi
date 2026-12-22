@@ -100,6 +100,8 @@ EXPECTED_VALUES = {
         "quote_found_unrated_source",
         "unverifiable",
         "human_verified",
+        # A statement of a batch a moderator accepted on the reading of a sample (S37).
+        "sample_checked",
         "pending",
         "rejected",
     },
@@ -119,6 +121,7 @@ EXPECTED_VALUES = {
         "correct_statement",
         "fix_attribution",
         "add_context",
+        "import_batch",
     },
     enums.ContributionStatus: {
         "submitted",

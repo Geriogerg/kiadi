@@ -25,18 +25,23 @@ from typer.testing import CliRunner
 
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.application.contributions import Contributions
+from paroles.application.import_batches import ImportBatches
 from paroles.application.seed import seed_bot_users
 from paroles.cli.main import app as cli
-from paroles.domain.accounts import TERMS_VERSION
+from paroles.domain.accounts import IMPORTER_ROLE, TERMS_VERSION
 from paroles.domain.contribution_entry import MediaSpan, StatementProposal
 from paroles.domain.entities import AppUser, Person
+from paroles.domain.entry_format import EntryV1, Licence
 from paroles.domain.enums import DataLayer, PersonKind, SourceKind, UserKind
 from paroles.domain.ids import PersonId, UserId, uuid7
+from paroles.domain.publishers import RegisteredPublishers
+from paroles.ports.fetch import FetchedPage
 from paroles.ports.repositories import ChangeContext
 from paroles.ports.tweets import Tweet, TweetUnavailable
 from paroles.settings import Settings
 
 from .conftest import sent_before_s21
+from .test_verify_contributions import article, received
 
 pytestmark = pytest.mark.integration
 
@@ -203,6 +208,84 @@ async def test_work_once_reads_a_tweet_through_oembed(
     assert oembed.calls == [tweet_url]
     assert len(oembed.settings) == 1
     assert oembed.closed
+
+
+class Pages:
+    """Stands for the page fetcher: articles of the fictional newspaper, each with its words;
+    remembers every address it was asked for."""
+
+    def __init__(self, said: dict[str, str]) -> None:
+        self.said = said
+        self.calls: list[str] = []
+
+    async def fetch(self, url: str) -> FetchedPage:
+        self.calls.append(url)
+        return received(url, article(self.said[url]))
+
+    async def aclose(self) -> None:
+        return None
+
+
+def an_entry(url: str, said: str) -> EntryV1:
+    return EntryV1.model_validate(
+        {
+            "format": "paroles.statement/1",
+            "person": {"wikidata_qid": "Q999999901"},
+            "text": said,
+            "language": "fr",
+            "source": {"url": url, "kind": "press_article", "license": "cc-by-4.0"},
+            "attribution": {"method": "manual"},
+            "provenance": {
+                "adapter": "tableur-fictif",
+                "adapter_version": "1",
+                "retrieved_at": "2026-12-16T10:00:00+00:00",
+            },
+        }
+    )
+
+
+# S37 (ADR-0037): the same command checks the sample of each batch of entries that waits, a
+# line per claim, then sends the batch to a moderator; it says what it did.
+async def test_work_once_samples_the_waiting_batches(
+    folders: Path,
+    commands_use_test_database: pytest.MonkeyPatch,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    await waiting(session_factory)
+    async with SqlUnitOfWork(session_factory) as uow:
+        account = await uow.users.get_by_handle("camille-temoin")
+        assert account is not None
+        await uow.users.set_roles(account.id, (IMPORTER_ROLE,))
+        await uow.commit()
+        account = await uow.users.get(account.id)
+    assert account is not None
+    said = {
+        f"https://journal-fictif.fr/article-{n}": f"Nous ouvrirons {n} classes de plus au canton."
+        for n in (1, 2)
+    }
+    batch = await ImportBatches(
+        lambda: SqlUnitOfWork(session_factory),
+        publishers=RegisteredPublishers(()),
+        max_quote_chars=3000,
+        max_entries=5000,
+        clock=lambda: NOW,
+    ).upload(
+        account,
+        licence=Licence.CC_BY_4_0,
+        lines=[(n, an_entry(url, words)) for n, (url, words) in enumerate(said.items(), 1)],
+    )
+    pages = Pages(said)
+    commands_use_test_database.setattr(
+        "paroles.cli.contributions.guarded_fetcher", lambda *_args, **_kw: pages
+    )
+
+    result = await invoke("contributions", "work", "--once")
+
+    assert result.exit_code == 0, result.output
+    assert "2 contributions checked: 1 auto_rejected, 1 awaiting_review." in result.stdout
+    assert "Batches: 2 lines checked, 1 sent to review." in result.stdout
+    assert sorted(pages.calls) == sorted(said)
+    assert (await statuses(session_factory))[batch.contribution.id] == "awaiting_review"
 
 
 async def line_with(process: asyncio.subprocess.Process, word: bytes) -> bytes:

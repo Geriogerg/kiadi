@@ -440,7 +440,7 @@ def _entities() -> tuple[
 ]:
     """A consistent set of synthetic entities (no real person, publisher or quote)."""
     user = AppUser(
-        id=uuid7(), kind=UserKind.HUMAN, handle="exemple_42", created_at=NOW, roles=("reviewer",)
+        id=uuid7(), kind=UserKind.HUMAN, handle="exemple_42", created_at=NOW, roles=("importer",)
     )
     person = Person(
         id=uuid7(),

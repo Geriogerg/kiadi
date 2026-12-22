@@ -233,6 +233,7 @@ def test_every_operation_has_a_short_id(document: dict[str, Any]) -> None:
         "get_contribution",
         "withdraw_contribution",
         "appeal_contribution",
+        "upload_batch",
         "propose_person",
         "held_contributions",
         "held_contribution",
@@ -290,6 +291,8 @@ ERRORS = {
     "withdraw_contribution": {"401", "403", "404", "409", "422", "503"},
     # S25c: the contributor appeals a decision.
     "appeal_contribution": {"401", "403", "404", "409", "422", "503"},
+    # S37: an importer uploads a file of entries; a body over its limit is answered 413.
+    "upload_batch": {"401", "403", "409", "413", "422", "429", "503"},
     # S24: a person proposed by the account of the session.
     "propose_person": {"401", "403", "409", "422", "429", "503"},
     # S24: the public profile of a contributor.
@@ -344,6 +347,7 @@ def test_the_problem_and_the_headers_are_declared(document: dict[str, Any]) -> N
         "request_login_link",
         "submit_contribution",
         "propose_person",
+        "upload_batch",
     ):
         assert set(found[operation_id]["responses"]["429"]["headers"]) == {"Retry-After"}
     assert set(search["202"]["headers"]) == {"Location", "X-Method-Version"}

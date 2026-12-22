@@ -544,8 +544,10 @@ def test_the_demo_dump_refuses_data_that_is_not_public_and_the_accounts_of_perso
     with owner_engine.begin() as connection:
         account = connection.execute(
             text(
+                # A moderator's account is an administrator's (migration 0040): its address is
+                # what the dump refuses.
                 "INSERT INTO app_user (kind, handle, email_hash, email_encrypted, roles)"
-                " VALUES ('human', 'moderatrice-exemple', 'empreinte', 'chiffré', '{moderator}')"
+                " VALUES ('admin', 'moderatrice-exemple', 'empreinte', 'chiffré', '{moderator}')"
                 " RETURNING id"
             )
         ).scalar_one()

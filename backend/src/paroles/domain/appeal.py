@@ -31,11 +31,13 @@ from paroles.domain.moderation import (
 # What a contributor writes to contest a decision, in characters once trimmed.
 EXPLANATION_MAX_CHARS = 2000
 
-# The decisions a contributor may contest: a person's refusal of their contribution, or the
-# hiding of their statement (Q12: a legal removal is not appealed on the site).
+# The decisions a contributor may contest: a person's refusal of their contribution, the hiding
+# of their statement, or the withdrawal of their whole batch (S37) (Q12: a legal removal is not
+# appealed on the site).
 APPEALABLE: frozenset[tuple[DecisionTarget, ModerationActionKind]] = frozenset(
     {
         (DecisionTarget.CONTRIBUTION, ModerationActionKind.REJECT),
+        (DecisionTarget.CONTRIBUTION, ModerationActionKind.HIDE),
         (DecisionTarget.STATEMENT, ModerationActionKind.HIDE),
     }
 )

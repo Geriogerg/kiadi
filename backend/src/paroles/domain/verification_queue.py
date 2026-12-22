@@ -124,14 +124,17 @@ def due_at(
     return None
 
 
-def claimed(step: PipelineStep | None, *, entity_id: UUID, now: datetime) -> PipelineStep:
-    """The step once a worker takes it: one attempt more, running since ``now``."""
+def claimed(
+    step: PipelineStep | None, *, entity_id: UUID, now: datetime, step_name: str = VERIFY_STEP
+) -> PipelineStep:
+    """The step once a worker takes it: one attempt more, running since ``now``; a step taken
+    for the first time is named ``step_name``."""
     if step is None:
         return PipelineStep(
             id=uuid7(),
             entity_type=CONTRIBUTION_ENTITY,
             entity_id=entity_id,
-            step=VERIFY_STEP,
+            step=step_name,
             status=PipelineStepStatus.RUNNING,
             attempts=1,
             updated_at=now,
@@ -157,6 +160,11 @@ def done(step: PipelineStep, *, now: datetime) -> PipelineStep:
 def quote_fingerprint(text: str) -> str:
     """The SHA-256 of the words of a quote, without their typography, case or accents."""
     return hashlib.sha256(" ".join(bare_words(text)).encode("utf-8")).hexdigest()
+
+
+# The key every decision that publishes takes SHARED before its own keys, and that the
+# acceptance of a batch takes alone (S37, ADR-0037): one key instead of one per line of a batch.
+DECISIONS_GATE = "decisions-gate"
 
 
 def decision_locks(

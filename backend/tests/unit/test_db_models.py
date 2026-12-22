@@ -41,6 +41,7 @@ DOCUMENTED_TABLES = {
     "contribution",
     "verification_check",
     "contribution_evidence",
+    "batch_sample",
     "app_user",
     "login_link",
     "user_session",

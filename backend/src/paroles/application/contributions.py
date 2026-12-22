@@ -60,7 +60,7 @@ from paroles.domain.verification_queue import CONTRIBUTION_ENTITY, VERIFY_STEP
 from paroles.ports.repositories import UnitOfWork
 
 
-async def _held(uow: UnitOfWork, contributor: AppUser) -> AppUser:
+async def hold_contributor(uow: UnitOfWork, contributor: AppUser) -> AppUser:
     """Hold the account before a change of its contributions (the lock rule, ADR-0033): such
     changes are made one after the other, and after a deletion of it. The account as held.
 
@@ -73,7 +73,7 @@ async def _held(uow: UnitOfWork, contributor: AppUser) -> AppUser:
     return account
 
 
-async def _on_current_terms(uow: UnitOfWork, account: AppUser) -> None:
+async def on_current_terms(uow: UnitOfWork, account: AppUser) -> None:
     """A contribution is made under the CGU of today (S24), which the account accepted.
 
     Raises:
@@ -349,8 +349,8 @@ class Contributions:
         async with self._uow_factory() as uow:
             # The account first, then what is changed. Held, the account's contributions are
             # counted right: two at once cannot both pass.
-            account = await _held(uow, contributor)
-            await _on_current_terms(uow, account)
+            account = await hold_contributor(uow, contributor)
+            await on_current_terms(uow, account)
             await self._within_limit(uow, account, now=now)
             person = await uow.persons.get(person_id)
             # A person a reader can see: one proposed or refused is answered as unknown.
@@ -411,8 +411,8 @@ class Contributions:
         _a_contributor(contributor)
         now = self._clock()
         async with self._uow_factory() as uow:
-            account = await _held(uow, contributor)
-            await _on_current_terms(uow, account)
+            account = await hold_contributor(uow, contributor)
+            await on_current_terms(uow, account)
             await self._within_limit(uow, account, now=now)
             checked = checked_person_proposal(proposal)
             if checked.wikidata_qid is not None:
@@ -474,7 +474,7 @@ class Contributions:
             AccountGoneError: If the account was deleted while the withdrawal waited for it.
         """
         async with self._uow_factory() as uow:
-            await _held(uow, contributor)
+            await hold_contributor(uow, contributor)
             found = await uow.contributions.lock_for_contributor(contribution_id, contributor.id)
             if found is None:
                 raise NotFoundError("no such contribution of this account")
@@ -531,7 +531,7 @@ class Contributions:
         async with self._uow_factory() as uow:
             # The account first, then the contribution (the lock rule, ADR-0033): two appeals
             # at once, or an appeal and a decision, run in turn.
-            await _held(uow, contributor)
+            await hold_contributor(uow, contributor)
             found = await uow.contributions.lock_for_contributor(contribution_id, contributor.id)
             if found is None:
                 raise NotFoundError("no such contribution of this account")

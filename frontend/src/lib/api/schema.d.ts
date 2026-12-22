@@ -561,6 +561,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload Batch
+         * @description Upload a file of entries under one licence: it becomes one batch, which waits for the
+         *     check of a sample, then for a moderator. Nothing is published before.
+         */
+        post: operations["upload_batch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/users/{handle}": {
         parameters: {
             query?: never;
@@ -1283,6 +1304,22 @@ export interface components {
             refusal: components["schemas"]["ApprovalRefusal"] | null;
         };
         /**
+         * BatchUploadOut
+         * @description The batch a file became: how many of its lines it keeps, and the lines left out because
+         *     the site already shows their words.
+         */
+        BatchUploadOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Entries */
+            entries: number;
+            /** Skipped */
+            skipped: number[];
+        };
+        /**
          * CheckKind
          * @enum {string}
          */
@@ -1526,7 +1563,7 @@ export interface components {
          * ContributionKind
          * @enum {string}
          */
-        ContributionKind: "add_person" | "add_source" | "add_statement" | "correct_statement" | "fix_attribution" | "add_context";
+        ContributionKind: "add_person" | "add_source" | "add_statement" | "correct_statement" | "fix_attribution" | "add_context" | "import_batch";
         /** ContributionPersonOut */
         ContributionPersonOut: {
             /**
@@ -2068,6 +2105,12 @@ export interface components {
              */
             db: "ok" | "error";
         };
+        /**
+         * Licence
+         * @description What may be republished. Unknown means the entry is refused (docs/11-format-entree.md).
+         * @enum {string}
+         */
+        Licence: "etalab-2.0" | "cc-by-4.0" | "cc-by-sa-4.0" | "cc0-1.0" | "all-rights-reserved";
         /**
          * LinkSentOut
          * @description The same answer for every address: how long a link sent stays valid.
@@ -3177,7 +3220,7 @@ export interface components {
          * @description How a statement was checked against its source. Shown as a label, never as a verdict.
          * @enum {string}
          */
-        VerificationLevel: "official" | "auto_verified" | "quote_found_unrated_source" | "unverifiable" | "human_verified" | "pending" | "rejected";
+        VerificationLevel: "official" | "auto_verified" | "quote_found_unrated_source" | "unverifiable" | "human_verified" | "sample_checked" | "pending" | "rejected";
         /**
          * Visibility
          * @enum {string}
@@ -4956,6 +4999,101 @@ export interface operations {
             /** @description Unprocessable Content */
             422: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    upload_batch: {
+        parameters: {
+            query: {
+                /** @description The licence every line declares. */
+                licence: components["schemas"]["Licence"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The file of entries, one paroles.statement/1 entry a line. */
+        requestBody: {
+            content: {
+                "application/x-ndjson": string;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    /** @description Where the batch lives. */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchUploadOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before trying again. */
+                    "Retry-After"?: number;
                     [name: string]: unknown;
                 };
                 content: {

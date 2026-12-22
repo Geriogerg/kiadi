@@ -9,6 +9,7 @@ and pays a model for as long as it runs. A request that changes an account comes
 """
 
 from collections import Counter
+from collections.abc import Mapping
 from http import HTTPStatus
 
 from fastapi import HTTPException
@@ -43,19 +44,28 @@ def require_trusted_origin(request: Request) -> None:
 
 class LimitBody:
     """Refuse a request body over ``max_bytes`` with 413: on the length it declares, before a
-    byte is read; else when what was read passes the limit."""
+    byte is read; else when what was read passes the limit. A route of ``larger`` (method,
+    path) takes the body it names instead: the upload of a file of entries (S37)."""
 
-    def __init__(self, app: ASGIApp, *, max_bytes: int) -> None:
+    def __init__(
+        self,
+        app: ASGIApp,
+        *,
+        max_bytes: int,
+        larger: Mapping[tuple[str, str], int] | None = None,
+    ) -> None:
         self._app = app
         self._max_bytes = max_bytes
+        self._larger = dict(larger or {})
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             await self._app(scope, receive, send)
             return
-        detail = f"The request body must hold at most {self._max_bytes} bytes."
+        limit = self._larger.get((scope["method"], scope["path"]), self._max_bytes)
+        detail = f"The request body must hold at most {limit} bytes."
         declared = Headers(scope=scope).get("content-length", "")
-        if declared.isdigit() and int(declared) > self._max_bytes:
+        if declared.isdigit() and int(declared) > limit:
             refusal = problem_response(
                 Request(scope), HTTPStatus.REQUEST_ENTITY_TOO_LARGE, detail=detail
             )
@@ -68,7 +78,7 @@ class LimitBody:
             message = await receive()
             if message["type"] == "http.request":
                 read += len(message.get("body", b""))
-                if read > self._max_bytes:
+                if read > limit:
                     # Raised where the route reads its body: answered like any refusal.
                     raise HTTPException(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, detail=detail)
             return message

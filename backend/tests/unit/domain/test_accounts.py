@@ -3,6 +3,7 @@
 
 import hashlib
 import re
+from dataclasses import replace
 from datetime import UTC, datetime
 
 import pytest
@@ -14,9 +15,11 @@ from paroles.application.moderate_statement import (
 )
 from paroles.domain.accounts import (
     ANONYMOUS_HANDLE_PREFIX,
+    IMPORTER_ROLE,
     account_email,
     anonymized,
     email_lookup_hash,
+    is_importer,
     lookup_form,
     new_anonymous_handle,
     new_handle,
@@ -164,3 +167,29 @@ def test_a_retired_handle_is_a_keyed_fingerprint() -> None:
     assert fingerprint != hashlib.sha256(b"camille-temoin").hexdigest()
     # Its own key, drawn from the secret: never the hash an address is found by.
     assert fingerprint != email_lookup_hash("camille-temoin@example.org", key="not-a-real-secret")
+
+
+def test_only_a_person_account_with_the_importer_role_imports() -> None:
+    # S37 (ADR-0031, ADR-0037): an administrator gives the role to a person who contributes.
+    importer = AppUser(
+        id=UserId(uuid7()),
+        kind=UserKind.HUMAN,
+        handle="importatrice-fictive",
+        created_at=NOW,
+        roles=(IMPORTER_ROLE,),
+    )
+    assert IMPORTER_ROLE == "importer"
+    assert is_importer(importer)
+    assert not is_importer(replace(importer, roles=()))
+    assert not is_importer(replace(importer, roles=(MODERATOR_ROLE,)))
+    assert not is_importer(replace(importer, deleted_at=NOW))
+    # An administrator never contributes, nor does a bot, whatever roles they hold.
+    assert not is_importer(replace(importer, kind=UserKind.ADMIN))
+    bot = AppUser(
+        id=UserId(uuid7()),
+        kind=UserKind.BOT,
+        handle="bot:exemple",
+        created_at=NOW,
+        roles=(IMPORTER_ROLE,),
+    )
+    assert not is_importer(bot)

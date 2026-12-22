@@ -277,6 +277,7 @@ SESSION_ROUTES = frozenset(
         ("POST", "/v1/contributions/{contribution_id}/withdrawal"),
         ("POST", "/v1/contributions/{contribution_id}/appeal"),
         ("POST", "/v1/persons"),
+        ("POST", "/v1/imports"),  # an importer's file of entries (S37)
     }
 )
 # The routes of a moderator's session (S25): what waits for a decision is read there, by a

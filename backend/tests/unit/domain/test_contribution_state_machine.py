@@ -7,6 +7,8 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from paroles.domain.contribution import (
+    BATCH_TRANSITIONS,
+    PERSON_TRANSITIONS,
     TERMINAL_STATUSES,
     TRANSITIONS,
     ContributionEvent,
@@ -44,6 +46,21 @@ PERSON_DECISIONS = {
     (S.SUBMITTED, E.APPROVE): S.PUBLISHED,
     (S.SUBMITTED, E.REJECT): S.REJECTED,
     (S.REJECTED, E.APPEAL): S.SUBMITTED,  # S25c: proposed again, to a moderator
+}
+
+# S37 (ADR-0037): a batch of entries a person uploaded is never decided by its checks. Its
+# sample is read, then a moderator accepts or refuses it whole; a refusal is appealed once; an
+# accepted batch is withdrawn by the moderation, and restored if that withdrawal is appealed.
+BATCH_EXPECTED = {
+    (S.SUBMITTED, E.START_AUTO_CHECKS): S.AUTO_CHECKING,
+    (S.SUBMITTED, E.WITHDRAW): S.WITHDRAWN,
+    (S.AUTO_CHECKING, E.SEND_TO_REVIEW): S.AWAITING_REVIEW,
+    (S.AWAITING_REVIEW, E.APPROVE): S.PUBLISHED,
+    (S.AWAITING_REVIEW, E.REJECT): S.REJECTED,
+    (S.AWAITING_REVIEW, E.WITHDRAW): S.WITHDRAWN,
+    (S.REJECTED, E.APPEAL): S.AWAITING_REVIEW,
+    (S.PUBLISHED, E.HIDE): S.HIDDEN_MODERATED,
+    (S.HIDDEN_MODERATED, E.RESTORE): S.PUBLISHED,
 }
 
 statuses = st.sampled_from(list(S))
@@ -87,12 +104,17 @@ def test_terminal_statuses_accept_no_event(event: E) -> None:
             transition(status, event)
 
 
-def test_terminal_statuses_are_the_ones_without_outgoing_transition() -> None:
-    with_outgoing = {status for status, _ in EXPECTED}
+def test_terminal_statuses_have_no_arrow_in_any_table() -> None:
+    with_outgoing = {
+        status for table in (EXPECTED, PERSON_DECISIONS, BATCH_EXPECTED) for status, _ in table
+    }
 
     assert set(S) - with_outgoing == TERMINAL_STATUSES
-    # A moderator's refusal is not final: it may be appealed (S25c). An automatic one is.
-    assert {S.AUTO_REJECTED, S.WITHDRAWN, S.HIDDEN_MODERATED} == TERMINAL_STATUSES
+    # A moderator's refusal is not final: it may be appealed (S25c). An automatic one is. A
+    # batch the moderation withdrew is restored if that withdrawal is appealed (S37).
+    assert {S.AUTO_REJECTED, S.WITHDRAWN} == TERMINAL_STATUSES
+    for table in (TRANSITIONS, PERSON_TRANSITIONS, BATCH_TRANSITIONS):
+        assert not {status for status, _ in table} & TERMINAL_STATUSES
 
 
 def test_every_status_is_reachable_from_submitted() -> None:
@@ -111,7 +133,10 @@ def test_every_status_is_reachable_from_submitted() -> None:
 
 @pytest.mark.parametrize("kind", list(K))
 def test_a_person_proposal_is_decided_by_a_person_only(kind: K) -> None:
-    expected = {**EXPECTED, **PERSON_DECISIONS} if kind is K.ADD_PERSON else EXPECTED
+    expected = {
+        K.ADD_PERSON: {**EXPECTED, **PERSON_DECISIONS},
+        K.IMPORT_BATCH: BATCH_EXPECTED,
+    }.get(kind, EXPECTED)
     proposal = Contribution(
         id=ContributionId(uuid4()),
         contributor_id=UserId(uuid4()),
@@ -173,3 +198,44 @@ def test_any_event_sequence_keeps_the_status_consistent(kind: K, sequence: list[
         # while it waits for a moderator (S25), never once decided.
         if status is S.WITHDRAWN:
             assert not published_before
+
+
+def test_a_batch_goes_through_its_sample_to_review_and_never_decides_itself() -> None:
+    assert dict(BATCH_TRANSITIONS) == BATCH_EXPECTED
+    batch = K.IMPORT_BATCH
+    status = transition(S.SUBMITTED, E.START_AUTO_CHECKS, kind=batch)
+    assert transition(status, E.SEND_TO_REVIEW, kind=batch) is S.AWAITING_REVIEW
+    # Its checks read a sample only: they never publish nor refuse a batch.
+    for event in (E.AUTO_PUBLISH, E.AUTO_REJECT):
+        with pytest.raises(InvalidTransition):
+            transition(S.AUTO_CHECKING, event, kind=batch)
+    # While its sample is read, no person decides it (S25's decisions come after the checks).
+    for event in (E.APPROVE, E.REJECT):
+        with pytest.raises(InvalidTransition):
+            transition(S.SUBMITTED, event, kind=batch)
+
+
+def test_a_batch_is_decided_or_withdrawn_only_while_it_waits_and_reopens_once_on_appeal() -> None:
+    batch = K.IMPORT_BATCH
+    assert allowed_events(S.AWAITING_REVIEW, kind=batch) == {E.APPROVE, E.REJECT, E.WITHDRAW}
+    assert transition(S.REJECTED, E.APPEAL, kind=batch) is S.AWAITING_REVIEW
+    # Its importer takes it back before a decision only, and never during its checks.
+    for status in (S.AUTO_CHECKING, S.PUBLISHED, S.REJECTED, S.HIDDEN_MODERATED):
+        with pytest.raises(InvalidTransition):
+            transition(status, E.WITHDRAW, kind=batch)
+    # Nor is anything else of a batch appealed through its status: an appeal of a withdrawal
+    # leaves it withdrawn until a moderator answers (S37, as a hidden statement stays hidden).
+    for status in (S.AWAITING_REVIEW, S.PUBLISHED, S.HIDDEN_MODERATED, S.WITHDRAWN):
+        with pytest.raises(InvalidTransition):
+            transition(status, E.APPEAL, kind=batch)
+
+
+def test_an_accepted_batch_is_withdrawn_and_restored_by_the_moderation_only() -> None:
+    batch = K.IMPORT_BATCH
+    assert transition(S.PUBLISHED, E.HIDE, kind=batch) is S.HIDDEN_MODERATED
+    assert transition(S.HIDDEN_MODERATED, E.RESTORE, kind=batch) is S.PUBLISHED
+    # No other kind is withdrawn whole nor restored: a statement is, through its visibility.
+    for kind in (K.ADD_STATEMENT, K.ADD_PERSON, None):
+        for status, event in ((S.PUBLISHED, E.HIDE), (S.HIDDEN_MODERATED, E.RESTORE)):
+            with pytest.raises(InvalidTransition):
+                transition(status, event, kind=kind)

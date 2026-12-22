@@ -33,6 +33,7 @@ from paroles.application.decide_persons import DecidePersons
 from paroles.application.entry_writer import EntryWriter
 from paroles.application.feedback_desk import FeedbackDesk
 from paroles.application.find_persons import FindPersons
+from paroles.application.import_batches import ImportBatches
 from paroles.application.moderate_statement import ModerateStatement
 from paroles.application.moderation_desk import ModerationDesk
 from paroles.application.notify_decisions import DecisionNotifier
@@ -574,6 +575,43 @@ def get_review(request: Request) -> ReviewContributions:
             )
         state.review = review
     return review
+
+
+def build_import_batches(engine: AsyncEngine, settings: Settings) -> ImportBatches | None:
+    """The uploads of files of entries (S37): they read the registry of publishers (a line's
+    publisher is its page's). None while the registry cannot be read."""
+    try:
+        publishers = load_publishers(settings.registry_dir / PUBLISHERS_FILE)
+    except RegistryError:
+        return None
+    session_factory = create_session_factory(engine)
+    return ImportBatches(
+        lambda: SqlUnitOfWork(session_factory),
+        publishers=RegisteredPublishers(publishers),
+        max_quote_chars=settings.contribution_max_quote_chars,
+        max_entries=settings.import_upload_max_entries,
+        max_errors=settings.import_upload_max_errors,
+        limit=settings.import_upload_limit,
+        window_s=settings.import_upload_window_s,
+    )
+
+
+def get_import_batches(request: Request) -> ImportBatches:
+    """The uploads of the app, made at their first use: the API starts without them.
+
+    Raises:
+        HTTPException: 503 while they cannot be made.
+    """
+    batches: ImportBatches | None = request.app.state.import_batches
+    if batches is None:
+        state = request.app.state
+        batches = build_import_batches(state.engine, state.settings)
+        if batches is None:
+            raise HTTPException(
+                HTTPStatus.SERVICE_UNAVAILABLE, detail="Uploads are not available on this server."
+            )
+        state.import_batches = batches
+    return batches
 
 
 def get_session_token(request: Request) -> str | None:

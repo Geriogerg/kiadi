@@ -91,6 +91,16 @@ class FieldRefusedError(StarletteHTTPException):
         self.issue = ValidationIssue(loc=["body", *field], msg=rule, type=reason)
 
 
+class FileRefusedError(StarletteHTTPException):
+    """422 for a file refused as a whole (S37): one issue per error, at ``["body", line,
+    *field]`` (``["body"]`` for the whole file), its ``type`` a fixed code
+    (``entry_format.EntryErrorCode``); never a value, nor a key the sender wrote."""
+
+    def __init__(self, issues: list[ValidationIssue]) -> None:
+        super().__init__(HTTPStatus.UNPROCESSABLE_ENTITY, detail="The file is refused.")
+        self.issues = issues
+
+
 _HEADERS: dict[int, dict[str, Any]] = {
     HTTPStatus.TOO_MANY_REQUESTS: {
         "Retry-After": {
@@ -121,7 +131,13 @@ def problem_responses(
 
 # The routes of a session: an account (S19, api/accounts.py) and its contributions (S20,
 # api/contributions.py). No cache keeps their answers.
-_SESSION_PATHS = ("/v1/auth/", "/v1/account", "/v1/contributions", "/v1/moderation")
+_SESSION_PATHS = (
+    "/v1/auth/",
+    "/v1/account",
+    "/v1/contributions",
+    "/v1/moderation",
+    "/v1/imports",  # a file of entries an importer uploads (S37)
+)
 # A route of a session on a path whose reads are public: a person proposed (S24).
 _SESSION_ROUTES = frozenset({("POST", "/v1/persons")})
 
@@ -176,6 +192,8 @@ async def _http_exception_handler(request: Request, exc: Exception) -> JSONRespo
     headers = dict(exc.headers) if exc.headers else None
     retry_after_s = exc.retry_after_s if isinstance(exc, RetryLaterError) else None
     errors = [exc.issue] if isinstance(exc, FieldConflictError | FieldRefusedError) else None
+    if isinstance(exc, FileRefusedError):
+        errors = exc.issues
     existing_id = exc.existing_id if isinstance(exc, FieldConflictError) else None
     return problem_response(
         request,

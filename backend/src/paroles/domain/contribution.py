@@ -46,6 +46,7 @@ class ContributionEvent(StrEnum):
     DISMISS_DISPUTE = "dismiss_dispute"
     HIDE = "hide"
     APPEAL = "appeal"  # its contributor contests a moderator's refusal (S25c)
+    RESTORE = "restore"  # the moderation lifts its withdrawal of a batch (S37)
 
 
 _S = ContributionStatus
@@ -87,15 +88,45 @@ PERSON_TRANSITIONS: Mapping[tuple[ContributionStatus, ContributionEvent], Contri
     )
 )
 
+# A batch of entries uploaded by an importer (S37, ADR-0037) is never decided by its checks:
+# they read a sample of it, then a moderator accepts or refuses it whole. A refusal is appealed
+# once; an accepted batch is withdrawn whole by the moderation, and restored when an appeal of
+# that withdrawal is upheld for its importer.
+BATCH_TRANSITIONS: Mapping[tuple[ContributionStatus, ContributionEvent], ContributionStatus] = (
+    MappingProxyType(
+        {
+            (_S.SUBMITTED, _E.START_AUTO_CHECKS): _S.AUTO_CHECKING,
+            (_S.SUBMITTED, _E.WITHDRAW): _S.WITHDRAWN,
+            (_S.AUTO_CHECKING, _E.SEND_TO_REVIEW): _S.AWAITING_REVIEW,
+            (_S.AWAITING_REVIEW, _E.APPROVE): _S.PUBLISHED,
+            (_S.AWAITING_REVIEW, _E.REJECT): _S.REJECTED,
+            (_S.AWAITING_REVIEW, _E.WITHDRAW): _S.WITHDRAWN,
+            (_S.REJECTED, _E.APPEAL): _S.AWAITING_REVIEW,
+            (_S.PUBLISHED, _E.HIDE): _S.HIDDEN_MODERATED,
+            (_S.HIDDEN_MODERATED, _E.RESTORE): _S.PUBLISHED,
+        }
+    )
+)
+
+# What no contribution of any kind leaves.
 TERMINAL_STATUSES: frozenset[ContributionStatus] = frozenset(ContributionStatus) - {
-    status for status, _ in PERSON_TRANSITIONS
+    status for table in (TRANSITIONS, PERSON_TRANSITIONS, BATCH_TRANSITIONS) for status, _ in table
 }
+
+_ARROWS_OF: Mapping[
+    ContributionKind, Mapping[tuple[ContributionStatus, ContributionEvent], ContributionStatus]
+] = MappingProxyType(
+    {
+        ContributionKind.ADD_PERSON: PERSON_TRANSITIONS,
+        ContributionKind.IMPORT_BATCH: BATCH_TRANSITIONS,
+    }
+)
 
 
 def _arrows(
     kind: ContributionKind | None,
 ) -> Mapping[tuple[ContributionStatus, ContributionEvent], ContributionStatus]:
-    return PERSON_TRANSITIONS if kind is ContributionKind.ADD_PERSON else TRANSITIONS
+    return TRANSITIONS if kind is None else _ARROWS_OF.get(kind, TRANSITIONS)
 
 
 def transition(

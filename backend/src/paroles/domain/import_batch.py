@@ -1,0 +1,264 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""A batch: the entries a person with the importer role uploads in one file (roadmap S37,
+ADR-0037). Pure functions, no I/O.
+
+A batch is one contribution: what it keeps is the entries of the file, validated, each with its
+line, and the licence its importer declared; never the file itself. Its lines pass the rules of
+the format and the rules a single proposal passes (S20): a page of a public site, never X, never
+an audio nor a video (they go through the contribution form, where a tweet is read and a
+recording waits for a person), a short quotation when the words keep their rights. Only a sample
+of its lines is read against its sources; a moderator then accepts or refuses the whole batch.
+"""
+
+import hashlib
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass
+from datetime import datetime
+from enum import StrEnum
+from typing import Self
+from urllib.parse import urlsplit
+
+from pydantic import ValidationError
+
+from paroles.domain.contribution import CheckOutcome
+from paroles.domain.contribution_entry import public_page
+from paroles.domain.entry_format import EntryError, EntryErrorCode, EntryV1, Licence
+from paroles.domain.enums import CheckKind, CheckResult, SourceKind
+from paroles.domain.errors import InvariantViolationError, ProposalRefusal, ProposalRefusedError
+from paroles.domain.ids import ContributionId
+from paroles.domain.verification_queue import quote_fingerprint
+from paroles.domain.x_addresses import is_x_copy, is_x_host
+
+BATCH_FORMAT = "paroles.import_batch/1"
+# The kinds of source a batch holds: texts whose page a check can read. A tweet and a recording
+# go through the contribution form (S21, S22).
+BATCH_KINDS = frozenset(
+    {SourceKind.SPEECH_TEXT, SourceKind.PARLIAMENT_RECORD, SourceKind.PRESS_ARTICLE}
+)
+C = EntryErrorCode
+
+
+# --- What a batch keeps --------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class BatchLine:
+    """One entry of the file, with the line it was written on."""
+
+    line: int
+    entry: EntryV1
+
+
+@dataclass(frozen=True, slots=True)
+class BatchPayload:
+    """What the contribution of a batch keeps: the licence its importer declared, the entries
+    of the file to decide, and the lines left out because their words are already public."""
+
+    licence: Licence
+    lines: tuple[BatchLine, ...]
+    skipped: tuple[int, ...] = ()
+
+    def payload(self) -> dict[str, object]:
+        return {
+            "format": BATCH_FORMAT,
+            "licence": self.licence.value,
+            "entries": [
+                {"line": line.line, "entry": line.entry.to_json_dict()} for line in self.lines
+            ],
+            "skipped": list(self.skipped),
+        }
+
+    @classmethod
+    def read(cls, payload: Mapping[str, object]) -> Self:
+        """The batch a contribution keeps.
+
+        Raises:
+            InvariantViolationError: If ``payload`` is not a batch of this format.
+        """
+        if payload.get("format") != BATCH_FORMAT:
+            raise InvariantViolationError(f"not a batch of the format {BATCH_FORMAT}")
+        entries, skipped = payload.get("entries"), payload.get("skipped")
+        if not isinstance(entries, list) or not isinstance(skipped, list):
+            raise InvariantViolationError("a batch holds its entries and its skipped lines")
+        try:
+            return cls(
+                licence=Licence(str(payload["licence"])),
+                lines=tuple(
+                    BatchLine(int(item["line"]), EntryV1.model_validate(item["entry"]))
+                    for item in entries
+                ),
+                skipped=tuple(int(line) for line in skipped),
+            )
+        except (KeyError, TypeError, ValueError, ValidationError):
+            raise InvariantViolationError(
+                "a batch holds its licence, and each entry with its line"
+            ) from None
+
+
+# --- The sample ----------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class BatchSample:
+    """The lines of a batch the worker checks against their sources, drawn once with ``seed``
+    at its first claim (``sample_lines``). Never part of the batch, never shown to whoever
+    sent it: knowing it would let them send good lines there only."""
+
+    batch_id: ContributionId
+    seed: str
+    lines: tuple[int, ...]
+    drawn_at: datetime
+
+    def __post_init__(self) -> None:
+        if not self.seed:
+            raise InvariantViolationError("a sample is drawn with a seed")
+        if list(self.lines) != sorted(set(self.lines)) or any(line < 1 for line in self.lines):
+            raise InvariantViolationError("a sample names lines of its file, once each, in order")
+        if self.drawn_at.tzinfo is None:
+            raise InvariantViolationError("drawn_at must be timezone-aware")
+
+
+def sample_lines(seed: str, lines: Iterable[int], size: int) -> tuple[int, ...]:
+    """The lines of a sample of ``size`` drawn with ``seed``, in order: those whose SHA-256 of
+    ``seed:line`` is the smallest. The same seed draws the same lines everywhere, always."""
+
+    def rank(line: int) -> str:
+        return hashlib.sha256(f"{seed}:{line}".encode()).hexdigest()
+
+    return tuple(sorted(sorted(set(lines), key=rank)[:size]))
+
+
+def sample_step(line: int) -> str:
+    """The step of the worker that checks a sampled line (``pipeline_step.step``)."""
+    return f"sample:{line}"
+
+
+class SampleVerdict(StrEnum):
+    """What the checks found on a sampled line: its words as they are on the page, words the
+    page contradicts, words a person would have to look at, or a page that could not be read."""
+
+    FOUND = "found"
+    CONTRADICTED = "contradicted"
+    HELD = "held"
+    UNREAD = "unread"
+
+
+_CONTRADICTING = frozenset({CheckKind.TEXT_MATCH, CheckKind.SPEAKER_IDENTITY})
+
+
+def sample_verdict(outcomes: Iterable[CheckOutcome]) -> SampleVerdict:
+    """What the checks of a sampled line found (the publisher and the copy do not count: a
+    batch is never trusted for its publisher, and keeps no copy)."""
+    results = {outcome.kind: outcome.result for outcome in outcomes}
+    if any(results.get(kind) is CheckResult.FAIL for kind in _CONTRADICTING):
+        return SampleVerdict.CONTRADICTED
+    text = results.get(CheckKind.TEXT_MATCH)
+    reached = results.get(CheckKind.URL_REACHABLE, CheckResult.PASS)
+    if text is None or text is CheckResult.ERROR or reached is not CheckResult.PASS:
+        return SampleVerdict.UNREAD
+    speaker = results.get(CheckKind.SPEAKER_IDENTITY, CheckResult.PASS)
+    if text is CheckResult.PASS and speaker is CheckResult.PASS:
+        return SampleVerdict.FOUND
+    return SampleVerdict.HELD
+
+
+# --- The rules of a line -------------------------------------------------------------------------
+
+_URL = "source.url"
+_ADDRESS_CODES = {
+    ProposalRefusal.NOT_A_PAGE: C.NOT_A_PAGE,
+    ProposalRefusal.NOT_PUBLIC: C.NOT_PUBLIC,
+    ProposalRefusal.CREDENTIALS: C.CREDENTIALS,
+}
+
+
+def _is_x(url: str) -> bool:
+    host = urlsplit(url).hostname
+    return is_x_copy(url) or (host is not None and is_x_host(host))
+
+
+def checked_line(
+    line: int,
+    entry: EntryV1,
+    *,
+    licence: Licence,
+    publisher_of: Callable[[str], str | None],
+    max_quote_chars: int,
+) -> EntryV1 | list[EntryError]:
+    """The entry of ``line`` as a batch keeps it (its page as a reader types it), or what breaks
+    the rules of a batch. ``licence`` is the one its importer declared, ``publisher_of`` gives
+    the domain of the registered publisher of a page (None: none, or not over https), and
+    ``max_quote_chars`` the longest quotation of words that keep their rights."""
+    errors: list[EntryError] = []
+    source = entry.source
+    if source.kind not in BATCH_KINDS:
+        errors.append(
+            EntryError(
+                line,
+                "source.kind",
+                "a tweet, an audio or a video is proposed through the contribution form",
+                C.KIND_NOT_IN_BATCH,
+            )
+        )
+    url = source.url
+    if _is_x(url):
+        errors.append(EntryError(line, _URL, "a page of X is not read in a batch", C.X_ADDRESS))
+    else:
+        try:
+            url = public_page(source.url)
+        except ProposalRefusedError as refused:
+            errors.append(
+                EntryError(line, _URL, str(refused), _ADDRESS_CODES.get(refused.reason, C.INVALID))
+            )
+    if source.license is not licence:
+        errors.append(
+            EntryError(
+                line,
+                "source.license",
+                f"the batch is declared under {licence.value}",
+                C.LICENCE_DIFFERS,
+            )
+        )
+    elif licence is Licence.ALL_RIGHTS_RESERVED and len(entry.text) > max_quote_chars:
+        errors.append(
+            EntryError(
+                line,
+                "text",
+                f"words that keep their rights are a quotation of {max_quote_chars} characters"
+                " at most",
+                C.TOO_LONG,
+            )
+        )
+    if source.publisher_domain is not None and source.publisher_domain != publisher_of(url):
+        errors.append(
+            EntryError(
+                line,
+                "source.publisher_domain",
+                "the publisher is the registered one of the page's address, or none",
+                C.PUBLISHER_DIFFERS,
+            )
+        )
+    if errors:
+        return errors
+    return entry.model_copy(update={"source": source.model_copy(update={"url": url})})
+
+
+def repeated_lines(lines: Iterable[BatchLine]) -> list[EntryError]:
+    """The lines that repeat the words of an earlier line of the file: the same person, on the
+    same page, with the same words (their typography, case and accents aside)."""
+    seen: set[tuple[str, str, str]] = set()
+    errors: list[EntryError] = []
+    for line in lines:
+        entry = line.entry
+        key = (entry.person.wikidata_qid, entry.source.url, quote_fingerprint(entry.text))
+        if key in seen:
+            errors.append(
+                EntryError(
+                    line.line,
+                    "text",
+                    "an earlier line has the same words of the same person on this page",
+                    C.REPEATED_IN_FILE,
+                )
+            )
+        seen.add(key)
+    return errors

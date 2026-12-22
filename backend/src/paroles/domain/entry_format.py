@@ -178,16 +178,78 @@ PartialDateText = Annotated[
 # --- The entry --------------------------------------------------------------------------------
 
 
+class EntryErrorCode(StrEnum):
+    """Why a file or one of its lines is refused, in a fixed word: the site says it in plain
+    French (S37); the command line prints the message."""
+
+    # The file, or a line that cannot be read.
+    FILE_TOO_LARGE = "file_too_large"
+    LINE_TOO_LONG = "line_too_long"
+    BYTE_ORDER_MARK = "byte_order_mark"
+    NOT_UTF8 = "not_utf8"
+    NOT_JSON = "not_json"
+    TOO_DEEP = "too_deep"
+    # A field of an entry.
+    MISSING = "missing"
+    UNKNOWN_FIELD = "unknown_field"
+    NOT_ALLOWED = "not_allowed"  # a value outside the format's list (a licence, a kind...)
+    EMPTY = "empty"
+    TOO_LONG = "too_long"
+    HIDDEN_CHARACTER = "hidden_character"
+    INVALID = "invalid"
+    # The persons of the database.
+    UNKNOWN_PERSON = "unknown_person"
+    # The rules of a batch uploaded on the site (S37, ADR-0037).
+    NOT_A_PAGE = "not_a_page"
+    NOT_PUBLIC = "not_public"
+    CREDENTIALS = "credentials"
+    X_ADDRESS = "x_address"
+    KIND_NOT_IN_BATCH = "kind_not_in_batch"
+    LICENCE_DIFFERS = "licence_differs"
+    SOURCE_LICENCE_DIFFERS = "source_licence_differs"
+    PUBLISHER_DIFFERS = "publisher_differs"
+    SOURCE_ELSEWHERE = "source_elsewhere"
+    REPEATED_IN_FILE = "repeated_in_file"
+    # The whole file.
+    TOO_MANY_ENTRIES = "too_many_entries"
+    NO_ENTRY = "no_entry"
+    TOO_MANY_ERRORS = "too_many_errors"
+
+
+# The code of a field the format refused, by the type of its error: anything else is invalid.
+_CODE_OF_TYPE = {
+    "missing": EntryErrorCode.MISSING,
+    "extra_forbidden": EntryErrorCode.UNKNOWN_FIELD,
+    "literal_error": EntryErrorCode.NOT_ALLOWED,
+    "enum": EntryErrorCode.NOT_ALLOWED,
+    "string_too_short": EntryErrorCode.EMPTY,
+    "string_too_long": EntryErrorCode.TOO_LONG,
+    TEXT_TOO_LONG: EntryErrorCode.TOO_LONG,
+    HIDDEN_CHARACTER: EntryErrorCode.HIDDEN_CHARACTER,
+}
+
+
+def error_code(error_type: str) -> EntryErrorCode:
+    """The code of a field the format refused with an error of ``error_type`` (pydantic's)."""
+    return _CODE_OF_TYPE.get(error_type, EntryErrorCode.INVALID)
+
+
 @dataclass(frozen=True, slots=True)
 class EntryError:
-    """One problem in an entry file: its line (0: the whole file), its field if any, the reason."""
+    """One problem in an entry file: its line (0: the whole file), its field if any, the reason,
+    and the reason as a fixed word. A key the format does not have is ``key``, apart from
+    ``field`` (the part that holds it): the command line prints it, the site never sends back
+    what a sender wrote (S37)."""
 
     line: int
     field: str | None
     message: str
+    code: EntryErrorCode = EntryErrorCode.INVALID
+    key: str | None = None
 
     def __str__(self) -> str:
-        where = f"line {self.line}" + (f", field {self.field}" if self.field else "")
+        named = ".".join(part for part in (self.field, self.key) if part)
+        where = f"line {self.line}" + (f", field {named}" if named else "")
         return f"{where}: {self.message}"
 
 
@@ -297,6 +359,7 @@ __all__ = [
     "FORMAT_V1",
     "Attribution",
     "EntryError",
+    "EntryErrorCode",
     "EntryV1",
     "Licence",
     "Locator",

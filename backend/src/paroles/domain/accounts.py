@@ -15,7 +15,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 
 from paroles.domain.entities import AppUser
-from paroles.domain.enums import LinkPurpose
+from paroles.domain.enums import LinkPurpose, UserKind
 from paroles.domain.errors import InvariantViolationError
 from paroles.domain.ids import LoginLinkId, SessionId, UserId
 from paroles.domain.moderation import clean_email
@@ -31,6 +31,9 @@ _ANONYMOUS_RANDOM_BYTES = 6
 _HANDLE = re.compile(r"^[a-z0-9][a-z0-9_-]{1,30}$")
 # Words a person may not take: they would read as the site speaking.
 RESERVED_HANDLES = frozenset({"admin", "moderation", "paroles"})
+# The role an administrator gives a person who uploads files of entries on the site (S37,
+# ADR-0031, ADR-0037): `paroles admin add-importer`.
+IMPORTER_ROLE = "importer"
 _SHA256_HEX = re.compile(r"^[0-9a-f]{64}$")
 
 
@@ -194,3 +197,13 @@ class UserSession:
         for name in ("created_at", "expires_at", "revoked_at"):
             _require_aware(getattr(self, name), name)
         _require(self.expires_at > self.created_at, "a session ends after it starts")
+
+
+def is_importer(account: AppUser) -> bool:
+    """Whether ``account`` may upload a batch of entries: a person's, not deleted, with the
+    importer role. An administrator never contributes, nor does a bot (S37)."""
+    return (
+        account.kind is UserKind.HUMAN
+        and account.deleted_at is None
+        and IMPORTER_ROLE in account.roles
+    )

@@ -21,6 +21,7 @@ from paroles.application.add_moderator import (
     add_moderator,
     seal_address,
 )
+from paroles.application.importer_role import RoleChange, grant_importer, revoke_importer
 from paroles.application.seed import seed_bot_users
 from paroles.cli.adapt import adapt_app
 from paroles.cli.contributions import contributions_app
@@ -161,6 +162,59 @@ def add_moderator_command(
         typer.echo(f"Refused: {exc}", err=True)
         raise typer.Exit(code=1) from None
     typer.echo(_SAID[change].format(handle=handle))
+
+
+async def _change_importer(handle: str, *, grant: bool) -> RoleChange:
+    # As the application role, as a moderator's account is added.
+    engine = create_engine(get_settings())
+    try:
+        uow = SqlUnitOfWork(create_session_factory(engine))
+        return await (grant_importer if grant else revoke_importer)(uow, handle)
+    finally:
+        await engine.dispose()
+
+
+_IMPORTER_SAID = {
+    RoleChange.GRANTED: "{handle} may now upload files of entries on the site (/importer); a"
+    " moderator accepts or refuses each file as a whole.",
+    RoleChange.REVOKED: "{handle} may no longer upload files of entries; its batches stay as"
+    " they are.",
+}
+
+
+def _importer_command(handle: str, *, grant: bool) -> None:
+    try:
+        change = asyncio.run(_change_importer(handle, grant=grant))
+    except DomainError as exc:
+        typer.echo(f"Refused: {exc}", err=True)
+        raise typer.Exit(code=1) from None
+    if change is RoleChange.UNCHANGED:
+        has = "already has" if grant else "does not have"
+        typer.echo(f"Nothing to do: {handle} {has} the importer's role.")
+        return
+    typer.echo(_IMPORTER_SAID[change].format(handle=handle))
+
+
+@admin_app.command("add-importer")
+def add_importer_command(
+    handle: Annotated[str, typer.Argument(help="Handle of a person's account.")],
+) -> None:
+    """Give the importer's role to a person's account: it may upload files of entries on the
+    site (/importer), each accepted or refused as a whole by a moderator (S37, ADR-0037).
+
+    Safe to run again. Refused for a bot, an administrator or a deleted account.
+    """
+    _importer_command(handle, grant=True)
+
+
+@admin_app.command("remove-importer")
+def remove_importer_command(
+    handle: Annotated[str, typer.Argument(help="Handle of a person's account.")],
+) -> None:
+    """Take the importer's role back: the account may no longer upload files of entries. Its
+    batches stay as they are (a moderator withdraws an accepted one).
+    """
+    _importer_command(handle, grant=False)
 
 
 async def _delete_account(account: str, operator: str, secret: str) -> Deletion:

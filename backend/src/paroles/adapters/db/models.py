@@ -27,6 +27,7 @@ from sqlalchemy import (
     ForeignKey,
     ForeignKeyConstraint,
     Index,
+    Integer,
     LargeBinary,
     MetaData,
     Numeric,
@@ -161,12 +162,21 @@ def _spans() -> tuple[CheckConstraint, CheckConstraint]:
 
 # --- Users (referenced by most tables) ---------------------------------------------------------
 
+ROLES_BY_KIND = (
+    "roles <@ ARRAY['moderator', 'importer']::text[]"
+    " AND (kind = 'admin' OR NOT 'moderator' = ANY (roles))"
+    " AND (kind = 'human' OR NOT 'importer' = ANY (roles))"
+)
+
 
 class AppUserRow(Base):
     __tablename__ = "app_user"
     __table_args__ = (
         CheckConstraint("(kind = 'bot') = (left(handle, 4) = 'bot:')", name="bot_prefix"),
         CheckConstraint("handle ~ '^(bot:)?[a-z0-9][a-z0-9_-]{1,30}$'", name="handle_format"),
+        # Two roles: a moderator is an administrator account, an importer a person's (S37,
+        # migration 0040). An administrator never contributes; a bot imports by the command line.
+        CheckConstraint(ROLES_BY_KIND, name="roles_by_kind"),
         Index(
             "uq_app_user_email_hash",
             "email_hash",
@@ -493,6 +503,14 @@ class ContributionRow(Base):
         # A contributor's own contributions, newest first, and those of the quota's window (S20,
         # migration 0033); it also serves the foreign key.
         Index("ix_contribution_contributor_id_created_at", "contributor_id", "created_at", "id"),
+        # The lines a batch's acceptance published, each a proposal of a statement (S37,
+        # migration 0040).
+        CheckConstraint("batch_id IS NULL OR kind = 'add_statement'", name="batch_of_a_statement"),
+        Index(
+            "ix_contribution_batch_id",
+            "batch_id",
+            postgresql_where=sql("batch_id IS NOT NULL"),
+        ),
     )
 
     id: Mapped[UuidPk]
@@ -506,6 +524,24 @@ class ContributionRow(Base):
     created_at: Mapped[CreatedAt]
     decided_at: Mapped[datetime | None]
     decision_reason: Mapped[str | None]
+    batch_id: Mapped[UUID | None] = mapped_column(ForeignKey("contribution.id"))
+
+
+class BatchSampleRow(Base):
+    """The lines of a batch the worker checks, drawn once at its first claim (S37, ADR-0037):
+    never in the batch's payload, never exported, never shown to its importer (migration
+    0040). The application role adds and reads it, never changes it."""
+
+    __tablename__ = "batch_sample"
+    __table_args__ = (
+        *_not_empty("seed"),
+        CheckConstraint("cardinality(lines) >= 1", name="lines_not_empty"),
+    )
+
+    batch_id: Mapped[UUID] = mapped_column(ForeignKey("contribution.id"), primary_key=True)
+    seed: Mapped[str]
+    lines: Mapped[list[int]] = mapped_column(ARRAY(Integer))
+    drawn_at: Mapped[datetime]
 
 
 class VerificationCheckRow(Base):

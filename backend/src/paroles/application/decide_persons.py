@@ -30,7 +30,7 @@ from paroles.application.review_contributions import (
     record_decision,
     refused_at,
 )
-from paroles.application.verify_contributions import WorkLog
+from paroles.application.worker_loop import WorkLog
 from paroles.domain.appeal import Appeal
 from paroles.domain.contribution import ContributionCursor, ContributionEvent
 from paroles.domain.entities import AppUser, Contribution, Person

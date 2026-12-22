@@ -516,8 +516,16 @@ DECISIONS_ON: Mapping[DecisionTarget, frozenset[ModerationActionKind]] = Mapping
                 ModerationActionKind.UPHOLD,
             }
         ),
+        # A batch (S37) is also withdrawn whole (a hide), and its withdrawal restored or kept
+        # when its importer appeals it.
         DecisionTarget.CONTRIBUTION: frozenset(
-            {ModerationActionKind.APPROVE, ModerationActionKind.REJECT}
+            {
+                ModerationActionKind.APPROVE,
+                ModerationActionKind.REJECT,
+                ModerationActionKind.HIDE,
+                ModerationActionKind.RESTORE,
+                ModerationActionKind.UPHOLD,
+            }
         ),
         DecisionTarget.REPORT: frozenset({ModerationActionKind.REJECT_REPORT}),
     }

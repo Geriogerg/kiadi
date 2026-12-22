@@ -18,6 +18,7 @@ from paroles.adapters.observability.metrics import HttpMetrics
 from paroles.api import (
     feedback,
     health,
+    imports,
     methodology,
     metrics,
     moderation,
@@ -117,6 +118,7 @@ def create_app(
     # The moderation (S25) is made at its first use: it reads the registry and the copies.
     app.state.mailer = mailer
     app.state.review = None
+    app.state.import_batches = None  # made at its first use: it reads the registry (S37)
     app.state.directory = directory
     app.state.directory_client = None  # the client of a Wikidata the app made, which it closes
     app.state.decide_persons = None
@@ -130,7 +132,11 @@ def create_app(
     app.state.trusted_origins = settings.trusted_origins
 
     # Added from the innermost to the outermost: the body limit answers inside the request log.
-    app.add_middleware(LimitBody, max_bytes=settings.max_body_bytes)
+    app.add_middleware(
+        LimitBody,
+        max_bytes=settings.max_body_bytes,
+        larger={("POST", imports.UPLOAD_PATH): settings.import_upload_max_bytes},
+    )
     app.middleware("http")(log_requests)
     app.add_middleware(
         CORSMiddleware,
@@ -158,6 +164,7 @@ def create_app(
     app.include_router(auth_router)
     app.include_router(account_router)
     app.include_router(contributions_router)
+    app.include_router(imports.router)
     app.include_router(person_proposals_router)
     app.include_router(users.router)
     app.include_router(moderation.router)

@@ -19,7 +19,7 @@ from paroles.domain.appeal import (
 from paroles.domain.enums import AppealStatus, DecisionTarget, ModerationActionKind
 from paroles.domain.errors import AppealRefusal, InvalidTransition, InvariantViolationError
 from paroles.domain.ids import AppealId, ContributionId, ModerationActionId, UserId, uuid7
-from paroles.domain.moderation import APPEAL_WINDOW_MONTHS, ModerationAction
+from paroles.domain.moderation import APPEAL_WINDOW_MONTHS, DECISIONS_ON, ModerationAction
 
 K = ModerationActionKind
 PARIS = ZoneInfo("Europe/Paris")
@@ -104,6 +104,8 @@ def test_the_last_day_to_appeal_is_the_utc_day_six_months_after_the_decision_and
     ("action", "target"),
     [
         (K.APPROVE, DecisionTarget.CONTRIBUTION),
+        (K.RESTORE, DecisionTarget.CONTRIBUTION),
+        (K.UPHOLD, DecisionTarget.CONTRIBUTION),
         (K.RESTORE, DecisionTarget.STATEMENT),
         (K.UPHOLD, DecisionTarget.STATEMENT),
         (K.REMOVE_LEGAL, DecisionTarget.STATEMENT),
@@ -115,6 +117,7 @@ def test_only_a_persons_refusal_or_hide_of_the_contributors_content_is_appealabl
 ) -> None:
     assert {
         (DecisionTarget.CONTRIBUTION, K.REJECT),
+        (DecisionTarget.CONTRIBUTION, K.HIDE),  # a batch withdrawn whole (S37)
         (DecisionTarget.STATEMENT, K.HIDE),
     } == APPEALABLE
     now = DECIDED + timedelta(days=1)
@@ -220,4 +223,23 @@ def test_an_appeal_is_reversed_or_upheld_by_its_answer_and_then_never_moves(
         AppealStatus.WITHDRAWN,
         None,
         at,
+    )
+
+
+def test_batch_decisions_are_the_ones_a_batch_takes() -> None:
+    # S37: a batch is accepted or refused whole; accepted, the moderation withdraws it whole
+    # (a hide of the batch), and answers an appeal of that withdrawal by a restore or an uphold.
+    assert DECISIONS_ON[DecisionTarget.CONTRIBUTION] == {
+        K.APPROVE,
+        K.REJECT,
+        K.HIDE,
+        K.RESTORE,
+        K.UPHOLD,
+    }
+    withdrawal = decision(K.HIDE)
+    now = DECIDED + timedelta(days=1)
+    shown = withdrawal.id
+    assert (
+        appealable(withdrawal, shown=shown, now=now, appealed=False, answers_an_appeal=False)
+        is None
     )

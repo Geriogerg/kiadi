@@ -32,7 +32,6 @@ from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from enum import StrEnum
-from typing import Protocol
 
 from pydantic import ValidationError
 
@@ -49,6 +48,7 @@ from paroles.application.verify_entry import (
     needs_tweet,
     verify_entry,
 )
+from paroles.application.worker_loop import WorkLog, run_jobs, silent
 from paroles.domain.contribution import (
     ContributionEvent,
     PublicationDecision,
@@ -106,16 +106,6 @@ class WorkOutcome(StrEnum):
 class Checked:
     contribution_id: ContributionId
     outcome: WorkOutcome | str
-
-
-class WorkLog(Protocol):
-    """Where the worker says what it did: an event and fixed fields (ids, codes, counts)."""
-
-    def __call__(self, event: str, /, **fields: str | int) -> None: ...
-
-
-def _silent(event: str, /, **fields: str | int) -> None:
-    """A log that says nothing."""
 
 
 async def duplicate_finding(
@@ -309,7 +299,7 @@ class VerifyContributions:
         work_timeout_s: float,
         engine_version: str,
         clock: Callable[[], datetime],
-        log: WorkLog = _silent,
+        log: WorkLog = silent,
     ) -> None:
         self._uow_factory = uow_factory
         self._fetcher = fetcher
@@ -338,15 +328,7 @@ class VerifyContributions:
     async def run(self, *, stop: asyncio.Event, idle_s: float) -> None:
         """Check contributions until ``stop`` is set, which ends the loop once the current one
         is done; wait ``idle_s`` when none is due, or after an error of the database."""
-        while not stop.is_set():
-            try:
-                checked = await self.check_next()
-            except Exception as error:
-                self._log("worker_error", error=type(error).__name__)
-                checked = None
-            if checked is None:
-                with contextlib.suppress(TimeoutError):
-                    await asyncio.wait_for(stop.wait(), idle_s)
+        await run_jobs((self.check_next,), stop=stop, idle_s=idle_s, log=self._log)
 
     async def check_next(self, *, skip: Collection[ContributionId] = ()) -> Checked | None:
         """Check the contribution due first; None when none is due."""

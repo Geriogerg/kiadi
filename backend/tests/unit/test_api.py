@@ -355,6 +355,7 @@ def small_bodies() -> FastAPI:
             max_body_bytes=1024,
             reply_max_chars=200,
             contribution_max_quote_chars=200,
+            import_upload_max_bytes=4096,
         )
     )
     app.state.read = 0
@@ -381,6 +382,23 @@ async def test_a_body_over_the_limit_is_refused_before_it_is_read(small_bodies: 
     assert problem["request_id"] == too_large.headers["X-Request-ID"]
     assert "1024" in problem["detail"]
     assert small_bodies.state.read == 1
+
+
+# S37-a39: the upload of a file of entries alone takes a larger body; every other route keeps
+# its limit, the upload's path too for another method.
+async def test_the_upload_route_alone_takes_a_larger_body(small_bodies: FastAPI) -> None:
+    ndjson = {"Content-Type": "application/x-ndjson"}
+    async with _limited(small_bodies) as client:
+        fits = await client.post("/v1/imports", content=b"a" * 3000, headers=ndjson)
+        too_large = await client.post("/v1/imports", content=b"a" * 5000, headers=ndjson)
+        other_route = await client.post("/_notes", json={"text": "a" * 2000})
+        other_method = await client.put("/v1/imports", content=b"a" * 3000)
+
+    assert fits.status_code != 413  # refused later: no session
+    assert too_large.status_code == 413
+    assert "4096" in too_large.json()["detail"]
+    assert other_route.status_code == 413
+    assert other_method.status_code == 413
 
 
 # S16-F5: a body sent in pieces declares no length: it is cut when it passes the limit.
@@ -438,6 +456,7 @@ def test_only_the_session_routes_read_the_session(app: FastAPI) -> None:
         ("GET", "/v1/contributions/{contribution_id}"),
         ("POST", "/v1/contributions/{contribution_id}/withdrawal"),
         ("POST", "/v1/contributions/{contribution_id}/appeal"),
+        ("POST", "/v1/imports"),  # S37: an importer's file of entries
         ("POST", "/v1/persons"),
         ("GET", "/v1/moderation/contributions"),
         ("GET", "/v1/moderation/contributions/{contribution_id}"),

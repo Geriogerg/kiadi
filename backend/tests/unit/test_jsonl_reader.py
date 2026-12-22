@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Streaming reader of entry files (docs/11-format-entree.md §11.2). Fictional persons only."""
 
+import io
 import json
 from pathlib import Path
 from typing import Any
@@ -11,9 +12,10 @@ from paroles.adapters.sources.jsonl_reader import (
     EntryFileError,
     ReadLimits,
     iter_entries,
+    read_stream,
     validate_file,
 )
-from paroles.domain.entry_format import FORMAT_V1
+from paroles.domain.entry_format import FORMAT_V1, EntryErrorCode
 
 
 def entry(**overrides: Any) -> dict[str, Any]:
@@ -78,10 +80,11 @@ def test_every_error_is_reported_with_its_line_field_and_reason(tmp_path: Path) 
 
     errors = validate_file(path, ReadLimits()).errors
 
-    assert [(error.line, error.field) for error in errors] == [
-        (2, "layer"),
-        (3, None),
-        (4, "source.license"),
+    # An unknown key is apart from the part that holds it: the site never sends it back (S37).
+    assert [(error.line, error.field, error.code) for error in errors] == [
+        (2, None, EntryErrorCode.UNKNOWN_FIELD),
+        (3, None, EntryErrorCode.NOT_JSON),
+        (4, "source.license", EntryErrorCode.NOT_ALLOWED),
     ]
     assert all(error.message for error in errors)
 
@@ -114,7 +117,10 @@ def test_a_too_long_line_is_refused_and_the_next_lines_are_still_read(tmp_path: 
 
     errors = validate_file(path, ReadLimits(max_line_bytes=1_000)).errors
 
-    assert [(error.line, error.field) for error in errors] == [(1, None), (2, "layer")]
+    assert [(error.line, error.code) for error in errors] == [
+        (1, EntryErrorCode.LINE_TOO_LONG),
+        (2, EntryErrorCode.UNKNOWN_FIELD),
+    ]
     assert "longer than" in errors[0].message
 
 
@@ -152,3 +158,87 @@ def test_the_number_of_reported_errors_is_capped(tmp_path: Path) -> None:
 
     assert len(report.errors) == 10
     assert report.truncated is True
+
+
+# S37: a file uploaded on the site is read by the same code as `paroles import`, from its bytes.
+def test_bytes_are_read_and_reported_like_a_file(tmp_path: Path) -> None:
+    unknown = entry()
+    unknown["source"] = {**unknown["source"], "license": "inconnue"}
+    data = (
+        line(entry())
+        + b"\r\n\n"
+        + line(entry(text="Autre texte."))
+        + b"\n"
+        + b"{pas du json\n"
+        + b"\xff\xfe\n"
+        + line(unknown)
+        + b"\n"
+        + b"x" * 300
+        + b"\n"
+        + line(entry(text="Après la ligne trop longue."))
+        + b"\n"
+    )
+    path = tmp_path / "entries.jsonl"
+    path.write_bytes(data)
+    limits = ReadLimits(max_line_bytes=200 * 4)
+
+    read = read_stream(io.BytesIO(data), limits, size=len(data))
+
+    assert read.report == validate_file(path, limits)
+    assert read.report.entries == 3
+    # A stream with an error gives no entry: the whole file is refused.
+    assert read.entries == ()
+    good = tmp_path / "good.jsonl"
+    good.write_bytes(line(entry()) + b"\n\n" + line(entry(text="Autre texte.")) + b"\n")
+    from_bytes = read_stream(io.BytesIO(good.read_bytes()), limits, size=good.stat().st_size)
+    assert list(from_bytes.entries) == list(iter_entries(good, limits))
+    # A byte order mark and bytes past the size are refused as a file refuses them.
+    bom = b"\xef\xbb\xbf" + line(entry()) + b"\n"
+    assert [
+        error.code for error in read_stream(io.BytesIO(bom), limits, size=len(bom)).report.errors
+    ] == [EntryErrorCode.BYTE_ORDER_MARK]
+    too_large = read_stream(io.BytesIO(data), ReadLimits(max_file_bytes=10), size=len(data))
+    assert [(error.line, error.code) for error in too_large.report.errors] == [
+        (0, EntryErrorCode.FILE_TOO_LARGE)
+    ]
+    assert too_large.entries == ()
+
+
+def test_every_error_has_a_closed_code_and_never_a_value_nor_an_unknown_key(
+    tmp_path: Path,
+) -> None:
+    marker = "marqueur-de-test-7f3a"
+    with_key = entry()
+    with_key["source"] = {**with_key["source"], f"cle-{marker}": marker}
+    missing = entry()
+    del missing["language"]
+    lines = [
+        line(with_key),  # 1: a key the format does not have
+        line(missing),  # 2
+        line(entry(language="français")),  # 3: a value that is not a language tag
+        line(entry(text="Un mot \u202e caché.")),  # 4
+        line(entry(format=f"autre/{marker}")),  # 5
+        b'{"a": ' * 8 + b"1" + b"}" * 8,  # 6
+        b"[1, 2",  # 7
+    ]
+    path = write(tmp_path, *lines)
+
+    report = validate_file(path, ReadLimits())
+
+    codes = {(error.line, error.field, error.code) for error in report.errors}
+    assert (1, "source", EntryErrorCode.UNKNOWN_FIELD) in codes
+    assert (2, "language", EntryErrorCode.MISSING) in codes
+    assert (3, "language", EntryErrorCode.INVALID) in codes
+    assert (4, "text", EntryErrorCode.HIDDEN_CHARACTER) in codes
+    assert (5, "format", EntryErrorCode.NOT_ALLOWED) in codes
+    assert (6, None, EntryErrorCode.TOO_DEEP) in codes
+    assert (7, None, EntryErrorCode.NOT_JSON) in codes
+    for error in report.errors:
+        assert isinstance(error.code, EntryErrorCode)
+        assert marker not in error.message
+        assert marker not in (error.field or "")
+    # Only the command line names the key it did not know.
+    assert [error.key for error in report.errors if error.key] == [f"cle-{marker}"]
+    assert [str(error) for error in report.errors if error.line == 1] == [
+        f"line 1, field source.cle-{marker}: Extra inputs are not permitted"
+    ]

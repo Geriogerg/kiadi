@@ -349,7 +349,9 @@ async def test_an_action_writes_its_reasons_a_revision_and_an_audit_entry(
 
 @pytest.mark.parametrize(
     "account",
-    ["unknown", "bot", "human with the role", "administrator without the role", "deleted"],
+    # A person's account cannot hold the moderator's role (migration 0040): an importer's
+    # role is not a moderator's.
+    ["unknown", "bot", "importer", "administrator without the role", "deleted"],
 )
 async def test_only_a_moderator_account_takes_an_action(
     sitting: Any,
@@ -360,12 +362,12 @@ async def test_only_a_moderator_account_takes_an_action(
 ) -> None:
     accounts = {
         "bot": AppUser(id=UserId(uuid7()), kind=UserKind.BOT, handle="bot:temoin", created_at=NOW),
-        "human with the role": AppUser(
+        "importer": AppUser(
             id=UserId(uuid7()),
             kind=UserKind.HUMAN,
             handle="lectrice-exemple",
             created_at=NOW,
-            roles=("moderator",),
+            roles=("importer",),
         ),
         "administrator without the role": AppUser(
             id=UserId(uuid7()), kind=UserKind.ADMIN, handle="admin-exemple", created_at=NOW

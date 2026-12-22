@@ -39,6 +39,7 @@ from paroles.domain.ids import (
     StatementId,
     UserId,
 )
+from paroles.domain.import_batch import BatchSample
 from paroles.domain.revisions import Revision
 from paroles.domain.verification_queue import ContributionEvidence, PipelineStep, RetryPolicy
 from paroles.ports.accounts import (
@@ -135,6 +136,13 @@ class SourceRepository(Protocol):
         """A source without external identifier is recognised by its URL (docs/11 §11.5)."""
         ...
 
+    async def shown_at(
+        self, urls: Collection[str], externals: Collection[tuple[SourceKind, str]]
+    ) -> Sequence[Source]:
+        """The sources at one of ``urls`` or of one of ``externals`` (kind, external ID) that a
+        public statement of an active person shows (S37: what an upload may be told)."""
+        ...
+
     async def first_at_url(self, canonical_url: str) -> Source | None:
         """The oldest source at this address, whatever its external identifier: a contribution
         names its source by its address only (ADR-0034 point 7)."""
@@ -184,6 +192,10 @@ class StatementRepository(Protocol):
 
     async def list_public(self, *, after: StatementId | None, limit: int) -> Sequence[Statement]:
         """Public statements of active persons, in creation order (keyset on the ID)."""
+        ...
+
+    async def public_in_sources(self, source_ids: Collection[SourceId]) -> Sequence[Statement]:
+        """The public statements of active persons in these sources (S37)."""
         ...
 
     async def find_in_source(
@@ -346,6 +358,12 @@ class ContributionRepository(Protocol):
         and when the oldest of them was made."""
         ...
 
+    async def recent_batches(
+        self, contributor_id: UserId, *, since: datetime
+    ) -> tuple[int, datetime | None]:
+        """As ``recent``, for the batches the account uploaded (S37)."""
+        ...
+
     async def lock_for_contributor(
         self, contribution_id: ContributionId, contributor_id: UserId
     ) -> Contribution | None:
@@ -359,6 +377,11 @@ class ContributionRepository(Protocol):
         """The proposal of a statement, by an account not deleted, that waits for its checks
         and whose step is due at ``now`` (``verification_queue.due_at``): the one due the
         earliest, then the oldest. Nothing is locked; ``skip`` is left out."""
+        ...
+
+    async def batches_to_sample(self) -> Sequence[tuple[ContributionId, UserId]]:
+        """The batches of entries, by accounts not deleted, that wait for their sample (S37),
+        the oldest first: each id with its importer's. Nothing is locked."""
         ...
 
     async def record_of(self, contributor: AppUser) -> ContributorRecord:
@@ -436,10 +459,26 @@ class ContributionEvidenceRepository(Protocol):
         ...
 
 
+class BatchSampleRepository(Protocol):
+    async def get(self, batch_id: ContributionId) -> BatchSample | None: ...
+    async def add(self, sample: BatchSample) -> BatchSample:
+        """Record the sample of a batch: drawn once, never changed (S37, ADR-0037).
+
+        Raises:
+            ConflictError: If the batch already has one.
+        """
+        ...
+
+
 class AdvisoryLocks(Protocol):
     async def hold(self, keys: Sequence[str]) -> None:
         """Hold a lock on each key, in this order, until the end of the transaction: a
         decision on the same keys waits for this one (ADR-0034 point 1)."""
+        ...
+
+    async def hold_shared(self, keys: Sequence[str]) -> None:
+        """As ``hold``, shared: holders that share a key do not wait for one another, and
+        one that ``hold``s it waits for them all, and they for it (S37, ADR-0037)."""
         ...
 
 
@@ -495,6 +534,14 @@ class UserRepository(AddressStore, Protocol):
         """Show or hide the account's public profile (S25)."""
         ...
 
+    async def set_roles(self, user_id: UserId, roles: Sequence[str]) -> None:
+        """Write the roles of an account (S37: the importer's, from the command line).
+
+        Raises:
+            ConflictError: If its kind of account may not have one of them.
+        """
+        ...
+
     async def anonymize(self, user: AppUser) -> None:
         """Store a deleted account (``domain.accounts.anonymized``): its new handle, no public
         profile, its time of deletion, and neither its address nor the hash of it."""
@@ -547,6 +594,7 @@ class UnitOfWork(Protocol):
     checks: VerificationCheckRepository
     steps: PipelineStepRepository
     evidence: ContributionEvidenceRepository
+    batch_samples: BatchSampleRepository
     locks: AdvisoryLocks
     users: UserRepository
     audit: AuditLog
