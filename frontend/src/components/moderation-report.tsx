@@ -7,7 +7,7 @@
 // remove it for a legal reason (both close every open report about it), or reject the report.
 // Read with the session cookie of a moderator: the page is static.
 import Link from "next/link";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { fr } from "@/i18n/fr";
 import { formatDay } from "@/lib/format";
 import { moderationFailure, type ModerationFailure } from "@/lib/moderation";
@@ -20,7 +20,7 @@ import {
   type ReportFile,
   type Visibility,
 } from "@/lib/paroles";
-import { setSession } from "@/lib/session";
+import { setSession, useSession } from "@/lib/session";
 import { NoScript, useInBrowser } from "@/components/intake";
 import { Decisions, ReasonFields, Section } from "@/components/moderation-parts";
 import { ModerationRefused } from "@/components/moderation-refused";
@@ -167,12 +167,32 @@ function Others({ file }: { file: ReportFile }) {
 
 export function ModerationReport({ reportId }: { reportId: string }) {
   const inBrowser = useInBrowser();
+  const session = useSession();
   const [state, setState] = useState<State>({ kind: "unread" });
   const [facts, setFacts] = useState("");
   const [ground, setGround] = useState("");
   const [sending, setSending] = useState<Choice | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
+
+  // Next keeps a page it hides (cacheComponents): the notice and who sent it are forgotten
+  // when it is hidden, so showing it again asks for a new, recorded, reading.
+  useEffect(
+    () => () => {
+      setState({ kind: "unread" });
+      setOutcome(null);
+      setError(null);
+    },
+    [],
+  );
+  // Nor do they stay on screen once the session has ended (set while rendering, as React
+  // advises for state that follows another value).
+  const signedOut = session.status === "signed-out";
+  const [wasSignedOut, setWasSignedOut] = useState(signedOut);
+  if (signedOut !== wasSignedOut) {
+    setWasSignedOut(signedOut);
+    if (signedOut && state.kind === "ready") setState({ kind: "signed-out" });
+  }
 
   async function read(): Promise<void> {
     if (state.kind === "loading") return;
@@ -221,16 +241,33 @@ export function ModerationReport({ reportId }: { reportId: string }) {
           ? await rejectReport(reportId, { facts, ground })
           : await actOnReport(reportId, { action: chosen, facts, ground });
       const { file } = state;
+      // A hide or a legal removal closed every open report about the statement, and is now
+      // among its decisions; a rejection closes this report only.
+      const onStatement = chosen !== "reject";
       setState({
         kind: "ready",
         file: {
           ...file,
-          status: chosen === "reject" ? "rejected" : "actioned",
+          status: onStatement ? "actioned" : "rejected",
           decision_id: decided.decision_id,
           statement:
             file.statement === null || decided.visibility === null
               ? file.statement
               : { ...file.statement, visibility: decided.visibility },
+          other_reports: onStatement ? [] : file.other_reports,
+          decisions: onStatement
+            ? [
+                ...file.decisions,
+                {
+                  id: decided.decision_id,
+                  action: decided.action,
+                  facts,
+                  ground,
+                  attestations: [],
+                  decided_at: null,
+                },
+              ]
+            : file.decisions,
         },
       });
       setOutcome(chosen === "reject" ? "rejected" : chosen === "hide" ? "hidden" : "removed");
@@ -271,13 +308,13 @@ export function ModerationReport({ reportId }: { reportId: string }) {
   return (
     <div className="flex flex-col gap-8">
       <p role="status">
-        <strong className="text-lg font-semibold">{REPORT_STATUSES[file.status]}</strong>
+        <strong className="text-lg font-semibold">
+          {outcome === "closed" ? OUTCOMES.closed : REPORT_STATUSES[file.status]}
+        </strong>
       </p>
-      {outcome !== null && (
-        <p aria-live="polite" className="font-medium">
-          {OUTCOMES[outcome]}
-        </p>
-      )}
+      <p aria-live="polite" className="font-medium">
+        {outcome !== null && outcome !== "closed" && OUTCOMES[outcome]}
+      </p>
       <Sender file={file} />
       <Reported file={file} />
       <Decisions decisions={file.decisions} />

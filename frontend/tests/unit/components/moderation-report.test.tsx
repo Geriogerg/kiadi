@@ -1,12 +1,13 @@
 // S25c: a moderator reads one report when they ask to (each reading is recorded), then hides or
 // removes the statement it names, or rejects it, once, with both reasons. Invented words,
 // fictional persons.
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { Activity } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ModerationReport } from "@/components/moderation-report";
 import { fr } from "@/i18n/fr";
 import type { ReportFile } from "@/lib/paroles";
-import { forgetSession } from "@/lib/session";
+import { forgetSession, setSession } from "@/lib/session";
 import {
   hideDecision,
   json,
@@ -98,6 +99,49 @@ describe("ModerationReport", () => {
     expect(screen.getByText(texts.groundHint).id).toBe(ground.getAttribute("aria-describedby"));
   });
 
+  it("shows the passage a passage report names", async () => {
+    api(reportFile({ target_type: "passage", passage_text: "Un passage inventé de la séance." }));
+    render(<ModerationReport reportId={REPORT_ID} />);
+    await read();
+
+    const statement = screen.getByRole("region", { name: texts.statement });
+    expect(statement.textContent).toContain(texts.passage);
+    expect(statement.textContent).toContain("Un passage inventé de la séance.");
+  });
+
+  // Next keeps a page it hides (cacheComponents): shown again, or once the session ends, the
+  // notice and who sent it are no longer on screen; reading them again is a new reading.
+  it("forgets the notice when the page is hidden, and does not read it again on its own", async () => {
+    const sent = api();
+    const page = (mode: "visible" | "hidden") => (
+      <Activity mode={mode}>
+        <ModerationReport reportId={REPORT_ID} />
+      </Activity>
+    );
+    const { rerender } = render(page("visible"));
+    await read();
+
+    rerender(page("hidden"));
+    rerender(page("visible"));
+
+    expect(await screen.findByRole("button", { name: texts.read })).toBeTruthy();
+    expect(screen.queryByText(reportFile().explanation)).toBeNull();
+    expect(screen.queryByText(texts.name("Sacha Exemple"))).toBeNull();
+    expect(sent).toHaveLength(1);
+  });
+
+  it("forgets the notice once the session ends", async () => {
+    api();
+    render(<ModerationReport reportId={REPORT_ID} />);
+    await read();
+
+    act(() => setSession(null));
+
+    expect(await screen.findByText(moderation.signedOut)).toBeTruthy();
+    expect(screen.queryByText(reportFile().explanation)).toBeNull();
+    expect(screen.queryByText(texts.name("Sacha Exemple"))).toBeNull();
+  });
+
   it("says when the sender left no name, no address, or one the server cannot read", async () => {
     api(reportFile({ reporter_name: null, has_address: false }));
     render(<ModerationReport reportId={REPORT_ID} />);
@@ -125,6 +169,11 @@ describe("ModerationReport", () => {
     expect(await screen.findByText(texts.hidden)).toBeTruthy();
     expect(screen.queryByRole("button", { name: texts.hide })).toBeNull();
     expect(screen.getByRole("status").textContent).toContain(moderation.reports.statuses.actioned);
+    // The hide closed every open report about the statement, and is now among its decisions.
+    expect(screen.queryByRole("region", { name: texts.others })).toBeNull();
+    const taken = screen.getByRole("region", { name: moderation.item.decisions });
+    expect(taken.textContent).toContain(moderation.actions.hide);
+    expect(taken.textContent).toContain(FACTS);
     expect(sent.slice(1)).toEqual([
       {
         url: `${ITEM}/action`,
@@ -162,6 +211,9 @@ describe("ModerationReport", () => {
 
     expect(await screen.findByText(texts.rejected)).toBeTruthy();
     expect(screen.getByRole("status").textContent).toContain(moderation.reports.statuses.rejected);
+    // A rejection closes this report only, and is not a decision on the statement.
+    expect(screen.getByRole("region", { name: texts.others })).toBeTruthy();
+    expect(screen.queryByRole("region", { name: moderation.item.decisions })).toBeNull();
     expect(sent.slice(1)).toEqual([
       { url: `${ITEM}/rejection`, method: "POST", body: { facts: FACTS, ground: GROUND } },
     ]);
@@ -204,8 +256,22 @@ describe("ModerationReport", () => {
     reasons();
     fireEvent.click(screen.getByRole("button", { name: texts.reject }));
 
-    expect(await screen.findByText(texts.closed)).toBeTruthy();
+    // Said by the status line, which a screen reader announces, never "in review" any more.
+    await vi.waitFor(() => expect(screen.getByRole("status").textContent).toBe(texts.closed));
     expect(screen.queryByRole("button", { name: texts.reject })).toBeNull();
+  });
+
+  it("says a decision's result in a live region that was there before it", async () => {
+    api();
+    const { container } = render(<ModerationReport reportId={REPORT_ID} />);
+    await read();
+    const region = container.querySelector('[aria-live="polite"]');
+    expect(region?.textContent).toBe("");
+    reasons();
+    fireEvent.click(screen.getByRole("button", { name: texts.hide }));
+
+    await vi.waitFor(() => expect(region?.textContent).toBe(texts.hidden));
+    expect(region?.isConnected).toBe(true);
   });
 
   it("shows a closed report with its decision, and nothing to decide", async () => {
