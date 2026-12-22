@@ -1683,3 +1683,172 @@ async def test_the_queue_counts_each_section_without_personal_data_even_without_
     }
     assert counted.headers["cache-control"] == "no-store"
     assert without_key.status_code == 503
+
+
+async def appeal_shown_decision(contributor: httpx.AsyncClient, contribution_id: str) -> None:
+    """The contributor appeals the decision its contribution's page shows."""
+    shown = (await contributor.get(f"/v1/contributions/{contribution_id}")).json()["decision"]
+    sent = await contributor.post(
+        f"/v1/contributions/{contribution_id}/appeal",
+        json={"decision_id": shown["id"], "explanation": WHY},
+    )
+    assert sent.status_code == 200, sent.text
+
+
+async def open_appeal_of(site: Site, statement_id: str) -> str:
+    found = await site.one(
+        "SELECT a.id FROM appeal a JOIN moderation_action m ON m.id = a.decision_id"
+        " WHERE m.target_id = :id AND a.status = 'open'",
+        id=UUID(statement_id),
+    )
+    return str(found.id)
+
+
+def only_ids(value: Any) -> bool:
+    """Whether an audit detail is an ID, none, or a list of IDs: never a word."""
+    if value is None:
+        return True
+    if isinstance(value, list):
+        return all(only_ids(each) for each in value)
+    try:
+        UUID(str(value))
+    except ValueError:
+        return False
+    return True
+
+
+async def held_by_api(contributor: httpx.AsyncClient, site: Site, said: str) -> str:
+    """Words of the signed-up account the worker held for a moderator: the contribution's ID."""
+    sent = await contributor.post(
+        "/v1/contributions",
+        json={
+            "kind": "add_statement",
+            "version": 1,
+            "person_id": str(site.person.id),
+            "text": said,
+            "language": "fr",
+            "source": {"url": KNOWN, "kind": "press_article"},
+        },
+    )
+    assert sent.status_code == 201, sent.text
+    site.clock.now = datetime.now(UTC)  # the worker's clock reaches what the API took
+    await site.worker(FakeFetcher({KNOWN: received(KNOWN, article())})).run_once()
+    contribution_id: str = sent.json()["id"]
+    assert (await site.contribution(UUID(contribution_id))).status == "awaiting_review"
+    return contribution_id
+
+
+async def assert_complete_and_told(site: Site, decision: Any, events: list[Any]) -> None:
+    """The decision is complete, named once in the audit by IDs only, and told: to the
+    contributor (marked notified), or for a rejected report to its notifier."""
+    moderator = await site.one("SELECT id FROM app_user WHERE handle = :h", h=MODERATOR_HANDLE)
+    assert decision.facts.strip(), decision.action
+    assert decision.ground.strip(), decision.action
+    assert (decision.decided_by, decision.automated) == (moderator.id, False), decision.action
+    named = [
+        event
+        for event in events
+        if event.action == f"moderation.{decision.action}"
+        and event.details.get("action_id") == str(decision.id)
+    ]
+    assert len(named) == 1, decision.action
+    assert all(only_ids(value) for value in named[0].details.values()), named[0].details
+    if decision.action == "reject_report":
+        report = await site.one(
+            "SELECT decision_sent_at FROM report WHERE decision_id = :id", id=decision.id
+        )
+        assert report.decision_sent_at is not None
+        return
+    assert decision.sent_to_author, decision.action
+    assert decision.notified_at is not None, decision.action
+    told = [e for e in events if e.action == "moderation.notified" and e.target_id == decision.id]
+    assert len(told) == 1, decision.action
+
+
+# S25c-c59 (AC1): every kind of decision a moderator takes on the site writes one complete
+# decision (its facts, its ground, its moderator, its target) and one audit event
+# `moderation.<action>` naming it by IDs only, next to the transitions and appeal events it
+# causes; each is told: the contributor's mail marks it notified, a closed report's notifier
+# gets its decision. (Built red group by group; this cross-check passed at once and was
+# mutation-checked.)
+async def test_every_kind_of_decision_writes_one_complete_action_and_its_notification(
+    api: Api, mailer: RecordingMailer, site: Site
+) -> None:
+    await a_moderator(site.session_factory)
+    async with api() as contributor, api() as public, api() as moderator:
+        await signed_up(contributor, mailer, handle=SIGNED_UP)
+        await as_moderator(moderator, mailer)
+        # Held contributions: approved, refused, and the refusal appealed then kept.
+        outside = await held_by_api(contributor, site, OUTSIDE)
+        approved = await moderator.post(
+            f"{PATH}/{outside}/approval",
+            json=APPROVAL | {"expected_text": OUTSIDE, "attestations": ["persons_words"]},
+        )
+        assert approved.status_code == 200, approved.text
+        refused = await refused_by_api(contributor, moderator, mailer, site)
+        await appeal_shown_decision(contributor, refused)
+        kept = await moderator.post(f"{PATH}/{refused}/rejection", json=REJECTION)
+        assert kept.status_code == 200, kept.text
+        # Proposed persons: one accepted, one refused.
+        accepted = (await contributor.post("/v1/persons", json=PROPOSED)).json()["id"]
+        other = PROPOSED | {"name": "Dominique Exemple", "wikidata_qid": OTHER_QID}
+        declined = (await contributor.post("/v1/persons", json=other)).json()["id"]
+        for answer in (
+            await moderator.post(f"{PERSONS}/{accepted}/acceptance", json=ACCEPTANCE),
+            await moderator.post(f"{PERSONS}/{declined}/rejection", json=REJECTION),
+        ):
+            assert answer.status_code == 200, answer.text
+        # Statements: hidden on a report, restored on appeal, then removed on a legal ground;
+        # a report rejected; hidden on another report, the hide kept on appeal.
+        first_said = await published_by_api(contributor, site, TYPED)
+        second_said = await published_by_api(contributor, site, SECOND_SAID)
+        first = await statement_of(site, first_said)
+        second = await statement_of(site, second_said)
+        reasons = {"facts": HIDE_FACTS, "ground": HIDE_GROUND}
+        hide_first = await reported_by_api(public, first, named=True)
+        await moderator.post(f"{REPORTS}/{hide_first}/action", json={"action": "hide"} | reasons)
+        await appeal_shown_decision(contributor, first_said)
+        restored = await moderator.post(
+            f"{APPEALS}/{await open_appeal_of(site, first)}/decision",
+            json={"answer": "reverse"} | reasons,
+        )
+        assert restored.status_code == 200, restored.text
+        legal = await reported_by_api(public, first, "other_illegal", named=True)
+        await moderator.post(f"{REPORTS}/{legal}/action", json={"action": "remove_legal"} | reasons)
+        rejected = await reported_by_api(public, second, "out_of_context", named=True)
+        await moderator.post(f"{REPORTS}/{rejected}/rejection", json=REJECTION)
+        hide_second = await reported_by_api(public, second, named=True)
+        await moderator.post(f"{REPORTS}/{hide_second}/action", json={"action": "hide"} | reasons)
+        await appeal_shown_decision(contributor, second_said)
+        upheld = await moderator.post(
+            f"{APPEALS}/{await open_appeal_of(site, second)}/decision",
+            json={"answer": "uphold"} | reasons,
+        )
+        assert upheld.status_code == 200, upheld.text
+
+    decisions = await site.rows(
+        "SELECT id, action, target_id, facts_and_circumstances AS facts,"
+        " legal_or_policy_ground AS ground, automated, decided_by, sent_to_author, notified_at"
+        " FROM moderation_action ORDER BY created_at, id"
+    )
+    assert [d.action for d in decisions] == [
+        *("approve", "reject", "reject", "approve", "reject"),
+        *("hide", "restore", "remove_legal", "reject_report", "hide", "uphold"),
+    ]
+    events = await site.rows(
+        "SELECT action, target_id, details FROM audit_event WHERE action LIKE 'moderation.%'"
+        " OR action LIKE 'appeal.%' ORDER BY id"
+    )
+    for decision in decisions:
+        await assert_complete_and_told(site, decision, events)
+    # Every report closed by a decision got that decision, its notifier having an address.
+    untold = await site.rows(
+        "SELECT id FROM report WHERE decision_id IS NOT NULL AND decision_sent_at IS NULL"
+    )
+    assert untold == []
+    appeal_events = sorted(e.action for e in events if e.action.startswith("appeal."))
+    assert appeal_events == [
+        *("appeal.received",) * 3,
+        "appeal.reversed",
+        *("appeal.upheld",) * 2,
+    ]
