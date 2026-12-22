@@ -875,6 +875,7 @@ export const fr = {
         contest:
           "Pour contester cette décision, écrivez à l’adresse de la page « Contact DSA ». Vous pouvez aussi saisir un organe de règlement extrajudiciaire des litiges ou le juge.",
         contestLink: "Contact DSA",
+        late: "Le délai pour contester cette décision est passé. Vous pouvez encore saisir un organisme certifié de règlement extrajudiciaire des litiges, ou le juge.",
       },
     },
     // S25c: a contributor contests a moderator's decision once, from this page, until its last

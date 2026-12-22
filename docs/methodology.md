@@ -291,8 +291,8 @@ avant l’ouverture du site au public.
   Une personne de la modération relit chaque retour. Un retour retenu peut servir à corriger les exemples qui
   mesurent le classement : le passage et le bon classement, jamais votre commentaire.
 - Un contenu à signaler : le lien « Signaler » d’un passage ou d’une prise de parole ouvre le formulaire de la
-  page [Signaler](/signaler). Chaque signalement est lu par une personne, qui décide ; si vous avez donné une
-  adresse, la décision vous est envoyée ([Suite donnée](/contact-dsa#suite)).
+  page [Signaler](/signaler). Chaque signalement est décidé par une personne, jamais par un programme ; si vous
+  avez donné une adresse, la décision vous est envoyée ([Suite donnée](/contact-dsa#suite)).
 - Vous êtes la personne citée, ou vous la représentez : le lien « Droit de réponse » d’une prise de parole ouvre
   le formulaire de la page [Droit de réponse](/droit-de-reponse).
 

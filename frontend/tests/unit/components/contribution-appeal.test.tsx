@@ -209,6 +209,26 @@ describe("ContributionPanel, an appeal", () => {
     ).toBe("/contact-dsa#contester");
   });
 
+  // Review of S25c-2: once its last day has passed, a decision is no longer contested, on the
+  // site or by writing (the contact page gives the same six months); only outside redress stays.
+  it("says a refusal whose days to appeal have passed is no longer contested", async () => {
+    api(
+      statementContribution({
+        status: "rejected",
+        decided_at: "2026-06-18T10:05:00Z",
+        decision: contributorDecision({ appealable_until: null }),
+      }),
+    );
+    render(<ContributionPanel contributionId={CONTRIBUTION_ID} />);
+
+    const decision = await screen.findByRole("region", {
+      name: contribution.panel.decision.title,
+    });
+    expect(decision.textContent).toContain(contribution.panel.decision.late);
+    expect(decision.textContent).not.toContain(contribution.panel.decision.contest);
+    expect(screen.queryByRole("region", { name: texts.title })).toBeNull();
+  });
+
   it("shows a hidden statement whose hide is appealed as waiting for the answer", async () => {
     api(
       statementContribution({

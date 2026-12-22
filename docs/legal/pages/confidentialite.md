@@ -121,8 +121,9 @@ et, si elle peut être contestée, la date limite pour le faire ; vous la lisez 
 Le site garde la décision avec la proposition, et note dans son journal l’heure où le courriel est parti.
 
 Si vous contestez une décision, le site enregistre votre explication avec la décision contestée et la date. Seules
-les personnes chargées de la modération la lisent ; vous la retrouvez sur la page de la proposition et dans vos
-données téléchargées. Elle n’est jamais publiée ni notée dans un journal. La réponse vous est envoyée comme une
+les personnes chargées de la modération la lisent ; vous la retrouvez dans vos données téléchargées, et sur la page
+de la proposition tant qu’elle concerne la dernière décision prise. Elle n’est jamais publiée ni notée dans un
+journal. La réponse vous est envoyée comme une
 décision.
 
 Une proposition de personne enregistre son nom, la raison pour laquelle c’est une personnalité publique, l’adresse
@@ -177,9 +178,11 @@ site au public. Cette page est la seule à les indiquer.
 - **Contribution** (les mots proposés, l’adresse de leur source, la date de l’envoi) : gardée avec les propos
   une fois publiés. Pour une contribution retirée ou refusée, la durée reste à fixer.
 - **Copie privée d’une page lue pour vérifier une contribution** : gardée 365 jours après sa lecture. Celle d’une
-  contribution retirée ou refusée par la vérification automatique est supprimée à la purge suivante ; celle d’une
-  contribution refusée par la modération est gardée jusqu’à six mois après la décision, le temps de pouvoir la
-  contester, même au-delà de ces 365 jours.
+  contribution retirée ou refusée par la vérification automatique est supprimée à la purge suivante. Celle d’une
+  contribution refusée par la modération est gardée jusqu’à deux jours après le dernier jour pour contester la
+  décision (six mois après celle-ci), même au-delà de ces 365 jours ; si la décision est maintenue sur recours, elle
+  est supprimée à la purge suivante. Celle d’une contribution dont le recours attend sa réponse est gardée jusqu’à
+  cette réponse, quel que soit son âge.
 - **Compte** (adresse, pseudonyme, conditions acceptées) : gardé tant que vous ne le supprimez pas. À la
   suppression, l’adresse est effacée aussitôt et le pseudonyme remplacé par un pseudonyme anonyme ; seule une
   empreinte de l’ancien pseudonyme reste, sans limite de durée, pour qu’il ne soit jamais redonné. Aucune durée

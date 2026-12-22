@@ -204,7 +204,8 @@ function Checks({ checks }: { checks: ContributionCheck[] }) {
 /**
  * What the contributor may do against a decision: nothing for one in their favour; the outside
  * means for one that answers their appeal; the form below while it may be appealed, or the appeal
- * while it is examined; the contact point otherwise (its days passed, or it is a legal removal).
+ * while it is examined; the contact point for a legal removal, which the site does not take an
+ * appeal on; the outside means only once its days to appeal have passed.
  */
 function Redress({ decision, contested }: { decision: ContributorDecision; contested: boolean }) {
   const words = texts.panel.decision;
@@ -220,6 +221,7 @@ function Redress({ decision, contested }: { decision: ContributorDecision; conte
     );
   }
   if (decision.appealable_until !== null || contested) return null;
+  if (decision.action !== "remove_legal") return <p className={muted}>{words.late}</p>;
   return (
     <p className={muted}>
       {words.contest}{" "}

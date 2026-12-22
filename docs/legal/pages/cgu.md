@@ -85,7 +85,8 @@ Chaque proposition est vérifiée automatiquement : le site lit la page indiqué
   [Ce qui est automatique](#automatique)).
 
 Vous suivez chaque proposition sur la page [Mes contributions](/compte/contributions). Vous pouvez la retirer
-tant qu’elle attend sa vérification ou la relecture d’une personne. Le nombre de propositions est limité chaque
+tant qu’elle attend sa vérification ou la relecture d’une personne, sauf quand elle attend la réponse à votre
+recours. Le nombre de propositions est limité chaque
 jour, plus bas pour un compte récent.
 
 Quand une personne de l’équipe décide d’une de vos propositions, ou d’une personne que vous avez proposée, la
@@ -98,29 +99,32 @@ publique par défaut : vous pouvez la masquer, et la montrer de nouveau, depuis 
 propos publiés grâce à vous nomment toujours votre pseudonyme.
 
 Une contribution publiée suit les mêmes règles de modération que le reste du site : elle peut être signalée,
-masquée ou retirée. La décision vous est alors envoyée par courriel, avec ses raisons, et vous pouvez la contester
-(voir [Contester une décision](#recours)).
+masquée ou retirée. Quand une personne de l’équipe la masque, la retire ou la rétablit, la décision vous est
+envoyée par courriel, avec ses raisons ; la section [Contester une décision](#recours) dit comment la contester.
 
 ## Comment les contenus sont modérés {#moderation}
 
-Chacun peut [signaler](/signaler) une prise de parole ou un passage. Chaque signalement est lu par une personne :
-aucune décision sur un signalement n’est prise par un programme. Une personne décide aussi des propositions que la
+Chacun peut [signaler](/signaler) une prise de parole ou un passage. Aucune décision sur un signalement n’est
+prise par un programme : chaque décision est prise par une personne de l’équipe. Une personne décide aussi des propositions que la
 vérification automatique n’a pas pu confirmer (elle les publie ou les refuse) et des personnalités proposées (elle
 les ajoute ou les refuse).
 
-Après lecture d’un signalement, cette personne peut :
+Saisie d’un signalement, cette personne peut :
 
 - masquer la prise de parole ;
 - la retirer pour une raison légale ;
 - rejeter le signalement.
 
-Masquer ou retirer une prise de parole clôt tous les signalements ouverts à son sujet. Une prise de parole masquée
-peut être rétablie, notamment sur recours de la personne qui l’a proposée.
+Masquer ou retirer une prise de parole clôt tous les signalements ouverts à son sujet : la même décision leur
+répond. Une prise de parole masquée peut être rétablie, notamment sur recours de la personne qui l’a proposée.
 
-Chaque décision est enregistrée avec les faits retenus et la règle ou le texte sur lequel elle s’appuie. Elle est
-envoyée par courriel à la personne qui a proposé le contenu, avec les faits et la règle, et à chaque personne qui
-l’a signalé en donnant son adresse, avec la décision et la règle. Aucun de ces messages ne nomme la personne qui a
-signalé, ni ne donne son adresse. Une prise de parole masquée ou retirée disparaît aussitôt de la recherche, de sa
+Chaque décision est enregistrée avec les faits retenus et la règle ou le texte sur lequel elle s’appuie. Une
+décision sur une prise de parole (la masquer, la retirer, la rétablir) est envoyée par courriel à la personne qui
+l’a proposée avec son compte, avec les faits et la règle. Une décision qui répond à un signalement (un masquage,
+un retrait ou le rejet du signalement) est envoyée à la personne qui l’a signalé, si elle a donné son adresse, avec
+la décision et la règle ; le rétablissement, sur recours, d’une prise de parole masquée l’est aussi aux personnes
+dont ce masquage avait clos le signalement. Aucun de ces messages ne nomme la personne qui a signalé, ni ne donne
+son adresse. Une prise de parole masquée ou retirée disparaît aussitôt de la recherche, de sa
 page et des résultats déjà enregistrés. L’historique public d’une prise de parole indique qu’une décision de
 modération a eu lieu, sans en donner le détail ni nommer la personne qui l’a prise.
 
@@ -135,11 +139,14 @@ Vous pouvez la contester une fois, depuis la page de la proposition, dans les si
 date limite est indiquée sur cette page et dans le courriel de la décision. Dites ce que la décision n’a pas pris
 en compte : une personne de l’équipe l’examine de nouveau. Pendant cet examen, un propos masqué reste masqué.
 
-La réponse vous est envoyée par courriel, avec ses raisons ; elle est définitive sur le site. Un retrait pour une
-raison légale et un refus automatique ne se contestent pas sur le site.
+La réponse vous est envoyée par courriel, avec ses raisons ; elle est définitive sur le site. Un refus automatique
+ne se conteste pas : si sa raison se corrige, envoyez une nouvelle proposition (voir
+[Ce qui est automatique](#automatique)). Un retrait pour une raison légale ne se conteste pas sur le site, mais en
+écrivant au point de contact, dans le même délai.
 
-Vous avez signalé un contenu, ou une décision vous concerne sans que vous ayez de compte : la page
-[Signalements et point de contact](/contact-dsa#contester) dit comment contester en écrivant.
+Vous avez signalé un contenu, une décision vous concerne sans que vous ayez de compte, ou vous contestez un retrait
+pour une raison légale : la page [Signalements et point de contact](/contact-dsa#contester) dit comment contester
+en écrivant.
 
 Dans tous les cas, vous pouvez aussi saisir un organisme certifié de règlement extrajudiciaire des litiges, ou le
 juge.

@@ -30,7 +30,7 @@ Le formulaire demande :
 1. Le signalement est enregistré et reçoit une référence, affichée à l’écran.
 2. Si vous avez donné une adresse électronique, un accusé de réception vous est envoyé. Il indique la référence,
    la date, le motif et le contenu concerné. Il ne reprend rien de ce que vous avez écrit.
-3. Une personne de l’équipe lit le signalement. Aucune décision n’est prise par un programme. Sont lus en premier
+3. Une personne de l’équipe examine le signalement. Aucune décision n’est prise par un programme. Sont examinés en premier
    les signalements d’un propos attribué à la mauvaise personne, d’un propos sorti de son contexte, d’une personne
    qui n’est pas une personnalité publique et d’un contenu truqué ou fabriqué.
 4. Cette personne décide : masquer la prise de parole, la retirer pour une raison légale, ou rejeter le
@@ -55,7 +55,8 @@ et ce que la décision n’a pas pris en compte. Une personne de l’équipe exa
 répond.
 
 Vous avez proposé le contenu avec votre compte : contestez la décision depuis la page de votre proposition, comme
-le disent les [Conditions d’utilisation](/cgu#recours).
+le disent les [Conditions d’utilisation](/cgu#recours). Un retrait pour une raison légale, que cette page ne permet
+pas de contester, se conteste en écrivant, comme ci-dessus.
 
 Vous pouvez aussi saisir un organisme certifié de règlement extrajudiciaire des litiges, ou le juge.
 
