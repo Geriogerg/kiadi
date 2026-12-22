@@ -130,16 +130,51 @@ describe("ModerationReport", () => {
     expect(sent).toHaveLength(1);
   });
 
-  it("forgets the notice once the session ends", async () => {
-    api();
+  it("forgets the notice when the session ends or changes, and offers to read it again", async () => {
+    const sent = api();
+    act(() => setSession({ handle: "moderation-a", roles: ["moderator"] }));
     render(<ModerationReport reportId={REPORT_ID} />);
     await read();
 
+    // A session check that failed for a moment, then succeeds: the page is not left stuck.
     act(() => setSession(null));
+    expect(screen.queryByText(reportFile().explanation)).toBeNull();
+    act(() => setSession({ handle: "moderation-a", roles: ["moderator"] }));
+    expect(screen.getByRole("button", { name: texts.read })).toBeTruthy();
+    await read();
 
-    expect(await screen.findByText(moderation.signedOut)).toBeTruthy();
+    // Another account signs in on this browser: it does not see the first one's reading.
+    act(() => setSession({ handle: "camille-temoin", roles: [] }));
+    expect(screen.getByRole("button", { name: texts.read })).toBeTruthy();
     expect(screen.queryByText(reportFile().explanation)).toBeNull();
     expect(screen.queryByText(texts.name("Sacha Exemple"))).toBeNull();
+    expect(sent).toHaveLength(2);
+  });
+
+  // A reading, or a decision, that answers once the page is hidden does not put the notice back.
+  it("drops an answer that comes after the page was hidden", async () => {
+    let release: (answer: Response) => void = () => undefined;
+    stubFetch(
+      () =>
+        new Promise<Response>((resolve) => {
+          release = resolve;
+        }),
+    );
+    const page = (mode: "visible" | "hidden") => (
+      <Activity mode={mode}>
+        <ModerationReport reportId={REPORT_ID} />
+      </Activity>
+    );
+    const { rerender } = render(page("visible"));
+    fireEvent.click(screen.getByRole("button", { name: texts.read }));
+    rerender(page("hidden"));
+    await act(async () => {
+      release(await json(reportFile()));
+    });
+    rerender(page("visible"));
+
+    expect(await screen.findByRole("button", { name: texts.read })).toBeTruthy();
+    expect(screen.queryByText(reportFile().explanation)).toBeNull();
   });
 
   it("says when the sender left no name, no address, or one the server cannot read", async () => {

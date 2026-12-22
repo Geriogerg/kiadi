@@ -7,7 +7,7 @@
 // remove it for a legal reason (both close every open report about it), or reject the report.
 // Read with the session cookie of a moderator: the page is static.
 import Link from "next/link";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { fr } from "@/i18n/fr";
 import { formatDay } from "@/lib/format";
 import { moderationFailure, type ModerationFailure } from "@/lib/moderation";
@@ -175,31 +175,57 @@ export function ModerationReport({ reportId }: { reportId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
 
+  // The request in flight, if any: a reset drops its answer, so that nothing forgotten comes back.
+  const pending = useRef<AbortController | null>(null);
+
   // Next keeps a page it hides (cacheComponents): the notice and who sent it are forgotten
   // when it is hidden, so showing it again asks for a new, recorded, reading.
   useEffect(
     () => () => {
+      pending.current?.abort();
       setState({ kind: "unread" });
       setOutcome(null);
       setError(null);
     },
     [],
   );
-  // Nor do they stay on screen once the session has ended (set while rendering, as React
-  // advises for state that follows another value).
-  const signedOut = session.status === "signed-out";
-  const [wasSignedOut, setWasSignedOut] = useState(signedOut);
-  if (signedOut !== wasSignedOut) {
-    setWasSignedOut(signedOut);
-    if (signedOut && state.kind === "ready") setState({ kind: "signed-out" });
+  // Nor do they stay on screen once the session ends or another account signs in (set while
+  // rendering, as React advises for state that follows another value). "unknown" is only the
+  // moment before the session is known: there is nothing to forget yet.
+  const who = session.status === "signed-in" ? `in:${session.account.handle}` : session.status;
+  const [readFor, setReadFor] = useState(who);
+  const [resets, setResets] = useState(0);
+  if (who !== readFor) {
+    setReadFor(who);
+    if (readFor !== "unknown") {
+      setState({ kind: "unread" });
+      setOutcome(null);
+      setError(null);
+      setResets((count) => count + 1);
+    }
+  }
+  useEffect(() => {
+    pending.current?.abort();
+  }, [resets]);
+
+  /** A new request: the one before it, if any, no longer counts. */
+  function begin(): AbortSignal {
+    pending.current?.abort();
+    const controller = new AbortController();
+    pending.current = controller;
+    return controller.signal;
   }
 
   async function read(): Promise<void> {
     if (state.kind === "loading") return;
+    const signal = begin();
     setState({ kind: "loading" });
     try {
-      setState({ kind: "ready", file: await readReport(reportId) });
+      const file = await readReport(reportId);
+      if (signal.aborted) return;
+      setState({ kind: "ready", file });
     } catch (caught) {
+      if (signal.aborted) return;
       const failure = moderationFailure(caught, texts.error);
       if (failure.kind === "signed-out") setSession(null);
       setState(failure);
@@ -235,11 +261,13 @@ export function ModerationReport({ reportId }: { reportId: string }) {
     }
     setError(null);
     setSending(chosen);
+    const signal = begin();
     try {
       const decided =
         chosen === "reject"
           ? await rejectReport(reportId, { facts, ground })
           : await actOnReport(reportId, { action: chosen, facts, ground });
+      if (signal.aborted) return;
       const { file } = state;
       // A hide or a legal removal closed every open report about the statement, and is now
       // among its decisions; a rejection closes this report only.
@@ -274,7 +302,7 @@ export function ModerationReport({ reportId }: { reportId: string }) {
       setFacts("");
       setGround("");
     } catch (caught) {
-      refused(caught);
+      if (!signal.aborted) refused(caught);
     } finally {
       setSending(null);
     }
@@ -307,14 +335,16 @@ export function ModerationReport({ reportId }: { reportId: string }) {
     file.statement === null ? ["reject"] : ["hide", "remove_legal", "reject"];
   return (
     <div className="flex flex-col gap-8">
-      <p role="status">
-        <strong className="text-lg font-semibold">
-          {outcome === "closed" ? OUTCOMES.closed : REPORT_STATUSES[file.status]}
-        </strong>
-      </p>
-      <p aria-live="polite" className="font-medium">
-        {outcome !== null && outcome !== "closed" && OUTCOMES[outcome]}
-      </p>
+      <div className="flex flex-col gap-1">
+        <p role="status">
+          <strong className="text-lg font-semibold">
+            {outcome === "closed" ? OUTCOMES.closed : REPORT_STATUSES[file.status]}
+          </strong>
+        </p>
+        <p aria-live="polite" className="font-medium">
+          {outcome !== null && outcome !== "closed" && OUTCOMES[outcome]}
+        </p>
+      </div>
       <Sender file={file} />
       <Reported file={file} />
       <Decisions decisions={file.decisions} />
