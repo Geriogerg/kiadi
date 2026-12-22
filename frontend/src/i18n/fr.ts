@@ -1245,6 +1245,76 @@ export const fr = {
         "Les raisons nomment une personne qui a signalé le propos, ou donnent son adresse : écrivez-les sans son nom ni son adresse.",
       refused: "La décision a été refusée : vérifiez les deux raisons.",
     },
+    // S25c: the open reports, each read, then decided, on its own page.
+    reports: {
+      title: "Signalements à examiner",
+      intro:
+        "Les signalements ouverts, ceux des motifs prioritaires d’abord, puis les plus anciens. La liste ne dit ni qui a signalé, ni ce qui a été écrit : ouvrez un signalement pour le lire.",
+      loading: "Chargement des signalements…",
+      error:
+        "Les signalements n’ont pas pu être chargés. Vérifiez votre connexion, puis rechargez la page.",
+      empty: "Aucun signalement n’attend de décision.",
+      statement: (name: string) => `Propos de ${name}`,
+      statementNoPerson: "Propos d’une personne inconnue",
+      statementUnknown: "Propos qui n’est plus connu",
+      priority: "Motif prioritaire",
+      receivedOn: (day: string) => `Reçu le ${day}`,
+      passage: "Il signale un passage de ce propos.",
+      statuses: {
+        received: "Reçu",
+        acknowledged: "Accusé de réception envoyé",
+        in_review: "En cours d’examen",
+        actioned: "Clos : une mesure a été prise sur le propos",
+        rejected: "Clos : le signalement a été rejeté",
+      },
+    },
+    // S25c: one report, read (each reading is recorded), then decided once.
+    report: {
+      title: "Signalement à examiner",
+      loading: "Lecture du signalement…",
+      error: "Le signalement n’a pas pu être lu. Vérifiez votre connexion, puis réessayez.",
+      notFound: "Ce signalement n’existe pas.",
+      read: "Lire le signalement",
+      readHint:
+        "Chaque lecture est enregistrée dans le journal de la modération : qui a lu, jamais ce qui a été lu. Un signalement lu passe « en cours d’examen ».",
+      category: "Motif :",
+      sender: "Ce que la personne qui signale a écrit",
+      name: (name: string) => `Nom indiqué : ${name}`,
+      anonymous: "Aucun nom indiqué.",
+      address: "Une adresse a été laissée : la décision y sera envoyée par courriel.",
+      noAddress: "Aucune adresse n’a été laissée : la décision ne pourra pas être envoyée.",
+      unreadable:
+        "Une adresse a été laissée, mais la clé de ce serveur ne la lit plus : la décision ne pourra pas être envoyée.",
+      statement: "Le propos signalé",
+      passage: "Le passage signalé",
+      unknown: "Ce propos n’est plus connu : seul un rejet du signalement est possible.",
+      seeStatement: "Voir le propos sur le site",
+      others: "Autres signalements ouverts sur ce propos",
+      measures:
+        "Masquer ou retirer le propos clôt ce signalement et tous les autres signalements ouverts sur ce propos ; la personne contributrice et chaque personne qui a signalé avec une adresse reçoivent la décision. Rejeter le signalement laisse le propos visible ; seule la personne qui l’a signalé en est informée.",
+      // D4: the facts go to the contributor, the ground to the notifiers too: neither names them.
+      factsHint:
+        "Ce que vous avez constaté. Pour un masquage ou un retrait, ils sont envoyés à la personne contributrice, jamais à la personne qui a signalé : ne nommez pas une personne qui a signalé le propos et ne donnez pas son adresse.",
+      groundHint:
+        "Le point des règles de contribution, des CGU ou de la loi sur lequel la décision repose. Elle est envoyée à la personne qui a signalé et, pour un masquage ou un retrait, à la personne contributrice : ne nommez personne.",
+      hide: "Masquer le propos",
+      hiding: "Masquage…",
+      remove: "Retirer pour un motif légal",
+      removing: "Retrait…",
+      reject: "Rejeter le signalement",
+      rejecting: "Rejet…",
+      hidden:
+        "Le propos est masqué. Les signalements ouverts sur ce propos sont clos ; la personne contributrice et chaque personne qui a signalé avec une adresse reçoivent la décision par courriel.",
+      removed:
+        "Le propos est retiré pour un motif légal. Les signalements ouverts sur ce propos sont clos ; la personne contributrice et chaque personne qui a signalé avec une adresse reçoivent la décision par courriel.",
+      rejected:
+        "Le signalement est rejeté : le propos reste visible. La personne qui l’a signalé reçoit la décision par courriel, si elle a laissé une adresse.",
+      closed: "Ce signalement est déjà clos : une autre décision vient d’être prise.",
+      namesANotifier:
+        "Les raisons nomment une personne qui a signalé le propos, ou donnent son adresse : écrivez-les sans son nom ni son adresse.",
+      refused: "La décision a été refusée : vérifiez les deux raisons.",
+      back: "Retour aux signalements",
+    },
     // S25: the persons contributors proposed, decided on their Wikidata item.
     persons: {
       title: "Personnes proposées",

@@ -308,6 +308,19 @@ class SqlReportRepository(_SqlClientLog):
         )
         return [_report(row) for row in rows]
 
+    async def open_page(self, *, after: DeskCursor | None, limit: int) -> Sequence[Report]:
+        rank = case((ReportRow.category.in_(PRIORITY_CATEGORIES), 0), else_=1)
+        query = select(ReportRow).where(ReportRow.status.in_(OPEN_STATUSES))
+        if after is not None:
+            query = query.where(
+                tuple_(rank, ReportRow.created_at, ReportRow.id)
+                > tuple_(literal(after.rank), literal(after.created_at), literal(after.id))
+            )
+        rows = await self._session.scalars(
+            query.order_by(rank, ReportRow.created_at, ReportRow.id).limit(limit)
+        )
+        return [_report(row) for row in rows]
+
     async def mark_acknowledged(self, report_id: ReportId, *, at: datetime) -> bool:
         marked = await self._session.execute(
             update(ReportRow)

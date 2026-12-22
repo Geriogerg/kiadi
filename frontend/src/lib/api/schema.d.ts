@@ -857,6 +857,94 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/moderation/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Open Reports
+         * @description The open reports, priority categories first, then oldest first, page by page:
+         *     ``cursor`` is the ``next_cursor`` of the page before.
+         */
+        get: operations["open_reports"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/moderation/reports/{report_id}/reading": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read Report
+         * @description Read a report with who sent it: a POST, as every reading is recorded in the audit log
+         *     (who read, never what). A report received or acknowledged is now in review.
+         */
+        post: operations["read_report"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/moderation/reports/{report_id}/action": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Act On Report
+         * @description Answer the open report with a measure on its statement, with both reasons: it closes
+         *     every open report about the statement; the contributor and each notifier who left an
+         *     address are told. A closed report is refused (409 ``closed``); reasons that name a notifier
+         *     are refused (422 ``names_a_notifier``).
+         */
+        post: operations["act_on_report"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/moderation/reports/{report_id}/rejection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reject Report
+         * @description Reject the open report with both reasons: no measure on its statement. Its notifier,
+         *     if they left an address, is told the decision and its ground; the contributor is not. A
+         *     closed report is refused (409 ``closed``); reasons that name the notifier are refused (422
+         *     ``names_a_notifier``).
+         */
+        post: operations["reject_report"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/methodology": {
         parameters: {
             query?: never;
@@ -1031,7 +1119,7 @@ export interface components {
             outcome_id: string | null;
             /** Explanation */
             explanation: string;
-            statement: components["schemas"]["AppealedStatementOut"];
+            statement: components["schemas"]["ModeratedStatementOut"];
             /** Person Name */
             person_name: string | null;
             /** Decisions */
@@ -1056,22 +1144,6 @@ export interface components {
          * @enum {string}
          */
         AppealStatus: "open" | "upheld" | "reversed" | "withdrawn";
-        /**
-         * AppealedStatementOut
-         * @description The statement an appeal is about, whatever its visibility.
-         */
-        AppealedStatementOut: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Text */
-            text: string;
-            /** Language */
-            language: string;
-            visibility: components["schemas"]["Visibility"];
-        };
         /**
          * ApprovalIn
          * @description An approval: both reasons, the words the preview showed, and what the moderator
@@ -1891,6 +1963,22 @@ export interface components {
             method: components["schemas"]["MethodOut"] | null;
         };
         /**
+         * ModeratedStatementOut
+         * @description A statement on a moderators' desk, whatever its visibility.
+         */
+        ModeratedStatementOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Text */
+            text: string;
+            /** Language */
+            language: string;
+            visibility: components["schemas"]["Visibility"];
+        };
+        /**
          * ModerationActionKind
          * @enum {string}
          */
@@ -1918,6 +2006,24 @@ export interface components {
             created_at: string;
             /** Explanation */
             explanation: string;
+        };
+        /**
+         * OtherReportOut
+         * @description Another open report about the same statement.
+         */
+        OtherReportOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            category: components["schemas"]["ReportCategory"];
+            status: components["schemas"]["ReportStatus"];
         };
         /**
          * OverlapOut
@@ -2329,10 +2435,83 @@ export interface components {
             capacity: components["schemas"]["ReplyCapacity"];
         };
         /**
+         * ReportActionIn
+         * @description A measure on the statement a report names: ``hide``, or ``remove_legal``; either closes
+         *     every open report about the statement. The facts go to the contributor, the ground to the
+         *     contributor and each notifier: neither names who reported.
+         */
+        ReportActionIn: {
+            /** Facts */
+            facts: string;
+            /** Ground */
+            ground: string;
+            action: components["schemas"]["ReportMeasure"];
+        };
+        /**
          * ReportCategory
          * @enum {string}
          */
         ReportCategory: "defamation" | "wrong_attribution" | "out_of_context" | "not_a_quote" | "privacy" | "private_person" | "fake_or_deepfake" | "copyright" | "other_illegal" | "other";
+        /** ReportDecidedOut */
+        ReportDecidedOut: {
+            /**
+             * Report Id
+             * Format: uuid
+             */
+            report_id: string;
+            /**
+             * Decision Id
+             * Format: uuid
+             */
+            decision_id: string;
+            action: components["schemas"]["ModerationActionKind"];
+            visibility: components["schemas"]["Visibility"] | null;
+        };
+        /**
+         * ReportFileOut
+         * @description A report as a moderator reads it: what its sender wrote (read by the moderators only;
+         *     never logged), their name, whether they left an address (never the address: the decision is
+         *     mailed by the site), the statement and the passage named, the decisions on the statement,
+         *     oldest first, and the other open reports about it.
+         */
+        ReportFileOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            category: components["schemas"]["ReportCategory"];
+            /** Priority */
+            priority: boolean;
+            status: components["schemas"]["ReportStatus"];
+            target_type: components["schemas"]["ReportTargetType"];
+            /** Explanation */
+            explanation: string;
+            /** Reporter Name */
+            reporter_name: string | null;
+            /** Has Address */
+            has_address: boolean;
+            /** Email Unreadable */
+            email_unreadable: boolean;
+            /** Decided At */
+            decided_at: string | null;
+            /** Decision Id */
+            decision_id: string | null;
+            statement: components["schemas"]["ModeratedStatementOut"] | null;
+            /** Passage Text */
+            passage_text: string | null;
+            /** Person Name */
+            person_name: string | null;
+            /** Decisions */
+            decisions: components["schemas"]["ReviewDecisionOut"][];
+            /** Other Reports */
+            other_reports: components["schemas"]["OtherReportOut"][];
+        };
         /**
          * ReportIn
          * @description A notice about a statement or one of its passages.
@@ -2358,11 +2537,58 @@ export interface components {
             good_faith: boolean;
         };
         /**
+         * ReportItemOut
+         * @description An open report as the desk lists it: what is reported and why, in one word; never who
+         *     sent it, their address nor what they wrote (read one report at a time).
+         */
+        ReportItemOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            category: components["schemas"]["ReportCategory"];
+            /** Priority */
+            priority: boolean;
+            status: components["schemas"]["ReportStatus"];
+            target_type: components["schemas"]["ReportTargetType"];
+            statement: components["schemas"]["ModeratedStatementOut"] | null;
+            /** Person Name */
+            person_name: string | null;
+        };
+        /**
+         * ReportMeasure
+         * @description What a moderator does about the statement a report names, from the desk (S25c): a
+         *     hide, or a legal removal. Either closes every open report about the statement.
+         * @enum {string}
+         */
+        ReportMeasure: "hide" | "remove_legal";
+        /**
+         * ReportStatus
+         * @enum {string}
+         */
+        ReportStatus: "received" | "acknowledged" | "in_review" | "actioned" | "rejected";
+        /**
          * ReportTargetType
          * @description What a notice names: a whole statement, or one of its passages.
          * @enum {string}
          */
         ReportTargetType: "statement" | "passage";
+        /**
+         * ReportsOut
+         * @description A page of the open reports, priority categories first, then oldest first.
+         */
+        ReportsOut: {
+            /** Items */
+            items: components["schemas"]["ReportItemOut"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
         /**
          * ReviewCheckOut
          * @description A check of the last decision, as a moderator reads it: its internal code and details.
@@ -2562,7 +2788,7 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
-            statement: components["schemas"]["AppealedStatementOut"];
+            statement: components["schemas"]["ModeratedStatementOut"];
             /** Person Name */
             person_name: string | null;
             contested: components["schemas"]["ReviewDecisionOut"];
@@ -5481,6 +5707,301 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AppealDecidedOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    open_reports: {
+        parameters: {
+            query?: {
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportsOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    read_report: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportFileOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    act_on_report: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportActionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportDecidedOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    reject_report: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RejectionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportDecidedOut"];
                 };
             };
             /** @description Unauthorized */

@@ -428,6 +428,14 @@ def clean_refusal_reason(reason: str) -> str:
     return trimmed
 
 
+class ReportMeasure(StrEnum):
+    """What a moderator does about the statement a report names, from the desk (S25c): a
+    hide, or a legal removal. Either closes every open report about the statement."""
+
+    HIDE = ModerationActionKind.HIDE.value
+    REMOVE_LEGAL = ModerationActionKind.REMOVE_LEGAL.value
+
+
 class ReportEvent(StrEnum):
     """What happens to a report: its acknowledgment left, a moderator opened it, a decision
     acted on its content, or it was rejected."""

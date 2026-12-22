@@ -21,12 +21,20 @@ from pydantic import BaseModel, ConfigDict, Field
 from paroles.adapters.sources.wikidata import LANGUAGES
 from paroles.api.accounts import signed_in
 from paroles.api.contributions import CONTRIBUTIONS_PAGE_MAX, ProposedPersonOut
-from paroles.api.deps import get_appeal_desk, get_decide_persons, get_review, no_index, no_store
+from paroles.api.deps import (
+    get_appeal_desk,
+    get_decide_persons,
+    get_report_desk,
+    get_review,
+    no_index,
+    no_store,
+)
 from paroles.api.errors import FieldConflictError, FieldRefusedError, problem_responses
 from paroles.api.intake import RAW
 from paroles.api.security import require_trusted_origin
 from paroles.application.appeal_desk import AppealDesk
 from paroles.application.decide_persons import DecidePersons, PersonDecision, ProposedPerson
+from paroles.application.report_desk import ReportDesk, ReportFile, ReportItem, priority_rank
 from paroles.application.review_contributions import (
     QueueItem,
     ReviewContributions,
@@ -45,6 +53,9 @@ from paroles.domain.enums import (
     DatePrecision,
     ModerationActionKind,
     PersonKind,
+    ReportCategory,
+    ReportStatus,
+    ReportTargetType,
     SourceKind,
     Visibility,
 )
@@ -67,8 +78,8 @@ from paroles.domain.errors import (
     PersonRefusal,
     ReasonsNameANotifierError,
 )
-from paroles.domain.ids import AppealId, ContributionId
-from paroles.domain.moderation import REASON_MAX_CHARS, ModerationAction
+from paroles.domain.ids import AppealId, ContributionId, ReportId
+from paroles.domain.moderation import REASON_MAX_CHARS, ModerationAction, Report, ReportMeasure
 from paroles.domain.person_proposal import NAME_MAX_CHARS
 from paroles.domain.review import Approvable, ApprovalRefusal
 from paroles.ports.auth import SignedIn
@@ -851,8 +862,8 @@ APPEALS = "/appeals"
 NO_SUCH_APPEAL = "No such appeal of a decision on a statement."
 
 
-class AppealedStatementOut(BaseModel):
-    """The statement an appeal is about, whatever its visibility."""
+class ModeratedStatementOut(BaseModel):
+    """A statement on a moderators' desk, whatever its visibility."""
 
     id: UUID
     text: str
@@ -866,7 +877,7 @@ class StatementAppealOut(BaseModel):
 
     id: UUID
     created_at: datetime
-    statement: AppealedStatementOut
+    statement: ModeratedStatementOut
     person_name: str | None
     contested: ReviewDecisionOut
 
@@ -890,7 +901,7 @@ class AppealFileOut(BaseModel):
     decided_at: datetime | None
     outcome_id: UUID | None
     explanation: str
-    statement: AppealedStatementOut
+    statement: ModeratedStatementOut
     person_name: str | None
     decisions: list[ReviewDecisionOut]
 
@@ -909,8 +920,8 @@ class AppealDecidedOut(BaseModel):
     visibility: Visibility  # the statement's, once decided
 
 
-def _appealed_statement(statement: Statement) -> AppealedStatementOut:
-    return AppealedStatementOut(
+def _moderated_statement(statement: Statement) -> ModeratedStatementOut:
+    return ModeratedStatementOut(
         id=statement.id,
         text=statement.text,
         language=statement.language,
@@ -975,7 +986,7 @@ async def statement_appeals(
             StatementAppealOut(
                 id=item.appeal.id,
                 created_at=_created(item.appeal),
-                statement=_appealed_statement(item.statement),
+                statement=_moderated_statement(item.statement),
                 person_name=_name(item.person),
                 contested=_decision(item.contested),
             )
@@ -1006,7 +1017,7 @@ async def statement_appeal(
         decided_at=appeal.decided_at,
         outcome_id=appeal.outcome_id,
         explanation=appeal.explanation,
-        statement=_appealed_statement(read.statement),
+        statement=_moderated_statement(read.statement),
         person_name=_name(read.person),
         decisions=[_decision(each) for each in read.decisions],
     )
@@ -1041,4 +1052,258 @@ async def decide_statement_appeal(
         visibility=Visibility.PUBLIC
         if decided.action is ModerationActionKind.RESTORE
         else Visibility.HIDDEN_MODERATED,
+    )
+
+
+REPORTS = "/reports"
+NO_SUCH_REPORT = "No such report."
+
+
+class ReportItemOut(BaseModel):
+    """An open report as the desk lists it: what is reported and why, in one word; never who
+    sent it, their address nor what they wrote (read one report at a time)."""
+
+    id: UUID
+    created_at: datetime
+    category: ReportCategory
+    priority: bool  # a priority category: listed first
+    status: ReportStatus
+    target_type: ReportTargetType
+    statement: ModeratedStatementOut | None  # null if the statement is not known
+    person_name: str | None
+
+
+class ReportsOut(BaseModel):
+    """A page of the open reports, priority categories first, then oldest first."""
+
+    items: list[ReportItemOut]
+    next_cursor: str | None
+
+
+class OtherReportOut(BaseModel):
+    """Another open report about the same statement."""
+
+    id: UUID
+    created_at: datetime
+    category: ReportCategory
+    status: ReportStatus
+
+
+class ReportFileOut(BaseModel):
+    """A report as a moderator reads it: what its sender wrote (read by the moderators only;
+    never logged), their name, whether they left an address (never the address: the decision is
+    mailed by the site), the statement and the passage named, the decisions on the statement,
+    oldest first, and the other open reports about it."""
+
+    id: UUID
+    created_at: datetime
+    category: ReportCategory
+    priority: bool
+    status: ReportStatus
+    target_type: ReportTargetType
+    explanation: str
+    reporter_name: str | None
+    has_address: bool
+    email_unreadable: bool  # an address this server's key cannot read: nobody can be told
+    decided_at: datetime | None
+    decision_id: UUID | None  # the decision that closed it, if any
+    statement: ModeratedStatementOut | None
+    passage_text: str | None  # the passage a report names, while the statement has it
+    person_name: str | None
+    decisions: list[ReviewDecisionOut]
+    other_reports: list[OtherReportOut]
+
+
+class ReportActionIn(_Reasons):
+    """A measure on the statement a report names: ``hide``, or ``remove_legal``; either closes
+    every open report about the statement. The facts go to the contributor, the ground to the
+    contributor and each notifier: neither names who reported."""
+
+    action: ReportMeasure
+
+
+class ReportDecidedOut(BaseModel):
+    report_id: UUID
+    decision_id: UUID
+    action: ModerationActionKind
+    visibility: Visibility | None  # the statement's, once decided; null for a rejection
+
+
+def _report_time(report: Report) -> datetime:
+    if report.created_at is None:  # read from the database: set
+        raise LookupError("a report without its time")
+    return report.created_at
+
+
+def _report_file(file: ReportFile) -> ReportFileOut:
+    report = file.read.report
+    return ReportFileOut(
+        id=report.id,
+        created_at=_report_time(report),
+        category=report.category,
+        priority=priority_rank(report) == 0,
+        status=report.status,
+        target_type=report.target_type,
+        explanation=report.explanation,
+        reporter_name=report.reporter_name,
+        has_address=report.reporter_email_encrypted is not None,
+        email_unreadable=file.read.email_unreadable,
+        decided_at=report.decided_at,
+        decision_id=report.decision_id,
+        statement=None if file.statement is None else _moderated_statement(file.statement),
+        passage_text=file.passage_text,
+        person_name=_name(file.person),
+        decisions=[_decision(each) for each in file.decisions],
+        other_reports=[
+            OtherReportOut(
+                id=each.id,
+                created_at=_report_time(each),
+                category=each.category,
+                status=each.status,
+            )
+            for each in file.others
+        ],
+    )
+
+
+def _report_item(item: ReportItem) -> ReportItemOut:
+    report = item.report
+    return ReportItemOut(
+        id=report.id,
+        created_at=_report_time(report),
+        category=report.category,
+        priority=priority_rank(report) == 0,
+        status=report.status,
+        target_type=report.target_type,
+        statement=None if item.statement is None else _moderated_statement(item.statement),
+        person_name=_name(item.person),
+    )
+
+
+@router.get(REPORTS, responses=_READ)
+async def open_reports(
+    session: Annotated[SignedIn, Depends(signed_in)],
+    desk: Annotated[ReportDesk, Depends(get_report_desk)],
+    cursor: Annotated[str | None, Query(max_length=200)] = None,
+    limit: Annotated[int, Query(ge=1, le=CONTRIBUTIONS_PAGE_MAX)] = CONTRIBUTIONS_PAGE_MAX,
+) -> ReportsOut:
+    """The open reports, priority categories first, then oldest first, page by page:
+    ``cursor`` is the ``next_cursor`` of the page before."""
+    try:
+        page = await desk.page(session.user, cursor=cursor, limit=limit)
+    except InvalidCursorError:
+        raise HTTPException(
+            HTTPStatus.UNPROCESSABLE_ENTITY, detail="The cursor is not one of this server."
+        ) from None
+    except ModerationRefusedError:
+        raise HTTPException(HTTPStatus.FORBIDDEN, detail=NOT_A_MODERATOR) from None
+    return ReportsOut(
+        items=[_report_item(item) for item in page.items], next_cursor=page.next_cursor
+    )
+
+
+@router.post(
+    REPORTS + "/{report_id}/reading",
+    dependencies=[Depends(require_trusted_origin)],
+    responses=_READ,
+)
+async def read_report(
+    report_id: UUID,
+    session: Annotated[SignedIn, Depends(signed_in)],
+    desk: Annotated[ReportDesk, Depends(get_report_desk)],
+) -> ReportFileOut:
+    """Read a report with who sent it: a POST, as every reading is recorded in the audit log
+    (who read, never what). A report received or acknowledged is now in review."""
+    try:
+        file = await desk.read(session.user, ReportId(report_id))
+    except ModerationRefusedError:
+        raise HTTPException(HTTPStatus.FORBIDDEN, detail=NOT_A_MODERATOR) from None
+    except NotFoundError:
+        raise HTTPException(HTTPStatus.NOT_FOUND, detail=NO_SUCH_REPORT) from None
+    return _report_file(file)
+
+
+_REPORT_REFUSED: tuple[tuple[type[Exception], HTTPStatus, str], ...] = (
+    (ModerationRefusedError, HTTPStatus.FORBIDDEN, NOT_A_MODERATOR),
+    (NotFoundError, HTTPStatus.NOT_FOUND, NO_SUCH_REPORT),
+    (InvariantViolationError, HTTPStatus.UNPROCESSABLE_ENTITY, "Write the facts and the ground."),
+)
+_REPORT_REFUSALS: tuple[type[Exception], ...] = (
+    *(kind for kind, _, _ in _REPORT_REFUSED),
+    ConflictError,
+    InvalidTransition,
+    ReasonsNameANotifierError,
+)
+
+
+def _report_refused(error: Exception) -> Exception:
+    """The answer to what a moderator may not do on a report now, in fixed words."""
+    if isinstance(error, ConflictError | InvalidTransition):
+        return FieldConflictError("The report is closed.", field="action", reason="closed")
+    if isinstance(error, ReasonsNameANotifierError):  # before its parent
+        return FieldRefusedError(field=(), rule=str(error), reason="names_a_notifier")
+    for kind, status, detail in _REPORT_REFUSED:
+        if isinstance(error, kind):
+            return HTTPException(status, detail=detail)
+    raise error
+
+
+@router.post(
+    REPORTS + "/{report_id}/action",
+    dependencies=[Depends(require_trusted_origin)],
+    responses=_DECIDE,
+)
+async def act_on_report(
+    report_id: UUID,
+    body: ReportActionIn,
+    session: Annotated[SignedIn, Depends(signed_in)],
+    desk: Annotated[ReportDesk, Depends(get_report_desk)],
+) -> ReportDecidedOut:
+    """Answer the open report with a measure on its statement, with both reasons: it closes
+    every open report about the statement; the contributor and each notifier who left an
+    address are told. A closed report is refused (409 ``closed``); reasons that name a notifier
+    are refused (422 ``names_a_notifier``)."""
+    try:
+        decided = await desk.decide(
+            session.user,
+            ReportId(report_id),
+            body.action,
+            facts=body.facts,
+            ground=body.ground,
+        )
+    except _REPORT_REFUSALS as error:
+        raise _report_refused(error) from None
+    return ReportDecidedOut(
+        report_id=report_id,
+        decision_id=decided.id,
+        action=decided.action,
+        visibility=Visibility.HIDDEN_MODERATED
+        if decided.action is ModerationActionKind.HIDE
+        else Visibility.REMOVED_LEGAL,
+    )
+
+
+@router.post(
+    REPORTS + "/{report_id}/rejection",
+    dependencies=[Depends(require_trusted_origin)],
+    responses=_DECIDE,
+)
+async def reject_report(
+    report_id: UUID,
+    body: RejectionIn,
+    session: Annotated[SignedIn, Depends(signed_in)],
+    desk: Annotated[ReportDesk, Depends(get_report_desk)],
+) -> ReportDecidedOut:
+    """Reject the open report with both reasons: no measure on its statement. Its notifier,
+    if they left an address, is told the decision and its ground; the contributor is not. A
+    closed report is refused (409 ``closed``); reasons that name the notifier are refused (422
+    ``names_a_notifier``)."""
+    try:
+        decided = await desk.reject(
+            session.user, ReportId(report_id), facts=body.facts, ground=body.ground
+        )
+    except _REPORT_REFUSALS as error:
+        raise _report_refused(error) from None
+    return ReportDecidedOut(
+        report_id=report_id, decision_id=decided.id, action=decided.action, visibility=None
     )

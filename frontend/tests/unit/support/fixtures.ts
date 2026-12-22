@@ -461,6 +461,65 @@ export function appealFile(
   };
 }
 
+export const REPORT_ID = "77777777-7777-4777-8777-777777777777";
+export const OTHER_REPORT_ID = "77777777-7777-4777-8777-000000000002";
+
+/** An open report as the moderators' desk lists it (S25c): never who sent it nor what they wrote. */
+export function reportItem(
+  changes: Partial<Schemas["ReportItemOut"]> = {},
+): Schemas["ReportItemOut"] {
+  return {
+    id: REPORT_ID,
+    created_at: "2026-12-21T09:00:00Z",
+    category: "wrong_attribution",
+    priority: true,
+    status: "acknowledged",
+    target_type: "statement",
+    statement: {
+      id: STATEMENT_ID,
+      text: "Les petites pensions doivent suivre les prix, chaque année.",
+      language: "fr",
+      visibility: "public",
+    },
+    person_name: "Personne A",
+    ...changes,
+  };
+}
+
+/** A report as a moderator reads it (S25c): an invented notice by a fictional notifier. */
+export function reportFile(
+  changes: Partial<Schemas["ReportFileOut"]> = {},
+): Schemas["ReportFileOut"] {
+  const item = reportItem();
+  return {
+    id: REPORT_ID,
+    created_at: item.created_at,
+    category: item.category,
+    priority: item.priority,
+    status: "in_review",
+    target_type: "statement",
+    explanation: "Explication inventée : ces mots seraient ceux d’un autre orateur de la séance.",
+    reporter_name: "Sacha Exemple",
+    has_address: true,
+    email_unreadable: false,
+    decided_at: null,
+    decision_id: null,
+    statement: item.statement,
+    passage_text: null,
+    person_name: "Personne A",
+    decisions: [],
+    other_reports: [
+      {
+        id: OTHER_REPORT_ID,
+        created_at: "2026-12-21T10:00:00Z",
+        category: "out_of_context",
+        status: "received",
+      },
+    ],
+    ...changes,
+  };
+}
+
 /** A held contribution in the moderation queue: invented words of a fictional person. */
 export function queueItem(changes: Partial<Schemas["QueueItemOut"]> = {}): Schemas["QueueItemOut"] {
   return {

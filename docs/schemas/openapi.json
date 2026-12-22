@@ -3508,6 +3508,401 @@
         }
       }
     },
+    "/v1/moderation/reports": {
+      "get": {
+        "tags": [
+          "moderation"
+        ],
+        "summary": "Open Reports",
+        "description": "The open reports, priority categories first, then oldest first, page by page:\n``cursor`` is the ``next_cursor`` of the page before.",
+        "operationId": "open_reports",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportsOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/moderation/reports/{report_id}/reading": {
+      "post": {
+        "tags": [
+          "moderation"
+        ],
+        "summary": "Read Report",
+        "description": "Read a report with who sent it: a POST, as every reading is recorded in the audit log\n(who read, never what). A report received or acknowledged is now in review.",
+        "operationId": "read_report",
+        "parameters": [
+          {
+            "name": "report_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Report Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportFileOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/moderation/reports/{report_id}/action": {
+      "post": {
+        "tags": [
+          "moderation"
+        ],
+        "summary": "Act On Report",
+        "description": "Answer the open report with a measure on its statement, with both reasons: it closes\nevery open report about the statement; the contributor and each notifier who left an\naddress are told. A closed report is refused (409 ``closed``); reasons that name a notifier\nare refused (422 ``names_a_notifier``).",
+        "operationId": "act_on_report",
+        "parameters": [
+          {
+            "name": "report_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Report Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportActionIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportDecidedOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/moderation/reports/{report_id}/rejection": {
+      "post": {
+        "tags": [
+          "moderation"
+        ],
+        "summary": "Reject Report",
+        "description": "Reject the open report with both reasons: no measure on its statement. Its notifier,\nif they left an address, is told the decision and its ground; the contributor is not. A\nclosed report is refused (409 ``closed``); reasons that name the notifier are refused (422\n``names_a_notifier``).",
+        "operationId": "reject_report",
+        "parameters": [
+          {
+            "name": "report_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Report Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RejectionIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportDecidedOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/methodology": {
       "get": {
         "tags": [
@@ -3912,7 +4307,7 @@
             "title": "Explanation"
           },
           "statement": {
-            "$ref": "#/components/schemas/AppealedStatementOut"
+            "$ref": "#/components/schemas/ModeratedStatementOut"
           },
           "person_name": {
             "anyOf": [
@@ -3981,35 +4376,6 @@
         ],
         "title": "AppealStatus",
         "description": "Where an appeal against a moderator's decision stands (S25c, ADR-0036)."
-      },
-      "AppealedStatementOut": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Id"
-          },
-          "text": {
-            "type": "string",
-            "title": "Text"
-          },
-          "language": {
-            "type": "string",
-            "title": "Language"
-          },
-          "visibility": {
-            "$ref": "#/components/schemas/Visibility"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "text",
-          "language",
-          "visibility"
-        ],
-        "title": "AppealedStatementOut",
-        "description": "The statement an appeal is about, whatever its visibility."
       },
       "ApprovalIn": {
         "properties": {
@@ -6130,6 +6496,35 @@
         ],
         "title": "MethodologyOut"
       },
+      "ModeratedStatementOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "language": {
+            "type": "string",
+            "title": "Language"
+          },
+          "visibility": {
+            "$ref": "#/components/schemas/Visibility"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "text",
+          "language",
+          "visibility"
+        ],
+        "title": "ModeratedStatementOut",
+        "description": "A statement on a moderators' desk, whatever its visibility."
+      },
       "ModerationActionKind": {
         "type": "string",
         "enum": [
@@ -6176,6 +6571,35 @@
         ],
         "title": "ModerationAppealOut",
         "description": "The appeal that reopened an item (S25c): the decision it contests, when it came, and\nwhat its contributor wrote (read by the moderators only; never logged)."
+      },
+      "OtherReportOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "category": {
+            "$ref": "#/components/schemas/ReportCategory"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ReportStatus"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "created_at",
+          "category",
+          "status"
+        ],
+        "title": "OtherReportOut",
+        "description": "Another open report about the same statement."
       },
       "OverlapOut": {
         "properties": {
@@ -7288,6 +7712,32 @@
         "title": "ReplyOut",
         "description": "A published reply to the statement (right of reply): never a quote of the source."
       },
+      "ReportActionIn": {
+        "properties": {
+          "facts": {
+            "type": "string",
+            "maxLength": 20000,
+            "title": "Facts"
+          },
+          "ground": {
+            "type": "string",
+            "maxLength": 20000,
+            "title": "Ground"
+          },
+          "action": {
+            "$ref": "#/components/schemas/ReportMeasure"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "facts",
+          "ground",
+          "action"
+        ],
+        "title": "ReportActionIn",
+        "description": "A measure on the statement a report names: ``hide``, or ``remove_legal``; either closes\nevery open report about the statement. The facts go to the contributor, the ground to the\ncontributor and each notifier: neither names who reported."
+      },
       "ReportCategory": {
         "type": "string",
         "enum": [
@@ -7303,6 +7753,183 @@
           "other"
         ],
         "title": "ReportCategory"
+      },
+      "ReportDecidedOut": {
+        "properties": {
+          "report_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Report Id"
+          },
+          "decision_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Decision Id"
+          },
+          "action": {
+            "$ref": "#/components/schemas/ModerationActionKind"
+          },
+          "visibility": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Visibility"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "report_id",
+          "decision_id",
+          "action",
+          "visibility"
+        ],
+        "title": "ReportDecidedOut"
+      },
+      "ReportFileOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "category": {
+            "$ref": "#/components/schemas/ReportCategory"
+          },
+          "priority": {
+            "type": "boolean",
+            "title": "Priority"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ReportStatus"
+          },
+          "target_type": {
+            "$ref": "#/components/schemas/ReportTargetType"
+          },
+          "explanation": {
+            "type": "string",
+            "title": "Explanation"
+          },
+          "reporter_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reporter Name"
+          },
+          "has_address": {
+            "type": "boolean",
+            "title": "Has Address"
+          },
+          "email_unreadable": {
+            "type": "boolean",
+            "title": "Email Unreadable"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "decision_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Id"
+          },
+          "statement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ModeratedStatementOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "passage_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Passage Text"
+          },
+          "person_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Person Name"
+          },
+          "decisions": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewDecisionOut"
+            },
+            "type": "array",
+            "title": "Decisions"
+          },
+          "other_reports": {
+            "items": {
+              "$ref": "#/components/schemas/OtherReportOut"
+            },
+            "type": "array",
+            "title": "Other Reports"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "created_at",
+          "category",
+          "priority",
+          "status",
+          "target_type",
+          "explanation",
+          "reporter_name",
+          "has_address",
+          "email_unreadable",
+          "decided_at",
+          "decision_id",
+          "statement",
+          "passage_text",
+          "person_name",
+          "decisions",
+          "other_reports"
+        ],
+        "title": "ReportFileOut",
+        "description": "A report as a moderator reads it: what its sender wrote (read by the moderators only;\nnever logged), their name, whether they left an address (never the address: the decision is\nmailed by the site), the statement and the passage named, the decisions on the statement,\noldest first, and the other open reports about it."
       },
       "ReportIn": {
         "properties": {
@@ -7363,6 +7990,87 @@
         "title": "ReportIn",
         "description": "A notice about a statement or one of its passages.\n\nA notice of illegal content (defamation, privacy, private person, copyright, fake, other\nillegal content) needs the name and the e-mail address of its sender."
       },
+      "ReportItemOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "category": {
+            "$ref": "#/components/schemas/ReportCategory"
+          },
+          "priority": {
+            "type": "boolean",
+            "title": "Priority"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ReportStatus"
+          },
+          "target_type": {
+            "$ref": "#/components/schemas/ReportTargetType"
+          },
+          "statement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ModeratedStatementOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "person_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Person Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "created_at",
+          "category",
+          "priority",
+          "status",
+          "target_type",
+          "statement",
+          "person_name"
+        ],
+        "title": "ReportItemOut",
+        "description": "An open report as the desk lists it: what is reported and why, in one word; never who\nsent it, their address nor what they wrote (read one report at a time)."
+      },
+      "ReportMeasure": {
+        "type": "string",
+        "enum": [
+          "hide",
+          "remove_legal"
+        ],
+        "title": "ReportMeasure",
+        "description": "What a moderator does about the statement a report names, from the desk (S25c): a\nhide, or a legal removal. Either closes every open report about the statement."
+      },
+      "ReportStatus": {
+        "type": "string",
+        "enum": [
+          "received",
+          "acknowledged",
+          "in_review",
+          "actioned",
+          "rejected"
+        ],
+        "title": "ReportStatus"
+      },
       "ReportTargetType": {
         "type": "string",
         "enum": [
@@ -7371,6 +8079,35 @@
         ],
         "title": "ReportTargetType",
         "description": "What a notice names: a whole statement, or one of its passages."
+      },
+      "ReportsOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReportItemOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "ReportsOut",
+        "description": "A page of the open reports, priority categories first, then oldest first."
       },
       "ReviewCheckOut": {
         "properties": {
@@ -7881,7 +8618,7 @@
             "title": "Created At"
           },
           "statement": {
-            "$ref": "#/components/schemas/AppealedStatementOut"
+            "$ref": "#/components/schemas/ModeratedStatementOut"
           },
           "person_name": {
             "anyOf": [

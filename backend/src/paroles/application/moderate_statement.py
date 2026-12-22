@@ -154,6 +154,16 @@ async def _named_elsewhere(uow: UnitOfWork, statement: Statement, report_id: Rep
     return await open_report(uow, report_id)  # never reached as things are; locked if it were
 
 
+def _silent(event: str, /, **fields: str | int) -> None:
+    """A log that says nothing."""
+
+
+class WorkLog(Protocol):
+    """Where a decision is said: an event and its IDs."""
+
+    def __call__(self, event: str, /, **fields: str | int) -> None: ...
+
+
 class Tells(Protocol):
     """Who tells a decision once it is committed: its contributor, and each notifier."""
 
@@ -170,11 +180,15 @@ class ModerateStatement:
         cipher: PiiCipher | None = None,
         notifier: Tells | None = None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        log: WorkLog = _silent,
     ) -> None:
         self._uow_factory = uow_factory
         self._cipher = cipher
         self._notifier = notifier
         self._clock = clock
+        # The site's decisions leave their line by their IDs (the command line writes its own):
+        # after a restore, the decisions taken since the backup are redone from them.
+        self._log = log
 
     async def run(
         self,
@@ -353,8 +367,16 @@ class ModerateStatement:
         return closing
 
     async def _tell(self, decided: ModerationAction, closed: Sequence[Report]) -> None:
-        """Once committed: the contributor told, then each notifier who gave an address. A mail
-        that does not leave is sent again by the daily job; it changes nothing decided."""
+        """Once committed: the decision in the log (by its IDs), the contributor told, then
+        each notifier who gave an address. A mail that does not leave is sent again by the
+        daily job; it changes nothing decided."""
+        self._log(
+            "moderation_decided",
+            action=decided.action.value,
+            statement_id=str(decided.target_id),
+            **({} if decided.report_id is None else {"report_id": str(decided.report_id)}),
+            decision_id=str(decided.id),
+        )
         if self._notifier is None:
             return
         await self._notifier.notify(decided.id)

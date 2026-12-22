@@ -82,6 +82,12 @@ export type StatementAppeal = Schemas["StatementAppealOut"];
 export type AppealFile = Schemas["AppealFileOut"];
 export type AppealAnswer = Schemas["AppealAnswerIn"];
 export type AppealDecided = Schemas["AppealDecidedOut"];
+export type ReportQueue = Schemas["ReportsOut"];
+export type ReportItem = Schemas["ReportItemOut"];
+export type ReportFile = Schemas["ReportFileOut"];
+export type ReportMeasure = Schemas["ReportActionIn"];
+export type ReportDecided = Schemas["ReportDecidedOut"];
+export type ReportStatus = Schemas["ReportStatus"];
 
 /**
  * A request the API refused, or that never reached it (`status` 0). `problem` is the body of
@@ -568,4 +574,35 @@ export async function answerStatementAppeal(
 ): Promise<AppealDecided> {
   const path = `${APPEALS}/${encodeURIComponent(appealId)}/decision`;
   return (await (await post(path, answer, "include")).json()) as AppealDecided;
+}
+
+// S25c: the open reports wait on the moderators' desk; each is read, then decided.
+const REPORTS = "/v1/moderation/reports";
+
+/** A page of the open reports, priority categories first: never who sent them. */
+export async function listReports(cursor?: string | null): Promise<ReportQueue> {
+  const suffix = cursor ? `?${new URLSearchParams({ cursor })}` : "";
+  const response = await request(`${REPORTS}${suffix}`, {}, "include");
+  return (await response.json()) as ReportQueue;
+}
+
+/** Read a report with who sent it: a POST, as the API records each reading. */
+export async function readReport(reportId: string): Promise<ReportFile> {
+  const path = `${REPORTS}/${encodeURIComponent(reportId)}/reading`;
+  return (await (await post(path, null, "include")).json()) as ReportFile;
+}
+
+/** Hide the statement a report names, or remove it for a legal reason. */
+export async function actOnReport(
+  reportId: string,
+  measure: ReportMeasure,
+): Promise<ReportDecided> {
+  const path = `${REPORTS}/${encodeURIComponent(reportId)}/action`;
+  return (await (await post(path, measure, "include")).json()) as ReportDecided;
+}
+
+/** Reject a report: no measure on its statement. */
+export async function rejectReport(reportId: string, rejection: Rejection): Promise<ReportDecided> {
+  const path = `${REPORTS}/${encodeURIComponent(reportId)}/rejection`;
+  return (await (await post(path, rejection, "include")).json()) as ReportDecided;
 }

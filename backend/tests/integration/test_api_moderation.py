@@ -8,6 +8,7 @@ change comes only from the site's origin; no answer is stored nor indexed. The c
 held by the worker itself, on fictional pages; fictional addresses and persons.
 """
 
+import json
 from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from datetime import UTC, datetime
@@ -27,11 +28,12 @@ from paroles.adapters.db.unit_of_work import SqlUnitOfWork
 from paroles.application.add_moderator import add_moderator, seal_address
 from paroles.application.moderate_statement import ModerateStatement
 from paroles.application.notices import french_day
+from paroles.application.reject_report import RejectReport
 from paroles.domain.appeal import last_day
 from paroles.domain.entities import Person
 from paroles.domain.enums import DataLayer, ModerationActionKind, PersonKind, PersonStatus
 from paroles.domain.errors import DirectoryError
-from paroles.domain.ids import ContributionId, PersonId, StatementId, uuid7
+from paroles.domain.ids import ContributionId, PersonId, ReportId, StatementId, uuid7
 from paroles.ports.repositories import ChangeContext
 
 from .conftest import (
@@ -833,7 +835,7 @@ async def test_moderation_routes_need_a_moderator_session(
     owner_engine: Engine,
 ) -> None:
     await a_moderator(session_factory)
-    every = routes(NOBODY) + person_routes(NOBODY) + appeal_routes(NOBODY)
+    every = routes(NOBODY) + person_routes(NOBODY) + appeal_routes(NOBODY) + report_routes(NOBODY)
     async with api() as client:
         anonymous = [await client.request(m, p, json=b) for m, p, b in every]
         client.cookies.set(COOKIE, "x" * 43)
@@ -881,6 +883,9 @@ async def test_unsafe_moderation_routes_refuse_another_origin_even_for_a_moderat
         ]
         answers += [
             await client.post(p, json=b) for m, p, b in appeal_routes(NOBODY) if m == "POST"
+        ]
+        answers += [
+            await client.post(p, json=b) for m, p, b in report_routes(NOBODY) if m == "POST"
         ]
 
     assert {answer.status_code for answer in answers} == {403}
@@ -1095,6 +1100,19 @@ async def test_no_personal_data_reaches_the_logs_or_the_audit_of_a_moderation_se
             f"{PERSONS}/{proposed}/acceptance", json=ACCEPTANCE | {"display_name": "Paule Ex."}
         )
         await client.post(f"{PERSONS}/{proposed}/acceptance", json=ACCEPTANCE)
+        # S25c: the reports desk, where the moderator reads who reported and what they wrote.
+        published = await statement_of(site, str(part))
+        async with api(log_level="DEBUG") as public:  # one log configuration for both apps
+            rejected = await reported_by_api(public, published, named=True)
+            acted_on = await reported_by_api(public, published, "private_person", named=True)
+        await client.get(REPORTS)
+        await client.post(f"{REPORTS}/{rejected}/reading")
+        await client.post(
+            f"{REPORTS}/{rejected}/rejection", json=REJECTION | {"facts": NOTIFIER_NAME}
+        )
+        await client.post(f"{REPORTS}/{rejected}/rejection", json=REJECTION)
+        await client.post(f"{REPORTS}/{acted_on}/reading")
+        await client.post(f"{REPORTS}/{acted_on}/action", json={"action": "hide"} | REJECTION)
         structlog.get_logger("probe").debug("probe_line")
     logged = capsys.readouterr()
 
@@ -1107,6 +1125,9 @@ async def test_no_personal_data_reaches_the_logs_or_the_audit_of_a_moderation_se
             HANDLE,
             SIGNED_UP,
             token,
+            NOTIFIER_NAME,
+            NOTIFIER_EMAIL,
+            NOTICE,
         )
     ]
     assert cookie is not None
@@ -1125,4 +1146,311 @@ async def test_no_personal_data_reaches_the_logs_or_the_audit_of_a_moderation_se
     assert "moderation_decided" in where["log"]
     assert str(part) in where["log"]
     assert proposed in where["log"]
+    # A decision taken on the reports desk leaves its line by its IDs, as on the command line
+    # (docs/ops/restore.md redoes them from it).
+    decided = [
+        json.loads(line)
+        for line in (logged.out + logged.err).splitlines()
+        if '"moderation_decided"' in line
+    ]
+    assert {
+        (line["action"], line.get("statement_id"), line.get("report_id"))
+        for line in decided
+        if line.get("report_id") in (rejected, acted_on)
+    } == {("reject", None, rejected), ("hide", published, acted_on)}
     assert any(answer.status_code >= 400 for answer in answers)
+
+
+REPORTS = "/v1/moderation/reports"
+NOTIFIER_NAME = "Sacha Exemple"
+NOTIFIER_EMAIL = "sacha-signale@example.org"
+NOTICE = "Explication inventée : ces mots seraient ceux d'un autre orateur de la séance fictive."
+
+
+async def statement_of(site: Site, contribution_id: str) -> str:
+    found = await site.one(
+        "SELECT id FROM statement WHERE contribution_id = :id", id=contribution_id
+    )
+    return str(found.id)
+
+
+async def reported_by_api(
+    client: httpx.AsyncClient, statement_id: str, category: str = "defamation", *, named: bool
+) -> str:
+    """A notice about the statement, sent from its page: its reference."""
+    body: dict[str, Any] = {
+        "target_type": "statement",
+        "target_id": statement_id,
+        "category": category,
+        "explanation": NOTICE,
+        "good_faith": True,
+    }
+    if named:
+        body |= {"reporter_name": NOTIFIER_NAME, "reporter_email": NOTIFIER_EMAIL}
+    sent = await client.post("/v1/reports", json=body)
+    assert sent.status_code == 201, sent.text
+    reference: str = sent.json()["reference"]
+    return reference
+
+
+def report_routes(report_id: str) -> list[tuple[str, str, Any]]:
+    item = f"{REPORTS}/{report_id}"
+    return [
+        ("GET", REPORTS, None),
+        ("POST", f"{item}/reading", None),
+        ("POST", f"{item}/action", {"action": "hide", "facts": FACTS, "ground": GROUND}),
+        ("POST", f"{item}/rejection", REJECTION),
+    ]
+
+
+# S25c-c49: the open reports wait on their own desk, the priority categories first, then the
+# oldest, page by page from a cursor the server wrote; a closed one is not there. A list shows
+# what is reported and why in one word, never who sent it, their address nor what they wrote.
+# The desk needs no registry.
+async def test_open_reports_are_listed_by_priority_without_sender_nor_explanation(
+    api: Api, mailer: RecordingMailer, site: Site, tmp_path: Path
+) -> None:
+    await a_moderator(site.session_factory)
+    async with (
+        api() as contributor,
+        api() as public,
+        api(registry_dir=tmp_path / "no") as moderator,
+    ):
+        await signed_up(contributor, mailer, handle=SIGNED_UP)
+        first = await statement_of(site, await published_by_api(contributor, site, TYPED))
+        second = await statement_of(site, await published_by_api(contributor, site, SECOND_SAID))
+        defamation = await reported_by_api(public, first, named=True)
+        attribution = await reported_by_api(public, second, "wrong_attribution", named=False)
+        context = await reported_by_api(public, first, "out_of_context", named=False)
+        rejected = await reported_by_api(public, second, "other", named=False)
+        await RejectReport(site.uow, cipher=FernetCipher(PII_KEY)).run(
+            ReportId(UUID(rejected)), facts=FACTS, ground=GROUND, moderator_handle=MODERATOR_HANDLE
+        )
+        await as_moderator(moderator, mailer)
+        page = await moderator.get(REPORTS, params={"limit": 2})
+        rest = await moderator.get(REPORTS, params={"cursor": page.json()["next_cursor"]})
+        bad_cursor = await moderator.get(REPORTS, params={"cursor": "pas-un-curseur"})
+    async with api(pii_key=None) as keyless:
+        keyless.cookies.set(COOKIE, "x" * 43)
+        without_key = [await keyless.request(m, p, json=b) for m, p, b in report_routes(context)]
+
+    assert page.status_code == 200, page.text
+    assert [item["id"] for item in page.json()["items"]] == [attribution, context]
+    assert [item["id"] for item in rest.json()["items"]] == [defamation]
+    assert rest.json()["next_cursor"] is None
+    assert bad_cursor.status_code == 422
+    [listed] = rest.json()["items"]
+    assert listed == {
+        "id": defamation,
+        "created_at": listed["created_at"],
+        "category": "defamation",
+        "priority": False,
+        "status": "acknowledged",
+        "target_type": "statement",
+        "statement": {
+            "id": first,
+            "text": ON_THE_PAGE,
+            "language": "fr",
+            "visibility": "public",
+        },
+        "person_name": site.person.display_name,
+    }
+    assert page.json()["items"][0]["priority"] is True
+    said = (page.text + rest.text).casefold()
+    for private in (NOTIFIER_NAME, NOTIFIER_EMAIL, NOTICE):
+        assert private.casefold() not in said
+    assert page.headers["cache-control"] == "no-store"
+    assert {answer.status_code for answer in without_key} == {503}
+
+
+# S25c-c50: a moderator reads one report at a time, by a POST from the site: what its sender
+# wrote and their name, whether they left an address (never the address: the site mails the
+# decision itself), the statement with the decisions on it and the other open reports about it.
+# The report is now in review; each reading is recorded in the audit log with who read, never
+# what was read.
+async def test_reading_a_report_shows_its_sender_once_audited_by_post_and_never_the_address(
+    api: Api, mailer: RecordingMailer, site: Site
+) -> None:
+    await a_moderator(site.session_factory)
+    async with api() as contributor, api() as public, api() as moderator:
+        await signed_up(contributor, mailer, handle=SIGNED_UP)
+        statement_id = await statement_of(site, await published_by_api(contributor, site, TYPED))
+        named = await reported_by_api(public, statement_id, named=True)
+        other = await reported_by_api(public, statement_id, "out_of_context", named=False)
+        await as_moderator(moderator, mailer)
+        by_get = await moderator.get(f"{REPORTS}/{named}/reading")
+        read = await moderator.post(f"{REPORTS}/{named}/reading")
+        again = await moderator.post(f"{REPORTS}/{named}/reading")
+        missing = await moderator.post(f"{REPORTS}/{NOBODY}/reading")
+        listed = await moderator.get(REPORTS)
+
+    assert by_get.status_code == 405
+    assert read.status_code == 200, read.text
+    file = read.json()
+    assert file == {
+        "id": named,
+        "created_at": file["created_at"],
+        "category": "defamation",
+        "priority": False,
+        "status": "in_review",
+        "target_type": "statement",
+        "explanation": NOTICE,
+        "reporter_name": NOTIFIER_NAME,
+        "has_address": True,
+        "email_unreadable": False,
+        "decided_at": None,
+        "decision_id": None,
+        "statement": {
+            "id": statement_id,
+            "text": ON_THE_PAGE,
+            "language": "fr",
+            "visibility": "public",
+        },
+        "passage_text": None,
+        "person_name": site.person.display_name,
+        "decisions": [],
+        "other_reports": [
+            {
+                "id": other,
+                "created_at": file["other_reports"][0]["created_at"],
+                "category": "out_of_context",
+                "status": "received",  # no address: no acknowledgment
+            }
+        ],
+    }
+    assert NOTIFIER_EMAIL not in read.text
+    assert read.headers["cache-control"] == "no-store"
+    assert again.status_code == 200
+    assert missing.status_code == 404
+    assert {item["id"]: item["status"] for item in listed.json()["items"]}[named] == "in_review"
+    moderator_id = (
+        await site.one("SELECT id FROM app_user WHERE handle = :h", h=MODERATOR_HANDLE)
+    ).id
+    readings = await site.rows(
+        "SELECT actor_id, target_type, target_id, details FROM audit_event"
+        " WHERE action = 'report.identity_read' ORDER BY created_at"
+    )
+    assert [(r.actor_id, r.target_type, str(r.target_id), r.details) for r in readings] == [
+        (moderator_id, "report", named, {}),
+        (moderator_id, "report", named, {}),
+    ]
+
+
+# S25c-c51 (AC1): a moderator who read a report hides its statement from the site, with both
+# reasons: the decision closes this report and every other open one about the statement, the
+# contributor is told it followed a notice, and the notifier who left an address gets the
+# decision and its ground, never its facts. Only a hide or a legal removal answers a report;
+# reasons that name the notifier are refused; a second decision finds the report closed.
+async def test_a_report_decided_on_the_site_hides_its_statement_and_tells_both_sides(
+    api: Api, mailer: RecordingMailer, site: Site
+) -> None:
+    await a_moderator(site.session_factory)
+    async with api() as contributor, api() as public, api() as moderator:
+        await signed_up(contributor, mailer, handle=SIGNED_UP)
+        mine = await published_by_api(contributor, site, TYPED)
+        statement_id = await statement_of(site, mine)
+        named = await reported_by_api(public, statement_id, named=True)
+        other = await reported_by_api(public, statement_id, "out_of_context", named=False)
+        await as_moderator(moderator, mailer)
+        await moderator.post(f"{REPORTS}/{named}/reading")
+        action = f"{REPORTS}/{named}/action"
+        restore = await moderator.post(action, json={"action": "restore"} | REJECTION)
+        naming = await moderator.post(
+            action, json={"action": "hide", "facts": f"Selon {NOTIFIER_NAME}.", "ground": GROUND}
+        )
+        before = len(mailer.sent)
+        hidden = await moderator.post(action, json={"action": "hide"} | REJECTION)
+        again = await moderator.post(action, json={"action": "remove_legal"} | REJECTION)
+        shown = await contributor.get(f"/v1/contributions/{mine}")
+
+    assert restore.status_code == 422
+    assert (naming.status_code, naming.json()["errors"][0]["type"]) == (422, "names_a_notifier")
+    assert hidden.status_code == 200, hidden.text
+    decided = hidden.json()
+    assert (decided["report_id"], decided["action"], decided["visibility"]) == (
+        named,
+        "hide",
+        "hidden_moderated",
+    )
+    assert (again.status_code, again.json()["errors"][0]["type"]) == (409, "closed")
+    statement = await site.one(
+        "SELECT visibility FROM statement WHERE id = :id", id=UUID(statement_id)
+    )
+    assert statement.visibility == "hidden_moderated"
+    closed = await site.rows(
+        "SELECT id, status, decision_id FROM report WHERE id IN (:a, :b) ORDER BY id",
+        a=UUID(named),
+        b=UUID(other),
+    )
+    assert {(str(r.id), r.status, str(r.decision_id)) for r in closed} == {
+        (named, "actioned", decided["decision_id"]),
+        (other, "actioned", decided["decision_id"]),
+    }
+    told = mailer.sent[before:]
+    [to_contributor] = [mail for mail in told if mail.to == EMAIL]
+    [to_notifier] = [mail for mail in told if mail.to == NOTIFIER_EMAIL]
+    assert "Elle fait suite à un signalement." in to_contributor.body
+    assert REFUSED_FACTS in to_contributor.body
+    assert to_notifier.subject == f"Suite donnée à votre signalement (référence {named})"
+    assert REFUSED_GROUND in to_notifier.body
+    assert REFUSED_FACTS not in to_notifier.body
+    assert shown.json()["decision"]["action"] == "hide"
+
+
+# S25c-c52 (AC1): a moderator rejects a report from the site with both reasons: a decision on
+# the report (its facts never leave the moderation), the statement stays public and its
+# contributor is not told; the notifier who left an address gets the decision, its ground and
+# the link to the statement, which stays visible. A closed report is decided no more.
+async def test_a_report_rejected_on_the_site_is_a_decision_told_to_its_notifier(
+    api: Api, mailer: RecordingMailer, site: Site
+) -> None:
+    await a_moderator(site.session_factory)
+    async with api() as contributor, api() as public, api() as moderator:
+        await signed_up(contributor, mailer, handle=SIGNED_UP)
+        statement_id = await statement_of(site, await published_by_api(contributor, site, TYPED))
+        named = await reported_by_api(public, statement_id, named=True)
+        await as_moderator(moderator, mailer)
+        rejection = f"{REPORTS}/{named}/rejection"
+        naming = await moderator.post(
+            rejection, json={"facts": FACTS, "ground": f"Écrit à {NOTIFIER_EMAIL}."}
+        )
+        before = len(mailer.sent)
+        rejected = await moderator.post(rejection, json=REJECTION)
+        again = await moderator.post(rejection, json=REJECTION)
+        hide = await moderator.post(
+            f"{REPORTS}/{named}/action", json={"action": "hide"} | REJECTION
+        )
+        missing = await moderator.post(f"{REPORTS}/{NOBODY}/rejection", json=REJECTION)
+
+    assert (naming.status_code, naming.json()["errors"][0]["type"]) == (422, "names_a_notifier")
+    assert rejected.status_code == 200, rejected.text
+    decided = rejected.json()
+    assert (decided["report_id"], decided["action"], decided["visibility"]) == (
+        named,
+        "reject_report",
+        None,
+    )
+    assert [(a.status_code, a.json()["errors"][0]["type"]) for a in (again, hide)] == [
+        (409, "closed"),
+        (409, "closed"),
+    ]
+    assert missing.status_code == 404
+    report = await site.one("SELECT status, decision_id FROM report WHERE id = :id", id=named)
+    assert (report.status, str(report.decision_id)) == ("rejected", decided["decision_id"])
+    action = await site.one(
+        "SELECT target_type, target_id, decided_by FROM moderation_action WHERE id = :id",
+        id=decided["decision_id"],
+    )
+    assert (action.target_type, str(action.target_id)) == ("report", named)
+    statement = await site.one(
+        "SELECT visibility FROM statement WHERE id = :id", id=UUID(statement_id)
+    )
+    assert statement.visibility == "public"
+    told = mailer.sent[before:]
+    assert [mail.to for mail in told] == [NOTIFIER_EMAIL]
+    [to_notifier] = told
+    assert to_notifier.subject == f"Suite donnée à votre signalement (référence {named})"
+    assert REFUSED_GROUND in to_notifier.body
+    assert REFUSED_FACTS not in to_notifier.body
+    assert "Il reste visible sur le site" in to_notifier.body
+    assert f"/parole/{statement_id}" in to_notifier.body

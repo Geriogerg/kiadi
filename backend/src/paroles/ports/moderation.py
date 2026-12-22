@@ -130,6 +130,11 @@ class ReportRepository(ClientLog, AddressStore, Protocol):
         given; priority categories first, then oldest first."""
         ...
 
+    async def open_page(self, *, after: DeskCursor | None, limit: int) -> Sequence[Report]:
+        """The open reports after ``after``, at most ``limit``: priority categories first
+        (``DeskCursor.rank`` 0, the others 1), then oldest first (S25c, the moderators' desk)."""
+        ...
+
     async def mark_acknowledged(self, report_id: ReportId, *, at: datetime) -> bool:
         """Record that the acknowledgment of a report was sent at ``at``. A ``received``
         report becomes ``acknowledged``; one a moderator already opened or decided keeps its

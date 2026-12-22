@@ -296,6 +296,10 @@ MODERATION_ROUTES = frozenset(
         ("GET", "/v1/moderation/appeals"),
         ("GET", "/v1/moderation/appeals/{appeal_id}"),
         ("POST", "/v1/moderation/appeals/{appeal_id}/decision"),
+        ("GET", "/v1/moderation/reports"),
+        ("POST", "/v1/moderation/reports/{report_id}/reading"),
+        ("POST", "/v1/moderation/reports/{report_id}/action"),
+        ("POST", "/v1/moderation/reports/{report_id}/rejection"),
     }
 )
 # No content: the API's own documentation, and the metrics (refused without their token).

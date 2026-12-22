@@ -9,10 +9,14 @@ import {
   previewContribution,
   rejectContribution,
   acceptPerson,
+  actOnReport,
   answerStatementAppeal,
   getProposedPerson,
   getStatementAppeal,
   listProposedPersons,
+  listReports,
+  readReport,
+  rejectReport,
   listStatementAppeals,
   previewPerson,
   rejectPerson,
@@ -50,6 +54,9 @@ import {
 import {
   APPEAL_ID,
   appealFile,
+  REPORT_ID,
+  reportFile,
+  reportItem,
   claim,
   CONTRIBUTION_ID,
   contributorProfile,
@@ -783,6 +790,42 @@ describe("the calls of the moderation", () => {
       { request: `GET ${base}?cursor=a%2F2`, credentials: "include", body: null },
       { request: `GET ${base}/${APPEAL_ID}`, credentials: "include", body: null },
       { request: `POST ${base}/${APPEAL_ID}/decision`, credentials: "include", body: answer },
+    ]);
+  });
+
+  it("on reports carry the session cookie, and a reading is a POST (S25c)", async () => {
+    const decided = {
+      report_id: REPORT_ID,
+      decision_id: "66666666-6666-4666-8666-666666666666",
+      action: "hide",
+      visibility: "hidden_moderated",
+    };
+    const mock = fetchAnswers(
+      json({ items: [reportItem()], next_cursor: "r2" }),
+      json({ items: [], next_cursor: null }),
+      json(reportFile()),
+      json(decided),
+      json({ ...decided, action: "reject_report", visibility: null }),
+    );
+    const reasons = {
+      facts: "La vidéo de la séance montre un autre orateur.",
+      ground: "Les règles de contribution, point 2.",
+    };
+    const measure = { action: "hide", ...reasons } as const;
+
+    expect((await listReports()).next_cursor).toBe("r2");
+    await listReports("r/2");
+    expect((await readReport(REPORT_ID)).reporter_name).toBe("Sacha Exemple");
+    expect((await actOnReport(REPORT_ID, measure)).visibility).toBe("hidden_moderated");
+    expect((await rejectReport(REPORT_ID, reasons)).action).toBe("reject_report");
+
+    const base = `http://api.test/v1/moderation/reports`;
+    expect(sentBy(mock)).toEqual([
+      { request: `GET ${base}`, credentials: "include", body: null },
+      { request: `GET ${base}?cursor=r%2F2`, credentials: "include", body: null },
+      { request: `POST ${base}/${REPORT_ID}/reading`, credentials: "include", body: null },
+      { request: `POST ${base}/${REPORT_ID}/action`, credentials: "include", body: measure },
+      { request: `POST ${base}/${REPORT_ID}/rejection`, credentials: "include", body: reasons },
     ]);
   });
 });

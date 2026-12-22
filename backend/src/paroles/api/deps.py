@@ -36,6 +36,8 @@ from paroles.application.moderate_statement import ModerateStatement
 from paroles.application.notify_decisions import DecisionNotifier
 from paroles.application.passage_context import PassageContexts
 from paroles.application.person_profile import GetPersonProfile
+from paroles.application.reject_report import RejectReport
+from paroles.application.report_desk import ReportDesk
 from paroles.application.request_reply import RequestReply
 from paroles.application.review_contributions import ReviewContributions
 from paroles.application.search_claim import SearchClaim
@@ -436,7 +438,7 @@ def build_appeal_desk(engine: AsyncEngine, settings: Settings, mailer: Mailer) -
     notifier = DecisionNotifier(
         uow_factory, cipher, mailer, site_url=settings.public_site_url, clock=now, log=_log
     )
-    moderate = ModerateStatement(uow_factory, cipher=cipher, notifier=notifier, clock=now)
+    moderate = ModerateStatement(uow_factory, cipher=cipher, notifier=notifier, clock=now, log=_log)
     return AppealDesk(uow_factory, moderate, clock=now)
 
 
@@ -455,6 +457,47 @@ def get_appeal_desk(request: Request) -> AppealDesk:
                 HTTPStatus.SERVICE_UNAVAILABLE, detail="Moderation is not available on this server."
             )
         state.appeal_desk = desk
+    return desk
+
+
+def build_report_desk(engine: AsyncEngine, settings: Settings, mailer: Mailer) -> ReportDesk | None:
+    """The desk of reports (S25c): a moderator reads each notice and its sender, then decides
+    it; the notifier and the contributor are told by mail. It needs no registry. None without
+    the key of the addresses."""
+    cipher = settings_cipher(settings)
+    if cipher is None:
+        return None
+    session_factory = create_session_factory(engine)
+
+    def uow_factory() -> UnitOfWork:
+        return SqlUnitOfWork(session_factory)
+
+    def now() -> datetime:
+        return datetime.now(UTC)
+
+    notifier = DecisionNotifier(
+        uow_factory, cipher, mailer, site_url=settings.public_site_url, clock=now, log=_log
+    )
+    moderate = ModerateStatement(uow_factory, cipher=cipher, notifier=notifier, clock=now, log=_log)
+    reject = RejectReport(uow_factory, cipher=cipher, notifier=notifier, clock=now, log=_log)
+    return ReportDesk(uow_factory, cipher, moderate, reject)
+
+
+def get_report_desk(request: Request) -> ReportDesk:
+    """The desk of reports of the app, made at its first use.
+
+    Raises:
+        HTTPException: 503 while it cannot be made.
+    """
+    state = request.app.state
+    desk: ReportDesk | None = state.report_desk
+    if desk is None:
+        desk = build_report_desk(state.engine, state.settings, state.mailer)
+        if desk is None:
+            raise HTTPException(
+                HTTPStatus.SERVICE_UNAVAILABLE, detail="Moderation is not available on this server."
+            )
+        state.report_desk = desk
     return desk
 
 

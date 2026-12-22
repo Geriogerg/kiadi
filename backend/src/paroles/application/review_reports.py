@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 
 from paroles.application.acknowledge_reports import AUDIT_TARGET
 from paroles.application.moderate_statement import moderator_account, open_report
+from paroles.domain.entities import AppUser
 from paroles.domain.enums import ReportCategory, ReportStatus
 from paroles.domain.errors import PiiCipherError
 from paroles.domain.ids import ReportId, StatementId
@@ -62,26 +63,40 @@ class ReadReport:
         """
         async with self._uow_factory() as uow:
             moderator = await moderator_account(uow, moderator_handle)
-            report = await open_report(uow, report_id)
-            email, unreadable = stored_address(self._cipher, report.reporter_email_encrypted)
-            in_review = REPORT_TRANSITIONS.get((report.status, ReportEvent.REVIEW))
-            if in_review is not None:
-                await uow.reports.set_status(report.id, in_review)
-                report = replace(report, status=in_review)
-            await uow.audit.record(
-                "report.identity_read",
-                actor_id=moderator.id,
-                target_type=AUDIT_TARGET,
-                target_id=report.id,
-            )
-            statement_id = await uow.reports.target_statement(report)
+            read = await read_report(uow, moderator, report_id, self._cipher)
             await uow.commit()
-        return ReportRead(
-            report=report,
-            reporter_email=email,
-            statement_id=statement_id,
-            email_unreadable=unreadable,
-        )
+        return read
+
+
+async def read_report(
+    uow: UnitOfWork, moderator: AppUser, report_id: ReportId, cipher: PiiCipher
+) -> ReportRead:
+    """The report with the identity of its sender, read by ``moderator`` in ``uow`` (the
+    caller commits): received or acknowledged, it is now in review; the reading is recorded in
+    the audit log, with who read and never what was read.
+
+    Raises:
+        NotFoundError: If there is no such report.
+    """
+    report = await open_report(uow, report_id)
+    email, unreadable = stored_address(cipher, report.reporter_email_encrypted)
+    in_review = REPORT_TRANSITIONS.get((report.status, ReportEvent.REVIEW))
+    if in_review is not None:
+        await uow.reports.set_status(report.id, in_review)
+        report = replace(report, status=in_review)
+    await uow.audit.record(
+        "report.identity_read",
+        actor_id=moderator.id,
+        target_type=AUDIT_TARGET,
+        target_id=report.id,
+    )
+    statement_id = await uow.reports.target_statement(report)
+    return ReportRead(
+        report=report,
+        reporter_email=email,
+        statement_id=statement_id,
+        email_unreadable=unreadable,
+    )
 
 
 def stored_address(cipher: PiiCipher, encrypted: bytes | None) -> tuple[str | None, bool]:
