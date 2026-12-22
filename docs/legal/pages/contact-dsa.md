@@ -55,8 +55,8 @@ et ce que la décision n’a pas pris en compte. Une personne de l’équipe exa
 répond.
 
 Vous avez proposé le contenu avec votre compte : contestez la décision depuis la page de votre proposition, comme
-le disent les [Conditions d’utilisation](/cgu#recours). Un retrait pour une raison légale, que cette page ne permet
-pas de contester, se conteste en écrivant, comme ci-dessus.
+le disent les [Conditions d’utilisation](/cgu#recours). Un retrait pour une raison légale et un refus automatique,
+que la page de la proposition ne permet pas de contester, se contestent en écrivant, comme ci-dessus.
 
 Vous pouvez aussi saisir un organisme certifié de règlement extrajudiciaire des litiges, ou le juge.
 

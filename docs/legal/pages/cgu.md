@@ -140,13 +140,13 @@ date limite est indiquée sur cette page et dans le courriel de la décision. Di
 en compte : une personne de l’équipe l’examine de nouveau. Pendant cet examen, un propos masqué reste masqué.
 
 La réponse vous est envoyée par courriel, avec ses raisons ; elle est définitive sur le site. Un refus automatique
-ne se conteste pas : si sa raison se corrige, envoyez une nouvelle proposition (voir
-[Ce qui est automatique](#automatique)). Un retrait pour une raison légale ne se conteste pas sur le site, mais en
-écrivant au point de contact, dans le même délai.
+ne se conteste pas sur le site : si sa raison se corrige, envoyez une nouvelle proposition (voir
+[Ce qui est automatique](#automatique)). Un retrait pour une raison légale ne se conteste pas sur le site non plus.
+L’un et l’autre se contestent en écrivant au point de contact, dans le même délai.
 
-Vous avez signalé un contenu, une décision vous concerne sans que vous ayez de compte, ou vous contestez un retrait
-pour une raison légale : la page [Signalements et point de contact](/contact-dsa#contester) dit comment contester
-en écrivant.
+Vous avez signalé un contenu, une décision vous concerne sans que vous ayez de compte, ou vous contestez une
+décision que le site ne permet pas de contester : la page [Signalements et point de contact](/contact-dsa#contester)
+dit comment contester en écrivant.
 
 Dans tous les cas, vous pouvez aussi saisir un organisme certifié de règlement extrajudiciaire des litiges, ou le
 juge.

@@ -519,7 +519,7 @@ export const fr = {
   report: {
     title: "Signaler un contenu",
     intro:
-      "Ce formulaire sert à signaler une prise de parole ou un passage qui pose problème : propos mal attribué, sorti de son contexte, contenu illicite… Chaque signalement est lu par une personne de l’équipe.",
+      "Ce formulaire sert à signaler une prise de parole ou un passage qui pose problème : propos mal attribué, sorti de son contexte, contenu illicite… Chaque signalement est décidé par une personne de l’équipe, jamais par un programme.",
     procedure: "Ce qui se passe après un signalement",
     privacy: "Ce que le site enregistre quand vous signalez un contenu",
     target: {
@@ -560,7 +560,7 @@ export const fr = {
     goodFaith: "Je déclare que ce signalement est exact et fait de bonne foi.",
     submit: "Envoyer le signalement",
     sending: "Envoi…",
-    sent: "Votre signalement est enregistré. Il sera lu par une personne de l’équipe.",
+    sent: "Votre signalement est enregistré. Une personne de l’équipe décidera de la suite à lui donner.",
     keepReference:
       "Conservez cette référence : sans adresse électronique, aucun accusé de réception n’est envoyé.",
     acknowledged: "Un accusé de réception vient d’être envoyé à votre adresse.",
@@ -873,7 +873,7 @@ export const fr = {
         automated: "Décision prise de façon automatique.",
         on: (day: string) => `Le ${day}.`,
         contest:
-          "Pour contester cette décision, écrivez à l’adresse de la page « Contact DSA ». Vous pouvez aussi saisir un organe de règlement extrajudiciaire des litiges ou le juge.",
+          "Ce retrait pour une raison légale ne se conteste pas sur le site : pour le contester, écrivez à l’adresse de la page « Contact DSA », dans les six mois qui suivent la décision. Vous pouvez aussi saisir un organisme certifié de règlement extrajudiciaire des litiges, ou le juge.",
         contestLink: "Contact DSA",
         late: "Le délai pour contester cette décision est passé. Vous pouvez encore saisir un organisme certifié de règlement extrajudiciaire des litiges, ou le juge.",
       },

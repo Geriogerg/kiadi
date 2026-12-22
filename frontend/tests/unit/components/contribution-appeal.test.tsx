@@ -202,6 +202,9 @@ describe("ContributionPanel, an appeal", () => {
       contribution.moderated.removed,
     );
     expect(screen.queryByRole("region", { name: texts.title })).toBeNull();
+    // Contested by writing only, within the same six months the contact page gives.
+    const decision = screen.getByRole("region", { name: contribution.panel.decision.title });
+    expect(decision.textContent).toMatch(/dans les six mois qui suivent la décision/);
     expect(
       screen
         .getByRole("link", { name: contribution.panel.decision.contestLink })

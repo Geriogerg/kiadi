@@ -181,8 +181,9 @@ site au public. Cette page est la seule à les indiquer.
   contribution retirée ou refusée par la vérification automatique est supprimée à la purge suivante. Celle d’une
   contribution refusée par la modération est gardée jusqu’à deux jours après le dernier jour pour contester la
   décision (six mois après celle-ci), même au-delà de ces 365 jours ; si la décision est maintenue sur recours, elle
-  est supprimée à la purge suivante. Celle d’une contribution dont le recours attend sa réponse est gardée jusqu’à
-  cette réponse, quel que soit son âge.
+  est supprimée à la purge suivante. Celle d’une contribution refusée, rouverte par votre recours, est gardée
+  jusqu’à la réponse, quel que soit son âge. Celle d’un propos publié suit la règle des 365 jours, même quand son
+  masquage est contesté.
 - **Compte** (adresse, pseudonyme, conditions acceptées) : gardé tant que vous ne le supprimez pas. À la
   suppression, l’adresse est effacée aussitôt et le pseudonyme remplacé par un pseudonyme anonyme ; seule une
   empreinte de l’ancien pseudonyme reste, sans limite de durée, pour qu’il ne soit jamais redonné. Aucune durée
