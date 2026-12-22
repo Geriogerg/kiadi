@@ -203,8 +203,9 @@ poussée (Q13 b).
     renversement le lève. Audit `appeal.received`, `appeal.reversed`, `appeal.upheld` : des identifiants seulement.
 20. **Les décisions sur un propos** (Q8) : un seul cas d'usage (`ModerateStatement`) pour le site et la ligne de
     commande, qui tient les verrous dans l'ordre de l'ADR-0033 point 8 : le compte du contributeur d'un propos
-    communautaire, sa contribution, son recours ouvert, la prise de parole, puis **tous** ses signalements ouverts en
-    une requête (`ORDER BY id FOR UPDATE`). Les faits sont écrits pour le contributeur (`sent_to_author`) quand le
+    communautaire (quand c'est celui d'une personne), le recours ouvert de sa contribution (la ligne de la
+    contribution n'est pas verrouillée), la prise de parole, puis **tous** ses signalements ouverts en une requête
+    (`ORDER BY id FOR UPDATE`). Les faits sont écrits pour le contributeur (`sent_to_author`) quand le
     propos est celui d'un compte de personne ; la décision lui est envoyée comme une décision sur sa contribution.
     Des motifs qui contiennent le nom (trois caractères au moins) ou l'adresse de l'auteur d'un signalement qu'ils
     closent sont refusés (422 en mots fixes, jamais renvoyés) ; les deux champs le rappellent. Le journal dit
@@ -268,8 +269,10 @@ poussée (Q13 b).
   clôt tous ses signalements ouverts et les prévient (point 5) ; un rétablissement peut être la réponse à un recours,
   et rien ne lève toujours un retrait pour raison légale (point 6).
 - **ADR-0032, point 13** : l'export rend aussi les décisions sur les contributions du compte et ses recours.
-- **ADR-0033, point 8** : l'ordre des verrous s'allonge (compte, contribution, recours ouvert, verrous de décision,
-  propos, signalements) ; la suppression retire aussi les recours ouverts du compte.
+- **ADR-0033, point 8** : l'ordre des verrous s'allonge, et chaque chemin en prend une partie dans cet ordre :
+  le compte toujours d'abord ; une décision sur une contribution, puis la contribution, son recours ouvert et les
+  verrous de décision ; une décision sur un propos, puis le recours ouvert, le propos et ses signalements ; la
+  suppression du compte, puis ses recours ouverts, puis ses contributions en attente (qu'elle retire).
 - **ADR-0034, point 9** : la purge ne touche pas la copie d'une contribution dont le recours est ouvert, et garde
   celle d'un refus jusqu'à deux jours après son dernier jour de recours.
 

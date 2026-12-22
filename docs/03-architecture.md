@@ -643,7 +643,7 @@ sequenceDiagram
   `/contributeur/{handle}` que si cette page existe (le compte d'une personne, public ou supprimé :
   `AppUser.profile_shown`, la règle de la page elle-même) ; sinon il le nomme sans lien.
 - **Le recours** (S25c, `domain/appeal.py`, `application/contributions.py`, `application/appeals.py`) : le
-  contributeur conteste une décision prise par une personne, **une fois par élément**, depuis la page de sa
+  contributeur conteste une décision prise par une personne, **une fois par décision**, depuis la page de sa
   contribution (`POST /v1/contributions/{id}/appeal` `{decision_id, explanation}`, 2 000 caractères au plus). Seuls
   le refus d'une contribution (ou d'une personne proposée) et le masquage d'un propos publié se contestent sur le site
   (`APPEALABLE`) ; un retrait pour raison légale, un refus automatique ou une décision qui répond à un recours ne se
@@ -665,8 +665,9 @@ sequenceDiagram
   erreur ; les modérateurs la lisent par un GET jamais mis en cache.
 - **Les décisions sur un propos** (`application/moderate_statement.py`, `ModerateStatement`) : un seul cas d'usage
   pour le site (`decide`) et la ligne de commande (`run`) : masquer, rétablir, retirer pour raison légale, maintenir.
-  Ordre des verrous : le compte du contributeur d'un propos communautaire, la contribution, son recours ouvert, la
-  prise de parole, puis **tous** les signalements ouverts du propos en une requête (`ORDER BY id FOR UPDATE`). Un
+  Ordre des verrous : le compte du contributeur d'un propos communautaire (quand c'est le compte d'une personne), le
+  recours ouvert de sa contribution, la prise de parole, puis **tous** les signalements ouverts du propos en une
+  requête (`ORDER BY id FOR UPDATE`) ; la ligne de la contribution n'est pas verrouillée. Un
   masquage ou un retrait pour raison légale **clôt tous ces signalements** ; un propos masqué ne peut plus être
   signalé (`SendReport` lit le propos `FOR KEY SHARE`, public seulement). Les faits sont écrits pour le contributeur
   (`sent_to_author`) quand le propos est celui d'un compte de personne. Des motifs qui contiennent le nom ou l'adresse
@@ -1162,8 +1163,8 @@ pipeline_step (id uuid PK, entity_type text, entity_id uuid, step text, status t
 | `POST /v1/account/terms` | Accepter les CGU en vigueur : `{terms_version}` (celle que la page a montrée) → 204 ; 409 `stale` pour une autre ; 401, 403, 422, 503 | V2 (fait, S24) |
 | `POST /v1/persons` | Proposer une personne que le site ne montre pas (§3.3.9) : `{name, public_role, source{url}, wikidata_qid?}` → `201` (la contribution `add_person`) et `Location` ; 409 avec `existing_id` pour un QID déjà actif, 409 `terms_version` ; 422, 429 + `Retry-After`, 401, 403, 503 | V2 (fait, S24) |
 | `GET /v1/users/{handle}?cursor=&limit=` | Profil public d'un contributeur (§3.3.9) : `{handle, since, deleted, published, moderated, statements[{statement_id, person{id, name}, spoken_date, excerpt, verification_level, source}], next_cursor}` ; `limit` de 1 à 50 (20) ; le même 404 pour un pseudonyme inconnu, retiré, d'un robot ou privé ; 422 (curseur illisible) | V2 (fait, S24) |
-| `GET /v1/moderation/contributions?cursor=&limit=` | La file des contributions retenues, les plus anciennes d'abord (§3.3.11) : `{items: [{id, created_at, person, contributor_handle, account_deleted, text, source_url, source_kind, held_for}], next_cursor}` (depuis S25c, `appealed` et `appeal` sur un élément rouvert ; les nombres sont passés à `/queue`) ; 401, 403 (pas un compte de modération), 422 (curseur), 503 | V2 (fait, S25) |
-| `GET /v1/moderation/contributions/{id}` | Une contribution retenue telle qu'un modérateur la lit : `{id, status, created_at, person, contributor_handle, account_deleted, entry, checks[{kind, result, code, details}], overlaps[{id, text, visibility}], evidence, decisions}` ; 401, 403, 404, 503 | V2 (fait, S25) |
+| `GET /v1/moderation/contributions?cursor=&limit=` | La file des contributions retenues, les plus anciennes d'abord (§3.3.11) : `{items: [{id, created_at, person, contributor_handle, account_deleted, text, source_url, source_kind, held_for}], next_cursor}` (depuis S25c, `appealed` sur un élément rouvert ; les nombres sont passés à `/queue`) ; 401, 403 (pas un compte de modération), 422 (curseur), 503 | V2 (fait, S25) |
+| `GET /v1/moderation/contributions/{id}` | Une contribution retenue telle qu'un modérateur la lit : `{id, status, created_at, person, contributor_handle, account_deleted, entry, checks[{kind, result, code, details}], overlaps[{id, text, visibility}], evidence, decisions, appeal}` (`appeal` depuis S25c : le recours qui l'a rouverte, avec son explication, ou null) ; 401, 403, 404, 503 | V2 (fait, S25) |
 | `POST /v1/moderation/contributions/{id}/preview` | Relancer les contrôles sur la copie gardée : `{findings, basis{approvable, text, from_page, needs, refusal}, page}` ; rien n'est écrit ; une copie partie depuis le dit (`copy_gone`, seul le refus reste) ; 401, 403, 404, 503 | V2 (fait, S25) |
 | `POST /v1/moderation/contributions/{id}/approval` | `{facts, ground, expected_text, attestations}` → `{contribution_id, status, statement_id, decision_id}` ; 409 (n'attend plus, mots changés, copie partie, compte supprimé, refus des contrôles) ; 422 (motifs, attestations) ; 401, 403, 404, 503 | V2 (fait, S25) |
 | `POST /v1/moderation/contributions/{id}/rejection` | `{facts, ground}` → la décision ; 409 si elle n'attend plus ; 422 ; 401, 403, 404, 503 | V2 (fait, S25) |
