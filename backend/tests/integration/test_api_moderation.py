@@ -1355,6 +1355,41 @@ async def test_reading_a_report_shows_its_sender_once_audited_by_post_and_never_
     ]
 
 
+# Review of S25c-2: a notice about one passage (the result page reports passages) is read with
+# the words of that passage next to its statement.
+async def test_reading_a_passage_report_shows_the_passage_it_names(
+    api: Api, mailer: RecordingMailer, site: Site
+) -> None:
+    await a_moderator(site.session_factory)
+    async with api() as contributor, api() as public, api() as moderator:
+        await signed_up(contributor, mailer, handle=SIGNED_UP)
+        statement_id = await statement_of(site, await published_by_api(contributor, site, TYPED))
+        passage = await site.one(
+            "SELECT id, text FROM passage WHERE statement_id = CAST(:s AS uuid) ORDER BY ordinal"
+            " LIMIT 1",
+            s=statement_id,
+        )
+        sent = await public.post(
+            "/v1/reports",
+            json={
+                "target_type": "passage",
+                "target_id": str(passage.id),
+                "category": "out_of_context",
+                "explanation": NOTICE,
+                "good_faith": True,
+            },
+        )
+        assert sent.status_code == 201, sent.text
+        await as_moderator(moderator, mailer)
+        read = await moderator.post(f"{REPORTS}/{sent.json()['reference']}/reading")
+
+    assert read.status_code == 200, read.text
+    file = read.json()
+    assert file["target_type"] == "passage"
+    assert file["statement"]["id"] == statement_id
+    assert file["passage_text"] == passage.text
+
+
 # S25c-c51 (AC1): a moderator who read a report hides its statement from the site, with both
 # reasons: the decision closes this report and every other open one about the statement, the
 # contributor is told it followed a notice, and the notifier who left an address gets the
