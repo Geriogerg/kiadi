@@ -44,7 +44,11 @@ What the script decides, so that the pages have something of each kind to show:
   and a registry of publishers written for this run, the fictional newspaper only;
 - proposed persons are decided on the site too (S25): Wikidata is never asked; every item is a
   fictional human named ``Élue fictive <QID>`` (``AnyHumanDirectory``), so a test draws a QID of
-  its own and proposes that name.
+  its own and proposes that name;
+- files of entries are uploaded and decided on the site (S37): ``POST /__e2e/importer?handle=…``
+  gives an account the importer's role, as ``paroles admin add-importer`` does, and
+  ``POST /__e2e/work`` also checks the sample of each batch that waits, on the same pages of the
+  fictional newspaper. That route exists in this script only too.
 """
 
 import argparse
@@ -83,8 +87,10 @@ from paroles.application.assign_topics import AssignTopics
 from paroles.application.embed_passages import EmbedPassages
 from paroles.application.entry_writer import EntryWriter
 from paroles.application.handle_reply import HandleReply
+from paroles.application.importer_role import grant_importer
 from paroles.application.label_topics import LabelTopics
 from paroles.application.request_reply import RequestReply
+from paroles.application.sample_batches import SampleBatches
 from paroles.application.seed import seed_bot_users
 from paroles.application.verify_contributions import VerifyContributions
 from paroles.domain.contributor_tier import TierRule
@@ -133,6 +139,9 @@ MODERATOR_EMAIL = "moderation-e2e@example.org"
 REPLY_TEXT = "Ce propos portait sur le calendrier de la réforme, pas sur son principe."
 # Every test sends its forms and its searches from the same address.
 RATE_LIMIT = 1000
+# The lines of a batch the worker reads at their source (S37), as the server's default: a batch
+# of the tests is smaller, so every line of it is read.
+SAMPLE_SIZE = 20
 # The accounts on X of "Personne A": invented handles, no real account.
 X_ACCOUNTS = ("compte_a_fictif",)
 X_ACCOUNTS_WIKIDATA = ("ancien_compte_a",)
@@ -378,7 +387,8 @@ def person_name(qid: str) -> str:
 
 
 def add_work(app: FastAPI, app_url: str, snapshots: Path) -> None:
-    """``POST /__e2e/work``: the worker of the checks of the contributions, once.
+    """``POST /__e2e/work``: the worker of the checks of the contributions, then of the samples
+    of the batches (S37), once, as ``make worker --once`` would.
 
     For this test API only: the end-to-end tests decide when the checks run.
     """
@@ -399,10 +409,39 @@ def add_work(app: FastAPI, app_url: str, snapshots: Path) -> None:
         clock=lambda: datetime.now(UTC),
     )
 
+    sampler = SampleBatches(
+        lambda: SqlUnitOfWork(session_factory),
+        fetcher=NewspaperPages(),
+        reader=InProcessReader(),
+        publishers=RegisteredPublishers((NEWSPAPER,)),
+        policy=RetryPolicy(),
+        sample_size=SAMPLE_SIZE,
+        work_timeout_s=30.0,
+        engine_version="e2e",
+        clock=lambda: datetime.now(UTC),
+    )
+
     async def work() -> dict[str, int]:
-        return {"checked": len(await worker.run_once())}
+        checked = await worker.run_once()
+        return {"checked": len(checked), "sampled": len(await sampler.run_once())}
 
     app.add_api_route("/__e2e/work", work, methods=["POST"], include_in_schema=False)
+
+
+def add_importers(app: FastAPI, app_url: str) -> None:
+    """``POST /__e2e/importer?handle=…``: the importer's role for this account (S37), as the
+    maintainer gives it from the command line.
+
+    For this test API only: a test makes an importer of an account it signed up.
+    """
+    engine = create_async_engine(app_url)
+    session_factory = async_sessionmaker(engine, expire_on_commit=False)
+
+    async def importer(handle: str) -> dict[str, str]:
+        change = await grant_importer(SqlUnitOfWork(session_factory), handle)
+        return {"change": change.value}
+
+    app.add_api_route("/__e2e/importer", importer, methods=["POST"], include_in_schema=False)
 
 
 def add_outbox(app: FastAPI, mailer: Any) -> None:
@@ -476,6 +515,7 @@ def main() -> None:
         app = create_app(settings, claims=models, mailer=mailer, directory=AnyHumanDirectory())
         add_outbox(app, mailer)
         add_work(app, app_url, Path(snapshots))
+        add_importers(app, app_url)
         uvicorn.run(app, host="127.0.0.1", port=arguments.port, access_log=False)
 
 
