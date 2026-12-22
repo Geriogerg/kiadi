@@ -75,6 +75,7 @@ from paroles.domain.publishers import RegisteredPublishers
 from paroles.domain.verification_queue import (
     CONTENT_TYPE_MAX,
     CONTRIBUTION_ENTITY,
+    DECISIONS_GATE,
     VERIFY_STEP,
     ContributionEvidence,
     PipelineStep,
@@ -510,6 +511,8 @@ class VerifyContributions:
             account, contribution, step = mine
             ref = checked.source
             urls = (proposed.source.url, ref.url)
+            # Shared: no batch is accepted meanwhile (S37, ADR-0037).
+            await uow.locks.hold_shared((DECISIONS_GATE,))
             await uow.locks.hold(
                 decision_locks(
                     urls=urls,

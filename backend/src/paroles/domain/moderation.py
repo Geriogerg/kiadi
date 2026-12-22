@@ -650,6 +650,7 @@ class DeskCounts:
     unreviewed_feedback: int
     held_imports: int
     waiting_replies: int
+    batches: int = 0  # the batches of entries that wait for a decision (S37)
 
 
 @dataclass(frozen=True, slots=True)

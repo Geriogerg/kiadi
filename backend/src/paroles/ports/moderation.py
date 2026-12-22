@@ -3,7 +3,7 @@
 reply (roadmap S15). A notice and a request hold personal data, a decision its reasons: the
 one public read is the published replies of a statement."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime
 from typing import Protocol
 from uuid import UUID
@@ -84,6 +84,17 @@ class ReportRepository(ClientLog, AddressStore, Protocol):
         open reports about the statement or one of its passages (one received before its
         statement was kept is found by what it names); with ``closed_by``, the reports that
         decision closed (a restore on appeal answers them anew)."""
+        ...
+
+    async def lock_for_statements(
+        self,
+        statement_ids: Collection[StatementId],
+        *,
+        open_ones: bool,
+        closed_by: ModerationActionId | None = None,
+    ) -> Sequence[Report]:
+        """As ``lock_for_decision``, for a decision on several statements at once (the
+        withdrawal of a batch, S37): one batch by id."""
         ...
 
     async def about_statement(self, statement_id: StatementId) -> Sequence[Report]:

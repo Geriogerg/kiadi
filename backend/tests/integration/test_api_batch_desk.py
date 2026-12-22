@@ -1,0 +1,145 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""The desk of the batches of entries on the site (roadmap S37, ADR-0037): a moderator lists
+the batches that wait, reads one (its sample and its entries) and decides it; the front page of
+the desk counts them. As the application role, through the API; fictional persons, invented
+words. The routes' guards (a moderator's session, the site's origin, no cache) are checked with
+every other route of moderation (``test_api_moderation``)."""
+
+from typing import Any
+from uuid import UUID
+
+import pytest
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from tests.conftest import RecordingMailer
+
+from paroles.domain.ids import ModerationActionId
+
+from .test_api_moderation import (
+    BATCHES,
+    NOBODY,
+    QUEUE,
+    Api,
+    a_moderator,
+    api,
+    as_moderator,
+    mailer,
+    site,
+)
+from .test_batch_desk import FACTS, GROUND, Desk, an_entry, said
+from .test_review_contributions import Review
+from .test_verify_contributions import Site
+
+__all__ = ["api", "mailer", "site"]  # the fixtures, used by name
+
+pytestmark = pytest.mark.integration
+
+REASONS = {"facts": FACTS, "ground": GROUND}
+
+
+@pytest.fixture
+async def desk(site: Site) -> Desk:
+    """The site's account made an importer (its moderator is the API's)."""
+    return await Desk(Review(site)).open()
+
+
+async def test_a_moderator_reads_and_decides_batches_on_the_site(
+    api: Api,
+    mailer: RecordingMailer,
+    desk: Desk,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    site = desk.site
+    first = await desk.sampled(3, sample_size=3)
+    second = await desk.sampled(entries={4: an_entry(4)})
+    await a_moderator(session_factory)
+    async with api() as client:
+        await as_moderator(client, mailer)
+        listed = await client.get(BATCHES)
+        sheet = await client.get(f"{BATCHES}/{first}")
+        entries = await client.get(f"{BATCHES}/{first}/entries", params={"limit": 2})
+        rest = await client.get(
+            f"{BATCHES}/{first}/entries", params={"after": entries.json()["next_after"]}
+        )
+        accepted = await client.post(f"{BATCHES}/{first}/approval", json=REASONS)
+        again = await client.post(f"{BATCHES}/{first}/approval", json=REASONS)
+        refused = await client.post(f"{BATCHES}/{second}/refusal", json=REASONS)
+        withdrawn = await client.post(f"{BATCHES}/{first}/withdrawal", json=REASONS)
+        restored = await client.post(f"{BATCHES}/{first}/restoration", json=REASONS)
+        upheld = await client.post(f"{BATCHES}/{first}/upholding", json=REASONS)
+        blank = await client.post(f"{BATCHES}/{second}/refusal", json={"facts": " ", "ground": "x"})
+        unknown = await client.get(f"{BATCHES}/{NOBODY}")
+
+    assert listed.status_code == 200, listed.text
+    assert [
+        (item["id"], item["importer_handle"], item["entries"], item["contradicted"])
+        for item in listed.json()["items"]
+    ] == [(str(first), site.account.handle, 3, 0), (str(second), site.account.handle, 1, 0)]
+    assert listed.json()["next_cursor"] is None
+    assert sheet.status_code == 200, sheet.text
+    read = sheet.json()
+    assert (read["status"], read["licence"], read["entries"], read["skipped"]) == (
+        "awaiting_review",
+        "cc-by-4.0",
+        3,
+        0,
+    )
+    assert [(line["line"], line["verdict"]) for line in read["sample"]] == [
+        (1, "found"),
+        (2, "found"),
+        (3, "found"),
+    ]
+    assert read["sample"][0]["entry"]["text"] == said(1)
+    assert {check["code"] for check in read["sample"][0]["checks"]} >= {"valid", "reachable"}
+    assert (read["contradicted"], read["earlier"][0]["id"], read["appeal"]) == (
+        False,
+        str(second),
+        None,
+    )
+    assert [line["line"] for line in entries.json()["lines"]] == [1, 2]
+    assert ([line["line"] for line in rest.json()["lines"]], rest.json()["next_after"]) == (
+        [3],
+        None,
+    )
+    assert accepted.status_code == 200, accepted.text
+    assert (accepted.json()["status"], accepted.json()["statements"]) == ("published", 3)
+    assert again.status_code == 409
+    assert (refused.status_code, refused.json()["status"]) == (200, "rejected")
+    assert (withdrawn.json()["status"], withdrawn.json()["statements"]) == (
+        "hidden_moderated",
+        3,
+    )
+    assert (restored.json()["status"], restored.json()["statements"]) == ("published", 3)
+    assert upheld.status_code == 409  # no appeal to answer
+    assert blank.status_code == 422
+    assert unknown.status_code == 404
+    assert len(await desk.statements(first)) == 3
+
+
+# S37-a60: the front page of the desk counts the batches that wait for a decision: sampled and
+# undecided, reopened by an appeal of their refusal, or withdrawn with an appeal waiting.
+async def test_the_queue_counts_the_batches_waiting_for_a_decision(
+    api: Api,
+    mailer: RecordingMailer,
+    desk: Desk,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    await desk.uploaded({9: an_entry(9)})  # its sample is not checked yet: not counted
+    first = await desk.sampled(entries={1: an_entry(1)})
+    second = await desk.sampled(entries={2: an_entry(2)})
+    await a_moderator(session_factory)
+    counts: list[Any] = []
+    async with api() as client:
+        await as_moderator(client, mailer)
+        counts.append((await client.get(QUEUE)).json()["batches"])
+        await client.post(f"{BATCHES}/{first}/approval", json=REASONS)
+        await client.post(f"{BATCHES}/{second}/refusal", json=REASONS)
+        counts.append((await client.get(QUEUE)).json()["batches"])
+        withdrawn = await client.post(f"{BATCHES}/{first}/withdrawal", json=REASONS)
+        counts.append((await client.get(QUEUE)).json()["batches"])
+    await desk.appeal(first, ModerationActionId(UUID(withdrawn.json()["decision_id"])))
+    await desk.appeal(second, (await desk.actions(second))[-1].id)
+    async with api() as client:
+        await as_moderator(client, mailer)
+        counts.append((await client.get(QUEUE)).json()["batches"])
+
+    assert counts == [2, 0, 0, 2]

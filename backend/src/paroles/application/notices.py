@@ -181,6 +181,32 @@ _DECIDED_ON_STATEMENT: Mapping[ModerationActionKind, str] = MappingProxyType(
 )
 
 
+# What a decision on a batch of entries does: fixed words (S37, ADR-0037).
+_DECIDED_ON_BATCH: Mapping[ModerationActionKind, str] = MappingProxyType(
+    {
+        ModerationActionKind.APPROVE: (
+            "Décision : votre lot est accepté. Ses propos que les règles du site permettent de\n"
+            "publier sont visibles sur le site, au niveau « vérifié sur échantillon » ; le détail\n"
+            "est sur la page du lot."
+        ),
+        ModerationActionKind.REJECT: (
+            "Décision : votre lot n'est pas publié. Aucun de ses propos n'est visible sur le\n"
+            "site ; le lot n'est visible que de vous, dans votre compte."
+        ),
+        ModerationActionKind.HIDE: (
+            "Décision : votre lot est retiré. Ses propos ne sont plus visibles sur le site."
+        ),
+        ModerationActionKind.RESTORE: (
+            "Décision : votre lot est rétabli. Les propos que son retrait avait masqués sont de\n"
+            "nouveau visibles sur le site."
+        ),
+        ModerationActionKind.UPHOLD: (
+            "Décision : le retrait de votre lot est maintenu. Ses propos restent masqués."
+        ),
+    }
+)
+
+
 # What a decision on a proposed person does: fixed words (S25).
 _DECIDED_ON_PERSON: Mapping[ModerationActionKind, str] = MappingProxyType(
     {
@@ -264,6 +290,7 @@ def decision_mail(
     answers_an_appeal: bool = False,
     contribution_id: ContributionId | None = None,
     reported: bool = False,
+    batch: bool = False,
 ) -> Mail:
     """The message that tells a contributor a moderator's decision on their contribution, or on
     the statement it published (S25c): the decision in fixed words, on whose initiative, the
@@ -273,7 +300,8 @@ def decision_mail(
     (``person_id``). ``appealable_until``: the last day it may be appealed, when it may now
     (S25c); ``answers_an_appeal``: it answers its contributor's appeal, and is final.
     ``contribution_id``: the contribution that published the statement (a decision on a
-    statement); ``reported``: the decision closed a report.
+    statement); ``reported``: the decision closed a report; ``batch``: the contribution is a
+    batch of entries (S37).
 
     Raises:
         InvariantViolationError: If the facts of the decision were not written for its author,
@@ -285,6 +313,8 @@ def decision_mail(
     words = (
         _DECIDED_ON_STATEMENT
         if on_statement
+        else _DECIDED_ON_BATCH
+        if batch
         else _DECIDED_ON_PERSON
         if proposed_person
         else _DECIDED
@@ -301,6 +331,12 @@ def decision_mail(
         shown = f"\n{person_url(site_url, person_id)}"
     if answers_an_appeal:
         initiative = "Elle répond à votre recours."
+    elif batch:
+        initiative = (
+            "Elle est prise à l'initiative de la modération."
+            if decision.action is ModerationActionKind.HIDE
+            else "Elle fait suite à l'examen de votre lot par la modération."
+        )
     elif not on_statement:
         initiative = "Elle fait suite à la relecture de votre contribution."
     elif reported:
@@ -308,7 +344,11 @@ def decision_mail(
     else:
         initiative = "Elle est prise à l'initiative de la modération."
     about = (
-        "le propos publié à partir de votre contribution" if on_statement else "votre contribution"
+        "le propos publié à partir de votre contribution"
+        if on_statement
+        else "votre lot de propos"
+        if batch
+        else "votre contribution"
     )
     page = contribution_url(site_url, contribution)
     redress = _redress(

@@ -196,6 +196,22 @@ def appeal_routes(appeal_id: str) -> list[tuple[str, str, Any]]:
     ]
 
 
+BATCHES = "/v1/moderation/batches"
+
+
+def batch_routes(batch_id: str) -> list[tuple[str, str, Any]]:
+    """The routes of the desk of the batches of entries (S37)."""
+    item = f"{BATCHES}/{batch_id}"
+    reasons = {"facts": FACTS, "ground": GROUND}
+    decisions = ("approval", "refusal", "withdrawal", "restoration", "upholding")
+    return [
+        ("GET", BATCHES, None),
+        ("GET", item, None),
+        ("GET", f"{item}/entries", None),
+        *(("POST", f"{item}/{decision}", reasons) for decision in decisions),
+    ]
+
+
 def person_routes(contribution_id: str) -> list[tuple[str, str, Any]]:
     item = f"{PERSONS}/{contribution_id}"
     return [
@@ -850,6 +866,7 @@ async def test_moderation_routes_need_a_moderator_session(
         + appeal_routes(NOBODY)
         + report_routes(NOBODY)
         + feedback_routes(NOBODY)
+        + batch_routes(NOBODY)
         + [("GET", QUEUE, None)]
     )
     async with api() as client:
@@ -906,6 +923,7 @@ async def test_unsafe_moderation_routes_refuse_another_origin_even_for_a_moderat
         answers += [
             await client.post(p, json=b) for m, p, b in feedback_routes(NOBODY) if m == "POST"
         ]
+        answers += [await client.post(p, json=b) for m, p, b in batch_routes(NOBODY) if m == "POST"]
 
     assert {answer.status_code for answer in answers} == {403}
     assert (await site.contribution(part)).status == "awaiting_review"
@@ -941,11 +959,15 @@ async def test_moderation_answers_and_errors_are_never_stored_nor_indexed(
             await client.post(f"{PERSONS}/{NOBODY}/rejection", json=REJECTION),
             await client.post(f"{PERSONS}/{proposed}/acceptance", json=ACCEPTANCE),
             await client.post(f"{PERSONS}/{proposed}/acceptance", json=ACCEPTANCE),
+            await client.get(BATCHES),
+            await client.get(f"{BATCHES}/{NOBODY}"),
+            await client.post(f"{BATCHES}/{NOBODY}/refusal", json=REJECTION),
         ]
 
     assert [answer.status_code for answer in answers] == [
         *(401, 200, 200, 200, 404, 200, 409),
         *(200, 200, 200, 404, 200, 409),
+        *(200, 404, 404),
     ]
     for answer in answers:
         assert answer.headers["cache-control"] == "no-store"
@@ -1715,6 +1737,7 @@ async def test_the_queue_counts_each_section_without_personal_data_even_without_
         "unreviewed_feedback": 1,
         "held_imports": 1,
         "waiting_replies": 1,
+        "batches": 0,
     }
     assert counted.headers["cache-control"] == "no-store"
     assert without_key.status_code == 503

@@ -304,6 +304,15 @@ MODERATION_ROUTES = frozenset(
         ("GET", "/v1/moderation/feedback"),
         ("POST", "/v1/moderation/feedback/{feedback_id}/review"),
         ("GET", "/v1/moderation/queue"),
+        # The batches of entries (S37), decided as a whole.
+        ("GET", "/v1/moderation/batches"),
+        ("GET", "/v1/moderation/batches/{batch_id}"),
+        ("GET", "/v1/moderation/batches/{batch_id}/entries"),
+        ("POST", "/v1/moderation/batches/{batch_id}/approval"),
+        ("POST", "/v1/moderation/batches/{batch_id}/refusal"),
+        ("POST", "/v1/moderation/batches/{batch_id}/withdrawal"),
+        ("POST", "/v1/moderation/batches/{batch_id}/restoration"),
+        ("POST", "/v1/moderation/batches/{batch_id}/upholding"),
     }
 )
 # No content: the API's own documentation, and the metrics (refused without their token).

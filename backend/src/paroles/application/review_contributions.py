@@ -69,7 +69,11 @@ from paroles.domain.ids import ContributionId, ModerationActionId, StatementId, 
 from paroles.domain.moderation import ModerationAction, clean_reasons
 from paroles.domain.publishers import RegisteredPublishers
 from paroles.domain.review import Approvable, CheckFound, NotApprovable, approval_basis
-from paroles.domain.verification_queue import ContributionEvidence, decision_locks
+from paroles.domain.verification_queue import (
+    DECISIONS_GATE,
+    ContributionEvidence,
+    decision_locks,
+)
 from paroles.domain.x_addresses import tweet_status_id
 from paroles.ports.fetch import FetchedPage
 from paroles.ports.page_reader import PageReader
@@ -278,6 +282,7 @@ class ReviewContributions:
             decider = await current_moderator(uow, moderator)
             _, contribution, appeal = await held_for_decision(uow, found, ContributionEvent.APPROVE)
             checked = entry if checks is None else checks.entry
+            await uow.locks.hold_shared((DECISIONS_GATE,))  # no batch accepted meanwhile (S37)
             await uow.locks.hold(_decision_locks(entry, checked))
             # Read once the contribution is locked: the copy its checks read is still its own.
             evidence = await uow.evidence.get(contribution.id)
@@ -641,13 +646,18 @@ def _found_text(checks: EntryChecks | None) -> str | None:
 
 
 async def _reviewable(uow: UnitOfWork, contribution_id: ContributionId) -> Contribution:
-    """A proposal of a statement by a person's account.
+    """A proposal of a statement by a person's account, sent on its own: a line of a batch is
+    decided with its batch (S37).
 
     Raises:
         NotFoundError: If there is none of this ID.
     """
     found = await uow.contributions.get(contribution_id)
-    if found is None or found.kind is not ContributionKind.ADD_STATEMENT:
+    if (
+        found is None
+        or found.kind is not ContributionKind.ADD_STATEMENT
+        or found.batch_id is not None
+    ):
         raise NotFoundError("no such contribution to review")
     contributor = await uow.users.get(found.contributor_id)
     if contributor is None or contributor.kind is not UserKind.HUMAN:

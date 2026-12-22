@@ -2,7 +2,7 @@
 """Stored notices, decisions of moderators and requests for a right of reply (roadmap S15,
 migrations 0022 to 0025)."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime
 from typing import Any, ClassVar
 from uuid import UUID
@@ -107,18 +107,19 @@ class _SqlClientLog:
         )
 
 
-def _about(statement_id: StatementId) -> ColumnElement[bool]:
-    """The reports about the statement or one of its passages; one received before its
+def _about(*statement_ids: StatementId) -> ColumnElement[bool]:
+    """The reports about these statements or one of their passages; one received before its
     statement was kept is found by what it names."""
-    passages = select(PassageRow.id).where(PassageRow.statement_id == statement_id)
+    ids = list(statement_ids)
+    passages = select(PassageRow.id).where(PassageRow.statement_id.in_(ids))
     return or_(
-        ReportRow.statement_id == statement_id,
+        ReportRow.statement_id.in_(ids),
         and_(
             ReportRow.statement_id.is_(None),
             or_(
                 and_(
                     ReportRow.target_type == ReportTargetType.STATEMENT,
-                    ReportRow.target_id == statement_id,
+                    ReportRow.target_id.in_(ids),
                 ),
                 and_(
                     ReportRow.target_type == ReportTargetType.PASSAGE,
@@ -204,9 +205,20 @@ class SqlReportRepository(_SqlClientLog):
         open_ones: bool,
         closed_by: ModerationActionId | None = None,
     ) -> Sequence[Report]:
+        return await self.lock_for_statements(
+            [statement_id], open_ones=open_ones, closed_by=closed_by
+        )
+
+    async def lock_for_statements(
+        self,
+        statement_ids: Collection[StatementId],
+        *,
+        open_ones: bool,
+        closed_by: ModerationActionId | None = None,
+    ) -> Sequence[Report]:
         answered = []
-        if open_ones:
-            answered.append(and_(ReportRow.status.in_(OPEN_STATUSES), _about(statement_id)))
+        if open_ones and statement_ids:
+            answered.append(and_(ReportRow.status.in_(OPEN_STATUSES), _about(*statement_ids)))
         if closed_by is not None:
             answered.append(ReportRow.decision_id == closed_by)
         if not answered:

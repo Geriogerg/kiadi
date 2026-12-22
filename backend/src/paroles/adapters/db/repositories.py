@@ -586,6 +586,48 @@ class SqlStatementRepository(_VersionedRepository[Statement, StatementRow]):
         )
         return [mappers.statement_to_domain(row) for row in rows]
 
+    async def of_batch(
+        self, batch_id: ContributionId, *, lock: bool = False
+    ) -> Sequence[Statement]:
+        query = (
+            select(StatementRow)
+            .join(ContributionRow, ContributionRow.id == StatementRow.contribution_id)
+            .where(ContributionRow.batch_id == batch_id)
+            .order_by(StatementRow.id)
+        )
+        if lock:
+            query = query.with_for_update(of=StatementRow).execution_options(populate_existing=True)
+        rows = await self._session.scalars(query)
+        return [mappers.statement_to_domain(row) for row in rows]
+
+    async def last_reasons(
+        self, statement_ids: Collection[StatementId]
+    ) -> Mapping[StatementId, str]:
+        if not statement_ids:
+            return {}
+        mine = and_(
+            RevisionRow.entity_type == self._entity_type,
+            RevisionRow.entity_id.in_(list(statement_ids)),
+        )
+        latest = (
+            select(RevisionRow.entity_id, func.max(RevisionRow.revision).label("revision"))
+            .where(mine)
+            .group_by(RevisionRow.entity_id)
+            .subquery()
+        )
+        rows = await self._session.execute(
+            select(RevisionRow.entity_id, RevisionRow.reason)
+            .join(
+                latest,
+                and_(
+                    RevisionRow.entity_id == latest.c.entity_id,
+                    RevisionRow.revision == latest.c.revision,
+                ),
+            )
+            .where(mine)
+        )
+        return {StatementId(entity_id): reason for entity_id, reason in rows}
+
     async def written_by(
         self, contribution_ids: Collection[ContributionId]
     ) -> Mapping[ContributionId, StatementId]:
@@ -1071,6 +1113,60 @@ class SqlContributionRepository:
             query = query.where(ContributionRow.id.not_in(list(skip)))
         row = await self._session.scalar(query)
         return None if row is None else mappers.contribution_to_domain(row)
+
+    def _batches_for_review(self) -> ColumnElement[bool]:
+        appealed = exists(
+            select(AppealRow.id).where(
+                AppealRow.contribution_id == ContributionRow.id,
+                AppealRow.status == AppealStatus.OPEN,
+            )
+        )
+        return and_(
+            ContributionRow.kind == ContributionKind.IMPORT_BATCH,
+            or_(
+                ContributionRow.status == ContributionStatus.AWAITING_REVIEW,
+                and_(ContributionRow.status == ContributionStatus.HIDDEN_MODERATED, appealed),
+            ),
+        )
+
+    async def batches_for_review(
+        self, *, after: ContributionCursor | None, limit: int
+    ) -> Sequence[Contribution]:
+        query = select(ContributionRow).where(self._batches_for_review())
+        if after is not None:
+            query = query.where(
+                tuple_(ContributionRow.created_at, ContributionRow.id)
+                > tuple_(literal(after.created_at), literal(after.contribution_id))
+            )
+        rows = await self._session.scalars(
+            query.order_by(ContributionRow.created_at, ContributionRow.id).limit(
+                max(1, min(limit, MAX_PAGE_SIZE))
+            )
+        )
+        return [mappers.contribution_to_domain(row) for row in rows]
+
+    async def count_batches_for_review(self) -> int:
+        counted = await self._session.scalar(
+            select(func.count()).select_from(ContributionRow).where(self._batches_for_review())
+        )
+        return int(counted or 0)
+
+    async def batch_history(
+        self, contributor_id: UserId, *, since: datetime
+    ) -> Sequence[tuple[ContributionId, datetime, ContributionStatus]]:
+        rows = await self._session.execute(
+            select(ContributionRow.id, ContributionRow.created_at, ContributionRow.status)
+            .where(
+                ContributionRow.contributor_id == contributor_id,
+                ContributionRow.kind == ContributionKind.IMPORT_BATCH,
+                ContributionRow.created_at >= since,
+            )
+            .order_by(ContributionRow.created_at.desc(), ContributionRow.id.desc())
+        )
+        return [
+            (ContributionId(id_), created_at, ContributionStatus(status))
+            for id_, created_at, status in rows
+        ]
 
     async def batches_to_sample(self) -> Sequence[tuple[ContributionId, UserId]]:
         rows = await self._session.execute(

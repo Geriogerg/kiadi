@@ -16,6 +16,7 @@ from paroles.adapters.mail.build import build_mailer
 from paroles.adapters.observability.errors import ErrorTracker
 from paroles.adapters.observability.metrics import HttpMetrics
 from paroles.api import (
+    batch_desk,
     feedback,
     health,
     imports,
@@ -119,6 +120,7 @@ def create_app(
     app.state.mailer = mailer
     app.state.review = None
     app.state.import_batches = None  # made at its first use: it reads the registry (S37)
+    app.state.review_batches = None  # the desk of the batches, as the review (S37)
     app.state.directory = directory
     app.state.directory_client = None  # the client of a Wikidata the app made, which it closes
     app.state.decide_persons = None
@@ -154,20 +156,24 @@ def create_app(
         expose_headers=[REQUEST_ID_HEADER, "Retry-After", "X-Method-Version", "Location"],
     )
     register_error_handlers(app)
-    app.include_router(health.router)
-    app.include_router(persons.router)
-    app.include_router(statements.router)
-    app.include_router(claims_router)
-    app.include_router(feedback.router)
-    app.include_router(reports.router)
-    app.include_router(replies.router)
-    app.include_router(auth_router)
-    app.include_router(account_router)
-    app.include_router(contributions_router)
-    app.include_router(imports.router)
-    app.include_router(person_proposals_router)
-    app.include_router(users.router)
-    app.include_router(moderation.router)
-    app.include_router(methodology.router)
-    app.include_router(metrics.router)
+    for router in (
+        health.router,
+        persons.router,
+        statements.router,
+        claims_router,
+        feedback.router,
+        reports.router,
+        replies.router,
+        auth_router,
+        account_router,
+        contributions_router,
+        imports.router,
+        person_proposals_router,
+        users.router,
+        moderation.router,
+        batch_desk.router,
+        methodology.router,
+        metrics.router,
+    ):
+        app.include_router(router)
     return app

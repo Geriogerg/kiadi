@@ -178,6 +178,7 @@ class DecisionNotifier:
             person_id=person.get(contribution.id),
             appealable_until=stands.appealable_until,
             answers_an_appeal=stands.final,
+            batch=contribution.kind is ContributionKind.IMPORT_BATCH,
         )
 
     async def _statement_mail(

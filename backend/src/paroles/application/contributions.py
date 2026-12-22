@@ -188,8 +188,8 @@ async def _for_the_contributor(
 
 
 def _entry(contribution: Contribution) -> EntryV1 | None:
-    """The entry a statement proposal keeps; None for a person proposal."""
-    if contribution.kind is ContributionKind.ADD_PERSON:
+    """The entry a statement proposal keeps; None for a person proposal or a batch (S37)."""
+    if contribution.kind is not ContributionKind.ADD_STATEMENT:
         return None
     return EntryV1.model_validate(contribution.payload)
 
@@ -555,10 +555,10 @@ class Contributions:
                 explanation=explanation,
             )
             await uow.appeals.add(appeal)
-            if decision.target_type is DecisionTarget.CONTRIBUTION:
+            if decision.action is ModerationActionKind.REJECT:
                 # Its refusal stays as decided (its time counts in the tier) until it is
                 # answered. A hidden statement's appeal waits on the moderators' desk (S25c):
-                # its contribution stays published.
+                # its contribution stays published; so does a withdrawn batch (S37).
                 reopened = found.apply(ContributionEvent.APPEAL)
                 await uow.contributions.set_status(reopened)
                 await audit_transition(uow, found, reopened, by=contributor.id)

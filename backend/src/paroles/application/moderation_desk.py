@@ -37,4 +37,5 @@ class ModerationDesk:
                 unreviewed_feedback=await uow.stance_feedback.count_unreviewed(),
                 held_imports=await uow.contributions.held_imports(),
                 waiting_replies=await uow.replies.count_waiting(),
+                batches=await uow.contributions.count_batches_for_review(),
             )

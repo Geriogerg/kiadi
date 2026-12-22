@@ -27,7 +27,7 @@ from paroles.domain.entities import (
     Statement,
     VerificationCheck,
 )
-from paroles.domain.enums import SourceKind
+from paroles.domain.enums import ContributionStatus, SourceKind
 from paroles.domain.errors import ChangeContextError
 from paroles.domain.ids import (
     ContributionId,
@@ -232,6 +232,19 @@ class StatementRepository(Protocol):
         """The statement each of these contributions created, for those that created one."""
         ...
 
+    async def of_batch(
+        self, batch_id: ContributionId, *, lock: bool = False
+    ) -> Sequence[Statement]:
+        """The statements the acceptance of a batch wrote (S37), whatever their visibility, by
+        id; with ``lock``, each locked until the transaction ends, in ONE batch."""
+        ...
+
+    async def last_reasons(
+        self, statement_ids: Collection[StatementId]
+    ) -> Mapping[StatementId, str]:
+        """The reason of the latest revision of each of these statements."""
+        ...
+
     async def add(self, statement: Statement, context: ChangeContext) -> Statement: ...
     async def update(self, statement: Statement, context: ChangeContext) -> Statement:
         """Store the new state and return it with its new ``current_revision``.
@@ -377,6 +390,25 @@ class ContributionRepository(Protocol):
         """The proposal of a statement, by an account not deleted, that waits for its checks
         and whose step is due at ``now`` (``verification_queue.due_at``): the one due the
         earliest, then the oldest. Nothing is locked; ``skip`` is left out."""
+        ...
+
+    async def batches_for_review(
+        self, *, after: ContributionCursor | None, limit: int
+    ) -> Sequence[Contribution]:
+        """A page of the batches that wait for a moderator's decision (S37), oldest first, from
+        just after ``after``: those whose sample is checked (or that an appeal of their refusal
+        reopened), and the withdrawn ones whose withdrawal is appealed."""
+        ...
+
+    async def count_batches_for_review(self) -> int:
+        """How many batches ``batches_for_review`` pages through."""
+        ...
+
+    async def batch_history(
+        self, contributor_id: UserId, *, since: datetime
+    ) -> Sequence[tuple[ContributionId, datetime, ContributionStatus]]:
+        """The batches of an importer sent from ``since``, newest first: each id, when it was
+        sent and its status (never its payload)."""
         ...
 
     async def batches_to_sample(self) -> Sequence[tuple[ContributionId, UserId]]:

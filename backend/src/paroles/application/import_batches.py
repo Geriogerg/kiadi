@@ -189,6 +189,18 @@ class ImportBatches:
             )
 
 
+async def source_conflicts(
+    uow: UnitOfWork, lines: Sequence[BatchLine], licence: Licence
+) -> set[int]:
+    """The lines whose page the site shows, as committed now, at another address or under
+    another licence than ``licence`` (the rules of the upload, read again at the acceptance)."""
+    shown = await uow.sources.shown_at(
+        {line.entry.source.url for line in lines},
+        {external for line in lines if (external := _external(line.entry))},
+    )
+    return {error.line for error in _source_errors(lines, shown, licence)}
+
+
 def _active(persons: Mapping[str, Person], entry: EntryV1) -> Person | None:
     person = persons.get(entry.person.wikidata_qid)
     return person if person is not None and person.status is PersonStatus.ACTIVE else None

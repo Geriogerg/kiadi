@@ -42,6 +42,7 @@ from paroles.application.person_profile import GetPersonProfile
 from paroles.application.reject_report import RejectReport
 from paroles.application.report_desk import ReportDesk
 from paroles.application.request_reply import RequestReply
+from paroles.application.review_batches import ReviewBatches
 from paroles.application.review_contributions import ReviewContributions
 from paroles.application.search_claim import SearchClaim
 from paroles.application.search_passages import SearchPassages
@@ -575,6 +576,58 @@ def get_review(request: Request) -> ReviewContributions:
             )
         state.review = review
     return review
+
+
+def build_review_batches(
+    engine: AsyncEngine, settings: Settings, mailer: Mailer
+) -> ReviewBatches | None:
+    """The desk of the batches of entries (S37): it writes their lines with the registry of
+    publishers, and tells the importers and the notifiers by mail. None without the key of the
+    addresses, or while the registry cannot be read."""
+    cipher = settings_cipher(settings)
+    if cipher is None:
+        return None
+    try:
+        publishers = load_publishers(settings.registry_dir / PUBLISHERS_FILE)
+    except RegistryError:
+        return None
+    session_factory = create_session_factory(engine)
+
+    def uow_factory() -> UnitOfWork:
+        return SqlUnitOfWork(session_factory)
+
+    def now() -> datetime:
+        return datetime.now(UTC)
+
+    return ReviewBatches(
+        uow_factory,
+        writer=EntryWriter(publishers={publisher.domain: publisher for publisher in publishers}),
+        engine_version=version("paroles"),
+        clock=now,
+        notifier=DecisionNotifier(
+            uow_factory, cipher, mailer, site_url=settings.public_site_url, clock=now, log=_log
+        ),
+        cipher=cipher,
+        log=_log,
+    )
+
+
+def get_review_batches(request: Request) -> ReviewBatches:
+    """The desk of the batches of the app, made at its first use: the API starts without it.
+
+    Raises:
+        HTTPException: 503 while it cannot be made.
+    """
+    desk: ReviewBatches | None = request.app.state.review_batches
+    if desk is None:
+        state = request.app.state
+        desk = build_review_batches(state.engine, state.settings, state.mailer)
+        if desk is None:
+            raise HTTPException(
+                HTTPStatus.SERVICE_UNAVAILABLE, detail="Moderation is not available on this server."
+            )
+        state.review_batches = desk
+    return desk
 
 
 def build_import_batches(engine: AsyncEngine, settings: Settings) -> ImportBatches | None:

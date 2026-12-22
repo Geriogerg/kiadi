@@ -1474,6 +1474,7 @@ class QueueCountsOut(BaseModel):
     unreviewed_feedback: int
     held_imports: int
     waiting_replies: int
+    batches: int  # the batches of entries that wait for a decision (S37)
 
 
 @router.get("/queue", responses=_READ)
@@ -1496,4 +1497,5 @@ async def moderation_queue(
         unreviewed_feedback=counts.unreviewed_feedback,
         held_imports=counts.held_imports,
         waiting_replies=counts.waiting_replies,
+        batches=counts.batches,
     )
