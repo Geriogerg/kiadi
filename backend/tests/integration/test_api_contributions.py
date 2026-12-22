@@ -294,6 +294,7 @@ async def test_a_signed_in_account_submits_a_statement(
         "statement_id": None,
         "decision": None,  # a moderator's (S25)
         "appeal": None,  # the contributor's, of that decision (S25c)
+        "batch_id": None,  # the batch that published it (S37): sent alone, none
     }
     [account] = await rows(session_factory, "SELECT id FROM app_user WHERE kind = 'human'")
     assert (row.contributor_id, row.kind, row.status) == (account.id, "add_statement", "submitted")
@@ -1090,6 +1091,7 @@ async def test_the_export_holds_the_accounts_contributions(
         "decided_at",
         "payload",
         "checks",
+        "batch_id",
     }
     assert (sent["payload"]["text"], sent["payload"]["source"]["url"]) == (QUOTE, URL)
     assert sent["checks"] == []

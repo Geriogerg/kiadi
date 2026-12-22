@@ -346,7 +346,8 @@ class ContributionRepository(Protocol):
     async def list_for_contributor(
         self, contributor_id: UserId, *, after: ContributionCursor | None, limit: int
     ) -> Sequence[Contribution]:
-        """The contributions of an account, newest first, from just after ``after``."""
+        """The contributions of an account, newest first, from just after ``after``: never the
+        statements a batch published (S37), which its batch stands for."""
         ...
 
     async def get_for_contributor(
@@ -367,8 +368,9 @@ class ContributionRepository(Protocol):
     async def recent(
         self, contributor_id: UserId, *, since: datetime
     ) -> tuple[int, datetime | None]:
-        """How many contributions the account made since ``since``, whatever became of them,
-        and when the oldest of them was made."""
+        """How many proposals the account sent since ``since``, whatever became of them, and
+        when the oldest of them was sent: neither its batches, which have their own limit, nor
+        the statements their acceptance published (S37)."""
         ...
 
     async def recent_batches(
@@ -417,7 +419,15 @@ class ContributionRepository(Protocol):
         ...
 
     async def record_of(self, contributor: AppUser) -> ContributorRecord:
-        """What the tier of an account is decided on, as committed now (ADR-0034 point 5)."""
+        """What the tier of an account is decided on, as committed now (ADR-0034 point 5): its
+        proposals sent one by one, never its batches nor what they published (S37, ADR-0037)."""
+        ...
+
+    async def count_children(
+        self, batch_ids: Collection[ContributionId]
+    ) -> Mapping[ContributionId, int]:
+        """How many statements the acceptance of each batch published (S37); a batch that
+        published none is absent."""
         ...
 
     async def held_for_review(

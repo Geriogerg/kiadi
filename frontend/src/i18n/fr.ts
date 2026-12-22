@@ -945,6 +945,7 @@ export const fr = {
       statement: (person: string) => `Propos de ${person}`,
       statementNoPerson: "Propos d’une personne retirée du site",
       person: (name: string) => `Personne proposée : ${name}`,
+      batch: (entries: number) => (entries === 1 ? "Lot de 1 propos" : `Lot de ${entries} propos`),
       proposedOn: (day: string) => `proposée le ${day}`,
       more: "Voir les contributions plus anciennes",
       loadingMore: "Chargement…",
@@ -1055,6 +1056,62 @@ export const fr = {
       under_dispute: "Ce propos publié est contesté ; la contestation est en cours d’examen.",
       hidden_moderated: "La modération a masqué ce propos : il n’est plus public.",
       withdrawn: "Vous avez retiré cette proposition : elle ne sera pas publiée.",
+    },
+    // S37: a batch of entries an importer uploaded, as they follow it. Never its sample.
+    batch: {
+      ofBatch: "Voir le lot qui a publié ce propos",
+      licences: {
+        "etalab-2.0": "Licence ouverte Etalab 2.0",
+        "cc-by-4.0": "Creative Commons Attribution 4.0 (CC BY 4.0)",
+        "cc-by-sa-4.0":
+          "Creative Commons Attribution, partage dans les mêmes conditions 4.0 (CC BY-SA 4.0)",
+        "cc0-1.0": "Creative Commons Zéro 1.0 (CC0 1.0)",
+        "all-rights-reserved": "Tous droits réservés : de courtes citations seulement",
+      },
+      rows: {
+        licence: "Licence déclarée",
+        entries: "Lignes",
+        skipped: "Déjà publiées",
+        published: "Publication",
+      },
+      entries: (count: number) =>
+        count === 1
+          ? "1 ligne gardée, à décider en bloc"
+          : `${count} lignes gardées, à décider en bloc`,
+      skipped: (lines: number[]) =>
+        lines.length === 1
+          ? `La ligne ${lines[0]} a été laissée de côté à l’envoi : ses mots sont déjà publiés.`
+          : `Les lignes ${lines.join(", ")} ont été laissées de côté à l’envoi : leurs mots sont déjà publiés.`,
+      published: (published: number, leftOut: number) =>
+        `${published === 1 ? "1 ligne publiée" : `${published} lignes publiées`}, ${leftOut === 1 ? "1 ligne non publiée" : `${leftOut} lignes non publiées`}. Une ligne n’est pas publiée quand sa vérification ou la base l’écartent.`,
+      statuses: {
+        submitted: "Échantillon en vérification",
+        auto_checking: "Échantillon en vérification",
+        auto_rejected: "Refusé par la vérification",
+        awaiting_review: "En attente d’un modérateur",
+        published: "Accepté",
+        rejected: "Refusé par un modérateur",
+        under_dispute: "Contesté",
+        hidden_moderated: "Retiré par la modération",
+        withdrawn: "Retiré",
+      },
+      statusHelp: {
+        submitted:
+          "Le vérificateur automatique relit une partie des lignes du lot sur leurs sources. Cette page se met à jour seule.",
+        auto_checking:
+          "Le vérificateur automatique termine sa relecture. Cette page se met à jour seule.",
+        auto_rejected: "La vérification automatique a refusé le lot.",
+        awaiting_review:
+          "Un modérateur va lire le lot et le résultat de la vérification, puis l’accepter ou le refuser en entier. Rien n’est public en attendant. La décision vous sera envoyée par courriel.",
+        published:
+          "Le lot est accepté : ses lignes sont publiées, avec la mention « vérifié sur échantillon ».",
+        rejected:
+          "Un modérateur a refusé le lot, pour les raisons données plus bas : rien n’est publié.",
+        under_dispute: "Le lot est contesté ; la contestation est en cours d’examen.",
+        hidden_moderated:
+          "La modération a retiré le lot : les propos qu’il a publiés ne sont plus publics, pour les raisons données plus bas.",
+        withdrawn: "Vous avez retiré ce lot : rien n’en sera publié.",
+      },
     },
     // S25c: the statement a contribution published, hidden or removed by the moderation since.
     moderated: {

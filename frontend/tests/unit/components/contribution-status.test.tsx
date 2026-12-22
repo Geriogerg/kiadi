@@ -5,6 +5,9 @@ import { fr } from "@/i18n/fr";
 import type { Contribution } from "@/lib/paroles";
 import { forgetSession } from "@/lib/session";
 import {
+  BATCH_ID,
+  batchContribution,
+  contributorDecision,
   CONTRIBUTION_ID,
   DECISION_ID,
   json,
@@ -72,6 +75,76 @@ describe("ContributionPanel", () => {
     expect(reads(sent).map((request) => request.url)).toEqual(
       Array(3).fill(`http://api.test/v1/contributions/${CONTRIBUTION_ID}`),
     );
+  });
+
+  // S37-a78: a batch is read again while its sample is checked, in words of a batch.
+  it("reads a batch again while its sample is checked, then stops", async () => {
+    vi.useFakeTimers();
+    const sent = api(
+      batchContribution({ status: "submitted" }),
+      batchContribution({ status: "awaiting_review" }),
+    );
+    render(<ContributionPanel contributionId={BATCH_ID} />);
+
+    await wait(0);
+    const { batch } = contribution;
+    expect(screen.getByRole("status").textContent).toContain(batch.statuses.submitted);
+    expect(screen.getByRole("status").textContent).toContain(batch.statusHelp.submitted);
+    await wait(POLL_MS);
+    expect(screen.getByRole("status").textContent).toContain(batch.statuses.awaiting_review);
+    await wait(POLL_MS * 3);
+
+    expect(reads(sent)).toHaveLength(2);
+    expect(screen.queryByRole("list", { name: contribution.panel.checks })).toBeNull();
+    expect(screen.getByRole("button", { name: contribution.panel.withdraw })).toBeTruthy();
+  });
+
+  it("shows what a batch keeps and, once accepted, what it published", async () => {
+    api(
+      batchContribution({
+        status: "published",
+        decided_at: "2026-12-21T10:00:00Z",
+        skipped: [7, 9],
+        published: 3,
+        decision: contributorDecision({ action: "approve" }),
+      }),
+    );
+    render(<ContributionPanel contributionId={BATCH_ID} />);
+
+    const { batch } = contribution;
+    expect(await screen.findByText(batch.licences["cc-by-4.0"])).toBeTruthy();
+    expect(screen.getByText(batch.entries(4))).toBeTruthy();
+    expect(screen.getByText(batch.skipped([7, 9]))).toBeTruthy();
+    expect(screen.getByText(batch.published(3, 1))).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toContain(batch.statuses.published);
+    expect(screen.getByText(contribution.panel.decision.actions.approve)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: contribution.panel.withdraw })).toBeNull();
+  });
+
+  it("offers to contest the withdrawal of a batch by the moderation", async () => {
+    api(
+      batchContribution({
+        status: "hidden_moderated",
+        published: 3,
+        decision: contributorDecision({ action: "hide", appealable_until: "2027-06-21" }),
+      }),
+    );
+    render(<ContributionPanel contributionId={BATCH_ID} />);
+
+    expect(await screen.findByRole("status")).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toContain(
+      contribution.batch.statuses.hidden_moderated,
+    );
+    expect(screen.getByRole("button", { name: contribution.appeal.send })).toBeTruthy();
+  });
+
+  // S37-a64: a statement a batch published is read at its own page, which links its batch.
+  it("links a statement a batch published to its batch", async () => {
+    api(statementContribution({ status: "published", batch_id: BATCH_ID }));
+    render(<ContributionPanel contributionId={CONTRIBUTION_ID} />);
+
+    const back = await screen.findByRole("link", { name: contribution.batch.ofBatch });
+    expect(back.getAttribute("href")).toBe(`/compte/contributions/${BATCH_ID}`);
   });
 
   it("says each check in words: what it looked at, what it found, and why", async () => {

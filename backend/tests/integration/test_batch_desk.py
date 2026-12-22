@@ -47,7 +47,14 @@ from paroles.domain.errors import (
     ModerationRefusedError,
     NotFoundError,
 )
-from paroles.domain.ids import ContributionId, ModerationActionId, ReportId, StatementId, uuid7
+from paroles.domain.ids import (
+    ContributionId,
+    ModerationActionId,
+    ReportId,
+    StatementId,
+    UserId,
+    uuid7,
+)
 from paroles.domain.import_batch import SampleVerdict
 from paroles.domain.publishers import RegisteredPublishers
 from paroles.domain.search import SearchFilters
@@ -127,22 +134,25 @@ class Told:
 
 
 class Desk:
-    """The review's site, its account made an importer, and the desk of the batches."""
+    """The review's site, its account (or another) made an importer, and the desk of the
+    batches."""
 
     def __init__(self, review: Review) -> None:
         self.review = review
         self.site: Site = review.site
         self.moderator = review.moderator
+        self.importer_id: UserId = review.site.account.id
 
-    async def open(self) -> "Desk":
+    async def open(self, importer: UserId | None = None) -> "Desk":
+        self.importer_id = importer or self.importer_id
         async with self.site.uow() as uow:
-            await uow.users.set_roles(self.site.account.id, (IMPORTER_ROLE,))
+            await uow.users.set_roles(self.importer_id, (IMPORTER_ROLE,))
             await uow.commit()
         return self
 
     async def importer(self) -> AppUser:
         async with self.site.uow() as uow:
-            found = await uow.users.get(self.site.account.id)
+            found = await uow.users.get(self.importer_id)
         assert found is not None
         return found
 

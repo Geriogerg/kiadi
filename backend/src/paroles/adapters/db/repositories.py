@@ -121,6 +121,12 @@ from paroles.ports.repositories import AuditEntry, ChangeContext
 MAX_PAGE_SIZE = 200
 # An account's statements that moderation took down, and the checks that contradict a
 # contribution: what keeps an account new (ADR-0034 point 5).
+# The proposals an account sends one by one: neither a batch of entries nor a statement its
+# acceptance published (S37), which have their own limit and stay out of the tier (ADR-0037).
+_ONE_BY_ONE = (
+    ContributionRow.batch_id.is_(None),
+    ContributionRow.kind != ContributionKind.IMPORT_BATCH,
+)
 _MODERATED = (Visibility.HIDDEN_MODERATED, Visibility.REMOVED_LEGAL)
 _CONTRADICTING = (CheckKind.TEXT_MATCH, CheckKind.ASR_MATCH, CheckKind.SPEAKER_IDENTITY)
 
@@ -983,7 +989,10 @@ class SqlContributionRepository:
     async def list_for_contributor(
         self, contributor_id: UserId, *, after: ContributionCursor | None, limit: int
     ) -> Sequence[Contribution]:
-        query = select(ContributionRow).where(ContributionRow.contributor_id == contributor_id)
+        query = select(ContributionRow).where(
+            ContributionRow.contributor_id == contributor_id,
+            ContributionRow.batch_id.is_(None),  # the batch stands for them (S37)
+        )
         if after is not None:
             query = query.where(
                 tuple_(ContributionRow.created_at, ContributionRow.id)
@@ -1029,7 +1038,7 @@ class SqlContributionRepository:
     async def recent(
         self, contributor_id: UserId, *, since: datetime
     ) -> tuple[int, datetime | None]:
-        return await self._recent(contributor_id, since=since)
+        return await self._recent(contributor_id, *_ONE_BY_ONE, since=since)
 
     async def recent_batches(
         self, contributor_id: UserId, *, since: datetime
@@ -1263,7 +1272,8 @@ class SqlContributionRepository:
         return int(counted or 0)
 
     async def record_of(self, contributor: AppUser) -> ContributorRecord:
-        mine = ContributionRow.contributor_id == contributor.id
+        # Its proposals sent one by one: neither its batches nor what they published (S37).
+        mine = and_(ContributionRow.contributor_id == contributor.id, *_ONE_BY_ONE)
         published_new = (
             select(func.count(func.distinct(StatementRow.contribution_id)))
             .join(ContributionRow, ContributionRow.id == StatementRow.contribution_id)
@@ -1276,6 +1286,12 @@ class SqlContributionRepository:
             .where(
                 StatementRow.contributor_id == contributor.id,
                 StatementRow.visibility.in_(_MODERATED),
+                ~select(ContributionRow.id)
+                .where(
+                    ContributionRow.id == StatementRow.contribution_id,
+                    ContributionRow.batch_id.is_not(None),
+                )
+                .exists(),
             )
             .scalar_subquery()
         )
@@ -1325,6 +1341,21 @@ class SqlContributionRepository:
             last_contradiction_at=row[2],
             last_refusal_at=row[3],
         )
+
+    async def count_children(
+        self, batch_ids: Collection[ContributionId]
+    ) -> Mapping[ContributionId, int]:
+        if not batch_ids:
+            return {}
+        # Read on ix_contribution_batch_id (migration 0040).
+        rows = await self._session.execute(
+            select(ContributionRow.batch_id, func.count())
+            .where(ContributionRow.batch_id.in_(batch_ids))
+            .group_by(ContributionRow.batch_id)
+        )
+        return {
+            ContributionId(batch_id): int(count) for batch_id, count in rows if batch_id is not None
+        }
 
     async def add(self, contribution: Contribution) -> Contribution:
         self._session.add(mappers.contribution_to_row(contribution))

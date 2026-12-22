@@ -7,7 +7,7 @@ as an entry of the format every statement enters by (``paroles.statement/1``), a
 published here: no source, no statement, no passage.
 """
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 
@@ -49,6 +49,7 @@ from paroles.domain.ids import (
     UserId,
     uuid7,
 )
+from paroles.domain.import_batch import BatchHeader
 from paroles.domain.moderation import ModerationAction
 from paroles.domain.person_proposal import (
     PERSON_PROPOSAL_VERSION,
@@ -151,6 +152,41 @@ class ContributionView:
     # The appeal of its contributor about the decision in force, contesting it or answered by
     # it (S25c).
     appeal: Appeal | None = None
+    batch: "BatchView | None" = None  # a batch of entries (S37): what its importer reads of it
+
+
+@dataclass(frozen=True, slots=True)
+class BatchView:
+    """A batch of entries as its importer reads it (S37, ADR-0037): its licence and its counts,
+    and once accepted how many of its lines were published; never its sample."""
+
+    header: BatchHeader
+    published: int | None  # the lines its acceptance published; None while it was not accepted
+
+
+# The statuses of a batch its moderator accepted: published, or withdrawn by the moderation.
+_ACCEPTED = frozenset({ContributionStatus.PUBLISHED, ContributionStatus.HIDDEN_MODERATED})
+
+
+def _batch(contribution: Contribution, children: Mapping[ContributionId, int]) -> BatchView | None:
+    """The view of a batch, with what its acceptance published (``children``, by batch)."""
+    if contribution.kind is not ContributionKind.IMPORT_BATCH:
+        return None
+    accepted = contribution.status in _ACCEPTED
+    return BatchView(
+        BatchHeader.read(contribution.payload),
+        children.get(contribution.id, 0) if accepted else None,
+    )
+
+
+def own_checks(
+    contribution: Contribution, checks: Iterable[VerificationCheck]
+) -> tuple[PublicCheck, ...]:
+    """The checks its contributor reads of a contribution: none of a batch, whose checks are
+    those of its sample, which its importer never learns (S37)."""
+    if contribution.kind is ContributionKind.IMPORT_BATCH:
+        return ()
+    return public_checks(checks)
 
 
 @dataclass(frozen=True, slots=True)
@@ -222,6 +258,9 @@ async def _views(
         checks.setdefault(check.contribution_id, []).append(check)
     attempts = await uow.steps.attempts(CONTRIBUTION_ENTITY, ids, VERIFY_STEP)
     written = await uow.statements.written_by(ids)
+    children = await uow.contributions.count_children(
+        [each.id for each in found if each.kind is ContributionKind.IMPORT_BATCH]
+    )
     accepted = await _accepted_persons(uow, found)
     views = []
     for each in found:
@@ -235,7 +274,7 @@ async def _views(
                 entry,
                 accepted.get(each.id) if entry is None else persons.get(entry.person.wikidata_qid),
                 attempts=attempts.get(each.id, 0) if waiting else None,
-                checks=public_checks(checks.get(each.id, ())),
+                checks=own_checks(each, checks.get(each.id, ())),
                 statement_id=await _public(
                     uow,
                     written.get(each.id) if each.status is ContributionStatus.PUBLISHED else None,
@@ -245,6 +284,7 @@ async def _views(
                     None if in_force is None else await _for_the_contributor(uow, in_force, now=now)
                 ),
                 appeal=_about(appeals.get(each.id), in_force),
+                batch=_batch(each, children),
             )
         )
     return views
@@ -502,6 +542,7 @@ class Contributions:
             person,
             attempts=None,
             proposed_person=_proposed_person(withdrawn),
+            batch=_batch(withdrawn, {}),
         )
 
     async def appeal(

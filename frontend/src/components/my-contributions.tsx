@@ -33,17 +33,19 @@ function excerpt(text: string): string {
   return text.length <= EXCERPT_MAX_CHARS ? text : `${text.slice(0, EXCERPT_MAX_CHARS).trimEnd()}…`;
 }
 
+/** What the list names a contribution by: its person, the person proposed, or its batch. */
+function title(contribution: Contribution): string {
+  if (contribution.kind === "add_person") return mine.person(contribution.proposed_person.name);
+  if (contribution.kind === "import_batch") return mine.batch(contribution.entries);
+  if (contribution.person === null) return mine.statementNoPerson;
+  return mine.statement(contribution.person.name);
+}
+
 function Item({ contribution }: { contribution: Contribution }) {
-  const title =
-    contribution.kind === "add_person"
-      ? mine.person(contribution.proposed_person.name)
-      : contribution.person === null
-        ? mine.statementNoPerson
-        : mine.statement(contribution.person.name);
   return (
     <li className={`${panel} flex flex-col gap-2`}>
       <Link href={`/compte/contributions/${contribution.id}`} className={`${link} font-medium`}>
-        {title}
+        {title(contribution)}
       </Link>
       <p className={muted}>
         <strong className="font-medium text-foreground">{statusLabel(contribution)}</strong>

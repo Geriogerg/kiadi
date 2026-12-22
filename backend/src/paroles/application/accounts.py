@@ -17,7 +17,7 @@ from uuid import UUID
 import structlog
 
 from paroles.application.appeals import withdraw_appeals
-from paroles.application.contributions import withdraw_waiting
+from paroles.application.contributions import own_checks, withdraw_waiting
 from paroles.application.intake import ClientLimit
 from paroles.application.moderate_statement import is_moderator
 from paroles.domain.accounts import (
@@ -48,7 +48,6 @@ from paroles.domain.errors import (
 )
 from paroles.domain.ids import ContributionId, LoginLinkId, SessionId, UserId, uuid7
 from paroles.domain.moderation import ModerationAction
-from paroles.domain.public_checks import public_checks
 from paroles.ports.auth import (
     AccountExport,
     AccountView,
@@ -176,12 +175,13 @@ class DeleteAccount:
 
 
 async def _contributions_of(uow: UnitOfWork, user: AppUser) -> list[ExportedContribution]:
-    """Every contribution of the account, oldest first, with the checks of its last decision."""
+    """Every contribution of the account, oldest first, with the checks of its last decision
+    (none for a batch: those of its sample, S37)."""
     found = await uow.contributions.all_of_contributor(user.id)
     checks: dict[ContributionId, list[VerificationCheck]] = {}
     for check in await uow.checks.of_contributions([each.id for each in found]):
         checks.setdefault(check.contribution_id, []).append(check)
-    return [ExportedContribution(each, public_checks(checks.get(each.id, ()))) for each in found]
+    return [ExportedContribution(each, own_checks(each, checks.get(each.id, ()))) for each in found]
 
 
 async def _decisions_on(

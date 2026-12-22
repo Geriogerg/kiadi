@@ -311,6 +311,30 @@ export function statementContribution(
     statement_id: null,
     decision: null,
     appeal: null,
+    batch_id: null,
+    ...changes,
+  };
+}
+
+export const BATCH_ID = "66666666-6666-4666-8666-666666666666";
+
+/** A batch of entries, as its importer reads it (S37): four lines, none decided yet. */
+export function batchContribution(
+  changes: Partial<Schemas["BatchContributionOut"]> = {},
+): Schemas["BatchContributionOut"] {
+  return {
+    id: BATCH_ID,
+    kind: "import_batch",
+    version: 1,
+    status: "submitted",
+    created_at: "2026-12-20T10:00:00Z",
+    decided_at: null,
+    licence: "cc-by-4.0",
+    entries: 4,
+    skipped: [],
+    published: null,
+    decision: null,
+    appeal: null,
     ...changes,
   };
 }

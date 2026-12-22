@@ -371,7 +371,8 @@ class ExportedContributionOut(BaseModel):
     created_at: datetime
     decided_at: datetime | None
     payload: dict[str, Any]
-    checks: list[ExportedCheckOut]
+    checks: list[ExportedCheckOut]  # none for a batch: those of its sample (S37)
+    batch_id: UUID | None  # the batch whose acceptance published it (S37)
 
 
 class ExportedDecisionOut(BaseModel):
@@ -575,6 +576,7 @@ async def export_account(
                     ExportedCheckOut(kind=check.kind, result=check.result, code=check.code)
                     for check in kept.checks
                 ],
+                batch_id=kept.contribution.batch_id,
             )
             for kept in exported.contributions
         ],

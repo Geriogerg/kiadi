@@ -95,6 +95,37 @@ class BatchPayload:
             ) from None
 
 
+@dataclass(frozen=True, slots=True)
+class BatchHeader:
+    """What a batch tells of itself to its importer's pages, its entries not read again: the
+    licence, how many entries it holds, and the lines left out as already public."""
+
+    licence: Licence
+    entries: int
+    skipped: tuple[int, ...] = ()
+
+    @classmethod
+    def read(cls, payload: Mapping[str, object]) -> Self:
+        """The header of the batch a contribution keeps.
+
+        Raises:
+            InvariantViolationError: If ``payload`` is not a batch of this format.
+        """
+        if payload.get("format") != BATCH_FORMAT:
+            raise InvariantViolationError(f"not a batch of the format {BATCH_FORMAT}")
+        entries, skipped = payload.get("entries"), payload.get("skipped")
+        if not isinstance(entries, list) or not isinstance(skipped, list):
+            raise InvariantViolationError("a batch holds its entries and its skipped lines")
+        try:
+            return cls(
+                Licence(str(payload["licence"])),
+                entries=len(entries),
+                skipped=tuple(int(line) for line in skipped),
+            )
+        except (KeyError, TypeError, ValueError):
+            raise InvariantViolationError("a batch holds its licence") from None
+
+
 # --- The sample ----------------------------------------------------------------------------------
 
 

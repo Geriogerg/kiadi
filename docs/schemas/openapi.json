@@ -1882,13 +1882,17 @@
                     },
                     {
                       "$ref": "#/components/schemas/PersonContributionOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BatchContributionOut"
                     }
                   ],
                   "discriminator": {
                     "propertyName": "kind",
                     "mapping": {
                       "add_statement": "#/components/schemas/StatementContributionOut",
-                      "add_person": "#/components/schemas/PersonContributionOut"
+                      "add_person": "#/components/schemas/PersonContributionOut",
+                      "import_batch": "#/components/schemas/BatchContributionOut"
                     }
                   },
                   "title": "Response Get Contribution"
@@ -1971,13 +1975,17 @@
                     },
                     {
                       "$ref": "#/components/schemas/PersonContributionOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BatchContributionOut"
                     }
                   ],
                   "discriminator": {
                     "propertyName": "kind",
                     "mapping": {
                       "add_statement": "#/components/schemas/StatementContributionOut",
-                      "add_person": "#/components/schemas/PersonContributionOut"
+                      "add_person": "#/components/schemas/PersonContributionOut",
+                      "import_batch": "#/components/schemas/BatchContributionOut"
                     }
                   },
                   "title": "Response Withdraw Contribution"
@@ -2090,13 +2098,17 @@
                     },
                     {
                       "$ref": "#/components/schemas/PersonContributionOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BatchContributionOut"
                     }
                   ],
                   "discriminator": {
                     "propertyName": "kind",
                     "mapping": {
                       "add_statement": "#/components/schemas/StatementContributionOut",
-                      "add_person": "#/components/schemas/PersonContributionOut"
+                      "add_person": "#/components/schemas/PersonContributionOut",
+                      "import_batch": "#/components/schemas/BatchContributionOut"
                     }
                   },
                   "title": "Response Appeal Contribution"
@@ -5833,6 +5845,106 @@
         "title": "BasisOut",
         "description": "What an approval would publish (``text``: the page's own characters when ``from_page``),\nand what its moderator must attest; or why none can (``refusal``, a fixed word)."
       },
+      "BatchContributionOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "const": "import_batch",
+            "title": "Kind"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ContributionStatus"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "licence": {
+            "$ref": "#/components/schemas/Licence"
+          },
+          "entries": {
+            "type": "integer",
+            "title": "Entries"
+          },
+          "skipped": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Skipped"
+          },
+          "published": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published"
+          },
+          "decision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DecisionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "appeal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ContributionAppealOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "version",
+          "status",
+          "created_at",
+          "decided_at",
+          "licence",
+          "entries",
+          "skipped",
+          "published",
+          "decision",
+          "appeal"
+        ],
+        "title": "BatchContributionOut",
+        "description": "A batch of entries, as its importer sees it (S37, ADR-0037): its licence, the lines it\nkeeps and those left out as already public, and once accepted how many it published; never\nits sample nor what the checks of its sample found."
+      },
       "BatchDecidedOut": {
         "properties": {
           "batch_id": {
@@ -6791,13 +6903,17 @@
                 },
                 {
                   "$ref": "#/components/schemas/PersonContributionOut"
+                },
+                {
+                  "$ref": "#/components/schemas/BatchContributionOut"
                 }
               ],
               "discriminator": {
                 "propertyName": "kind",
                 "mapping": {
                   "add_person": "#/components/schemas/PersonContributionOut",
-                  "add_statement": "#/components/schemas/StatementContributionOut"
+                  "add_statement": "#/components/schemas/StatementContributionOut",
+                  "import_batch": "#/components/schemas/BatchContributionOut"
                 }
               }
             },
@@ -7478,6 +7594,18 @@
             },
             "type": "array",
             "title": "Checks"
+          },
+          "batch_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batch Id"
           }
         },
         "type": "object",
@@ -7489,7 +7617,8 @@
           "created_at",
           "decided_at",
           "payload",
-          "checks"
+          "checks",
+          "batch_id"
         ],
         "title": "ExportedContributionOut",
         "description": "A contribution of the account (S24): what it proposed, as it was kept (an entry of the\nformat, or a person), where it stands, and the checks of its last decision."
@@ -10691,6 +10820,18 @@
                 "type": "null"
               }
             ]
+          },
+          "batch_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batch Id"
           }
         },
         "type": "object",
@@ -10711,7 +10852,8 @@
           "checks",
           "statement_id",
           "decision",
-          "appeal"
+          "appeal",
+          "batch_id"
         ],
         "title": "StatementContributionOut",
         "description": "A proposed statement, as its contributor sees it: what it proposes, and where it\nstands."

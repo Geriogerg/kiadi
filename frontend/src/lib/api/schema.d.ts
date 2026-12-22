@@ -1469,6 +1469,43 @@ export interface components {
             needs: components["schemas"]["Attestation"][];
             refusal: components["schemas"]["ApprovalRefusal"] | null;
         };
+        /**
+         * BatchContributionOut
+         * @description A batch of entries, as its importer sees it (S37, ADR-0037): its licence, the lines it
+         *     keeps and those left out as already public, and once accepted how many it published; never
+         *     its sample nor what the checks of its sample found.
+         */
+        BatchContributionOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "import_batch";
+            /** Version */
+            version: number;
+            status: components["schemas"]["ContributionStatus"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Decided At */
+            decided_at: string | null;
+            licence: components["schemas"]["Licence"];
+            /** Entries */
+            entries: number;
+            /** Skipped */
+            skipped: number[];
+            /** Published */
+            published: number | null;
+            decision: components["schemas"]["DecisionOut"] | null;
+            appeal: components["schemas"]["ContributionAppealOut"] | null;
+        };
         /** BatchDecidedOut */
         BatchDecidedOut: {
             /**
@@ -1851,7 +1888,7 @@ export interface components {
          */
         ContributionsOut: {
             /** Items */
-            items: (components["schemas"]["StatementContributionOut"] | components["schemas"]["PersonContributionOut"])[];
+            items: (components["schemas"]["StatementContributionOut"] | components["schemas"]["PersonContributionOut"] | components["schemas"]["BatchContributionOut"])[];
             /** Next Cursor */
             next_cursor: string | null;
         };
@@ -2128,6 +2165,8 @@ export interface components {
             };
             /** Checks */
             checks: components["schemas"]["ExportedCheckOut"][];
+            /** Batch Id */
+            batch_id: string | null;
         };
         /**
          * ExportedDecisionOut
@@ -3386,6 +3425,8 @@ export interface components {
             statement_id: string | null;
             decision: components["schemas"]["DecisionOut"] | null;
             appeal: components["schemas"]["ContributionAppealOut"] | null;
+            /** Batch Id */
+            batch_id: string | null;
         };
         /** StatementHistoryOut */
         StatementHistoryOut: {
@@ -5122,7 +5163,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["StatementContributionOut"] | components["schemas"]["PersonContributionOut"];
+                    "application/json": components["schemas"]["StatementContributionOut"] | components["schemas"]["PersonContributionOut"] | components["schemas"]["BatchContributionOut"];
                 };
             };
             /** @description Unauthorized */
@@ -5180,7 +5221,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["StatementContributionOut"] | components["schemas"]["PersonContributionOut"];
+                    "application/json": components["schemas"]["StatementContributionOut"] | components["schemas"]["PersonContributionOut"] | components["schemas"]["BatchContributionOut"];
                 };
             };
             /** @description Unauthorized */
@@ -5260,7 +5301,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["StatementContributionOut"] | components["schemas"]["PersonContributionOut"];
+                    "application/json": components["schemas"]["StatementContributionOut"] | components["schemas"]["PersonContributionOut"] | components["schemas"]["BatchContributionOut"];
                 };
             };
             /** @description Unauthorized */

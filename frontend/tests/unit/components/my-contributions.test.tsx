@@ -4,6 +4,7 @@ import { MyContributions } from "@/components/my-contributions";
 import { fr } from "@/i18n/fr";
 import { forgetSession } from "@/lib/session";
 import {
+  batchContribution,
   CONTRIBUTION_ID,
   contributorDecision,
   DECISION_ID,
@@ -49,6 +50,20 @@ describe("MyContributions", () => {
     expect(second!.textContent).toContain(statuses.awaiting_review);
     expect(second!.textContent).toContain(statementContribution().text);
     expect(screen.queryByRole("button", { name: mine.more })).toBeNull();
+  });
+
+  // S37-a79: a batch is one line of the list, named by how many lines it keeps.
+  it("lists a batch of entries as one line, with its count and its status", async () => {
+    const batch = batchContribution({ status: "awaiting_review", entries: 4 });
+    stubFetch(() => json({ items: [batch], next_cursor: null }));
+    render(<MyContributions />);
+
+    const list = await screen.findByRole("list", { name: mine.title });
+    const [item] = within(list).getAllByRole("listitem");
+    const named = within(item!).getByRole("link", { name: mine.batch(4) });
+    expect(named.getAttribute("href")).toBe(`/compte/contributions/${batch.id}`);
+    expect(item!.textContent).toContain(fr.contribution.batch.statuses.awaiting_review);
+    expect(item!.querySelector("blockquote")).toBeNull();
   });
 
   // Review of S25c-1: the list labels each contribution as its page does: a published statement

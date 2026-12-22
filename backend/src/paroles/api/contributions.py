@@ -28,6 +28,7 @@ from paroles.api.errors import (
 from paroles.api.intake import RAW
 from paroles.api.security import require_trusted_origin
 from paroles.application.contributions import (
+    BatchView,
     Contributions,
     ContributionView,
     ContributorDecision,
@@ -35,7 +36,7 @@ from paroles.application.contributions import (
 from paroles.domain.appeal import EXPLANATION_MAX_CHARS, Appeal
 from paroles.domain.contribution import ContributionCursor
 from paroles.domain.contribution_entry import MediaSpan, StatementProposal
-from paroles.domain.entry_format import DEFAULT_MAX_TEXT_CHARS, PartialDateText
+from paroles.domain.entry_format import DEFAULT_MAX_TEXT_CHARS, Licence, PartialDateText
 from paroles.domain.enums import (
     AppealStatus,
     CheckKind,
@@ -267,6 +268,7 @@ class StatementContributionOut(BaseModel):
     statement_id: UUID | None  # the statement it published
     decision: DecisionOut | None  # a moderator's, if one decided it (S25)
     appeal: ContributionAppealOut | None  # its contributor's, if they appealed (S25c)
+    batch_id: UUID | None  # the batch whose acceptance published it (S37)
 
 
 class ProposedPersonOut(BaseModel):
@@ -292,9 +294,30 @@ class PersonContributionOut(BaseModel):
     appeal: ContributionAppealOut | None  # its contributor's, if they appealed (S25c)
 
 
-# A contribution of the account: proposed words, or a proposed person; ``kind`` tells which.
+class BatchContributionOut(BaseModel):
+    """A batch of entries, as its importer sees it (S37, ADR-0037): its licence, the lines it
+    keeps and those left out as already public, and once accepted how many it published; never
+    its sample nor what the checks of its sample found."""
+
+    id: UUID
+    kind: Literal["import_batch"]
+    version: int
+    status: ContributionStatus
+    created_at: datetime
+    decided_at: datetime | None
+    licence: Licence
+    entries: int  # the lines it keeps, to be decided
+    skipped: list[int]  # the lines left out at its upload: their words were already public
+    published: int | None  # the lines its acceptance published; null while it is not accepted
+    decision: DecisionOut | None  # the moderator's
+    appeal: ContributionAppealOut | None  # its importer's, if they appealed
+
+
+# A contribution of the account: proposed words, a proposed person, or a batch of entries;
+# ``kind`` tells which.
 ContributionOut = Annotated[
-    StatementContributionOut | PersonContributionOut, Field(discriminator="kind")
+    StatementContributionOut | PersonContributionOut | BatchContributionOut,
+    Field(discriminator="kind"),
 ]
 
 
@@ -305,8 +328,12 @@ class ContributionsOut(BaseModel):
     next_cursor: str | None  # the cursor of the next page; null on the last one
 
 
-def _out(view: ContributionView) -> StatementContributionOut | PersonContributionOut:
-    """A contribution of the account: proposed words, or a proposed person."""
+def _out(
+    view: ContributionView,
+) -> StatementContributionOut | PersonContributionOut | BatchContributionOut:
+    """A contribution of the account: proposed words, a proposed person, or a batch."""
+    if view.batch is not None:
+        return _batch_out(view, view.batch)
     proposed = view.proposed_person
     if proposed is None:
         return _statement_out(view)
@@ -327,6 +354,24 @@ def _out(view: ContributionView) -> StatementContributionOut | PersonContributio
         person=None
         if view.person is None
         else ContributionPersonOut(id=view.person.id, name=view.person.display_name),
+        decision=_decision_out(view.decision),
+        appeal=_appeal_out(view.appeal),
+    )
+
+
+def _batch_out(view: ContributionView, batch: BatchView) -> BatchContributionOut:
+    contribution = view.contribution
+    return BatchContributionOut(
+        id=contribution.id,
+        kind="import_batch",
+        version=contribution.payload_schema_version,
+        status=contribution.status,
+        created_at=contribution.created_at,
+        decided_at=contribution.decided_at,
+        licence=batch.header.licence,
+        entries=batch.header.entries,
+        skipped=list(batch.header.skipped),
+        published=batch.published,
         decision=_decision_out(view.decision),
         appeal=_appeal_out(view.appeal),
     )
@@ -364,6 +409,7 @@ def _statement_out(view: ContributionView) -> StatementContributionOut:
         statement_id=view.statement_id,
         decision=_decision_out(view.decision),
         appeal=_appeal_out(view.appeal),
+        batch_id=contribution.batch_id,
     )
 
 

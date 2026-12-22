@@ -18,6 +18,7 @@ from paroles.domain.errors import InvariantViolationError
 from paroles.domain.ids import ContributionId, uuid7
 from paroles.domain.import_batch import (
     BATCH_FORMAT,
+    BatchHeader,
     BatchLine,
     BatchPayload,
     BatchSample,
@@ -105,6 +106,24 @@ def test_a_batch_payload_reads_back_what_it_wrote_and_refuses_another_format() -
     ):
         with pytest.raises(InvariantViolationError):
             BatchPayload.read(broken)
+
+
+# S37-a62: what its importer's pages read of a batch, without validating its entries again.
+def test_the_header_of_a_batch_counts_its_entries_without_reading_them() -> None:
+    written = BatchPayload(
+        licence=Licence.ETALAB_2_0,
+        lines=(BatchLine(2, entry(source={"license": "etalab-2.0"})), BatchLine(5, entry())),
+        skipped=(3,),
+    ).payload()
+
+    assert BatchHeader.read(written) == BatchHeader(Licence.ETALAB_2_0, entries=2, skipped=(3,))
+    for broken in (
+        {**written, "format": "paroles.import_batch/2"},
+        {key: value for key, value in written.items() if key != "licence"},
+        {**written, "skipped": "3"},
+    ):
+        with pytest.raises(InvariantViolationError):
+            BatchHeader.read(broken)
 
 
 # --- The rules of a line -------------------------------------------------------------------------

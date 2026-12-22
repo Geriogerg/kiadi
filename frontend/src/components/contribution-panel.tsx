@@ -13,12 +13,14 @@ import {
   ApiError,
   getContribution,
   withdrawContribution,
+  type BatchContribution,
   type CheckKind,
   type CheckResult,
   type Contribution,
   type ContributionCheck,
   type ContributionStatus,
   type ContributorDecision,
+  type Licence,
   type PersonContribution,
   type PublicCheckCode,
   type StatementContribution,
@@ -38,6 +40,9 @@ const HELP: Record<ContributionStatus, string> = texts.statusHelp;
 const KINDS: Record<CheckKind, string> = texts.checks.kinds;
 const RESULTS: Record<CheckResult, string> = texts.checks.results;
 const CODES: Record<PublicCheckCode, string> = texts.checks.codes;
+const BATCH_STATUSES: Record<ContributionStatus, string> = texts.batch.statuses;
+const BATCH_HELP: Record<ContributionStatus, string> = texts.batch.statusHelp;
+const LICENCES: Record<Licence, string> = texts.batch.licences;
 
 type State =
   | { kind: "loading" }
@@ -46,10 +51,13 @@ type State =
   | { kind: "failed"; message: string }
   | { kind: "ready"; contribution: Contribution };
 
-/** Whether the checks of a contribution may still change it: the worker has it, or will. */
+/**
+ * Whether the checks of a contribution may still change it: the worker has it, or will. A batch's
+ * are those of its sample (S37).
+ */
 function running(contribution: Contribution): boolean {
   return (
-    contribution.kind === "add_statement" &&
+    contribution.kind !== "add_person" &&
     (contribution.status === "submitted" || contribution.status === "auto_checking")
   );
 }
@@ -87,6 +95,7 @@ function personWaiting(contribution: Contribution): boolean {
 function statusHelp(contribution: Contribution): string {
   if (appealed(contribution)) return texts.appeal.waitingHelp;
   if (moderated(contribution) !== null) return texts.moderated.help;
+  if (contribution.kind === "import_batch") return BATCH_HELP[contribution.status];
   if (contribution.kind === "add_person") {
     if (contribution.status === "submitted") return texts.person.waitingHelp;
     if (contribution.status === "published") return texts.person.publishedHelp;
@@ -99,6 +108,7 @@ function statusHelp(contribution: Contribution): string {
 export function statusLabel(contribution: Contribution): string {
   if (appealed(contribution)) return texts.appeal.waiting;
   if (personWaiting(contribution)) return texts.person.waiting;
+  if (contribution.kind === "import_batch") return BATCH_STATUSES[contribution.status];
   return moderated(contribution) ?? STATUSES[contribution.status];
 }
 
@@ -177,6 +187,30 @@ function ProposedPerson({ proposal }: { proposal: PersonContribution }) {
   ];
   if (person.wikidata_qid !== null) shown.push([rows.qid, person.wikidata_qid]);
   return <Rows rows={shown} />;
+}
+
+/** A batch of entries (S37): its licence, its lines, and once accepted what it published. */
+function ProposedBatch({ batch }: { batch: BatchContribution }) {
+  const words = texts.batch;
+  const shown: [string, ReactNode][] = [
+    [words.rows.licence, LICENCES[batch.licence]],
+    [words.rows.entries, words.entries(batch.entries)],
+  ];
+  if (batch.skipped.length > 0) shown.push([words.rows.skipped, words.skipped(batch.skipped)]);
+  if (batch.published !== null) {
+    shown.push([
+      words.rows.published,
+      words.published(batch.published, batch.entries - batch.published),
+    ]);
+  }
+  return <Rows rows={shown} />;
+}
+
+/** What the contribution proposes: words, a person, or a batch of entries. */
+function Proposal({ contribution }: { contribution: Contribution }) {
+  if (contribution.kind === "add_statement") return <ProposedStatement proposal={contribution} />;
+  if (contribution.kind === "add_person") return <ProposedPerson proposal={contribution} />;
+  return <ProposedBatch batch={contribution} />;
 }
 
 function Checks({ checks }: { checks: ContributionCheck[] }) {
@@ -427,13 +461,16 @@ export function ContributionPanel({
           </Link>
         </p>
       )}
+      {contribution.kind === "add_statement" && contribution.batch_id !== null && (
+        <p>
+          <Link href={`/compte/contributions/${contribution.batch_id}`} className={link}>
+            {texts.batch.ofBatch}
+          </Link>
+        </p>
+      )}
       <section className={`${panel} flex flex-col gap-3`}>
         <h2 className="text-xl font-semibold">{texts.panel.proposal}</h2>
-        {contribution.kind === "add_statement" ? (
-          <ProposedStatement proposal={contribution} />
-        ) : (
-          <ProposedPerson proposal={contribution} />
-        )}
+        <Proposal contribution={contribution} />
       </section>
       {contribution.decision !== null && (
         <Decision decision={contribution.decision} contested={contested} />
