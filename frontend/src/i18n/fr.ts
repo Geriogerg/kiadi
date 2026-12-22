@@ -1325,6 +1325,12 @@ export const fr = {
           : count === 1
             ? "1 recours contre un masquage"
             : `${count} recours contre un masquage`,
+      batches: (count: number) =>
+        count === 0
+          ? "Aucun lot d’entrées à décider"
+          : count === 1
+            ? "1 lot d’entrées à décider"
+            : `${count} lots d’entrées à décider`,
       reports: (count: number, priority: number) =>
         (count === 0
           ? "Aucun signalement ouvert"
@@ -1359,8 +1365,8 @@ export const fr = {
       heldFor: "Retenu parce que :",
       heldImports: (count: number) =>
         count === 1
-          ? "1 élément d’import attend aussi une décision (S37, pas encore sur le site)."
-          : `${count} éléments d’import attendent aussi une décision (S37, pas encore sur le site).`,
+          ? "1 élément d’import attend aussi une décision (S35, pas encore sur le site)."
+          : `${count} éléments d’import attendent aussi une décision (S35, pas encore sur le site).`,
       waitingReplies: (count: number) =>
         count === 1
           ? "1 demande de droit de réponse attend (en ligne de commande : moderation reply)."
@@ -1368,6 +1374,84 @@ export const fr = {
       more: "Afficher les suivantes",
       loadingMore: "Chargement…",
       moreError: "La suite n’a pas pu être chargée. Vérifiez votre connexion, puis réessayez.",
+    },
+    // S37: the batches of entries an importer uploaded, each decided as a whole on its sample.
+    batches: {
+      title: "Lots d’entrées à décider",
+      intro:
+        "Les fichiers d’entrées envoyés par les comptes d’import, une fois leur échantillon vérifié, les plus anciens d’abord. Un lot est accepté ou refusé en entier ; rien n’en est public avant.",
+      loading: "Chargement des lots…",
+      error:
+        "La liste des lots n’a pas pu être chargée. Vérifiez votre connexion, puis rechargez la page.",
+      empty: "Aucun lot n’attend de décision.",
+      batch: (entries: number) => (entries === 1 ? "Lot d’une ligne" : `Lot de ${entries} lignes`),
+      contradicted: (count: number) =>
+        count === 1
+          ? "1 ligne de l’échantillon contredite par sa page"
+          : `${count} lignes de l’échantillon contredites par leur page`,
+    },
+    batch: {
+      title: "Lot à décider",
+      loading: "Chargement du lot…",
+      error: "Le lot n’a pas pu être chargé. Vérifiez votre connexion, puis rechargez la page.",
+      notFound: "Ce lot n’existe pas.",
+      sentBy: (handle: string, day: string) => `Envoyé par @${handle} le ${day}.`,
+      contradictedAlert:
+        "Des lignes de l’échantillon sont contredites par leur page : leurs mots ne s’y trouvent pas. Lisez-les avant de décider.",
+      sample: "L’échantillon vérifié",
+      sampleIntro:
+        "Les lignes tirées au hasard que la vérification a relues à leur source, les contredites d’abord. Le lot entier est accepté ou refusé sur elles.",
+      line: (line: number) => `Ligne ${line}`,
+      verdicts: {
+        contradicted: "Contredite : les mots ne sont pas sur la page lisible.",
+        held: "Retenue : la vérification n’a pas pu confirmer ces mots.",
+        unread: "Non lue : la source n’a pas pu être lue.",
+        found: "Trouvée : les mots sont sur la page.",
+      },
+      entries: "Les lignes du lot",
+      entriesIntro: "Toutes les lignes du fichier, dans son ordre.",
+      more: "Afficher les lignes suivantes",
+      loadingMore: "Chargement…",
+      moreError: "La suite n’a pas pu être chargée. Vérifiez votre connexion, puis réessayez.",
+      earlier: "Lots précédents de ce compte",
+      earlierItem: (day: string, status: string) => `Envoyé le ${day} : ${status}`,
+      earlierContradicted: (count: number) =>
+        count === 1
+          ? "1 ligne de son échantillon contredite"
+          : `${count} lignes de son échantillon contredites`,
+      sampling:
+        "L’échantillon est en cours de vérification : le lot ne peut pas encore être décidé.",
+      notWaiting: "Ce lot n’attend pas de décision.",
+      decide: "Décider",
+      acceptHint:
+        "Accepter publie, au nom du compte d’import et avec la mention « Vérifiée sur un échantillon », chaque ligne que les règles permettent ; une ligne contredite, retenue ou non lue dans l’échantillon, ou déjà sur le site, reste de côté.",
+      withdrawHint:
+        "Retirer masque chaque propos que ce lot a publié. Le compte d’import peut contester ce retrait une fois.",
+      accept: "Accepter le lot",
+      accepting: "Acceptation…",
+      refuse: "Refuser le lot",
+      refusing: "Refus…",
+      withdraw: "Retirer le lot",
+      withdrawing: "Retrait…",
+      restore: "Rétablir le lot",
+      restoring: "Rétablissement…",
+      uphold: "Maintenir le retrait",
+      upholding: "Envoi…",
+      accepted: (published: number, leftOut: number) =>
+        `Accepté : ${published === 1 ? "1 propos publié" : `${published} propos publiés`}, ${leftOut === 1 ? "1 ligne laissée de côté" : `${leftOut} lignes laissées de côté`}. Le compte d’import reçoit la décision par courriel.`,
+      refused: "Refusé : rien n’est publié. Le compte d’import reçoit la décision par courriel.",
+      withdrawn: (count: number) =>
+        `Retiré : ${count === 1 ? "1 propos masqué" : `${count} propos masqués`}. Le compte d’import reçoit la décision par courriel.`,
+      restored: (count: number) =>
+        `Rétabli : ${count === 1 ? "1 propos public de nouveau" : `${count} propos publics de nouveau`}. Le compte d’import reçoit la décision par courriel.`,
+      upheld: "Retrait maintenu. Le compte d’import reçoit la décision par courriel.",
+      conflict: "Le lot a changé, ou une autre décision l’a pris : il vient d’être relu.",
+      reloadFailed:
+        "Le lot n’a pas pu être relu : ce qui est affiché n’est peut-être plus à jour. Rechargez la page.",
+      invalid: "La décision a été refusée : vérifiez les deux raisons.",
+      appealAnswer:
+        "Votre décision répond à ce recours : rétablir le lot change la décision contestée, maintenir le retrait la garde. Elle sera définitive sur le site et envoyée au compte d’import.",
+      back: "Retour à la file",
     },
     // S25c: a contributor's appeal of a refusal; the next decision answers it, once and for all.
     appeal: {

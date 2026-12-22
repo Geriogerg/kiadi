@@ -2,8 +2,9 @@
 
 // The moderation queue (S25): what waits in each section, counted, with the pages of the reports
 // and the feedback (S25c); the contributions the checks held for a person, oldest first, each
-// with the codes of the checks that held it; then the persons contributors proposed, each with
-// the Wikidata item it names; then the appeals of hidden statements (S25c). The counts and each
+// with the codes of the checks that held it; then the batches of entries that wait (S37), each
+// with how many of its sampled lines their pages contradicted; then the persons contributors
+// proposed, each with the Wikidata item it names; then the appeals of hidden statements (S25c). The counts and each
 // list load and fail on their own (Q7); only a session that ended, or an account no longer a
 // moderator's, takes the place of the whole queue. Read with the session cookie of a moderator:
 // the page itself is static.
@@ -13,10 +14,12 @@ import { fr } from "@/i18n/fr";
 import { formatDay } from "@/lib/format";
 import { codeInWords, moderationFailure, type ModerationFailure } from "@/lib/moderation";
 import {
+  listBatches,
   listHeldContributions,
   listProposedPersons,
   listStatementAppeals,
   moderationCounts,
+  type BatchItem,
   type DeskCounts,
   type HeldItem,
   type HeldQueue,
@@ -29,7 +32,7 @@ import { excerpt, ModerationList } from "@/components/moderation-lists";
 import { ModerationRefused } from "@/components/moderation-refused";
 import { link, muted, panel } from "@/components/styles";
 
-const { queue, persons, appeals, summary } = fr.moderation;
+const { queue, persons, appeals, summary, batches } = fr.moderation;
 
 function Proposed({ handle, createdAt }: { handle: string; createdAt: string }) {
   return (
@@ -59,6 +62,22 @@ function Item({ item }: { item: HeldItem }) {
           ))}
         </ul>
       </div>
+    </li>
+  );
+}
+
+function BatchEntry({ item }: { item: BatchItem }) {
+  return (
+    <li className={`${panel} flex flex-col gap-2`}>
+      <Link href={`/moderation/lot/${item.id}`} className={`${link} font-medium`}>
+        {batches.batch(item.entries)}
+      </Link>
+      <Proposed handle={item.importer_handle} createdAt={item.created_at} />
+      {item.appealed && <p className="font-medium">{queue.appealed}</p>}
+      {item.account_deleted && <p className="font-medium">{queue.accountDeleted}</p>}
+      {item.contradicted > 0 && (
+        <p className="font-medium">{batches.contradicted(item.contradicted)}</p>
+      )}
     </li>
   );
 }
@@ -141,6 +160,7 @@ function Summary({ onRefused }: { onRefused: (failure: ModerationFailure) => voi
       <li>{summary.held(counts.held)}</li>
       <li>{summary.persons(counts.persons)}</li>
       <li>{summary.appeals(counts.statement_appeals)}</li>
+      <li>{summary.batches(counts.batches)}</li>
       <li>
         <Link href="/moderation/signalements" className={link}>
           {summary.reports(counts.open_reports, counts.priority_reports)}
@@ -184,6 +204,16 @@ export function ModerationQueue() {
         load={listHeldContributions}
         onRefused={refused}
         render={(item) => <Item item={item} />}
+      />
+      <ModerationList
+        title={batches.title}
+        intro={batches.intro}
+        loading={batches.loading}
+        error={batches.error}
+        empty={batches.empty}
+        load={listBatches}
+        onRefused={refused}
+        render={(item: BatchItem) => <BatchEntry item={item} />}
       />
       <ModerationList
         title={persons.title}

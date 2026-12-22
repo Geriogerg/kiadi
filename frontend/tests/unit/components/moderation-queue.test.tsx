@@ -6,6 +6,8 @@ import { fr } from "@/i18n/fr";
 import { forgetSession, useSession } from "@/lib/session";
 import {
   APPEAL_ID,
+  BATCH_ID,
+  batchItem,
   CONTRIBUTION_ID,
   CONTRIBUTOR,
   json,
@@ -20,7 +22,7 @@ import {
 import { stubFetch, type Sent } from "../support/fetch";
 
 const { moderation } = fr;
-const { queue, persons, summary } = moderation;
+const { queue, persons, summary, batches } = moderation;
 const OTHER_ID = "77777777-7777-4777-8777-777777777777";
 
 afterEach(() => {
@@ -42,6 +44,7 @@ const NOTHING = {
   unreviewed_feedback: 0,
   held_imports: 0,
   waiting_replies: 0,
+  batches: 0,
 };
 
 function personsPage(items: ReturnType<typeof proposedPerson>[], next: string | null = null) {
@@ -56,20 +59,23 @@ const HELD = "/v1/moderation/contributions";
 const PERSONS = "/v1/moderation/persons";
 const APPEALS = "/v1/moderation/appeals";
 const QUEUE = "/v1/moderation/queue";
+const BATCHES = "/v1/moderation/batches";
 
 /**
  * Each list answers by its path: the held contributions `held`, the proposed persons `proposed`
- * and the appeals of hidden statements `appeals` (none by default); the counts `counted`
- * (nothing waits, by default).
+ * the appeals of hidden statements `appeals` and the batches `lots` (none by default); the
+ * counts `counted` (nothing waits, by default).
  */
 function lists(
   held: (request: Sent) => Response,
   proposed: (request: Sent) => Response = () => personsPage([]),
   appeals: (request: Sent) => Response = () => appealsPage([]),
   counted: (request: Sent) => Response = () => json(NOTHING),
+  lots: (request: Sent) => Response = () => json({ items: [], next_cursor: null }),
 ) {
   return stubFetch((request) => {
     if (request.url.includes(QUEUE)) return counted(request);
+    if (request.url.includes(BATCHES)) return lots(request);
     if (request.url.includes(PERSONS)) return proposed(request);
     if (request.url.includes(APPEALS)) return appeals(request);
     if (request.url.includes(HELD)) return held(request);
@@ -128,6 +134,37 @@ describe("ModerationQueue", () => {
     expect(people.textContent).toContain(queue.appealed);
   });
 
+  // S37-a80: the batches wait in a list of their own, each leading to its sheet.
+  it("lists the batches that wait, each with its importer, its lines and its contradictions", async () => {
+    lists(
+      () => page([]),
+      undefined,
+      undefined,
+      undefined,
+      () =>
+        json({
+          items: [
+            batchItem(),
+            batchItem({ id: OTHER_ID, contradicted: 0, appealed: true, account_deleted: true }),
+          ],
+          next_cursor: null,
+        }),
+    );
+    render(<ModerationQueue />);
+
+    const list = await screen.findByRole("list", { name: batches.title });
+    const [first, second] = [...list.querySelectorAll<HTMLElement>(":scope > li")];
+    const link = within(first!).getByRole("link", { name: batches.batch(4) });
+    expect(link.getAttribute("href")).toBe(`/moderation/lot/${BATCH_ID}`);
+    expect(first!.textContent).toContain(`@${CONTRIBUTOR}`);
+    expect(first!.textContent).toContain(queue.proposedOn("20 décembre 2026"));
+    expect(first!.textContent).toContain(batches.contradicted(1));
+    expect(first!.textContent).not.toContain(queue.appealed);
+    expect(second!.textContent).not.toContain(batches.contradicted(0));
+    expect(second!.textContent).toContain(queue.appealed);
+    expect(second!.textContent).toContain(queue.accountDeleted);
+  });
+
   it("counts what waits in each section, and leads to the reports and the feedback", async () => {
     const counts = {
       held: 3,
@@ -138,6 +175,7 @@ describe("ModerationQueue", () => {
       unreviewed_feedback: 5,
       held_imports: 2,
       waiting_replies: 1,
+      batches: 2,
     };
     const sent = lists(
       () => page([]),
@@ -151,6 +189,7 @@ describe("ModerationQueue", () => {
     expect(waiting.textContent).toContain(summary.held(3));
     expect(waiting.textContent).toContain(summary.persons(1));
     expect(waiting.textContent).toContain(summary.appeals(2));
+    expect(waiting.textContent).toContain(summary.batches(2));
     const reports = within(waiting).getByRole("link", { name: summary.reports(4, 1) });
     expect(reports.getAttribute("href")).toBe("/moderation/signalements");
     const feedback = within(waiting).getByRole("link", { name: summary.feedback(5) });
@@ -341,7 +380,7 @@ describe("ModerationQueue", () => {
     stubFetch(() => problem(503));
     render(<ModerationQueue />);
 
-    await waitFor(() => expect(screen.getAllByText(moderation.unavailable)).toHaveLength(3));
+    await waitFor(() => expect(screen.getAllByText(moderation.unavailable)).toHaveLength(4));
   });
 
   // S25c (Q7): each list loads and fails on its own; the others still show.

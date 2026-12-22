@@ -97,6 +97,15 @@ export type FeedbackQueue = Schemas["FeedbackListOut"];
 export type FeedbackCase = Schemas["FeedbackOut"];
 export type FeedbackOutcome = Schemas["FeedbackOutcome"];
 export type FeedbackReviewed = Schemas["FeedbackReviewedOut"];
+export type BatchQueue = Schemas["BatchesOut"];
+export type BatchItem = Schemas["BatchItemOut"];
+export type BatchSheet = Schemas["BatchSheetOut"];
+export type SampledLine = Schemas["SampledLineOut"];
+export type SampleVerdict = Schemas["SampleVerdict"];
+export type BatchEntries = Schemas["BatchEntriesOut"];
+export type BatchDecided = Schemas["BatchDecidedOut"];
+/** What a moderator decides of a batch (S37): each is a route of its own. */
+export type BatchDecision = "approval" | "refusal" | "withdrawal" | "restoration" | "upholding";
 
 /**
  * A request the API refused, or that never reached it (`status` 0). `problem` is the body of
@@ -633,6 +642,41 @@ export async function actOnReport(
 export async function rejectReport(reportId: string, rejection: Rejection): Promise<ReportDecided> {
   const path = `${REPORTS}/${encodeURIComponent(reportId)}/rejection`;
   return (await (await post(path, rejection, "include")).json()) as ReportDecided;
+}
+
+// S37: the batches of entries wait on the moderators' desk, each decided as a whole.
+const BATCHES = "/v1/moderation/batches";
+
+/** A page of the batches that wait for a decision, oldest first. */
+export async function listBatches(cursor?: string | null): Promise<BatchQueue> {
+  const suffix = cursor ? `?${new URLSearchParams({ cursor })}` : "";
+  return (await (await request(`${BATCHES}${suffix}`, {}, "include")).json()) as BatchQueue;
+}
+
+/** A batch as a moderator reads it: its sample with its checks, its earlier batches, its decisions. */
+export async function getBatchSheet(batchId: string, signal?: AbortSignal): Promise<BatchSheet> {
+  const path = `${BATCHES}/${encodeURIComponent(batchId)}`;
+  return (await (await request(path, signal ? { signal } : {}, "include")).json()) as BatchSheet;
+}
+
+/** A page of the lines of a batch, in the order of its file, after the line `after`. */
+export async function getBatchEntries(
+  batchId: string,
+  after?: number | null,
+): Promise<BatchEntries> {
+  const suffix = after == null ? "" : `?${new URLSearchParams({ after: String(after) })}`;
+  const path = `${BATCHES}/${encodeURIComponent(batchId)}/entries${suffix}`;
+  return (await (await request(path, {}, "include")).json()) as BatchEntries;
+}
+
+/** Decide a batch as a whole, with both reasons; they are sent to its importer. */
+export async function decideBatch(
+  batchId: string,
+  decision: BatchDecision,
+  reasons: Rejection,
+): Promise<BatchDecided> {
+  const path = `${BATCHES}/${encodeURIComponent(batchId)}/${decision}`;
+  return (await (await post(path, reasons, "include")).json()) as BatchDecided;
 }
 
 const FEEDBACK = "/v1/moderation/feedback";

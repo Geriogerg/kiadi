@@ -24,6 +24,7 @@ import PersonProposalPage, * as personProposalPage from "@/app/contribuer/person
 import ImportPage, * as importPage from "@/app/importer/page";
 import ModerationPage, * as moderationPage from "@/app/moderation/page";
 import * as moderationItemPage from "@/app/moderation/contribution/[id]/page";
+import * as moderationBatchPage from "@/app/moderation/lot/[id]/page";
 import * as moderationPersonPage from "@/app/moderation/personne/[id]/page";
 import * as moderationAppealPage from "@/app/moderation/recours/[id]/page";
 import * as moderationReportPage from "@/app/moderation/signalement/[id]/page";
@@ -169,7 +170,7 @@ describe("the account pages", () => {
     fireEvent.click(screen.getByRole("button", { name: fr.account.signUp.submit }));
 
     await screen.findByRole("status");
-    // docs/legal/pages/cgu.md: "Version du 22 décembre 2026."
+    // docs/legal/pages/cgu.md: "Version du 23 décembre 2026."
     expect(sent[0]?.body).toMatchObject({ terms_version: "2026-12-23" });
   });
 
@@ -294,7 +295,7 @@ describe("the contribution pages", () => {
   });
 
   it("the contribution page accepts again the version of the CGU the site shows", () => {
-    // docs/legal/pages/cgu.md: "Version du 22 décembre 2026."
+    // docs/legal/pages/cgu.md: "Version du 23 décembre 2026."
     expect(wizardOf(ContributePage(), ContributionWizard)?.props.termsVersion).toBe("2026-12-23");
   });
 });
@@ -304,6 +305,7 @@ describe("the moderation pages", () => {
   it.each([
     ["/moderation", moderationPage, fr.moderation.title],
     ["/moderation/contribution/[id]", moderationItemPage, fr.moderation.item.title],
+    ["/moderation/lot/[id]", moderationBatchPage, fr.moderation.batch.title],
     ["/moderation/personne/[id]", moderationPersonPage, fr.moderation.person.title],
     ["/moderation/recours/[id]", moderationAppealPage, fr.moderation.statementAppeal.title],
     ["/moderation/signalements", moderationReportsPage, fr.moderation.reports.title],
@@ -314,7 +316,7 @@ describe("the moderation pages", () => {
     expect("generateMetadata" in module).toBe(false);
   });
 
-  it("the moderation page asks for the counts, the held contributions, the persons and the appeals", async () => {
+  it("the moderation page asks for the counts and each list it shows", async () => {
     const counts = {
       held: 0,
       persons: 0,
@@ -324,6 +326,7 @@ describe("the moderation pages", () => {
       unreviewed_feedback: 0,
       held_imports: 0,
       waiting_replies: 0,
+      batches: 0,
     };
     const sent = stubFetch((request) =>
       request.url.endsWith("/queue") ? json(counts) : json({ items: [], next_cursor: null }),
@@ -336,6 +339,7 @@ describe("the moderation pages", () => {
     expect(await screen.findByRole("list", { name: fr.moderation.summary.title })).toBeDefined();
     expect(sent.map((request) => request.url).sort()).toEqual([
       "http://api.test/v1/moderation/appeals",
+      "http://api.test/v1/moderation/batches",
       "http://api.test/v1/moderation/contributions",
       "http://api.test/v1/moderation/persons",
       "http://api.test/v1/moderation/queue",

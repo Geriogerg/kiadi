@@ -78,14 +78,16 @@ export function Decisions({ decisions }: { decisions: ReviewDecision[] }) {
 
 /**
  * The contributor's appeal (S25c): the decision it contests, when it was sent, and why; the
- * next decision answers it.
+ * next decision answers it, as `answer` says (a refusal's by default).
  */
 export function ContributorAppeal({
   appeal,
   decisions,
+  answer = moderation.appeal.answer,
 }: {
   appeal: ModerationAppeal;
   decisions: ReviewDecision[];
+  answer?: string;
 }) {
   const contested = decisions.find((decision) => decision.id === appeal.decision_id);
   return (
@@ -97,7 +99,7 @@ export function ContributorAppeal({
           {moderation.appeal.sentOn(formatDay(appeal.created_at))}
         </p>
         <p className="whitespace-pre-line">{appeal.explanation}</p>
-        <p className="font-medium">{moderation.appeal.answer}</p>
+        <p className="font-medium">{answer}</p>
       </div>
     </Section>
   );

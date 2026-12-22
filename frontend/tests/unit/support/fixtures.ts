@@ -316,7 +316,7 @@ export function statementContribution(
   };
 }
 
-export const BATCH_ID = "66666666-6666-4666-8666-666666666666";
+export const BATCH_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 
 /** A batch of entries, as its importer reads it (S37): four lines, none decided yet. */
 export function batchContribution(
@@ -585,6 +585,70 @@ export function queueItem(changes: Partial<Schemas["QueueItemOut"]> = {}): Schem
     source_kind: "press_article",
     held_for: ["outside_quotation_marks"],
     appealed: false,
+    ...changes,
+  };
+}
+
+/** A batch of entries in the moderation queue (S37): four lines, one sampled line contradicted. */
+export function batchItem(changes: Partial<Schemas["BatchItemOut"]> = {}): Schemas["BatchItemOut"] {
+  return {
+    id: BATCH_ID,
+    status: "awaiting_review",
+    created_at: "2026-12-20T10:00:00Z",
+    importer_handle: CONTRIBUTOR,
+    account_deleted: false,
+    entries: 4,
+    contradicted: 1,
+    appealed: false,
+    ...changes,
+  };
+}
+
+/** A line of a batch: invented words of a fictional person, on a page of a fictional site. */
+export function batchEntry(n: number): Schemas["EntryOut"] {
+  return {
+    text: `Nous ouvrirons ${n} classes de plus dans le canton l’an prochain.`,
+    language: "fr",
+    source_url: `${PAGE_URL}-${n}`,
+    source_kind: "press_article",
+    spoken_at: null,
+    start_ms: null,
+    end_ms: null,
+  };
+}
+
+/** A batch as a moderator reads it (S37): line 2 contradicted by its page, line 1 found. */
+export function batchSheet(
+  changes: Partial<Schemas["BatchSheetOut"]> = {},
+): Schemas["BatchSheetOut"] {
+  return {
+    id: BATCH_ID,
+    status: "awaiting_review",
+    created_at: "2026-12-20T10:00:00Z",
+    importer_handle: CONTRIBUTOR,
+    account_deleted: false,
+    licence: "cc-by-4.0",
+    entries: 4,
+    skipped: 1,
+    statements: 0,
+    contradicted: true,
+    sample: [
+      {
+        line: 2,
+        entry: batchEntry(2),
+        verdict: "contradicted",
+        checks: [{ kind: "text_match", result: "fail", code: "not_found", details: { line: "2" } }],
+      },
+      {
+        line: 1,
+        entry: batchEntry(1),
+        verdict: "found",
+        checks: [{ kind: "text_match", result: "pass", code: "verbatim", details: { line: "1" } }],
+      },
+    ],
+    earlier: [],
+    decisions: [],
+    appeal: null,
     ...changes,
   };
 }
