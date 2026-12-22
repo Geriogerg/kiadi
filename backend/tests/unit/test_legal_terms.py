@@ -61,3 +61,22 @@ def test_the_appeal_window_in_the_pages_is_the_codes(document: Path, anchor: str
 
     assert set(re.findall(r"\b(\w+) mois\b", said)) == {IN_WORDS[APPEAL_WINDOW_MONTHS]}
     assert not re.search(r"\b(jours?|semaines?|ans|années?|heures?)\b", said)
+
+
+# The CGU of 22 December 2026 (S25c) say the site takes no file: an upload of a file of entries
+# needs a new version, which every contributor accepts again before contributing (S37).
+SAID_NO_FILE = "2026-12-22"
+
+
+# S37-a70: the CGU tell how a file of entries is sent and decided, and that the withdrawal of an
+# accepted batch is contested as a hide is.
+def test_the_cgu_tell_how_a_file_of_entries_is_sent_and_contested() -> None:
+    contribute, contest = section(CGU, "contribuer"), section(CGU, "recours")
+
+    assert TERMS_VERSION > SAID_NO_FILE
+    assert "Le site ne reçoit aucun fichier" not in CGU.read_text("utf-8")
+    assert "(/importer)" in contribute
+    said = ("importateur", "lot", "échantillon", "« Vérifiée sur un échantillon »", "en entier")
+    for words in said:
+        assert words in contribute, words
+    assert "retrait d’un lot" in contest

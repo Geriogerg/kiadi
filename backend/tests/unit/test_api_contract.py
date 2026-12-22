@@ -23,7 +23,7 @@ from paroles.api.deps import get_decide_persons, get_search_claim
 from paroles.api.errors import Problem
 from paroles.application.search_claim import Progress
 from paroles.domain.entities import AppUser
-from paroles.domain.entry_format import DEFAULT_MAX_TEXT_CHARS
+from paroles.domain.entry_format import DEFAULT_MAX_TEXT_CHARS, EntryErrorCode, Licence
 from paroles.domain.enums import UserKind
 from paroles.domain.errors import ConflictError, ProposalRefusal, RateLimitedError
 from paroles.domain.ids import SessionId, UserId, uuid7
@@ -443,6 +443,15 @@ def test_the_refusals_and_the_check_codes_of_a_contribution_are_closed_lists(
     assert set(schemas["ProposalRefusal"]["enum"]) == {reason.value for reason in ProposalRefusal}
     assert ref("PublicCheckCode") in schemas["CheckOut"]["properties"]["code"]["anyOf"]
     assert set(schemas["PublicCheckCode"]["enum"]) == PUBLIC_CODES
+
+
+# S37-a82: the site says each error of a refused file in words; its codes are a closed list the
+# client is generated with, as the licences a batch declares.
+def test_the_codes_of_a_file_report_are_a_closed_list(document: dict[str, Any]) -> None:
+    schemas = document["components"]["schemas"]
+
+    assert set(schemas["EntryErrorCode"]["enum"]) == {code.value for code in EntryErrorCode}
+    assert set(schemas["Licence"]["enum"]) == {licence.value for licence in Licence}
 
 
 CONTRACT = Path(__file__).parents[3] / "docs" / "schemas" / "openapi.json"

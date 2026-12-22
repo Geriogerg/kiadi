@@ -21,6 +21,7 @@ import MyContributionsPage, * as myContributionsPage from "@/app/compte/contribu
 import * as contributionPage from "@/app/compte/contributions/[id]/page";
 import RulesPage, * as rulesPage from "@/app/contribuer/regles/page";
 import PersonProposalPage, * as personProposalPage from "@/app/contribuer/personne/page";
+import ImportPage, * as importPage from "@/app/importer/page";
 import ModerationPage, * as moderationPage from "@/app/moderation/page";
 import * as moderationItemPage from "@/app/moderation/contribution/[id]/page";
 import * as moderationPersonPage from "@/app/moderation/personne/[id]/page";
@@ -29,6 +30,7 @@ import * as moderationReportPage from "@/app/moderation/signalement/[id]/page";
 import * as moderationReportsPage from "@/app/moderation/signalements/page";
 import * as moderationFeedbackPage from "@/app/moderation/retours/page";
 import { ContributionWizard } from "@/components/contribution-wizard";
+import { ImportForm } from "@/components/import-form";
 import { PersonProposalForm } from "@/components/person-proposal-form";
 import { fr } from "@/i18n/fr";
 import {
@@ -168,7 +170,7 @@ describe("the account pages", () => {
 
     await screen.findByRole("status");
     // docs/legal/pages/cgu.md: "Version du 22 décembre 2026."
-    expect(sent[0]?.body).toMatchObject({ terms_version: "2026-12-22" });
+    expect(sent[0]?.body).toMatchObject({ terms_version: "2026-12-23" });
   });
 
   it("the sign-in page shows the form under one heading", () => {
@@ -268,7 +270,18 @@ describe("the contribution pages", () => {
     expect(screen.getByText(fr.contribution.personForm.intro)).toBeDefined();
     expect(await screen.findByText(fr.contribution.personForm.signedOut)).toBeDefined();
     const form = wizardOf(PersonProposalPage(), PersonProposalForm);
-    expect(form?.props.termsVersion).toBe("2026-12-22");
+    expect(form?.props.termsVersion).toBe("2026-12-23");
+  });
+
+  // S37-a82: the upload page of an importer, with the CGU of this build.
+  it("the upload page shows its form, with the CGU of this build", async () => {
+    stubFetch(() => json({ account: null }));
+    render(<ImportPage />);
+
+    expect(importPage.metadata.title).toBe(fr.importer.title);
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(fr.importer.title);
+    expect(await screen.findByText(fr.importer.signedOut)).toBeDefined();
+    expect(wizardOf(ImportPage(), ImportForm)?.props.termsVersion).toBe("2026-12-23");
   });
 
   it("the account page links to the account's contributions", () => {
@@ -282,7 +295,7 @@ describe("the contribution pages", () => {
 
   it("the contribution page accepts again the version of the CGU the site shows", () => {
     // docs/legal/pages/cgu.md: "Version du 22 décembre 2026."
-    expect(wizardOf(ContributePage(), ContributionWizard)?.props.termsVersion).toBe("2026-12-22");
+    expect(wizardOf(ContributePage(), ContributionWizard)?.props.termsVersion).toBe("2026-12-23");
   });
 });
 

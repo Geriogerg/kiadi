@@ -42,6 +42,8 @@ export type StatementContribution = Schemas["StatementContributionOut"];
 export type PersonContribution = Schemas["PersonContributionOut"];
 export type BatchContribution = Schemas["BatchContributionOut"];
 export type Licence = Schemas["Licence"];
+export type EntryErrorCode = Schemas["EntryErrorCode"];
+export type BatchUpload = Schemas["BatchUploadOut"];
 export type Contribution = StatementContribution | PersonContribution | BatchContribution;
 export type Contributions = Schemas["ContributionsOut"];
 export type ContributionStatus = Schemas["ContributionStatus"];
@@ -410,6 +412,20 @@ export async function acceptTerms(termsVersion: string): Promise<void> {
 /** Propose a statement: it waits for its checks. */
 export async function submitContribution(proposal: StatementProposal): Promise<Contribution> {
   return (await (await post("/v1/contributions", proposal, "include")).json()) as Contribution;
+}
+
+/**
+ * Send a file of entries under one licence (S37, ADR-0037): its bytes as they are, never read nor
+ * decoded by the browser, which would change words (a byte order mark dropped, bad UTF-8 turned
+ * into U+FFFD). It becomes a batch that waits for its sample, then for a moderator.
+ */
+export async function uploadBatch(file: Blob, licence: Licence): Promise<BatchUpload> {
+  const response = await request(
+    `/v1/imports?${new URLSearchParams({ licence })}`,
+    { method: "POST", headers: { "content-type": "application/x-ndjson" }, body: file },
+    "include",
+  );
+  return (await response.json()) as BatchUpload;
 }
 
 /** Propose a person the site does not show: it waits for a moderator. */

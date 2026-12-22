@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { fr } from "@/i18n/fr";
 import { methodologyHtml } from "@/lib/methodology";
 
 // The real document (docs/methodology.md), as the site shows it.
@@ -31,6 +32,28 @@ describe("the methodology document", () => {
 
     expect(section?.tagName).toBe("H2");
     expect(section?.nextElementSibling?.textContent).toContain("x.com");
+  });
+
+  // S37-a71: every level a statement shown to a reader may carry is explained, by the label the
+  // site gives it; « pending » and « rejected » are never public.
+  it("names every verification level a reader can see, as the site labels it", () => {
+    const section = page().querySelector("#verification");
+    let explained = "";
+    for (let next = section?.nextElementSibling; next && next.tagName !== "H2";) {
+      explained += next.textContent ?? "";
+      next = next.nextElementSibling;
+    }
+    const { verification } = fr.passage;
+    const shown = [
+      verification.official,
+      verification.auto_verified,
+      verification.quote_found_unrated_source,
+      verification.human_verified,
+      verification.sample_checked,
+      verification.unverifiable,
+    ];
+
+    for (const label of shown) expect(explained, label).toContain(label);
   });
 
   it("links only to sections it holds, to pages of the site or to other sites", () => {

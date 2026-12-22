@@ -8,21 +8,35 @@ import Link from "next/link";
 import { useEffect } from "react";
 import { fr } from "@/i18n/fr";
 import { refreshSession, useSession, type SessionState } from "@/lib/session";
-import { MODERATOR_ROLE } from "@/components/account-common";
+import { IMPORTER_ROLE, MODERATOR_ROLE } from "@/components/account-common";
 import { link } from "@/components/styles";
 
 function isModerator(session: SessionState): boolean {
   return session.status === "signed-in" && session.account.roles.includes(MODERATOR_ROLE);
 }
 
-/** "Contribuer", for anyone but a moderator; shown before the browser knows who is signed in. */
+function isImporter(session: SessionState): boolean {
+  return session.status === "signed-in" && session.account.roles.includes(IMPORTER_ROLE);
+}
+
+/**
+ * "Contribuer", for anyone but a moderator; shown before the browser knows who is signed in.
+ * An importer is also offered to send a file of entries (S37).
+ */
 export function ContributeNav() {
   const session = useSession();
   if (isModerator(session)) return null;
   return (
-    <Link href="/contribuer" className={link}>
-      {fr.nav.contribute}
-    </Link>
+    <>
+      <Link href="/contribuer" className={link}>
+        {fr.nav.contribute}
+      </Link>
+      {isImporter(session) && (
+        <Link href="/importer" className={link}>
+          {fr.nav.importBatch}
+        </Link>
+      )}
+    </>
   );
 }
 

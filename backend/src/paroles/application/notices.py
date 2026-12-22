@@ -186,8 +186,8 @@ _DECIDED_ON_BATCH: Mapping[ModerationActionKind, str] = MappingProxyType(
     {
         ModerationActionKind.APPROVE: (
             "Décision : votre lot est accepté. Ses propos que les règles du site permettent de\n"
-            "publier sont visibles sur le site, au niveau « vérifié sur échantillon » ; le détail\n"
-            "est sur la page du lot."
+            "publier sont visibles sur le site, au niveau « Vérifiée sur un échantillon » ; le\n"
+            "détail est sur la page du lot."
         ),
         ModerationActionKind.REJECT: (
             "Décision : votre lot n'est pas publié. Aucun de ses propos n'est visible sur le\n"

@@ -311,7 +311,7 @@ async def accept_batch(
     desk: Annotated[ReviewBatches, Depends(get_review_batches)],
 ) -> BatchDecidedOut:
     """Publish the lines of the batch its sample and the rules of the site allow, in the name
-    of its importer, at the level « vérifié sur échantillon ». Its importer is told by mail."""
+    of its importer, at the level « Vérifiée sur un échantillon ». Its importer is told by mail."""
     try:
         decided = await desk.accept(
             session.user, ContributionId(batch_id), facts=body.facts, ground=body.ground

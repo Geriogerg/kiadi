@@ -28,6 +28,7 @@ export const fr = {
     label: "Navigation principale",
     search: "Tester une hypothèse",
     contribute: "Contribuer",
+    importBatch: "Importer un jeu",
     methodology: "Méthodologie",
   },
   footer: {
@@ -1104,7 +1105,7 @@ export const fr = {
         awaiting_review:
           "Un modérateur va lire le lot et le résultat de la vérification, puis l’accepter ou le refuser en entier. Rien n’est public en attendant. La décision vous sera envoyée par courriel.",
         published:
-          "Le lot est accepté : ses lignes sont publiées, avec la mention « vérifié sur échantillon ».",
+          "Le lot est accepté : ses lignes sont publiées, avec la mention « Vérifiée sur un échantillon ».",
         rejected:
           "Un modérateur a refusé le lot, pour les raisons données plus bas : rien n’est publié.",
         under_dispute: "Le lot est contesté ; la contestation est en cours d’examen.",
@@ -1214,6 +1215,86 @@ export const fr = {
     },
   },
   // S25: a moderator decides on the site the contributions the checks held.
+  // "Importer un jeu" (roadmap S37, ADR-0037): an importer sends a file of entries; it becomes
+  // a batch, which a moderator decides whole once a sample of it is checked.
+  importer: {
+    title: "Importer un jeu de propos",
+    intro:
+      "Envoyez un fichier d’entrées déjà préparé : une entrée par ligne, au format décrit dans les règles. Le fichier est lu tel quel ; une seule erreur le refuse en entier, avec la liste des erreurs. Accepté, il devient un lot : une partie de ses lignes est vérifiée sur ses sources, puis un modérateur accepte ou refuse le lot entier.",
+    rules: "Lire les règles et le format des entrées",
+    signedOut: "Connectez-vous avec un compte d’importateur pour envoyer un fichier.",
+    notAnImporter:
+      "Votre compte n’a pas le rôle d’importateur : c’est l’équipe du site qui le donne. Vous pouvez proposer des propos un par un.",
+    contributeLink: "Proposer un propos",
+    required: "Tous les champs sont obligatoires.",
+    licenceLabel: "Licence des sources",
+    licenceHint: "Toutes les lignes du fichier déclarent cette licence pour leur source.",
+    licenceChoose: "Choisissez une licence",
+    declaration: "Je déclare avoir le droit de reprendre ces sources sous cette licence.",
+    fileLabel: "Fichier d’entrées (.jsonl)",
+    fileHint: (megabytes: number, lines: number) =>
+      `Au plus ${megabytes} Mo et ${lines} lignes, en UTF-8. Le site ne garde pas le fichier : il garde les entrées qu’il a validées.`,
+    submit: "Envoyer le fichier",
+    sending: "Envoi et lecture du fichier…",
+    errors: {
+      licence: "Choisissez la licence des sources.",
+      declaration: "Cochez la déclaration pour envoyer le fichier.",
+      file: "Choisissez le fichier à envoyer.",
+      tooLarge: (megabytes: number) =>
+        `Le fichier dépasse ${megabytes} Mo : découpez-le en plusieurs fichiers.`,
+      limited: (minutes: number) =>
+        `Vous avez envoyé aujourd’hui le nombre de fichiers permis. Réessayez dans ${minutes} min.`,
+      notAnImporter: "Votre compte n’a plus le rôle d’importateur : le fichier n’a pas été envoyé.",
+      unavailable: "L’envoi de fichiers n’est pas disponible sur ce serveur pour le moment.",
+      other: "Le fichier n’a pas pu être envoyé. Vérifiez votre connexion, puis réessayez.",
+    },
+    report: {
+      title: "Le fichier est refusé",
+      intro: (count: number) =>
+        count === 1
+          ? "Une erreur a été trouvée. Corrigez-la, puis envoyez de nouveau le fichier : rien n’a été gardé."
+          : `${count} erreurs ont été trouvées. Corrigez-les, puis envoyez de nouveau le fichier : rien n’a été gardé.`,
+      whole: "Le fichier",
+      line: (line: number) => `Ligne ${line}`,
+      field: (line: number, field: string) => `Ligne ${line}, champ ${field}`,
+      other: "Cette valeur ne suit pas le format des entrées.",
+      // Why a file or one of its lines is refused (entry_format.EntryErrorCode).
+      codes: {
+        file_too_large: "Le fichier est trop gros.",
+        line_too_long: "La ligne est trop longue.",
+        byte_order_mark:
+          "Le fichier commence par une marque d’ordre des octets (BOM) : enregistrez-le en UTF-8 sans BOM.",
+        not_utf8: "Le texte n’est pas en UTF-8.",
+        not_json: "La ligne n’est pas un objet JSON valide.",
+        too_deep: "La ligne imbrique trop d’objets les uns dans les autres.",
+        missing: "Ce champ obligatoire manque.",
+        unknown_field: "Ce champ n’existe pas dans le format.",
+        not_allowed: "Cette valeur n’est pas dans la liste des valeurs permises.",
+        empty: "Ce champ est vide.",
+        too_long: "Ce texte est trop long.",
+        hidden_character:
+          "Ce texte contient un caractère invisible, qui peut changer ce qu’il semble dire.",
+        invalid: "Cette valeur n’est pas valide.",
+        unknown_person: "Cette personne n’est pas présentée sur le site.",
+        not_a_page: "Cette adresse n’est pas celle d’une page web.",
+        not_public: "Cette adresse n’est pas celle d’un site public.",
+        credentials: "Cette adresse contient un identifiant ou un mot de passe.",
+        x_address: "Un tweet se propose seul, par son adresse, depuis la page Contribuer.",
+        kind_not_in_batch:
+          "Un enregistrement audio ou vidéo, ou une publication sur un réseau social, se propose seul, depuis la page Contribuer.",
+        licence_differs: "La licence de cette ligne n’est pas celle déclarée pour le fichier.",
+        source_licence_differs: "Le site montre déjà cette source sous une autre licence.",
+        publisher_differs: "Cet éditeur n’est pas celui de l’adresse de la source.",
+        source_elsewhere: "Le site connaît déjà cette source à une autre adresse.",
+        repeated_in_file: "Les mêmes mots, de la même source, sont déjà sur une ligne plus haut.",
+        too_many_entries: "Le fichier a plus de lignes que permis.",
+        no_entry:
+          "Aucune ligne du fichier n’est à garder : le fichier est vide, ou leurs mots sont déjà publiés.",
+        too_many_errors:
+          "Le rapport s’arrête ici : corrigez ces lignes, puis envoyez de nouveau le fichier pour lire la suite.",
+      },
+    },
+  },
   moderation: {
     title: "Modération",
     signedOut: "Vous n’êtes pas connecté. Connectez-vous avec un compte de modération.",

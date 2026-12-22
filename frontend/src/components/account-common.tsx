@@ -21,6 +21,8 @@ const RESERVED_HANDLES = new Set(["admin", "moderation", "paroles"]);
 const ANONYMOUS_HANDLE_PREFIX = "deleted-user-";
 /** The role the API gives the accounts that decide the contributions (S25). */
 export const MODERATOR_ROLE = "moderator";
+/** The role of a person account that sends files of entries (S37, ADR-0037). */
+export const IMPORTER_ROLE = "importer";
 
 export const EMAIL_MAX_CHARS = 254;
 export const HANDLE_MAX_CHARS = 31;

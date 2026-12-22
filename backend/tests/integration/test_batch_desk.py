@@ -614,7 +614,7 @@ async def test_each_batch_decision_writes_one_action_and_tells_the_importer_afte
         assert str(decided.action.id) in mail.subject
         assert "votre lot" in mail.body
         assert FACTS in mail.body
-    assert "vérifié sur échantillon" in mailer.sent[1].body
+    assert "« Vérifiée sur un échantillon »" in mailer.sent[1].body
     events = await site.rows(
         "SELECT action FROM audit_event WHERE action LIKE 'moderation.%'"
         " AND action != 'moderation.notified' ORDER BY created_at, id"

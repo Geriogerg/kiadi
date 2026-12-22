@@ -2,7 +2,7 @@
 
 > **Projet de texte, à relire par un juriste avant la mise en ligne.**
 
-Version du 22 décembre 2026.
+Version du 23 décembre 2026.
 
 Cette page dit ce que le site fait, ce qu’il ne fait pas, et comment les contenus sont modérés. Textes de
 référence : la loi pour la confiance dans l’économie numérique (LCEN) et le règlement européen sur les services
@@ -33,7 +33,9 @@ et son contexte avant d’en tirer quoi que ce soit.
 Chaque proposition de propos est d’abord vérifiée par un programme, qui lit la page indiquée et y cherche les mots
 (voir [Contribuer](#contribuer)). Quand ce programme refuse une proposition, ce refus est une décision automatique :
 le motif vous est donné, il ne se conteste pas sur le site, et vous pouvez envoyer de nouveau les mots, corrigés
-ou avec une autre source. Les autres décisions de modération sont prises par une personne.
+ou avec une autre source. Pour un lot envoyé en fichier, le programme vérifie un échantillon de ses lignes sans
+rien décider : une personne de l’équipe décide du lot. Les autres décisions de modération sont prises par une
+personne.
 
 ## Ce que vous pouvez faire {#usage}
 
@@ -69,8 +71,8 @@ Vous pouvez [proposer les propos](/contribuer) d’une personnalité publique. L
 - **les mots exacts**, dits ou écrits par la personne elle-même, recopiés sans rien changer. Un résumé, une
   traduction ou les mots d’un journaliste ne sont pas des propos de la personne ;
 - **l’adresse de la page** où ces mots se trouvent, sur un site public : un article, un compte rendu, un tweet
-  donné par son adresse, une vidéo ou un enregistrement (avec le moment où les mots sont dits). Le site ne reçoit
-  aucun fichier : ni document, ni image, ni son, ni vidéo ;
+  donné par son adresse, une vidéo ou un enregistrement (avec le moment où les mots sont dits). Le formulaire ne
+  reçoit aucun fichier : ni document, ni image, ni son, ni vidéo ;
 - **une personnalité publique** déjà présente sur le site. Si elle n’y est pas, vous pouvez [la proposer](/contribuer/personne) : une
   personne de l’équipe vérifie qu’il s’agit bien d’une personnalité publique avant de l’ajouter. Les propos d’une
   personne privée ne sont jamais acceptés.
@@ -101,6 +103,18 @@ propos publiés grâce à vous nomment toujours votre pseudonyme.
 Une contribution publiée suit les mêmes règles de modération que le reste du site : elle peut être signalée,
 masquée ou retirée. Quand une personne de l’équipe la masque, la retire ou la rétablit, la décision vous est
 envoyée par courriel, avec ses raisons ; la section [Contester une décision](#recours) dit comment la contester.
+
+Un compte à qui l’équipe a donné le rôle d’importateur peut aussi [envoyer un fichier d’entrées](/importer) : un
+jeu de propos déjà préparé, une entrée par ligne, au format décrit par les [règles pour contribuer](/contribuer/regles),
+sous une seule licence que vous déclarez. Vous devez avoir le droit de reprendre ces sources sous cette licence.
+Chaque ligne suit les règles d’une proposition ; une seule erreur refuse le fichier entier, avec la liste des
+erreurs. Le fichier lui-même n’est pas gardé : le site garde les entrées validées, qui forment un lot. Une partie
+de ses lignes, tirée au hasard, est vérifiée sur ses sources ; cet échantillon ne vous est pas montré. Une personne
+de l’équipe accepte ou refuse ensuite le lot en entier. Les propos d’un lot accepté sont publiés sous votre
+pseudonyme, avec la mention « Vérifiée sur un échantillon » ; une ligne dont la vérification a trouvé d’autres mots, ou
+que la base écarte (des mots déjà présents, une personne qui n’est plus présentée), n’est pas publiée. Vous suivez
+le lot sur la page [Mes contributions](/compte/contributions) et pouvez le retirer tant qu’il attend une décision.
+Un lot accepté peut être retiré par une personne de l’équipe : ses propos ne sont alors plus publics.
 
 ## Comment les contenus sont modérés {#moderation}
 
@@ -134,10 +148,11 @@ La page [Signalements et point de contact](/contact-dsa) décrit la marche à su
 ## Contester une décision {#recours}
 
 Vous avez proposé un contenu avec votre compte, et une personne de l’équipe a pris une décision à son sujet : refus
-de votre proposition, refus d’une personnalité que vous avez proposée, masquage d’un propos publié grâce à vous.
-Vous pouvez la contester une fois, depuis la page de la proposition, dans les six mois qui suivent la décision. La
-date limite est indiquée sur cette page et dans le courriel de la décision. Dites ce que la décision n’a pas pris
-en compte : une personne de l’équipe l’examine de nouveau. Pendant cet examen, un propos masqué reste masqué.
+de votre proposition ou de votre lot, refus d’une personnalité que vous avez proposée, masquage d’un propos publié
+grâce à vous, retrait d’un lot accepté. Vous pouvez la contester une fois, depuis la page de la proposition ou du
+lot, dans les six mois qui suivent la décision. La date limite est indiquée sur cette page et dans le courriel de
+la décision. Dites ce que la décision n’a pas pris en compte : une personne de l’équipe l’examine de nouveau.
+Pendant cet examen, un propos masqué ou un lot retiré le reste.
 
 La réponse vous est envoyée par courriel, avec ses raisons ; elle est définitive sur le site. Un refus automatique
 ne se conteste pas sur le site : si sa raison se corrige, envoyez une nouvelle proposition (voir
@@ -166,7 +181,8 @@ est publié sous licence AGPL-3.0, la base de données sous licence ODbL 1.0.
 En contribuant, vous acceptez que ce que vous ajoutez à la base (le choix du passage, l’adresse de sa source, sa
 date, le moment dans un enregistrement, la personne) y soit publié sous la même licence ODbL 1.0, y compris après
 la suppression de votre compte, sous un pseudonyme anonyme. Les mots cités restent ceux de leur auteur : le site
-n’en reprend qu’une courte citation, avec le lien vers sa source.
+n’en reprend qu’une courte citation, avec le lien vers sa source, sauf quand vous déclarez pour un lot une licence
+ouverte qui permet d’en reprendre davantage.
 
 ## Vos données {#donnees}
 

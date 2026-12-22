@@ -120,6 +120,9 @@ sur le propos.
 - **Citation retrouvée, source non évaluée** : la citation a été retrouvée dans la source, mais son éditeur n’est pas
   évalué.
 - **Vérifiée par un relecteur** : une personne a comparé le propos à sa source.
+- **Vérifiée sur un échantillon** : le propos vient d’un jeu de propos qu’un contributeur a envoyé en un fichier.
+  Une partie des lignes du jeu, tirée au hasard, a été cherchée dans ses sources, puis une personne de l’équipe a
+  accepté le jeu entier. Ce propos-ci n’a pas forcément été comparé à sa source lui-même.
 - **Non vérifiable** : la source n’a pas pu être lue automatiquement. Ces propos sont écartés de la recherche, sauf
   demande explicite.
 

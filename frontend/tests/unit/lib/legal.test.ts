@@ -28,6 +28,7 @@ const SITE_PAGES = [
   "/contribuer",
   "/contribuer/regles",
   "/contribuer/personne",
+  "/importer",
 ];
 
 /** The elements of the section under the heading `#id`, up to the next one. */

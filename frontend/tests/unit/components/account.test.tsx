@@ -103,6 +103,28 @@ describe("AccountNav", () => {
     expect(screen.queryByRole("link", { name: fr.account.nav.moderation })).toBeNull();
   });
 
+  // S37-a77: an importer's header links to the upload of a file; nobody else's does.
+  it("offers an importer to send a file of entries, and no one else", async () => {
+    const header = (
+      <>
+        <ContributeNav />
+        <AccountNav />
+      </>
+    );
+    stubFetch(() => json({ account: { handle: HANDLE, roles: ["importer"] } }));
+    render(header);
+
+    const upload = await screen.findByRole("link", { name: fr.nav.importBatch });
+    expect(upload.getAttribute("href")).toBe("/importer");
+    expect(screen.getByRole("link", { name: fr.nav.contribute })).toBeTruthy();
+    cleanup();
+    forgetSession();
+    stubFetch(() => json({ account: ACCOUNT }));
+    render(header);
+    await screen.findByRole("link", { name: fr.account.nav.accountLabel(HANDLE) });
+    expect(screen.queryByRole("link", { name: fr.nav.importBatch })).toBeNull();
+  });
+
   it("offers to contribute before the browser knows who is signed in", () => {
     expect(renderToStaticMarkup(<ContributeNav />)).toContain('href="/contribuer"');
   });
