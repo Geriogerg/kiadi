@@ -109,16 +109,49 @@ describe("the legal documents", () => {
   });
 
   // The retention periods are given by one page only (docs/legal/retention.md): elsewhere, a
-  // second copy could say something else.
-  it.each(LEGAL_PAGES.filter((name) => name !== "confidentialite"))(
-    "%s gives no retention period",
-    (name) => {
-      const text = page(name).textContent ?? "";
+  // second copy could say something else. The window to contest a decision is no retention
+  // period: the CGU give it in #recours and the contact page in #contester, nowhere else (S25c;
+  // backend test_legal_terms.py keeps it equal to the code's).
+  it.each([
+    ["mentions-legales", null],
+    ["cgu", "recours"],
+    ["contact-dsa", "contester"],
+  ] as const)(
+    "%s gives no retention period, the window to contest only in its section",
+    (name, window) => {
+      const html = page(name);
+      if (window !== null) {
+        const nodes = section(html, window);
+        const said = textOf(nodes);
+        expect(
+          said.match(new RegExp(DURATION_IN_WORDS, "gi"))?.map((d) => d.toLowerCase()),
+        ).toEqual(expect.arrayContaining(["six mois"]));
+        expect(said.replace(/\bsix mois\b/g, "")).not.toMatch(DURATION_IN_WORDS);
+        expect(said).not.toMatch(DURATION);
+        for (const node of nodes) node.remove();
+      }
+      const elsewhere = html.textContent ?? "";
 
-      expect(text).not.toMatch(DURATION);
-      expect(text).not.toMatch(DURATION_IN_WORDS);
+      expect(elsewhere).not.toMatch(DURATION);
+      expect(elsewhere).not.toMatch(DURATION_IN_WORDS);
     },
   );
+
+  // S25c: a contributor contests on the site, a notifier by writing; each page leads to the other.
+  it("the CGU and the contact page say how to contest a decision, and lead to each other", () => {
+    const cgu = page("cgu");
+    const contact = page("contact-dsa");
+
+    expect(cgu.querySelector("#recours")?.tagName).toBe("H2");
+    expect(contact.querySelector("#contester")?.tagName).toBe("H2");
+    expect(linksOf(section(cgu, "recours"))).toContain("/contact-dsa#contester");
+    expect(linksOf(section(cgu, "moderation"))).toContain("#recours");
+    expect(linksOf(section(cgu, "contribuer"))).toContain("#recours");
+    expect(linksOf(section(contact, "contester"))).toContain("/cgu#recours");
+    expect(linksOf(section(contact, "suite"))).toContain("#contester");
+    // The decision on a report is sent to whoever reported with an address (S25c).
+    expect(textOf(section(contact, "suite"))).not.toContain("n’est pas envoyée automatiquement");
+  });
 
   it("confidentialite gives the proposed periods of the register, in its section only", () => {
     const html = page("confidentialite");

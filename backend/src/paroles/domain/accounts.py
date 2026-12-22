@@ -21,9 +21,9 @@ from paroles.domain.ids import LoginLinkId, SessionId, UserId
 from paroles.domain.moderation import clean_email
 
 # The version of the CGU a sign-up accepts, and an account accepts before it contributes (S24):
-# docs/legal/pages/cgu.md prints the same date ("Version du 18 décembre 2026"), and a test keeps
+# docs/legal/pages/cgu.md prints the same date ("Version du 22 décembre 2026"), and a test keeps
 # them equal.
-TERMS_VERSION = "2026-12-18"
+TERMS_VERSION = "2026-12-22"
 # What a deleted account's handle becomes: the prefix, then 12 hexadecimal digits drawn at
 # random (48 bits). The handle rule allows 31 characters: a whole identifier would not fit.
 ANONYMOUS_HANDLE_PREFIX = "deleted-user-"

@@ -2,7 +2,7 @@
 
 > **Projet de texte, à relire par un juriste avant la mise en ligne.**
 
-Version du 18 décembre 2026.
+Version du 22 décembre 2026.
 
 Cette page dit ce que le site fait, ce qu’il ne fait pas, et comment les contenus sont modérés. Textes de
 référence : la loi pour la confiance dans l’économie numérique (LCEN) et le règlement européen sur les services
@@ -29,6 +29,11 @@ aussi.
 
 La page [Méthodologie](/methodologie) décrit ces étapes et nomme les modèles en service. Lisez toujours le passage
 et son contexte avant d’en tirer quoi que ce soit.
+
+Chaque proposition de propos est d’abord vérifiée par un programme, qui lit la page indiquée et y cherche les mots
+(voir [Contribuer](#contribuer)). Quand ce programme refuse une proposition, ce refus est une décision automatique :
+le motif vous est donné, il ne se conteste pas sur le site, et vous pouvez envoyer de nouveau les mots, corrigés
+ou avec une autre source. Les autres décisions de modération sont prises par une personne.
 
 ## Ce que vous pouvez faire {#usage}
 
@@ -74,37 +79,70 @@ Chaque proposition est vérifiée automatiquement : le site lit la page indiqué
 
 - si les mots sont trouvés tels quels, le propos est publié, avec son niveau de vérification et votre
   pseudonyme ;
-- si la vérification ne suffit pas à conclure, le propos attend la relecture d’une personne de l’équipe ;
-- si la page lue en entier ne contient pas ces mots, le propos n’est pas publié.
+- si la vérification ne suffit pas à conclure, le propos attend la relecture d’une personne de l’équipe, qui le
+  publie ou le refuse ;
+- si la page lue en entier ne contient pas ces mots, le propos n’est pas publié : c’est un refus automatique (voir
+  [Ce qui est automatique](#automatique)).
 
 Vous suivez chaque proposition sur la page [Mes contributions](/compte/contributions). Vous pouvez la retirer
-tant que sa vérification n’a pas commencé. Le nombre de propositions est limité chaque jour, plus bas pour un
-compte récent.
+tant qu’elle attend sa vérification ou la relecture d’une personne. Le nombre de propositions est limité chaque
+jour, plus bas pour un compte récent.
+
+Quand une personne de l’équipe décide d’une de vos propositions, ou d’une personne que vous avez proposée, la
+décision vous est envoyée par courriel, avec les faits constatés et la règle appliquée ; vous la lisez aussi sur la
+page de la proposition. La section [Contester une décision](#recours) dit comment la contester.
 
 Votre pseudonyme et les propos publiés grâce à vous sont affichés sur votre page publique de contributeur. Ce
-qui attend une vérification, ce qui a été refusé et ce que vous avez retiré n’y apparaissent pas.
+qui attend une vérification, ce qui a été refusé et ce que vous avez retiré n’y apparaissent pas. Cette page est
+publique par défaut : vous pouvez la masquer, et la montrer de nouveau, depuis la page [Mon compte](/compte). Les
+propos publiés grâce à vous nomment toujours votre pseudonyme.
 
 Une contribution publiée suit les mêmes règles de modération que le reste du site : elle peut être signalée,
-masquée ou retirée.
+masquée ou retirée. La décision vous est alors envoyée par courriel, avec ses raisons, et vous pouvez la contester
+(voir [Contester une décision](#recours)).
 
 ## Comment les contenus sont modérés {#moderation}
 
 Chacun peut [signaler](/signaler) une prise de parole ou un passage. Chaque signalement est lu par une personne :
-aucune décision de modération n’est prise par un programme.
+aucune décision sur un signalement n’est prise par un programme. Une personne décide aussi des propositions que la
+vérification automatique n’a pas pu confirmer (elle les publie ou les refuse) et des personnalités proposées (elle
+les ajoute ou les refuse).
 
-Après lecture, cette personne peut :
+Après lecture d’un signalement, cette personne peut :
 
-- masquer la prise de parole, le temps de l’examiner ou durablement ;
-- la rétablir ;
+- masquer la prise de parole ;
 - la retirer pour une raison légale ;
 - rejeter le signalement.
 
-Chaque décision est enregistrée avec les faits retenus et la règle ou le texte sur lequel elle s’appuie. Une prise
-de parole masquée ou retirée disparaît aussitôt de la recherche, de sa page et des résultats déjà enregistrés.
-L’historique public d’une prise de parole indique qu’une décision de modération a eu lieu, sans en donner le
-détail ni nommer la personne qui l’a prise.
+Masquer ou retirer une prise de parole clôt tous les signalements ouverts à son sujet. Une prise de parole masquée
+peut être rétablie, notamment sur recours de la personne qui l’a proposée.
 
-La page [Signalements et point de contact](/contact-dsa) décrit la marche à suivre.
+Chaque décision est enregistrée avec les faits retenus et la règle ou le texte sur lequel elle s’appuie. Elle est
+envoyée par courriel à la personne qui a proposé le contenu, avec les faits et la règle, et à chaque personne qui
+l’a signalé en donnant son adresse, avec la décision et la règle. Aucun de ces messages ne nomme la personne qui a
+signalé, ni ne donne son adresse. Une prise de parole masquée ou retirée disparaît aussitôt de la recherche, de sa
+page et des résultats déjà enregistrés. L’historique public d’une prise de parole indique qu’une décision de
+modération a eu lieu, sans en donner le détail ni nommer la personne qui l’a prise.
+
+La page [Signalements et point de contact](/contact-dsa) décrit la marche à suivre. La section
+[Contester une décision](#recours) dit comment contester.
+
+## Contester une décision {#recours}
+
+Vous avez proposé un contenu avec votre compte, et une personne de l’équipe a pris une décision à son sujet : refus
+de votre proposition, refus d’une personnalité que vous avez proposée, masquage d’un propos publié grâce à vous.
+Vous pouvez la contester une fois, depuis la page de la proposition, dans les six mois qui suivent la décision. La
+date limite est indiquée sur cette page et dans le courriel de la décision. Dites ce que la décision n’a pas pris
+en compte : une personne de l’équipe l’examine de nouveau. Pendant cet examen, un propos masqué reste masqué.
+
+La réponse vous est envoyée par courriel, avec ses raisons ; elle est définitive sur le site. Un retrait pour une
+raison légale et un refus automatique ne se contestent pas sur le site.
+
+Vous avez signalé un contenu, ou une décision vous concerne sans que vous ayez de compte : la page
+[Signalements et point de contact](/contact-dsa#contester) dit comment contester en écrivant.
+
+Dans tous les cas, vous pouvez aussi saisir un organisme certifié de règlement extrajudiciaire des litiges, ou le
+juge.
 
 ## Droit de réponse {#droit-de-reponse}
 

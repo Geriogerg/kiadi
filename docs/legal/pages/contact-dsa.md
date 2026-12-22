@@ -34,14 +34,30 @@ Le formulaire demande :
    les signalements d’un propos attribué à la mauvaise personne, d’un propos sorti de son contexte, d’une personne
    qui n’est pas une personnalité publique et d’un contenu truqué ou fabriqué.
 4. Cette personne décide : masquer la prise de parole, la retirer pour une raison légale, ou rejeter le
-   signalement. La décision est enregistrée avec les faits retenus et la règle ou le texte sur lequel elle
-   s’appuie.
+   signalement. Masquer ou retirer une prise de parole clôt tous les signalements ouverts à son sujet. La décision
+   est enregistrée avec les faits retenus et la règle ou le texte sur lequel elle s’appuie.
+5. Si vous avez donné une adresse électronique, la décision vous y est envoyée, avec la règle appliquée, ce
+   qu’elle change pour le contenu, la référence du signalement et la façon de la contester. Sans adresse, écrivez
+   au point de contact en donnant la référence du signalement pour la connaître. Si une prise de parole masquée est
+   rétablie plus tard, sur recours de la personne qui l’a proposée, vous en êtes informé de la même façon.
 
 Une prise de parole masquée ou retirée disparaît aussitôt de la recherche, de sa page et des résultats déjà
-enregistrés.
+enregistrés. Quand elle a été proposée par une personne avec son compte, cette personne reçoit aussi la décision,
+sans votre nom ni votre adresse.
 
-Pour l’instant, la décision n’est pas envoyée automatiquement à la personne qui a signalé. Pour la connaître,
-écrivez au point de contact en donnant la référence du signalement.
+Pour contester une décision, voir [Contester une décision](#contester).
+
+## Contester une décision {#contester}
+
+Vous avez signalé un contenu, ou une décision de modération vous concerne : vous pouvez la contester en écrivant au
+point de contact, dans les six mois qui suivent la décision. Donnez la référence du signalement, s’il y en a une,
+et ce que la décision n’a pas pris en compte. Une personne de l’équipe examine de nouveau la décision et vous
+répond.
+
+Vous avez proposé le contenu avec votre compte : contestez la décision depuis la page de votre proposition, comme
+le disent les [Conditions d’utilisation](/cgu#recours).
+
+Vous pouvez aussi saisir un organisme certifié de règlement extrajudiciaire des litiges, ou le juge.
 
 ## Droit de réponse {#droit-de-reponse}
 

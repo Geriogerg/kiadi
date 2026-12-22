@@ -151,7 +151,7 @@ describe("ContributionPanel, an appeal", () => {
     expect(decision.textContent).toContain(texts.final);
     expect(
       within(decision).getByRole("link", { name: texts.contactLink }).getAttribute("href"),
-    ).toBe("/contact-dsa");
+    ).toBe("/contact-dsa#contester");
     expect(screen.queryByRole("region", { name: texts.title })).toBeNull();
     const yours = screen.getByRole("region", { name: texts.yours.title });
     expect(yours.textContent).toContain(texts.yours.statuses.upheld);
@@ -206,7 +206,7 @@ describe("ContributionPanel, an appeal", () => {
       screen
         .getByRole("link", { name: contribution.panel.decision.contestLink })
         .getAttribute("href"),
-    ).toBe("/contact-dsa");
+    ).toBe("/contact-dsa#contester");
   });
 
   it("shows a hidden statement whose hide is appealed as waiting for the answer", async () => {

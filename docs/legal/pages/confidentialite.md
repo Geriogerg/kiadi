@@ -35,8 +35,9 @@ passe. Le site enregistre :
   avec votre compte, et ne sert qu’à limiter les demandes de cette connexion ;
 - pour chaque session : sa date d’ouverture, sa date de fin et, si vous vous êtes déconnecté, la date de la
   déconnexion ;
-- dans le journal des actions du site : la création du compte, chaque téléchargement de vos données et la
-  suppression du compte, sans votre adresse.
+- dans le journal des actions du site : la création du compte, chaque téléchargement de vos données, chaque
+  changement de votre page publique, vos contributions et vos recours, et la suppression du compte, sans votre
+  adresse ni ce que vous avez écrit.
 
 Quand vous ouvrez un lien de connexion, le site dépose un cookie de session. Il sert seulement à vous reconnaître
 quand vous êtes connecté : votre navigateur l’envoie avec chaque demande faite au site, mais le site ne le lit que
@@ -48,11 +49,12 @@ Le courriel qui porte le lien ne contient rien d’autre que ce lien et des expl
 
 Sur la page [Mon compte](/compte), vous pouvez voir votre adresse, votre pseudonyme et la version des conditions
 acceptée ; télécharger dans un fichier ces données, vos liens de connexion, vos sessions, vos contributions (ce que
-chacune proposait, son état et le résultat de ses vérifications) et les actions faites par votre compte, notées dans
-le journal (sans les empreintes, calculées avec une clé secrète du site) ; vous déconnecter et supprimer
+chacune proposait, son état, le résultat de ses vérifications et les décisions de la modération à son sujet), vos
+recours et les actions faites par votre compte, notées dans le journal (sans les empreintes, calculées avec une clé
+secrète du site) ; vous déconnecter et supprimer
 votre compte. La suppression efface votre adresse, ferme vos sessions et supprime vos liens de
 connexion. Ce que vous avez contribué reste publié, sous un pseudonyme anonyme ; une contribution qui attendait
-encore ses vérifications ou une décision de la modération est retirée. L’acceptation des conditions d’utilisation est gardée avec ce pseudonyme
+encore ses vérifications ou une décision de la modération est retirée, comme un recours qui attendait sa réponse. L’acceptation des conditions d’utilisation est gardée avec ce pseudonyme
 anonyme. Votre ancien pseudonyme ne sera jamais donné à quelqu’un d’autre : pour cela, le site en garde une empreinte,
 calculée avec une clé secrète, qui ne permet pas de le retrouver.
 
@@ -60,7 +62,8 @@ calculée avec une clé secrète, qui ne permet pas de le retrouver.
 
 Le site enregistre l’hypothèse que vous avez écrite, la personne choisie, les passages trouvés avec leur classement,
 ainsi que l’empreinte décrite plus haut. Cela sert à afficher le résultat, à le partager par son lien et à limiter
-le nombre de recherches par connexion.
+le nombre de recherches par connexion. Tant que la recherche est gardée, une personne de la modération peut lire
+l’hypothèse à côté d’un retour sur le classement d’un de ses passages (voir la section suivante).
 
 Le classement est fait par un modèle installé sur le serveur du site : votre hypothèse et les passages examinés ne
 sont transmis à aucun autre service. Le modèle en service est nommé sur la page [Méthodologie](/methodologie).
@@ -73,6 +76,11 @@ recherche.
 Le site enregistre le classement que vous proposez et votre commentaire, si vous en écrivez un. Rien n’est
 enregistré sur vous. Le commentaire n’est jamais publié : n’y mettez aucune donnée personnelle.
 
+Une personne de la modération lit chaque retour, avec le passage, le classement affiché, la méthode qui l’a donné
+et, si la recherche est encore gardée, l’hypothèse. Elle le relit une fois : elle le garde pour l’évaluation du
+classement, ou le classe sans suite, ce qui efface aussitôt le commentaire. Un retour gardé peut servir à écrire un
+cas d’évaluation avec le passage et le classement corrigé, jamais avec votre commentaire.
+
 ## Quand vous signalez un contenu {#signalement}
 
 Le [formulaire de signalement](/signaler) enregistre :
@@ -83,8 +91,9 @@ Le [formulaire de signalement](/signaler) enregistre :
 - l’empreinte décrite plus haut, pour limiter le nombre de signalements par connexion.
 
 Votre adresse électronique est enregistrée chiffrée. Elle sert à vous envoyer un accusé de réception, qui ne
-reprend rien de ce que vous avez écrit. Votre signalement n’est jamais publié. Votre nom et votre adresse sont lus
-par les personnes chargées de la modération, et chaque lecture est notée dans un journal.
+reprend rien de ce que vous avez écrit, puis la décision prise sur votre signalement. Votre signalement n’est
+jamais publié. Votre nom et votre adresse sont lus par les personnes chargées de la modération, et chaque lecture
+est notée dans un journal. Ils ne sont jamais donnés à la personne qui a proposé le contenu signalé.
 
 ## Quand vous demandez un droit de réponse {#droit-de-reponse}
 
@@ -106,10 +115,15 @@ que la vérification automatique n’a pas pu confirmer. Elle peut contenir des 
 d’autres personnes que celle citée (l’auteur d’un article, par exemple), mais rien sur vous. Vous voyez, pour
 chaque proposition, les vérifications faites et leur résultat, jamais le contenu de la page.
 
-Quand une personne de la modération décide votre proposition (la publier ou la refuser), la décision vous est
-envoyée par courriel, avec les faits constatés et la règle appliquée, et vous la lisez sur la page de la
-proposition. Le site garde la décision avec la proposition, et note dans son journal l’heure où le courriel est
-parti.
+Quand une personne de la modération décide votre proposition (la publier ou la refuser), ou masque ou retire un
+propos publié grâce à vous, la décision vous est envoyée par courriel, avec les faits constatés, la règle appliquée
+et, si elle peut être contestée, la date limite pour le faire ; vous la lisez aussi sur la page de la proposition.
+Le site garde la décision avec la proposition, et note dans son journal l’heure où le courriel est parti.
+
+Si vous contestez une décision, le site enregistre votre explication avec la décision contestée et la date. Seules
+les personnes chargées de la modération la lisent ; vous la retrouvez sur la page de la proposition et dans vos
+données téléchargées. Elle n’est jamais publiée ni notée dans un journal. La réponse vous est envoyée comme une
+décision.
 
 Une proposition de personne enregistre son nom, la raison pour laquelle c’est une personnalité publique, l’adresse
 d’une page qui le montre, son identifiant Wikidata s’il est connu, la date de l’envoi et votre compte. Elle n’est
@@ -144,7 +158,8 @@ site au public. Cette page est la seule à les indiquer.
 
 - **Empreinte de votre adresse IP** (recherches et formulaires) : effacée après 30 jours.
 - **Hypothèse saisie**, avec son résultat : supprimée après 12 mois.
-- **Retour sur un classement** : supprimé après 12 mois.
+- **Retour sur un classement** : supprimé après 12 mois, avec sa relecture par la modération. Son commentaire
+  est effacé dès qu’il est classé sans suite.
 - **Signalement**, avec le nom, l’adresse et l’explication de son auteur : supprimé 3 ans après la décision qui le
   clôt. Un signalement en cours d’examen n’est jamais supprimé.
 - **Demande de droit de réponse** : une demande refusée est supprimée 3 ans après le refus. Une réponse publiée
@@ -152,6 +167,9 @@ site au public. Cette page est la seule à les indiquer.
   personne qui l’a envoyée sont effacés. Une demande en cours d’examen n’est jamais supprimée.
 - **Décision de modération** (les faits retenus et la règle appliquée) : gardée après la suppression du
   signalement, pour pouvoir en rendre compte ; sa durée reste à fixer.
+- **Recours** (votre explication, la décision contestée, la réponse) : supprimé 3 ans après la réponse. Un
+  recours retiré, ou celui d’un compte supprimé, est supprimé à la purge suivante. Un recours en attente de
+  réponse n’est jamais supprimé.
 - **Lien de connexion** (et, pour une inscription, l’adresse et le pseudonyme en attente) : valable 15 minutes,
   puis supprimé le lendemain de son expiration.
 - **Session** : 30 jours au plus ; supprimée le lendemain de sa fin, qu’elle ait expiré ou que vous vous soyez

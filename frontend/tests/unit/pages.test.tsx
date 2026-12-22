@@ -167,8 +167,8 @@ describe("the account pages", () => {
     fireEvent.click(screen.getByRole("button", { name: fr.account.signUp.submit }));
 
     await screen.findByRole("status");
-    // docs/legal/pages/cgu.md: "Version du 18 décembre 2026."
-    expect(sent[0]?.body).toMatchObject({ terms_version: "2026-12-18" });
+    // docs/legal/pages/cgu.md: "Version du 22 décembre 2026."
+    expect(sent[0]?.body).toMatchObject({ terms_version: "2026-12-22" });
   });
 
   it("the sign-in page shows the form under one heading", () => {
@@ -268,7 +268,7 @@ describe("the contribution pages", () => {
     expect(screen.getByText(fr.contribution.personForm.intro)).toBeDefined();
     expect(await screen.findByText(fr.contribution.personForm.signedOut)).toBeDefined();
     const form = wizardOf(PersonProposalPage(), PersonProposalForm);
-    expect(form?.props.termsVersion).toBe("2026-12-18");
+    expect(form?.props.termsVersion).toBe("2026-12-22");
   });
 
   it("the account page links to the account's contributions", () => {
@@ -281,8 +281,8 @@ describe("the contribution pages", () => {
   });
 
   it("the contribution page accepts again the version of the CGU the site shows", () => {
-    // docs/legal/pages/cgu.md: "Version du 18 décembre 2026."
-    expect(wizardOf(ContributePage(), ContributionWizard)?.props.termsVersion).toBe("2026-12-18");
+    // docs/legal/pages/cgu.md: "Version du 22 décembre 2026."
+    expect(wizardOf(ContributePage(), ContributionWizard)?.props.termsVersion).toBe("2026-12-22");
   });
 });
 

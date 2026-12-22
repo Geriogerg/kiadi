@@ -6,7 +6,7 @@ import { termsVersion, versionOf } from "@/lib/terms";
 // refuses any other (409). The backend keeps the same date (domain/accounts.py, its own test).
 describe("the version of the CGU", () => {
   it("is the date the CGU print", () => {
-    expect(termsVersion()).toBe("2026-12-18");
+    expect(termsVersion()).toBe("2026-12-22");
   });
 
   it("reads a French date, the first of a month included", () => {

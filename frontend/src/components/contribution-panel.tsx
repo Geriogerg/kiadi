@@ -213,7 +213,7 @@ function Redress({ decision, contested }: { decision: ContributorDecision; conte
     return (
       <p className={muted}>
         {texts.appeal.final}{" "}
-        <Link href="/contact-dsa" className={link}>
+        <Link href="/contact-dsa#contester" className={link}>
           {texts.appeal.contactLink}
         </Link>
       </p>
@@ -223,7 +223,7 @@ function Redress({ decision, contested }: { decision: ContributorDecision; conte
   return (
     <p className={muted}>
       {words.contest}{" "}
-      <Link href="/contact-dsa" className={link}>
+      <Link href="/contact-dsa#contester" className={link}>
         {words.contestLink}
       </Link>
     </p>
