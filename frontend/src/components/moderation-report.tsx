@@ -191,13 +191,14 @@ export function ModerationReport({ reportId }: { reportId: string }) {
   );
   // Nor do they stay on screen once the session ends or another account signs in (set while
   // rendering, as React advises for state that follows another value). "unknown" is only the
-  // moment before the session is known: there is nothing to forget yet.
+  // moment before the session is known: there is nothing to forget yet. A failure the page
+  // shows stays (a refused reading has just said to sign in).
   const who = session.status === "signed-in" ? `in:${session.account.handle}` : session.status;
   const [readFor, setReadFor] = useState(who);
   const [resets, setResets] = useState(0);
   if (who !== readFor) {
     setReadFor(who);
-    if (readFor !== "unknown") {
+    if (readFor !== "unknown" && (state.kind === "ready" || state.kind === "loading")) {
       setState({ kind: "unread" });
       setOutcome(null);
       setError(null);

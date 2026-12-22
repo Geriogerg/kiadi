@@ -151,6 +151,24 @@ describe("ModerationReport", () => {
     expect(sent).toHaveLength(2);
   });
 
+  it("says to sign in when a session that has ended refuses the reading or the decision", async () => {
+    act(() => setSession({ handle: "moderation-a", roles: ["moderator"] }));
+    stubFetch(() => problem(401));
+    render(<ModerationReport reportId={REPORT_ID} />);
+    fireEvent.click(screen.getByRole("button", { name: texts.read }));
+    expect(await screen.findByText(moderation.signedOut)).toBeTruthy();
+    cleanup();
+
+    act(() => setSession({ handle: "moderation-a", roles: ["moderator"] }));
+    api(reportFile(), problem(401));
+    render(<ModerationReport reportId={REPORT_ID} />);
+    await read();
+    reasons();
+    fireEvent.click(screen.getByRole("button", { name: texts.hide }));
+    expect(await screen.findByText(moderation.signedOut)).toBeTruthy();
+    expect(screen.queryByText(reportFile().explanation)).toBeNull();
+  });
+
   // A reading, or a decision, that answers once the page is hidden does not put the notice back.
   it("drops an answer that comes after the page was hidden", async () => {
     let release: (answer: Response) => void = () => undefined;
