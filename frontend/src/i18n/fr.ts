@@ -1075,7 +1075,8 @@ export const fr = {
         skipped: "Déjà publiées",
         published: "Publication",
       },
-      entries: (count: number) =>
+      entries: (count: number) => (count === 1 ? "1 ligne gardée" : `${count} lignes gardées`),
+      entriesWaiting: (count: number) =>
         count === 1
           ? "1 ligne gardée, à décider en bloc"
           : `${count} lignes gardées, à décider en bloc`,
@@ -1083,6 +1084,10 @@ export const fr = {
         lines.length === 1
           ? `La ligne ${lines[0]} a été laissée de côté à l’envoi : ses mots sont déjà publiés.`
           : `Les lignes ${lines.join(", ")} ont été laissées de côté à l’envoi : leurs mots sont déjà publiés.`,
+      // A long list is counted; its numbers stay folded.
+      skippedCount: (count: number) =>
+        `${count} lignes ont été laissées de côté à l’envoi : leurs mots sont déjà publiés.`,
+      skippedNumbers: "Voir leurs numéros",
       published: (published: number, leftOut: number) =>
         `${published === 1 ? "1 ligne publiée" : `${published} lignes publiées`}, ${leftOut === 1 ? "1 ligne non publiée" : `${leftOut} lignes non publiées`}. Une ligne n’est pas publiée quand sa vérification ou la base l’écartent.`,
       statuses: {

@@ -121,6 +121,35 @@ describe("ContributionPanel", () => {
     expect(screen.queryByRole("button", { name: contribution.panel.withdraw })).toBeNull();
   });
 
+  // Review of S37a: a batch is "to be decided" while it waits only; once decided, its lines are
+  // just counted.
+  it("says the lines of a batch wait for a decision only while it waits", async () => {
+    api(batchContribution({ status: "awaiting_review" }));
+    const { unmount } = render(<ContributionPanel contributionId={BATCH_ID} />);
+    const { batch } = contribution;
+    expect(await screen.findByText(batch.entriesWaiting(4))).toBeTruthy();
+    unmount();
+    vi.unstubAllGlobals();
+
+    api(batchContribution({ status: "rejected", decided_at: "2026-12-21T10:00:00Z" }));
+    render(<ContributionPanel contributionId={BATCH_ID} />);
+    expect(await screen.findByText(batch.entries(4))).toBeTruthy();
+    expect(screen.queryByText(batch.entriesWaiting(4))).toBeNull();
+  });
+
+  // Review of S37a: thousands of lines left out are counted; their numbers stay folded.
+  it("counts a long list of lines left out, their numbers folded", async () => {
+    const skipped = Array.from({ length: 30 }, (_, at) => at + 1);
+    api(batchContribution({ skipped }));
+    render(<ContributionPanel contributionId={BATCH_ID} />);
+
+    const { batch } = contribution;
+    expect(await screen.findByText(batch.skippedCount(30))).toBeTruthy();
+    const folded = screen.getByText(batch.skippedNumbers).closest("details");
+    expect(folded?.open).toBe(false);
+    expect(folded?.textContent).toContain(skipped.join(", "));
+  });
+
   it("offers to contest the withdrawal of a batch by the moderation", async () => {
     api(
       batchContribution({

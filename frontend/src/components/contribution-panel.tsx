@@ -190,13 +190,44 @@ function ProposedPerson({ proposal }: { proposal: PersonContribution }) {
 }
 
 /** A batch of entries (S37): its licence, its lines, and once accepted what it published. */
+/** The statuses of a batch that waits for its sample or a moderator's decision. */
+const BATCH_WAITS = new Set<ContributionStatus>([
+  "submitted",
+  "auto_checking",
+  "awaiting_review",
+  "under_dispute",
+]);
+/** Above this many lines left out, the page counts them and folds their numbers. */
+const SKIPPED_LISTED = 20;
+
+function Skipped({ lines }: { lines: number[] }) {
+  const words = texts.batch;
+  if (lines.length <= SKIPPED_LISTED) return <>{words.skipped(lines)}</>;
+  return (
+    <>
+      <p>{words.skippedCount(lines.length)}</p>
+      <details>
+        <summary>{words.skippedNumbers}</summary>
+        <p className="[overflow-wrap:anywhere]">{lines.join(", ")}</p>
+      </details>
+    </>
+  );
+}
+
 function ProposedBatch({ batch }: { batch: BatchContribution }) {
   const words = texts.batch;
   const shown: [string, ReactNode][] = [
     [words.rows.licence, LICENCES[batch.licence]],
-    [words.rows.entries, words.entries(batch.entries)],
+    [
+      words.rows.entries,
+      BATCH_WAITS.has(batch.status)
+        ? words.entriesWaiting(batch.entries)
+        : words.entries(batch.entries),
+    ],
   ];
-  if (batch.skipped.length > 0) shown.push([words.rows.skipped, words.skipped(batch.skipped)]);
+  if (batch.skipped.length > 0) {
+    shown.push([words.rows.skipped, <Skipped key="skipped" lines={batch.skipped} />]);
+  }
   if (batch.published !== null) {
     shown.push([
       words.rows.published,
