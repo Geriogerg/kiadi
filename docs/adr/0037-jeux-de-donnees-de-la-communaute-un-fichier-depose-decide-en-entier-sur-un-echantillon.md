@@ -58,7 +58,8 @@ Option 3, la voie B seule (S37a). La voie A (adaptateur par *pull request*) est 
    ligne est celle déclarée pour le fichier ; un éditeur nommé est celui du registre pour son adresse ; une source déjà
    connue sous une autre adresse est une erreur, comme un même identifiant de source donné à deux adresses dans le
    fichier (`source_elsewhere_in_file`) ; une ligne ne donne ni `source.title` ni `source.published_at`
-   (`field_not_in_batch`) : un lecteur les verrait, et l'échantillon ne relit que les mots. **Une seule erreur refuse le fichier entier**, avec un rapport : une
+   (`field_not_in_batch`) : un lecteur les verrait, et l'échantillon ne relit que les mots ; ni `locator.start_ms` ni
+   `locator.end_ms` non plus, un lot ne portant que des textes. **Une seule erreur refuse le fichier entier**, avec un rapport : une
    ligne, un champ, un code d'une liste fermée (`EntryErrorCode`), dit en mots par le site ; au plus 100 erreurs, puis
    un dernier code qui dit que le rapport est coupé. Le rapport ne dit rien de ce qui n'est pas public : une personne
    absente, proposée ou refusée est la même « personne inconnue », et des mots masqués, retirés ou retenus ne sont pas

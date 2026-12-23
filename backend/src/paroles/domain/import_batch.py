@@ -278,6 +278,29 @@ def _is_x(url: str) -> bool:
     return is_x_copy(url) or (host is not None and is_x_host(host))
 
 
+def _fields_not_in_batch(line: int, entry: EntryV1) -> list[EntryError]:
+    """The fields a reader would see that the sample never checks: the title and the
+    publication day of the source (the sample reads the words only), and a moment of a
+    recording (a batch holds texts)."""
+    locator = entry.locator
+    given = {
+        "source.title": entry.source.title is not None,
+        "source.published_at": entry.source.published_at is not None,
+        "locator.start_ms": locator is not None and locator.start_ms is not None,
+        "locator.end_ms": locator is not None and locator.end_ms is not None,
+    }
+    return [
+        EntryError(
+            line,
+            field,
+            "a batch holds texts, and gives neither the title nor the publication day of a source",
+            C.FIELD_NOT_IN_BATCH,
+        )
+        for field, is_given in given.items()
+        if is_given
+    ]
+
+
 def checked_line(
     line: int,
     entry: EntryV1,
@@ -301,18 +324,7 @@ def checked_line(
                 C.KIND_NOT_IN_BATCH,
             )
         )
-    # A reader sees them, and nothing checks what a file says of them: the sample reads the
-    # words only.
-    for field, value in (("title", source.title), ("published_at", source.published_at)):
-        if value is not None:
-            errors.append(
-                EntryError(
-                    line,
-                    f"source.{field}",
-                    "a batch gives neither the title nor the publication day of a source",
-                    C.FIELD_NOT_IN_BATCH,
-                )
-            )
+    errors.extend(_fields_not_in_batch(line, entry))
     url = source.url
     if _is_x(url):
         errors.append(EntryError(line, _URL, "a page of X is not read in a batch", C.X_ADDRESS))

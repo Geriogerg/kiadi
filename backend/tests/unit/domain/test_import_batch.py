@@ -199,6 +199,22 @@ def test_a_line_that_titles_or_dates_its_source_is_an_error_of_its_line(
     assert [(error.field, error.code) for error in errors] == [(field, C.FIELD_NOT_IN_BATCH)]
 
 
+# Review of S37a: a batch holds texts, so a line never gives the moment of a recording (a
+# reader would see it as a time in the source); the characters of the words in the text are kept.
+def test_a_line_that_gives_a_moment_of_a_recording_is_an_error_of_its_line() -> None:
+    errors = check(entry(locator={"start_ms": 61_000, "end_ms": 64_500}))
+
+    assert isinstance(errors, list)
+    assert [(error.field, error.code) for error in errors] == [
+        ("locator.start_ms", C.FIELD_NOT_IN_BATCH),
+        ("locator.end_ms", C.FIELD_NOT_IN_BATCH),
+    ]
+    kept = check(entry(locator={"char_start": 0, "char_end": 12}))
+    assert isinstance(kept, EntryV1)
+    assert kept.locator is not None
+    assert (kept.locator.char_start, kept.locator.char_end) == (0, 12)
+
+
 # Review of S37a: a recording or a social post is never in a batch, whatever kind the line
 # declares: the known hosts of videos, sounds and social networks are refused by their address.
 @pytest.mark.parametrize(

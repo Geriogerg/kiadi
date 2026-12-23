@@ -1297,7 +1297,7 @@ export const fr = {
         kind_not_in_batch:
           "Un enregistrement audio ou vidéo, ou une publication sur un réseau social, se propose seul, depuis la page Contribuer.",
         field_not_in_batch:
-          "Un fichier ne donne ni le titre ni la date de publication de la source : retirez ce champ.",
+          "Un fichier ne donne ni le titre ni la date de publication de la source, ni un moment d’un enregistrement (start_ms, end_ms) : retirez ce champ.",
         licence_differs: "La licence de cette ligne n’est pas celle déclarée pour le fichier.",
         source_licence_differs: "Le site montre déjà cette source sous une autre licence.",
         source_kind_differs:

@@ -196,7 +196,8 @@ provenance viennent de la contribution qui a écrit l'état actuel de la prise d
   `social_post`, jamais `audio` ni `video`, ni l'adresse d'un hébergeur connu de vidéos, de sons ou de réseaux
   sociaux quelle que soit la nature déclarée (`MEDIA_AND_SOCIAL_HOSTS`, `kind_not_in_batch`) ; `source.license` égale à la licence déclarée pour le fichier ;
   `publisher_domain` absent ou celui du registre pour l'adresse ; ni `source.title` ni `source.published_at`
-  (`field_not_in_batch` : un lecteur les verrait, et l'échantillon ne relit que les mots) ; au plus 3 000 caractères sous
+  (`field_not_in_batch` : un lecteur les verrait, et l'échantillon ne relit que les mots), ni `locator.start_ms` ni
+  `locator.end_ms` (`field_not_in_batch` : un lot ne porte que des textes) ; au plus 3 000 caractères sous
   `all-rights-reserved` ; pas deux fois les mêmes mots sur la même page, ni un même `external_id` à deux adresses
   (`source_elsewhere_in_file`) ; une page que le site montre déjà comme une source d'une autre nature est refusée
   (`source_kind_differs`). Une erreur refuse tout le fichier, avec un

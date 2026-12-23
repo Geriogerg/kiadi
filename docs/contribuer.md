@@ -104,7 +104,8 @@ Le format permet aussi quelques champs facultatifs : `source.external_id` (l’i
 éditeur), `source.publisher_domain` (le domaine de l’éditeur, celui que le site connaît pour cette adresse),
 `locator.char_start` et `char_end` (où sont les mots dans le texte de la page), `attribution.evidence` et
 `provenance.source_record_id`. Un fichier ne donne **ni `source.title` ni `source.published_at`** : un lecteur verrait
-ce titre et cette date, et rien ne les vérifie. Un champ que le format ne connaît pas, ou mal orthographié, est
+ce titre et cette date, et rien ne les vérifie. Il ne donne pas non plus **`locator.start_ms` ni `end_ms`** (le
+moment d’un enregistrement) : un fichier ne porte que des textes. Un champ que le format ne connaît pas, ou mal orthographié, est
 refusé.
 
 **Les règles.** Chaque ligne suit celles d’une proposition : une page d’un site public, ni tweet, ni son, ni vidéo
