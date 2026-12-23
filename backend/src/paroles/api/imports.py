@@ -32,7 +32,6 @@ from paroles.api.errors import (
 )
 from paroles.api.security import require_trusted_origin
 from paroles.application.import_batches import ImportBatches
-from paroles.domain.accounts import is_importer
 from paroles.domain.entry_format import EntryError, EntryErrorCode, Licence
 from paroles.domain.errors import (
     AccountGoneError,
@@ -137,16 +136,15 @@ async def upload_batch(
 ) -> BatchUploadOut:
     """Upload a file of entries under one licence: it becomes one batch, which waits for the
     check of a sample, then for a moderator. Nothing is published before."""
-    if not is_importer(session.user):
-        # Before a byte of the file is read.
-        raise HTTPException(HTTPStatus.FORBIDDEN, detail=NOT_AN_IMPORTER)
-    settings: Settings = request.app.state.settings
-    data = await request.body()
-    read = await asyncio.to_thread(_read, data, settings)
-    del data
-    if not read.report.is_valid:
-        raise _report(read.report.errors, truncated=read.report.truncated)
     try:
+        # The account first, before a byte of the file is read: a refused file never counts.
+        await batches.may_upload(session.user)
+        settings: Settings = request.app.state.settings
+        data = await request.body()
+        read = await asyncio.to_thread(_read, data, settings)
+        del data
+        if not read.report.is_valid:
+            raise _report(read.report.errors, truncated=read.report.truncated)
         uploaded = await batches.upload(session.user, licence=licence, lines=read.entries)
     except BatchRefusedError as refused:
         raise _report(refused.errors, truncated=refused.truncated) from None

@@ -46,6 +46,8 @@ Option 3, la voie B seule (S37a). La voie A (adaptateur par *pull request*) est 
    remplacerait un octet invalide, des mots altérés). Le serveur les lit avec le code de `paroles import`, hors de la
    boucle d'événements, sous des plafonds propres à cette route : 4 Mio (`import_upload_max_bytes`), 5 000 lignes
    (`import_upload_max_entries`), 3 fichiers par jour et par compte (`import_upload_limit`, un lot retiré compte). Le
+   compte est vérifié (rôle, CGU du jour, fichiers du jour) avant qu'un octet du fichier ne soit lu. Un fichier refusé
+   ne compte pas : une limite des essais refusés attend un journal des envois (suite). Le
    fichier n'est ni gardé ni journalisé : seules les entrées validées sont écrites, dans le lot.
 3. **Chaque ligne passe aussi les règles d'une contribution** (ADR-0033 point 4) : une page publique, jamais une
    adresse de X, un message de réseau social, un son ou une vidéo (ils passent par `/contribuer`) ; la licence de la

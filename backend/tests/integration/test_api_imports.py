@@ -19,6 +19,7 @@ from tests.conftest import RecordingMailer
 
 from paroles.adapters.crypto import FernetCipher
 from paroles.adapters.db.unit_of_work import SqlUnitOfWork
+from paroles.api import imports as imports_api
 from paroles.application.add_moderator import add_moderator, seal_address
 from paroles.application.importer_role import grant_importer
 from paroles.domain.accounts import TERMS_VERSION
@@ -349,6 +350,38 @@ async def test_uploads_are_limited_per_day_withdrawn_ones_counted(
     assert second.status_code == 429, second.text
     assert int(second.headers["retry-after"]) > 0
     assert await batches(session_factory) == [("import_batch", "withdrawn")]
+
+
+# Review of S37a: an account past its files of the day, or on older CGU, is answered before a
+# byte of its file is read: a file it sends is never parsed (a refused one would not count).
+async def test_the_account_is_checked_before_its_file_is_read(
+    api: Api,
+    mailer: RecordingMailer,
+    uow_factory: Callable[[], SqlUnitOfWork],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    read: list[bytes] = []
+    reader = imports_api._read
+
+    def recorded(data: bytes, settings: Any) -> Any:
+        read.append(data)
+        return reader(data, settings)
+
+    monkeypatch.setattr(imports_api, "_read", recorded)
+    unreadable = b"{pas du json\n"
+    async with api(import_upload_limit=1) as client:
+        with monkeypatch.context() as patched:
+            patched.setattr("paroles.application.accounts.TERMS_VERSION", OLDER_TERMS)
+            await an_importer(client, mailer, uow_factory, terms_version=OLDER_TERMS)
+        outdated = await upload(client, unreadable)
+        await client.post("/v1/account/terms", json={"terms_version": TERMS_VERSION})
+        first = await upload(client, TWO)
+        over = await upload(client, unreadable)
+
+    assert (outdated.status_code, outdated.json()["errors"][0]["type"]) == (409, "outdated")
+    assert first.status_code == 201, first.text
+    assert over.status_code == 429, over.text
+    assert read == [TWO]
 
 
 # --- a37, a38 ------------------------------------------------------------------------------------

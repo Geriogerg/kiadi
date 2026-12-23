@@ -27,7 +27,7 @@ from paroles.domain.duplicates import ALREADY_PRESENT, find_duplicates
 from paroles.domain.entities import AppUser, Contribution, Person, Source
 from paroles.domain.entry_format import EntryError, EntryErrorCode, EntryV1, Licence
 from paroles.domain.enums import ContributionKind, PersonStatus, SourceKind
-from paroles.domain.errors import BatchRefusedError, NotAnImporterError
+from paroles.domain.errors import AccountGoneError, BatchRefusedError, NotAnImporterError
 from paroles.domain.ids import ContributionId, uuid7
 from paroles.domain.import_batch import (
     BatchLine,
@@ -94,6 +94,30 @@ class ImportBatches:
         # Per account, whatever became of its batches: withdrawing one frees no room.
         self._limit = ClientLimit(limit, window_s)
         self._clock = clock
+
+    async def may_upload(self, importer: AppUser) -> None:
+        """Whether the account may send a file now, read before its file is: the role, the
+        account, the CGU of today and the files of the window. Holds nothing; ``upload``
+        checks them again under the account's lock.
+
+        Raises:
+            NotAnImporterError: If the account does not have the importer's role.
+            AccountGoneError: If the account was deleted.
+            OutdatedTermsError: If the account has not accepted the current CGU.
+            RateLimitedError: If the account already sent its batches of the window.
+        """
+        if not is_importer(importer):
+            raise NotAnImporterError("only an importer's account uploads a file of entries")
+        now = self._clock()
+        async with self._uow_factory() as uow:
+            account = await uow.users.get(importer.id)
+            if account is None or account.deleted_at is not None:
+                raise AccountGoneError("the account was deleted")
+            await on_current_terms(uow, account)
+            count, oldest = await uow.contributions.recent_batches(
+                account.id, since=self._limit.since(now)
+            )
+        self._limit.check(count, oldest, now=now)
 
     async def upload(
         self, importer: AppUser, *, licence: Licence, lines: Sequence[tuple[int, EntryV1]]
