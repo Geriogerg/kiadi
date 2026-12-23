@@ -211,7 +211,7 @@ def _read(
                 entries.append((number, item))
             continue
         errors.extend(item)
-        if len(errors) >= limits.max_errors:
+        if len(errors) > limits.max_errors:  # an error beyond the cap: the report is cut
             report = ValidationReport(count, tuple(errors[: limits.max_errors]), truncated=True)
             return ReadEntries((), report)
     return ReadEntries(tuple(entries) if not errors else (), ValidationReport(count, tuple(errors)))

@@ -161,6 +161,16 @@ def test_the_number_of_reported_errors_is_capped(tmp_path: Path) -> None:
 
 
 # S37: a file uploaded on the site is read by the same code as `paroles import`, from its bytes.
+# Review of S37a: a report is cut only when an error lies beyond its cap; exactly the cap of
+# errors is the whole report (the site would else ask to send the file again for more).
+def test_a_report_of_exactly_the_cap_is_not_cut(tmp_path: Path) -> None:
+    exactly = validate_file(write(tmp_path, *[b"{"] * 10), ReadLimits(max_errors=10))
+    beyond = validate_file(write(tmp_path, *[b"{"] * 11), ReadLimits(max_errors=10))
+
+    assert (len(exactly.errors), exactly.truncated) == (10, False)
+    assert (len(beyond.errors), beyond.truncated) == (10, True)
+
+
 def test_bytes_are_read_and_reported_like_a_file(tmp_path: Path) -> None:
     unknown = entry()
     unknown["source"] = {**unknown["source"], "license": "inconnue"}
