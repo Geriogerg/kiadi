@@ -233,9 +233,14 @@ class SqlReportRepository(_SqlClientLog):
         return [_report(row) for row in rows]
 
     async def about_statement(self, statement_id: StatementId) -> Sequence[Report]:
+        return await self.about_statements((statement_id,))
+
+    async def about_statements(self, statement_ids: Collection[StatementId]) -> Sequence[Report]:
+        if not statement_ids:
+            return []
         rows = await self._session.scalars(
             select(ReportRow)
-            .where(_about(statement_id))
+            .where(_about(*statement_ids))
             .order_by(ReportRow.id)
             .execution_options(populate_existing=True)
         )

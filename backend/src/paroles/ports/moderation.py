@@ -102,6 +102,11 @@ class ReportRepository(ClientLog, AddressStore, Protocol):
         committed now; not locked (S25c: the notifiers a decision's reasons may not name)."""
         ...
 
+    async def about_statements(self, statement_ids: Collection[StatementId]) -> Sequence[Report]:
+        """As ``about_statement``, for several statements at once (the statements of a batch,
+        S37)."""
+        ...
+
     async def close(
         self,
         report_ids: Sequence[ReportId],

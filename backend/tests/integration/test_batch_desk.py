@@ -41,6 +41,7 @@ from paroles.domain.enums import (
     ContributionStatus,
     ModerationActionKind,
     PersonStatus,
+    ReportStatus,
     VerificationLevel,
     Visibility,
 )
@@ -51,6 +52,7 @@ from paroles.domain.errors import (
     InvalidTransition,
     ModerationRefusedError,
     NotFoundError,
+    ReasonsNameANotifierError,
 )
 from paroles.domain.ids import (
     ContributionId,
@@ -71,7 +73,7 @@ from paroles.ports.repositories import ChangeContext
 from .conftest import PII_KEY
 from .test_appeals import ADDRESS, SITE_URL, WHY, with_address
 from .test_review_contributions import Review, review
-from .test_statement_decisions import reported
+from .test_statement_decisions import NOTIFIER, reported
 from .test_verify_contributions import (
     ENGINE_VERSION,
     KNOWN,
@@ -721,6 +723,30 @@ async def test_a_line_of_a_withdrawn_batch_is_not_restored_alone(desk: Desk) -> 
     await desk.service().restore(desk.moderator, batch_id, facts=FACTS, ground=GROUND)
     await desk.review.hidden(first.id, ModerationActionKind.RESTORE)
     assert (await visibilities(desk, batch_id))[first.id] == "public"
+
+
+# Review of the S37a fixes (ADR-0036 point 20): no decision on a batch names who reported one of
+# its statements, whatever became of the report: its facts go to the importer, its ground to the
+# notifiers a restore tells again.
+async def test_no_decision_on_a_batch_names_who_reported_one_of_its_statements(
+    desk: Desk,
+) -> None:
+    batch_id = await desk.accepted(2)
+    first, *_ = await desk.statements(batch_id)
+    await reported(desk.review, first.id, name=NOTIFIER, status=ReportStatus.REJECTED)
+    named = f"Signalé par {NOTIFIER}, à tort."
+
+    with pytest.raises(ReasonsNameANotifierError):
+        await desk.service().withdraw(desk.moderator, batch_id, facts=named, ground=GROUND)
+    withdrawn = await desk.service().withdraw(desk.moderator, batch_id, facts=FACTS, ground=GROUND)
+    await desk.appeal(batch_id, withdrawn.action.id)
+    with pytest.raises(ReasonsNameANotifierError):
+        await desk.service().restore(desk.moderator, batch_id, facts=named, ground=GROUND)
+    with pytest.raises(ReasonsNameANotifierError):
+        await desk.service().uphold(desk.moderator, batch_id, facts=FACTS, ground=named)
+
+    assert (await desk.site.contribution(batch_id)).status == "hidden_moderated"
+    assert [row.visibility for row in await desk.statements(batch_id)] == ["hidden_moderated"] * 2
 
 
 # --- a57 ---------------------------------------------------------------------------------------

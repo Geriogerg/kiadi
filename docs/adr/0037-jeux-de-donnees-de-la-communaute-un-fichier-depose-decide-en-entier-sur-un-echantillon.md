@@ -111,6 +111,8 @@ Option 3, la voie B seule (S37a). La voie A (adaptateur par *pull request*) est 
     redeviennent publics) ou maintient le retrait, définitivement. Tant que le lot est retiré, aucun de ses propos
     n'est rétabli seul : la réponse au recours d'un propos masqué à part, ou `moderation restore`, est refusée
     (`BatchWithdrawnError`, 409 `batch_withdrawn` sur le site) ; le lot rétabli, ce propos se décide de nouveau seul.
+    Aucune décision sur un lot (retrait, rétablissement, maintien) ne nomme une personne qui a signalé l'un de ses
+    propos, quel que soit le sort du signalement (ADR-0036 point 20 ; 422 `names_a_notifier`).
 11. **Les CGU du 23 décembre 2026** décrivent le rôle, le dépôt, l'échantillon, le niveau « Vérifiée sur un
     échantillon », le retrait d'un lot et son recours ; elles sont acceptées de nouveau avant un dépôt ou une
     contribution.

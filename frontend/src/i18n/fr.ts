@@ -1450,12 +1450,12 @@ export const fr = {
         "Accepter publie, au nom du compte d’import et avec la mention « Vérifiée sur un échantillon », chaque ligne que les règles permettent ; une ligne contredite, retenue ou non lue dans l’échantillon, ou déjà sur le site, reste de côté.",
       withdrawHint:
         "Retirer masque chaque propos que ce lot a publié. Le compte d’import peut contester ce retrait une fois.",
-      // A withdrawal closes the open reports on the batch's statements: its ground goes to their
-      // notifiers, its facts to the importer; neither names a notifier.
-      withdrawFactsHint:
+      // A withdrawal closes the open reports on the batch's statements, its restore tells their
+      // notifiers again: the ground goes to them, the facts to the importer; neither names one.
+      notifierFactsHint:
         "Ce que vous avez constaté. Ils sont envoyés à la personne qui a envoyé le lot, jamais aux personnes qui ont signalé ses propos : ne nommez pas une personne qui a signalé et ne donnez pas son adresse.",
-      withdrawGroundHint:
-        "Le point des règles de contribution, des CGU ou de la loi sur lequel le retrait repose. Il est envoyé à la personne qui a envoyé le lot et à chaque personne qui a signalé un de ses propos : ne nommez personne.",
+      notifierGroundHint:
+        "Le point des règles de contribution, des CGU ou de la loi sur lequel la décision repose. Il est envoyé à la personne qui a envoyé le lot et à chaque personne qui a signalé un de ses propos : ne nommez personne.",
       accept: "Accepter le lot",
       accepting: "Acceptation…",
       refuse: "Refuser le lot",

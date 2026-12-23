@@ -190,6 +190,9 @@ describe("ModerationBatch", () => {
     render(<ModerationBatch batchId={BATCH_ID} />);
 
     expect(await screen.findByText(texts.appealAnswer)).toBeTruthy();
+    // Review of the S37a fixes: a restore tells the notifiers again; neither reason names one.
+    expect(screen.getByText(texts.notifierFactsHint)).toBeTruthy();
+    expect(screen.getByText(texts.notifierGroundHint)).toBeTruthy();
     expect(screen.getByRole("button", { name: texts.uphold })).toBeTruthy();
     expect(screen.queryByRole("button", { name: texts.accept })).toBeNull();
     write(FACTS, GROUND);
@@ -220,8 +223,8 @@ describe("ModerationBatch", () => {
     render(<ModerationBatch batchId={BATCH_ID} />);
 
     await screen.findByRole("button", { name: texts.withdraw });
-    expect(screen.getByText(texts.withdrawFactsHint)).toBeTruthy();
-    expect(screen.getByText(texts.withdrawGroundHint)).toBeTruthy();
+    expect(screen.getByText(texts.notifierFactsHint)).toBeTruthy();
+    expect(screen.getByText(texts.notifierGroundHint)).toBeTruthy();
     write(FACTS, GROUND);
     fireEvent.click(screen.getByRole("button", { name: texts.withdraw }));
 

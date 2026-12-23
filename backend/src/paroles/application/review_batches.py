@@ -53,7 +53,7 @@ from paroles.domain.contribution import (
     ContributionEvent,
     PublicationDecision,
 )
-from paroles.domain.entities import AppUser, Contribution, Person, VerificationCheck
+from paroles.domain.entities import AppUser, Contribution, Person, Statement, VerificationCheck
 from paroles.domain.entry_format import EntryV1, Licence
 from paroles.domain.enums import (
     CheckKind,
@@ -558,7 +558,8 @@ class ReviewBatches:
 
         Raises:
             InvariantViolationError: If the facts or the ground are blank or too long.
-            ReasonsNameANotifierError: If they name a notifier of a report they close.
+            ReasonsNameANotifierError: If they name a notifier of a report about one of its
+                statements.
             ModerationRefusedError: If the account is not a moderator now.
             NotFoundError: If there is no such batch.
             InvalidTransition: If the batch is not published.
@@ -569,17 +570,14 @@ class ReviewBatches:
             decider = await current_moderator(uow, moderator)
             found = await _batch(uow, batch_id)
             account, batch, _ = await _held(uow, found, ContributionEvent.HIDE)
-            statements = [
-                each
-                for each in await uow.statements.of_batch(batch.id, lock=True)
-                if each.visibility is Visibility.PUBLIC
-            ]
+            written = await uow.statements.of_batch(batch.id, lock=True)
+            statements = [each for each in written if each.visibility is Visibility.PUBLIC]
             closing = list(
                 await uow.reports.lock_for_statements(
                     [each.id for each in statements], open_ones=True
                 )
             )
-            refuse_named_notifiers(reasons, closing, self._cipher)
+            await self._refuse_named(uow, written, reasons)
             hidden = replace(
                 batch.apply(ContributionEvent.HIDE), decided_at=now, decision_reason=WITHDRAWN
             )
@@ -614,6 +612,8 @@ class ReviewBatches:
 
         Raises:
             InvariantViolationError: If the facts or the ground are blank or too long.
+            ReasonsNameANotifierError: If they name a notifier of a report about one of its
+                statements.
             ModerationRefusedError: If the account is not a moderator now.
             NotFoundError: If there is no such batch.
             InvalidTransition: If the batch is not withdrawn.
@@ -626,6 +626,7 @@ class ReviewBatches:
             account, batch, appeal = await _held(uow, found, ContributionEvent.RESTORE)
             withdrawal = await self._withdrawal(uow, batch)
             statements = await uow.statements.of_batch(batch.id, lock=True)
+            await self._refuse_named(uow, statements, reasons)
             reasons_now = await uow.statements.last_reasons([each.id for each in statements])
             shown_again = [
                 each
@@ -675,6 +676,8 @@ class ReviewBatches:
 
         Raises:
             InvariantViolationError: If the facts or the ground are blank or too long.
+            ReasonsNameANotifierError: If they name a notifier of a report about one of its
+                statements.
             ModerationRefusedError: If the account is not a moderator now.
             NotFoundError: If there is no such batch.
             ConflictError: If no appeal of its withdrawal waits.
@@ -691,6 +694,7 @@ class ReviewBatches:
             appeal = await uow.appeals.lock_open(batch.id)
             if appeal is None or batch.status is not ContributionStatus.HIDDEN_MODERATED:
                 raise ConflictError("no appeal of the withdrawal of this batch to uphold")
+            await self._refuse_named(uow, await uow.statements.of_batch(batch.id), reasons)
             decided = await record_decision(
                 uow,
                 self._action(batch, ModerationActionKind.UPHOLD, decider, *reasons, to=account),
@@ -699,6 +703,19 @@ class ReviewBatches:
             await uow.commit()
         await self._tell(decided)
         return BatchDecision(batch, decided)
+
+    async def _refuse_named(
+        self, uow: UnitOfWork, statements: Sequence[Statement], reasons: tuple[str, str]
+    ) -> None:
+        """Refuse reasons that name a notifier of a report about a statement of the batch,
+        whatever became of it (ADR-0036 point 20): the facts go to the importer, the ground to
+        the notifiers a withdrawal or its restore tells.
+
+        Raises:
+            ReasonsNameANotifierError: In fixed words.
+        """
+        reports = await uow.reports.about_statements([each.id for each in statements])
+        refuse_named_notifiers(reasons, reports, self._cipher)
 
     @staticmethod
     async def _withdrawal(uow: UnitOfWork, batch: Contribution) -> ModerationAction:

@@ -430,8 +430,8 @@ export function ModerationBatch({ batchId }: { batchId: string }) {
             ground={ground}
             onFacts={setFacts}
             onGround={setGround}
-            {...(decisions.includes("withdrawal")
-              ? { hints: { facts: texts.withdrawFactsHint, ground: texts.withdrawGroundHint } }
+            {...(decisions.includes("withdrawal") || decisions.includes("restoration")
+              ? { hints: { facts: texts.notifierFactsHint, ground: texts.notifierGroundHint } }
               : {})}
           />
           {error !== null && (
