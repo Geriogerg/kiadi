@@ -108,7 +108,8 @@ ce titre et cette date, et rien ne les vérifie. Un champ que le format ne conna
 refusé.
 
 **Les règles.** Chaque ligne suit celles d’une proposition : une page d’un site public, ni tweet, ni son, ni vidéo
-(ils passent par le [formulaire](/contribuer)), et 3 000 caractères au plus sous `all-rights-reserved` (une licence
+(ils passent par le [formulaire](/contribuer) ; une adresse de YouTube, Dailymotion, Facebook ou d’un autre
+hébergeur connu de vidéos, de sons ou de réseaux sociaux est refusée, quelle que soit la nature déclarée), et 3 000 caractères au plus sous `all-rights-reserved` (une licence
 ouverte permet des textes plus longs). La même page ne peut pas porter deux fois les mêmes mots, et un même
 identifiant de source (`source.external_id`) ne peut pas désigner deux adresses. Un fichier fait au
 plus 4 Mio et 5 000 lignes ; un compte envoie au plus 3 fichiers par jour.

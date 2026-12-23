@@ -199,6 +199,34 @@ def test_a_line_that_titles_or_dates_its_source_is_an_error_of_its_line(
     assert [(error.field, error.code) for error in errors] == [(field, C.FIELD_NOT_IN_BATCH)]
 
 
+# Review of S37a: a recording or a social post is never in a batch, whatever kind the line
+# declares: the known hosts of videos, sounds and social networks are refused by their address.
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://www.youtube.com/watch?v=fictif00000",
+        "https://youtu.be/fictif00000",
+        "https://www.dailymotion.com/video/xfictif",
+        "https://vimeo.com/123456789",
+        "https://www.tiktok.com/@compte_fictif/video/1234567890",
+        "https://soundcloud.com/compte-fictif/entretien",
+        "https://podcasts.apple.com/fr/podcast/fictif/id123456789",
+        "https://m.facebook.com/compte.fictif/posts/123456789",
+        "https://www.instagram.com/p/Fictif000/",
+        "https://bsky.app/profile/fictif.example/post/3fictif",
+    ],
+)
+def test_an_address_of_a_recording_or_a_social_network_is_never_in_a_batch(url: str) -> None:
+    errors = check(entry(source={"url": url, "kind": "press_article"}))
+
+    assert isinstance(errors, list)
+    assert [(error.field, error.code) for error in errors] == [("source.url", C.KIND_NOT_IN_BATCH)]
+
+
+def test_a_site_whose_name_ends_like_a_video_host_is_read_as_any_page() -> None:
+    assert isinstance(check(entry(source={"url": "https://notyoutube.com/entretien"})), EntryV1)
+
+
 def test_a_long_text_is_refused_under_all_rights_reserved_and_kept_under_an_open_licence() -> None:
     closed = entry(text="mot " * 1_000, source={"license": "all-rights-reserved"})
     errors = check(closed, licence=Licence.ALL_RIGHTS_RESERVED)

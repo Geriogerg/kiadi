@@ -42,7 +42,51 @@ BATCH_FORMAT = "paroles.import_batch/1"
 BATCH_KINDS = frozenset(
     {SourceKind.SPEECH_TEXT, SourceKind.PARLIAMENT_RECORD, SourceKind.PRESS_ARTICLE}
 )
+# The hosts of recordings and social networks best known as of December 2026, and their
+# subdomains: a line there is refused whatever kind it declares (a page of one of them holds a
+# recording or a post, whose words need their moment or their author). Another one is read as
+# any site; X has its own rule (``x_addresses``).
+MEDIA_AND_SOCIAL_HOSTS = frozenset(
+    {
+        # Videos.
+        "youtube.com",
+        "youtu.be",
+        "youtube-nocookie.com",
+        "dailymotion.com",
+        "dai.ly",
+        "vimeo.com",
+        "twitch.tv",
+        "rumble.com",
+        "tiktok.com",
+        # Sounds.
+        "soundcloud.com",
+        "spotify.com",
+        "deezer.com",
+        "podcasts.apple.com",
+        "ausha.co",
+        "acast.com",
+        # Social networks.
+        "facebook.com",
+        "fb.watch",
+        "instagram.com",
+        "threads.net",
+        "threads.com",
+        "linkedin.com",
+        "bsky.app",
+        "reddit.com",
+        "t.me",
+        "telegram.me",
+        "snapchat.com",
+        "mastodon.social",
+    }
+)
 C = EntryErrorCode
+
+
+def _is_media_or_social(url: str) -> bool:
+    host = (urlsplit(url).hostname or "").rstrip(".")
+    labels = host.split(".")
+    return any(".".join(labels[at:]) in MEDIA_AND_SOCIAL_HOSTS for at in range(len(labels)))
 
 
 # --- What a batch keeps --------------------------------------------------------------------------
@@ -252,6 +296,15 @@ def checked_line(
     url = source.url
     if _is_x(url):
         errors.append(EntryError(line, _URL, "a page of X is not read in a batch", C.X_ADDRESS))
+    elif _is_media_or_social(url):
+        errors.append(
+            EntryError(
+                line,
+                _URL,
+                "a recording or a social post is proposed through the contribution form",
+                C.KIND_NOT_IN_BATCH,
+            )
+        )
     else:
         try:
             url = public_page(source.url)

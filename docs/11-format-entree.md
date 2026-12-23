@@ -193,7 +193,8 @@ provenance viennent de la contribution qui a écrit l'état actuel de la prise d
   que `paroles import` (11.2 et 11.6 : marque d'ordre des octets et UTF-8 invalide refusés), sous des plafonds plus
   bas : 4 Mio (`PAROLES_IMPORT_UPLOAD_MAX_BYTES`), 5 000 lignes (`PAROLES_IMPORT_UPLOAD_MAX_ENTRIES`). Chaque ligne
   suit aussi les règles d'une contribution (ADR-0033 point 4) : une page publique, jamais une adresse de X ni un
-  `social_post`, jamais `audio` ni `video` ; `source.license` égale à la licence déclarée pour le fichier ;
+  `social_post`, jamais `audio` ni `video`, ni l'adresse d'un hébergeur connu de vidéos, de sons ou de réseaux
+  sociaux quelle que soit la nature déclarée (`MEDIA_AND_SOCIAL_HOSTS`, `kind_not_in_batch`) ; `source.license` égale à la licence déclarée pour le fichier ;
   `publisher_domain` absent ou celui du registre pour l'adresse ; ni `source.title` ni `source.published_at`
   (`field_not_in_batch` : un lecteur les verrait, et l'échantillon ne relit que les mots) ; au plus 3 000 caractères sous
   `all-rights-reserved` ; pas deux fois les mêmes mots sur la même page, ni un même `external_id` à deux adresses
