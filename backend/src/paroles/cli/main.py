@@ -22,7 +22,7 @@ from paroles.application.add_moderator import (
     seal_address,
 )
 from paroles.application.importer_role import RoleChange, grant_importer, revoke_importer
-from paroles.application.seed import seed_bot_users
+from paroles.application.seed import BotChange, add_bot, seed_bot_users
 from paroles.cli.adapt import adapt_app
 from paroles.cli.contributions import contributions_app
 from paroles.cli.data import data_app, export_entries, import_entries, segment_statements
@@ -91,6 +91,33 @@ def seed() -> None:
         typer.echo(f"Created: {', '.join(created)}")
     else:
         typer.echo("Nothing to do: all bot accounts already exist.")
+
+
+async def _add_bot(handle: str) -> BotChange:
+    # As the application role, like the other accounts the maintainer creates.
+    engine = create_engine(get_settings())
+    try:
+        uow = SqlUnitOfWork(create_session_factory(engine))
+        return await add_bot(uow, handle, now=lambda: datetime.now(UTC))
+    finally:
+        await engine.dispose()
+
+
+@admin_app.command("add-bot")
+def add_bot_command(
+    handle: Annotated[str, typer.Argument(help="bot:<source>, e.g. bot:exemple.")],
+) -> None:
+    """Create the import bot of a new source (S37b): `paroles import FILE --as bot:<source>`
+    then imports that source's entries under it. Safe to run again."""
+    try:
+        change = asyncio.run(_add_bot(handle))
+    except DomainError as exc:
+        typer.echo(f"Refused: {exc}", err=True)
+        raise typer.Exit(code=1) from None
+    if change is BotChange.UNCHANGED:
+        typer.echo(f"Nothing to do: {handle} already exists.")
+        return
+    typer.echo(f"Created the bot account {handle}: import its source with --as {handle}.")
 
 
 _REFUSED_WITHOUT_THE_SETTING = (
