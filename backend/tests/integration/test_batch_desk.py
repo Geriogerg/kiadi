@@ -33,7 +33,7 @@ from paroles.application.search_passages import SearchPassages
 from paroles.domain.accounts import IMPORTER_ROLE
 from paroles.domain.contribution import ContributionEvent
 from paroles.domain.entities import AppUser, Contribution, VerificationCheck
-from paroles.domain.entry_format import EntryV1, Licence
+from paroles.domain.entry_format import DEFAULT_MAX_TEXT_CHARS, EntryV1, Licence
 from paroles.domain.enums import (
     CheckKind,
     CheckResult,
@@ -513,6 +513,31 @@ async def test_words_a_check_already_contradicted_are_never_published_by_a_batch
         said(5),
     ]
     assert (decided.statements, decided.left_out) == (3, 2)
+
+
+# Review of S37a: a batch's lines were validated at its upload, under the server's longest text
+# then (``PAROLES_IMPORT_MAX_TEXT_CHARS``, raised for long speeches); read again by the worker,
+# the desk and the line's own page, they pass whatever the default.
+async def test_a_line_longer_than_the_default_text_is_read_again_everywhere(desk: Desk) -> None:
+    long = " ".join([said(1)] * (DEFAULT_MAX_TEXT_CHARS // len(said(1)) + 1))
+    line = EntryV1.model_validate(
+        an_entry(1).to_json_dict() | {"text": long}, context={"max_text_chars": len(long)}
+    )
+    batch_id = await desk.sampled(
+        entries={1: line}, pages={1: received(page(1), article(long))}, sample_size=1
+    )
+
+    sheet = await desk.service().sheet(desk.moderator, batch_id)
+    decided = await desk.service().accept(desk.moderator, batch_id, facts=FACTS, ground=GROUND)
+    [child] = await desk.site.rows("SELECT id FROM contribution WHERE batch_id = :id", id=batch_id)
+    view = await Contributions(desk.site.uow, max_quote_chars=3000, clock=desk.site.clock).get(
+        await desk.importer(), ContributionId(child.id)
+    )
+
+    assert [each.verdict for each in sheet.sample] == [SampleVerdict.FOUND]
+    assert decided.statements == 1
+    assert view.entry is not None
+    assert view.entry.text == long
 
 
 # --- a52 ---------------------------------------------------------------------------------------

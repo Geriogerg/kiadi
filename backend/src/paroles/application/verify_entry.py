@@ -27,7 +27,7 @@ from pydantic import TypeAdapter, ValidationError
 from paroles.domain.contribution import CheckOutcome
 from paroles.domain.contribution_entry import MEDIA_KINDS
 from paroles.domain.entities import VerificationCheck
-from paroles.domain.entry_format import FORMAT_V1, EntryV1, HttpUrlText
+from paroles.domain.entry_format import FORMAT_V1, EntryV1, HttpUrlText, stored_entry
 from paroles.domain.enums import CheckKind, CheckResult, PublisherKind, SourceKind, TrustTier
 from paroles.domain.ids import ContributionId, VerificationCheckId, uuid7
 from paroles.domain.publishers import PublisherMatch, RegisteredPublishers
@@ -313,7 +313,7 @@ def _tweet(
     tier = (
         TrustTier.IDENTIFIED_MEDIA if speaker.result is CheckResult.PASS else TrustTier.UNVERIFIED
     )
-    return EntryChecks(findings, tier, EntryV1.model_validate(data), _held_text(text), words)
+    return EntryChecks(findings, tier, stored_entry(data), _held_text(text), words)
 
 
 def _as_tweet(entry: EntryV1, status_id: str, url: str) -> dict[str, Any]:
@@ -332,9 +332,7 @@ def _unavailable(entry: EntryV1, status_id: str, asked: Finding) -> EntryChecks:
     """X shows no tweet, or could not be asked: a moderator looks, whatever the account; the
     entry keeps the address without an author (https://x.com/i/web/status/<id>)."""
     data = _as_tweet(entry, status_id, tweet_address(status_id))
-    return EntryChecks(
-        (_VALID, asked, *_UNAVAILABLE), TrustTier.UNVERIFIED, EntryV1.model_validate(data)
-    )
+    return EntryChecks((_VALID, asked, *_UNAVAILABLE), TrustTier.UNVERIFIED, stored_entry(data))
 
 
 def _speaker(tweet: Tweet, accounts: XAccounts) -> Finding:
@@ -450,7 +448,7 @@ def _read(
         source.pop("publisher_domain", None)
     data["provenance"]["retrieved_at"] = fetched.fetched_at.isoformat()
     tier = match.trust_tier if match is not None else TrustTier.UNVERIFIED
-    return EntryChecks(findings, tier, EntryV1.model_validate(data), _held_text(text), page)
+    return EntryChecks(findings, tier, stored_entry(data), _held_text(text), page)
 
 
 def _text_details(text: TextMatch, reader: PageReader) -> dict[str, str | tuple[str, ...]]:

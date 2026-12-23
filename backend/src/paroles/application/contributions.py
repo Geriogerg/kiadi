@@ -19,7 +19,7 @@ from paroles.domain.contribution import ContributionCursor, ContributionEvent
 from paroles.domain.contribution_entry import PAYLOAD_VERSION, StatementProposal, proposal_entry
 from paroles.domain.contributor_tier import ContributorTier, TierRule, contributor_tier
 from paroles.domain.entities import AppUser, Contribution, Person, VerificationCheck
-from paroles.domain.entry_format import EntryV1
+from paroles.domain.entry_format import EntryV1, stored_entry
 from paroles.domain.enums import (
     ContributionKind,
     ContributionStatus,
@@ -227,7 +227,7 @@ def _entry(contribution: Contribution) -> EntryV1 | None:
     """The entry a statement proposal keeps; None for a person proposal or a batch (S37)."""
     if contribution.kind is not ContributionKind.ADD_STATEMENT:
         return None
-    return EntryV1.model_validate(contribution.payload)
+    return stored_entry(contribution.payload)
 
 
 def _proposed_person(contribution: Contribution) -> PersonProposal | None:

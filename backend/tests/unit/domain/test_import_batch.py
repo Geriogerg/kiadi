@@ -12,7 +12,13 @@ from typing import Any
 import pytest
 
 from paroles.domain.contribution import CheckOutcome
-from paroles.domain.entry_format import EntryError, EntryErrorCode, EntryV1, Licence
+from paroles.domain.entry_format import (
+    DEFAULT_MAX_TEXT_CHARS,
+    EntryError,
+    EntryErrorCode,
+    EntryV1,
+    Licence,
+)
 from paroles.domain.enums import CheckKind, CheckResult
 from paroles.domain.errors import InvariantViolationError
 from paroles.domain.ids import ContributionId, uuid7
@@ -106,6 +112,20 @@ def test_a_batch_payload_reads_back_what_it_wrote_and_refuses_another_format() -
     ):
         with pytest.raises(InvariantViolationError):
             BatchPayload.read(broken)
+
+
+# Review of S37a: a batch's entries were validated at its upload, under the server's setting of
+# the longest text; read again, they pass whatever that setting (else a batch with a longer line,
+# stored under a higher one, could never be read nor sampled again).
+def test_a_batch_is_read_again_whatever_the_length_of_its_texts() -> None:
+    long = " ".join(["mot"] * (DEFAULT_MAX_TEXT_CHARS // 4 + 1))
+    stored = EntryV1.model_validate(
+        entry(source={"license": "etalab-2.0"}).to_json_dict() | {"text": long},
+        context={"max_text_chars": len(long)},
+    )
+    written = BatchPayload(Licence.ETALAB_2_0, (BatchLine(1, stored),)).payload()
+
+    assert BatchPayload.read(written).lines[0].entry.text == long
 
 
 # S37-a62: what its importer's pages read of a batch, without validating its entries again.

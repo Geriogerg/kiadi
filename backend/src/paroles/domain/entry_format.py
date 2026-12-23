@@ -9,6 +9,7 @@ and an unknown field is refused.
 
 import json
 import re
+import sys
 import unicodedata
 from dataclasses import dataclass
 from datetime import date
@@ -349,6 +350,17 @@ class EntryV1(_Part):
         """The entry as written in a file; absent optional fields are left out."""
         data: dict[str, Any] = self.model_dump(mode="json", exclude_none=True)
         return data
+
+
+def stored_entry(data: object) -> EntryV1:
+    """An entry the site validated once (a proposal, a line of a batch, or one rebuilt from
+    them with what their source shows), read again whatever the longest text the server allows
+    now: it passed the limit of its day.
+
+    Raises:
+        pydantic.ValidationError: If ``data`` is not an entry of the format.
+    """
+    return EntryV1.model_validate(data, context={"max_text_chars": sys.maxsize})
 
 
 def json_schema_text() -> str:

@@ -23,7 +23,13 @@ from pydantic import ValidationError
 
 from paroles.domain.contribution import CheckOutcome
 from paroles.domain.contribution_entry import public_page
-from paroles.domain.entry_format import EntryError, EntryErrorCode, EntryV1, Licence
+from paroles.domain.entry_format import (
+    EntryError,
+    EntryErrorCode,
+    EntryV1,
+    Licence,
+    stored_entry,
+)
 from paroles.domain.enums import CheckKind, CheckResult, SourceKind
 from paroles.domain.errors import InvariantViolationError, ProposalRefusal, ProposalRefusedError
 from paroles.domain.ids import ContributionId
@@ -85,8 +91,7 @@ class BatchPayload:
             return cls(
                 licence=Licence(str(payload["licence"])),
                 lines=tuple(
-                    BatchLine(int(item["line"]), EntryV1.model_validate(item["entry"]))
-                    for item in entries
+                    BatchLine(int(item["line"]), stored_entry(item["entry"])) for item in entries
                 ),
                 skipped=tuple(int(line) for line in skipped),
             )
