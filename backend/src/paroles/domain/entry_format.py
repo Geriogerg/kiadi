@@ -210,6 +210,7 @@ class EntryErrorCode(StrEnum):
     SOURCE_LICENCE_DIFFERS = "source_licence_differs"
     PUBLISHER_DIFFERS = "publisher_differs"
     SOURCE_ELSEWHERE = "source_elsewhere"
+    SOURCE_ELSEWHERE_IN_FILE = "source_elsewhere_in_file"
     REPEATED_IN_FILE = "repeated_in_file"
     # The whole file.
     TOO_MANY_ENTRIES = "too_many_entries"

@@ -109,7 +109,8 @@ refusé.
 
 **Les règles.** Chaque ligne suit celles d’une proposition : une page d’un site public, ni tweet, ni son, ni vidéo
 (ils passent par le [formulaire](/contribuer)), et 3 000 caractères au plus sous `all-rights-reserved` (une licence
-ouverte permet des textes plus longs). La même page ne peut pas porter deux fois les mêmes mots. Un fichier fait au
+ouverte permet des textes plus longs). La même page ne peut pas porter deux fois les mêmes mots, et un même
+identifiant de source (`source.external_id`) ne peut pas désigner deux adresses. Un fichier fait au
 plus 4 Mio et 5 000 lignes ; un compte envoie au plus 3 fichiers par jour.
 
 **Le rapport.** Le fichier est lu en entier avant que rien ne soit gardé. Une seule erreur le refuse tout entier :

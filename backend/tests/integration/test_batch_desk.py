@@ -439,6 +439,29 @@ async def test_lines_the_base_rules_out_at_the_decision_are_never_published(desk
     assert (decided.statements, decided.left_out) == (2, 5)
 
 
+# Review of S37a: a line goes public on the source it names, at its address and under the
+# batch's licence. A source the base already holds, even one only hidden words show, keeps its
+# address and its licence: a line it would take to another address or licence is left out.
+async def test_a_line_the_base_holds_at_another_address_or_licence_is_never_published(
+    desk: Desk,
+) -> None:
+    await desk.imported(
+        an_entry(9, "Des mots que personne ne voit plus.", external_id="article-7"),
+        Visibility.HIDDEN_MODERATED,
+    )
+    await desk.imported(
+        an_entry(2, "D'autres mots que personne ne voit.", license="cc-by-sa-4.0"),
+        Visibility.HIDDEN_MODERATED,
+    )
+    entries = {1: an_entry(1, external_id="article-7"), 2: an_entry(2), 3: an_entry(3)}
+    batch_id = await desk.sampled(entries=entries)
+
+    decided = await desk.service().accept(desk.moderator, batch_id, facts=FACTS, ground=GROUND)
+
+    assert [row.text for row in await desk.statements(batch_id)] == [said(3)]
+    assert (decided.statements, decided.left_out) == (1, 2)
+
+
 # --- a52 ---------------------------------------------------------------------------------------
 
 

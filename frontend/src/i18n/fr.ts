@@ -1288,6 +1288,8 @@ export const fr = {
         source_licence_differs: "Le site montre déjà cette source sous une autre licence.",
         publisher_differs: "Cet éditeur n’est pas celui de l’adresse de la source.",
         source_elsewhere: "Le site connaît déjà cette source à une autre adresse.",
+        source_elsewhere_in_file:
+          "Une ligne plus haut donne cet identifiant de source à une autre adresse.",
         repeated_in_file: "Les mêmes mots, de la même source, sont déjà sur une ligne plus haut.",
         too_many_entries: "Le fichier a plus de lignes que permis.",
         no_entry:

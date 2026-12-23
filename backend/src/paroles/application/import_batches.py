@@ -33,6 +33,7 @@ from paroles.domain.import_batch import (
     BatchLine,
     BatchPayload,
     checked_line,
+    ids_at_two_addresses,
     repeated_lines,
 )
 from paroles.domain.publishers import RegisteredPublishers
@@ -156,7 +157,7 @@ class ImportBatches:
 
     def _checked(self, lines: Sequence[tuple[int, EntryV1]], licence: Licence) -> _Checked:
         """The rules of a batch that need nothing but the line (``checked_line``), and the
-        lines that repeat an earlier one."""
+        lines that repeat an earlier one or give its source's ID to another address."""
         errors: list[EntryError] = []
         kept: list[BatchLine] = []
         for number, entry in lines:
@@ -171,7 +172,7 @@ class ImportBatches:
                 errors.extend(result)
             else:
                 kept.append(BatchLine(number, result))
-        repeated = repeated_lines(kept)
+        repeated = [*repeated_lines(kept), *ids_at_two_addresses(kept)]
         again = {error.line for error in repeated}
         return _Checked(
             tuple(line for line in kept if line.line not in again), (*errors, *repeated)

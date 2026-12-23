@@ -11840,6 +11840,7 @@
           "source_licence_differs",
           "publisher_differs",
           "source_elsewhere",
+          "source_elsewhere_in_file",
           "repeated_in_file",
           "too_many_entries",
           "no_entry",

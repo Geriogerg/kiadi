@@ -412,6 +412,36 @@ async def test_a_line_naming_a_known_source_at_another_address_is_an_error(
     ]
 
 
+# Review of S37a: the acceptance attaches a line to the source its ID names, so a file never
+# gives one ID to two addresses (the later line would go public under the first address).
+async def test_one_source_id_at_two_addresses_of_the_file_is_an_error_of_the_later_line(
+    session_factory: async_sessionmaker[AsyncSession], site: Site
+) -> None:
+    first = an_entry(source={"external_id": "seance-42"})
+    moved = an_entry(
+        text="Nous rénoverons toutes les écoles du canton.",
+        source={"url": ELSEWHERE, "external_id": "seance-42"},
+    )
+    same_page = an_entry(
+        text="Les familles auront une réponse avant l'été.", source={"external_id": "seance-42"}
+    )
+    other_kind = an_entry(
+        text="Le conseil votera le budget en mars.",
+        source={"url": ELSEWHERE + "-discours", "kind": "speech_text", "external_id": "seance-42"},
+    )
+
+    with pytest.raises(BatchRefusedError) as refused:
+        await batches(session_factory).upload(
+            site.importer,
+            licence=Licence.CC_BY_4_0,
+            lines=lines(first, moved, same_page, other_kind),
+        )
+
+    assert [(error.line, error.field, error.code) for error in refused.value.errors] == [
+        (2, "source.external_id", C.SOURCE_ELSEWHERE_IN_FILE)
+    ]
+
+
 # --- a31, and who uploads ------------------------------------------------------------------------
 
 

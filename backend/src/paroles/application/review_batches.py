@@ -466,6 +466,14 @@ class ReviewBatches:
             person = persons.get(entry.person.wikidata_qid)
             if line.line in ruled_out or person is None or person.status is not PersonStatus.ACTIVE:
                 continue
+            # A source the base holds keeps its address and its licence, even one only hidden
+            # words show: the line would go public under what no one checked.
+            source = await self._writer.contributed_source(uow, entry)
+            if source is not None and (
+                source.canonical_url != entry.source.url
+                or source.license not in {None, payload.licence.value}
+            ):
+                continue
             duplicate = await duplicate_finding(uow, entry, person, urls=(entry.source.url,))
             if duplicate.result is not CheckResult.PASS:
                 continue

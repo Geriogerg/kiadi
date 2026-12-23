@@ -50,7 +50,8 @@ Option 3, la voie B seule (S37a). La voie A (adaptateur par *pull request*) est 
 3. **Chaque ligne passe aussi les règles d'une contribution** (ADR-0033 point 4) : une page publique, jamais une
    adresse de X, un message de réseau social, un son ou une vidéo (ils passent par `/contribuer`) ; la licence de la
    ligne est celle déclarée pour le fichier ; un éditeur nommé est celui du registre pour son adresse ; une source déjà
-   connue sous une autre adresse est une erreur ; une ligne ne donne ni `source.title` ni `source.published_at`
+   connue sous une autre adresse est une erreur, comme un même identifiant de source donné à deux adresses dans le
+   fichier (`source_elsewhere_in_file`) ; une ligne ne donne ni `source.title` ni `source.published_at`
    (`field_not_in_batch`) : un lecteur les verrait, et l'échantillon ne relit que les mots. **Une seule erreur refuse le fichier entier**, avec un rapport : une
    ligne, un champ, un code d'une liste fermée (`EntryErrorCode`), dit en mots par le site ; au plus 100 erreurs, puis
    un dernier code qui dit que le rapport est coupé. Le rapport ne dit rien de ce qui n'est pas public : une personne
@@ -82,6 +83,9 @@ Option 3, la voie B seule (S37a). La voie A (adaptateur par *pull request*) est 
    Elle publie les lignes non tirées et les lignes tirées trouvées ; jamais une ligne contredite, retenue ou non lue,
    ni une ligne que le contrôle des doublons écarte (déjà là, recouvrement d'un propos masqué, retiré, retenu ou d'une
    autre personne), dont la personne n'est plus active, ou dont la source est devenue publique sous une autre licence.
+   Une source que la base tient déjà, même montrée par des propos masqués seulement, garde son adresse et sa licence :
+   une ligne que son identifiant ou son adresse y mènerait sous une autre adresse ou une autre licence n'est pas
+   publiée.
    Chaque ligne publiée est une contribution `add_statement` « enfant » (`batch_id`), publiée par l'`EntryWriter` au nom
    de l'importateur, au niveau **« Vérifiée sur un échantillon »** (`sample_checked`), avec la raison fixe `accepted with its batch by
    the moderation`. La décision porte les faits et la règle appliquée ; le courriel part après la

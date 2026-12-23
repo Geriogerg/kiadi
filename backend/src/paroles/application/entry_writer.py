@@ -207,7 +207,7 @@ class EntryWriter:
             contribution_id=contribution.id,
         )
         record = str(contribution.id)
-        found = await self._contributed_source(uow, entry)
+        found = await self.contributed_source(uow, entry)
         if found is not None and await uow.statements.find_in_source(
             found.id, source_record_id=record, text_sha256=text_sha256(entry.text)
         ):
@@ -229,7 +229,9 @@ class EntryWriter:
         return await self.add_statement(uow, statement, context)
 
     @staticmethod
-    async def _contributed_source(uow: UnitOfWork, entry: EntryV1) -> Source | None:
+    async def contributed_source(uow: UnitOfWork, entry: EntryV1) -> Source | None:
+        """The source a contribution's statement goes to, whatever its visibility: the one its
+        external ID names, else the first at its address (None: a new one)."""
         ref = entry.source
         if ref.external_id is not None:
             return await uow.sources.get_by_external_id(ref.kind, ref.external_id)

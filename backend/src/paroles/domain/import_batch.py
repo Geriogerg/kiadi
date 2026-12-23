@@ -287,6 +287,29 @@ def checked_line(
     return entry.model_copy(update={"source": source.model_copy(update={"url": url})})
 
 
+def ids_at_two_addresses(lines: Iterable[BatchLine]) -> list[EntryError]:
+    """The lines that give the ID of a source an earlier line of the file gives to another
+    address: a statement goes to the source its ID names, so the later line would be published
+    under the earlier address."""
+    first: dict[tuple[SourceKind, str], str] = {}
+    errors: list[EntryError] = []
+    for line in lines:
+        source = line.entry.source
+        if source.external_id is None:
+            continue
+        url = first.setdefault((source.kind, source.external_id), source.url)
+        if url != source.url:
+            errors.append(
+                EntryError(
+                    line.line,
+                    "source.external_id",
+                    "an earlier line gives this ID to another address",
+                    C.SOURCE_ELSEWHERE_IN_FILE,
+                )
+            )
+    return errors
+
+
 def repeated_lines(lines: Iterable[BatchLine]) -> list[EntryError]:
     """The lines that repeat the words of an earlier line of the file: the same person, on the
     same page, with the same words (their typography, case and accents aside)."""
