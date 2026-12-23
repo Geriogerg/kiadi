@@ -1282,6 +1282,8 @@ export const fr = {
         x_address: "Un tweet se propose seul, par son adresse, depuis la page Contribuer.",
         kind_not_in_batch:
           "Un enregistrement audio ou vidéo, ou une publication sur un réseau social, se propose seul, depuis la page Contribuer.",
+        field_not_in_batch:
+          "Un fichier ne donne ni le titre ni la date de publication de la source : retirez ce champ.",
         licence_differs: "La licence de cette ligne n’est pas celle déclarée pour le fichier.",
         source_licence_differs: "Le site montre déjà cette source sous une autre licence.",
         publisher_differs: "Cet éditeur n’est pas celui de l’adresse de la source.",

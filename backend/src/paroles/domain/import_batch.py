@@ -6,7 +6,8 @@ A batch is one contribution: what it keeps is the entries of the file, validated
 line, and the licence its importer declared; never the file itself. Its lines pass the rules of
 the format and the rules a single proposal passes (S20): a page of a public site, never X, never
 an audio nor a video (they go through the contribution form, where a tweet is read and a
-recording waits for a person), a short quotation when the words keep their rights. Only a sample
+recording waits for a person), a short quotation when the words keep their rights, and neither
+the title nor the publication day of its source (no check reads them). Only a sample
 of its lines is read against its sources; a moderator then accepts or refuses the whole batch.
 """
 
@@ -231,6 +232,18 @@ def checked_line(
                 C.KIND_NOT_IN_BATCH,
             )
         )
+    # A reader sees them, and nothing checks what a file says of them: the sample reads the
+    # words only.
+    for field, value in (("title", source.title), ("published_at", source.published_at)):
+        if value is not None:
+            errors.append(
+                EntryError(
+                    line,
+                    f"source.{field}",
+                    "a batch gives neither the title nor the publication day of a source",
+                    C.FIELD_NOT_IN_BATCH,
+                )
+            )
     url = source.url
     if _is_x(url):
         errors.append(EntryError(line, _URL, "a page of X is not read in a batch", C.X_ADDRESS))

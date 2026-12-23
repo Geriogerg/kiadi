@@ -100,7 +100,12 @@ pour cela le rôle d’importateur, que l’équipe donne à un compte qui a dé
 - `provenance` : le nom et la version de l’outil qui a préparé le fichier, et la date où les données ont été
   récupérées (avec le fuseau horaire).
 
-Tout autre champ est refusé, comme un champ mal orthographié.
+Le format permet aussi quelques champs facultatifs : `source.external_id` (l’identifiant de la source chez son
+éditeur), `source.publisher_domain` (le domaine de l’éditeur, celui que le site connaît pour cette adresse),
+`locator.char_start` et `char_end` (où sont les mots dans le texte de la page), `attribution.evidence` et
+`provenance.source_record_id`. Un fichier ne donne **ni `source.title` ni `source.published_at`** : un lecteur verrait
+ce titre et cette date, et rien ne les vérifie. Un champ que le format ne connaît pas, ou mal orthographié, est
+refusé.
 
 **Les règles.** Chaque ligne suit celles d’une proposition : une page d’un site public, ni tweet, ni son, ni vidéo
 (ils passent par le [formulaire](/contribuer)), et 3 000 caractères au plus sous `all-rights-reserved` (une licence

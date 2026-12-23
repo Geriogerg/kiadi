@@ -205,6 +205,7 @@ class EntryErrorCode(StrEnum):
     CREDENTIALS = "credentials"
     X_ADDRESS = "x_address"
     KIND_NOT_IN_BATCH = "kind_not_in_batch"
+    FIELD_NOT_IN_BATCH = "field_not_in_batch"
     LICENCE_DIFFERS = "licence_differs"
     SOURCE_LICENCE_DIFFERS = "source_licence_differs"
     PUBLISHER_DIFFERS = "publisher_differs"

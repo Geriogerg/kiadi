@@ -3774,7 +3774,7 @@ export interface components {
          *     French (S37); the command line prints the message.
          * @enum {string}
          */
-        EntryErrorCode: "file_too_large" | "line_too_long" | "byte_order_mark" | "not_utf8" | "not_json" | "too_deep" | "missing" | "unknown_field" | "not_allowed" | "empty" | "too_long" | "hidden_character" | "invalid" | "unknown_person" | "not_a_page" | "not_public" | "credentials" | "x_address" | "kind_not_in_batch" | "licence_differs" | "source_licence_differs" | "publisher_differs" | "source_elsewhere" | "repeated_in_file" | "too_many_entries" | "no_entry" | "too_many_errors";
+        EntryErrorCode: "file_too_large" | "line_too_long" | "byte_order_mark" | "not_utf8" | "not_json" | "too_deep" | "missing" | "unknown_field" | "not_allowed" | "empty" | "too_long" | "hidden_character" | "invalid" | "unknown_person" | "not_a_page" | "not_public" | "credentials" | "x_address" | "kind_not_in_batch" | "field_not_in_batch" | "licence_differs" | "source_licence_differs" | "publisher_differs" | "source_elsewhere" | "repeated_in_file" | "too_many_entries" | "no_entry" | "too_many_errors";
     };
     responses: never;
     parameters: never;

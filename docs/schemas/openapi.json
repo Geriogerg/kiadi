@@ -11835,6 +11835,7 @@
           "credentials",
           "x_address",
           "kind_not_in_batch",
+          "field_not_in_batch",
           "licence_differs",
           "source_licence_differs",
           "publisher_differs",

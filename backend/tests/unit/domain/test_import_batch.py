@@ -161,6 +161,24 @@ def test_a_line_the_contribution_rules_refuse_is_an_error_of_its_line(
     assert all(error.line == 7 for error in errors)
 
 
+# Review of S37a: a reader sees the title and the publication day of a source, and nothing
+# checks what a file says of them (the sample reads the words only): a line gives neither.
+@pytest.mark.parametrize(
+    ("source", "field"),
+    [
+        ({"title": "Entretien du matin, édition fictive"}, "source.title"),
+        ({"published_at": "2026-03-02"}, "source.published_at"),
+    ],
+)
+def test_a_line_that_titles_or_dates_its_source_is_an_error_of_its_line(
+    source: dict[str, str], field: str
+) -> None:
+    errors = check(entry(source=source))
+
+    assert isinstance(errors, list)
+    assert [(error.field, error.code) for error in errors] == [(field, C.FIELD_NOT_IN_BATCH)]
+
+
 def test_a_long_text_is_refused_under_all_rights_reserved_and_kept_under_an_open_licence() -> None:
     closed = entry(text="mot " * 1_000, source={"license": "all-rights-reserved"})
     errors = check(closed, licence=Licence.ALL_RIGHTS_RESERVED)
