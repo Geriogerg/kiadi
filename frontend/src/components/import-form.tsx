@@ -160,8 +160,11 @@ function Form({ termsVersion }: { termsVersion: string }) {
           await acceptTerms(termsVersion);
         } catch (caught) {
           if (caught instanceof ApiError && caught.status === 409) {
-            if (open.current)
+            sendingNow.current = false;
+            if (open.current) {
+              setSending(false);
               refuse({ field: "terms", message: fr.contribution.wizard.terms.stale });
+            }
             return;
           }
           throw caught;

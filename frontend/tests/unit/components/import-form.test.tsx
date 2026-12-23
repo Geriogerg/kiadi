@@ -159,6 +159,33 @@ describe("ImportForm", () => {
     expect(uploads(sent)).toHaveLength(2);
   });
 
+  // Review of S37a: the CGU changed again while the box was ticked: the form says so and can be
+  // sent again, never stays in its sending state.
+  it("says the CGU changed again, and lets the file be sent once more", async () => {
+    const sent = api((request) =>
+      request.url.endsWith("/v1/account/terms")
+        ? problem(409)
+        : problem(409, {
+            errors: [{ loc: ["body", "terms_version"], msg: "x", type: "outdated" }],
+          }),
+    );
+    render(<ImportForm termsVersion={TERMS} />);
+
+    await send();
+    fireEvent.click(
+      await screen.findByRole("checkbox", { name: fr.contribution.wizard.terms.accept }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: words.submit }));
+
+    expect(await screen.findByText(fr.contribution.wizard.terms.stale)).toBeTruthy();
+    const button = await screen.findByRole("button", { name: words.submit });
+    expect(button.getAttribute("aria-disabled")).toBe("false");
+    fireEvent.click(button);
+    await vi.waitFor(() =>
+      expect(sent.filter((request) => request.url.endsWith("/v1/account/terms"))).toHaveLength(2),
+    );
+  });
+
   // S37-a75: one file, one upload; an answer that comes after the page closed changes nothing.
   it("sends the file once, and an answer after the page closed opens nothing", async () => {
     let answer: (response: Response) => void = () => undefined;
