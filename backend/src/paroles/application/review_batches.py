@@ -69,7 +69,13 @@ from paroles.domain.enums import (
 )
 from paroles.domain.errors import AccountGoneError, ConflictError, NotFoundError
 from paroles.domain.ids import ContributionId, ModerationActionId, uuid7
-from paroles.domain.import_batch import BatchLine, BatchPayload, SampleVerdict, sample_verdict
+from paroles.domain.import_batch import (
+    BatchLine,
+    BatchPayload,
+    SampleVerdict,
+    entry_words,
+    sample_verdict,
+)
 from paroles.domain.moderation import ModerationAction, Report, clean_reasons
 from paroles.domain.verification_queue import DECISIONS_GATE
 from paroles.ports.crypto import PiiCipher
@@ -457,14 +463,18 @@ class ReviewBatches:
         its own published at once; how many."""
         ruled_out = {line.line for line in sampled if line.verdict is not SampleVerdict.FOUND}
         ruled_out |= await source_conflicts(uow, payload.lines, payload.licence)
-        persons = await uow.persons.by_wikidata_qids(
-            {line.entry.person.wikidata_qid for line in payload.lines}
-        )
+        qids = {line.entry.person.wikidata_qid for line in payload.lines}
+        persons = await uow.persons.by_wikidata_qids(qids)
+        # Words a check found contradicted are never public (principle 4): those of an earlier
+        # batch or of a proposal sent alone, whether this sample drew them or not.
+        contradicted = {words.key() for words in await uow.checks.contradicted_words(qids)}
         published = 0
         for line in payload.lines:
             entry = line.entry
             person = persons.get(entry.person.wikidata_qid)
             if line.line in ruled_out or person is None or person.status is not PersonStatus.ACTIVE:
+                continue
+            if entry_words(entry) in contradicted:
                 continue
             # A source the base holds keeps its address and its licence, even one only hidden
             # words show: the line would go public under what no one checked.

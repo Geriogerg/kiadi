@@ -221,13 +221,14 @@ page publique de chaque propos, puis envoie le fichier sous une seule licence.
    et celles du format. Une seule erreur le refuse tout entier ; le rapport dit la ligne, le champ et la raison.
 2. Le fichier devient un **lot**. Rien n’en est public tant qu’une personne de l’équipe ne l’a pas décidé.
 3. Le vérificateur automatique tire au hasard jusqu’à 20 lignes du lot et cherche leurs mots, tels quels, dans leurs
-   pages. Le tirage est enregistré ; ni la personne qui a envoyé le lot, ni personne d’autre ne le choisit ni ne le
-   voit avant la décision.
+   pages. Le tirage est enregistré, et personne ne le choisit. La personne qui a envoyé le lot ne le voit jamais :
+   seule l’équipe le lit, pour décider.
 4. Une personne de l’équipe lit le résultat, les lignes contredites en tête (des mots absents de leur page), puis
    accepte ou refuse le lot entier, avec les faits et la règle appliquée.
 5. À l’acceptation, seules sont publiées les lignes non tirées et les lignes tirées dont les mots ont été trouvés.
    Une ligne contredite, ou que le vérificateur n’a pas pu confirmer, n’est jamais publiée ; une ligne déjà sur le
-   site non plus.
+   site non plus. Des mots qu’une vérification a déjà trouvés absents de leur page (dans un lot précédent, ou dans une
+   proposition envoyée seule) ne sont jamais publiés par un lot, même s’ils n’ont pas été tirés.
 6. Les propos publiés portent le niveau « Vérifiée sur un échantillon », le pseudonyme du compte d’import et la
    licence du jeu. Le lot ne garde aucune copie des pages.
 7. L’équipe peut retirer un lot accepté en entier : ses propos ne sont plus publics. La personne qui l’a envoyé peut

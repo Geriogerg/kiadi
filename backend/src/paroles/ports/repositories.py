@@ -39,7 +39,7 @@ from paroles.domain.ids import (
     StatementId,
     UserId,
 )
-from paroles.domain.import_batch import BatchSample
+from paroles.domain.import_batch import BatchSample, ContradictedWords
 from paroles.domain.revisions import Revision
 from paroles.domain.verification_queue import ContributionEvidence, PipelineStep, RetryPolicy
 from paroles.ports.accounts import (
@@ -473,6 +473,14 @@ class VerificationCheckRepository(Protocol):
         self, contribution_ids: Collection[ContributionId]
     ) -> Sequence[VerificationCheck]:
         """Every check of these contributions, in the order they were made."""
+        ...
+
+    async def contradicted_words(
+        self, wikidata_qids: Collection[str]
+    ) -> Sequence[ContradictedWords]:
+        """The words of these persons a check found contradicted by their page (text match or
+        speaker identity failed): of a proposal sent alone, and of a sampled line of a batch
+        (S37)."""
         ...
 
 

@@ -122,5 +122,6 @@ rien n’en est public en attendant. Le vérificateur tire au hasard jusqu’à 
 pages ; ce tirage ne vous est pas montré. Une personne de l’équipe lit le résultat, puis accepte ou refuse le lot en
 entier, avec ses raisons. Accepté, le lot publie ses propos sous votre pseudonyme, avec le niveau « Vérifiée sur un
 échantillon » et la licence déclarée ; une ligne dont la vérification n’a pas trouvé les mots, ou que la base écarte,
-n’est pas publiée. Vous pouvez retirer le lot tant qu’il attend une décision. L’équipe peut retirer un lot accepté
+n’est pas publiée, ni des mots qu’une vérification a déjà trouvés absents de leur page, dans un autre lot ou une
+proposition. Vous pouvez retirer le lot tant qu’il attend une décision. L’équipe peut retirer un lot accepté
 en entier ; un refus ou un retrait se conteste une fois, comme une autre décision.

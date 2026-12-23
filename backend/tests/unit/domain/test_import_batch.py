@@ -225,6 +225,17 @@ def test_a_line_keeps_its_page_as_a_reader_types_it() -> None:
     assert kept.text == entry().text
 
 
+# Review of S37a: http and https serve one page to the fetcher; the same words on both are the
+# same line twice (else a twin of a contradicted sampled line would go public unread).
+def test_the_same_words_on_one_page_over_http_and_https_are_repeated() -> None:
+    first = BatchLine(1, entry())
+    again = BatchLine(2, entry(source={"url": PAGE.replace("https://", "http://", 1)}))
+
+    assert [(error.line, error.code) for error in repeated_lines([first, again])] == [
+        (2, C.REPEATED_IN_FILE)
+    ]
+
+
 def test_the_same_words_twice_on_one_source_are_an_error_of_the_second_line() -> None:
     first = entry()
     again = entry(text="Nous ouvrirons les bibliothèques, le dimanche, dans chaque quartier !")

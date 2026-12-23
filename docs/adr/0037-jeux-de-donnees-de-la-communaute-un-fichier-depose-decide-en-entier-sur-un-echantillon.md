@@ -85,7 +85,10 @@ Option 3, la voie B seule (S37a). La voie A (adaptateur par *pull request*) est 
    autre personne), dont la personne n'est plus active, ou dont la source est devenue publique sous une autre licence.
    Une source que la base tient déjà, même montrée par des propos masqués seulement, garde son adresse et sa licence :
    une ligne que son identifiant ou son adresse y mènerait sous une autre adresse ou une autre licence n'est pas
-   publiée.
+   publiée. Des mots qu'une vérification a déjà trouvés contredits par leur page (texte ou orateur en échec, sur une
+   ligne tirée d'un lot ou une proposition envoyée seule ; la même personne, la même page quel que soit son schéma
+   `http`/`https`, les mêmes mots à la typographie près) ne sont jamais publiés par un lot, même non tirés
+   (principe 4). Un fichier ne porte pas deux fois les mêmes mots sur une page, en `http` comme en `https`.
    Chaque ligne publiée est une contribution `add_statement` « enfant » (`batch_id`), publiée par l'`EntryWriter` au nom
    de l'importateur, au niveau **« Vérifiée sur un échantillon »** (`sample_checked`), avec la raison fixe `accepted with its batch by
    the moderation`. La décision porte les faits et la règle appliquée ; le courriel part après la

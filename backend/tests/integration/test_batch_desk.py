@@ -32,9 +32,12 @@ from paroles.application.sample_batches import SampleBatches
 from paroles.application.search_passages import SearchPassages
 from paroles.domain.accounts import IMPORTER_ROLE
 from paroles.domain.contribution import ContributionEvent
-from paroles.domain.entities import AppUser
+from paroles.domain.entities import AppUser, Contribution, VerificationCheck
 from paroles.domain.entry_format import EntryV1, Licence
 from paroles.domain.enums import (
+    CheckKind,
+    CheckResult,
+    ContributionKind,
     ContributionStatus,
     PersonStatus,
     VerificationLevel,
@@ -53,6 +56,7 @@ from paroles.domain.ids import (
     ReportId,
     StatementId,
     UserId,
+    VerificationCheckId,
     uuid7,
 )
 from paroles.domain.import_batch import SampleVerdict
@@ -460,6 +464,53 @@ async def test_a_line_the_base_holds_at_another_address_or_licence_is_never_publ
 
     assert [row.text for row in await desk.statements(batch_id)] == [said(3)]
     assert (decided.statements, decided.left_out) == (1, 2)
+
+
+# Review of S37a (principle 4): words a check found contradicted by their page are never public.
+# A batch publishes none of them, even when its own sample does not draw them: the contradicted
+# line of an earlier batch, or the words of a proposal refused for them.
+async def test_words_a_check_already_contradicted_are_never_published_by_a_batch(
+    desk: Desk,
+) -> None:
+    contradicted = received(page(1), article("Le conseil n'a pas encore décidé du nombre."))
+    earlier = await desk.sampled(
+        entries={n: an_entry(n) for n in range(1, 4)}, pages={1: contradicted}, sample_size=3
+    )
+    await desk.service().refuse(desk.moderator, earlier, facts=FACTS, ground=GROUND)
+    async with desk.site.uow() as uow:
+        refused = Contribution(
+            id=ContributionId(uuid7()),
+            contributor_id=desk.importer_id,
+            kind=ContributionKind.ADD_STATEMENT,
+            payload=an_entry(4).to_json_dict(),
+            created_at=desk.site.clock.now,
+            status=ContributionStatus.AUTO_REJECTED,
+            decided_at=desk.site.clock.now,
+        )
+        await uow.contributions.add(refused)
+        await uow.checks.add(
+            VerificationCheck(
+                id=VerificationCheckId(uuid7()),
+                contribution_id=refused.id,
+                kind=CheckKind.TEXT_MATCH,
+                result=CheckResult.FAIL,
+                engine="verbatim",
+                engine_version=ENGINE_VERSION,
+                created_at=desk.site.clock.now,
+            )
+        )
+        await uow.commit()
+    # Every page holds its words now, and the sample draws every line: all found.
+    batch_id = await desk.sampled(entries={n: an_entry(n) for n in range(1, 6)}, sample_size=5)
+
+    decided = await desk.service().accept(desk.moderator, batch_id, facts=FACTS, ground=GROUND)
+
+    assert sorted(row.text for row in await desk.statements(batch_id)) == [
+        said(2),
+        said(3),
+        said(5),
+    ]
+    assert (decided.statements, decided.left_out) == (3, 2)
 
 
 # --- a52 ---------------------------------------------------------------------------------------

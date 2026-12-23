@@ -310,14 +310,43 @@ def ids_at_two_addresses(lines: Iterable[BatchLine]) -> list[EntryError]:
     return errors
 
 
+@dataclass(frozen=True, slots=True)
+class ContradictedWords:
+    """Words a check found contradicted by their page (their text, or their speaker): of a
+    proposal sent alone, or of a sampled line of a batch. A batch never publishes them."""
+
+    wikidata_qid: str
+    url: str
+    text: str
+
+    def key(self) -> tuple[str, str, str]:
+        return words_key(self.wikidata_qid, self.url, self.text)
+
+
+def page_key(url: str) -> str:
+    """A page as the fetcher reads it: its address without its scheme (http and https serve
+    one page)."""
+    return url.split("://", 1)[-1]
+
+
+def words_key(wikidata_qid: str, url: str, text: str) -> tuple[str, str, str]:
+    """The same words of a person on a page: their typography, case and accents aside, the
+    page whatever its scheme."""
+    return (wikidata_qid, page_key(url), quote_fingerprint(text))
+
+
+def entry_words(entry: EntryV1) -> tuple[str, str, str]:
+    return words_key(entry.person.wikidata_qid, entry.source.url, entry.text)
+
+
 def repeated_lines(lines: Iterable[BatchLine]) -> list[EntryError]:
     """The lines that repeat the words of an earlier line of the file: the same person, on the
-    same page, with the same words (their typography, case and accents aside)."""
+    same page (whatever its scheme), with the same words (their typography, case and accents
+    aside)."""
     seen: set[tuple[str, str, str]] = set()
     errors: list[EntryError] = []
     for line in lines:
-        entry = line.entry
-        key = (entry.person.wikidata_qid, entry.source.url, quote_fingerprint(entry.text))
+        key = entry_words(line.entry)
         if key in seen:
             errors.append(
                 EntryError(

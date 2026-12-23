@@ -106,7 +106,7 @@ from paroles.domain.ids import (
     StatementId,
     UserId,
 )
-from paroles.domain.import_batch import BatchSample
+from paroles.domain.import_batch import BatchSample, ContradictedWords
 from paroles.domain.revisions import Revision
 from paroles.domain.segmentation import carry_ids
 from paroles.domain.verification_queue import (
@@ -1398,6 +1398,44 @@ class SqlVerificationCheckRepository:
             .order_by(VerificationCheckRow.created_at, VerificationCheckRow.id)
         )
         return [mappers.verification_check_to_domain(row) for row in rows]
+
+    async def contradicted_words(
+        self, wikidata_qids: Collection[str]
+    ) -> Sequence[ContradictedWords]:
+        if not wikidata_qids:
+            return []
+        rows = await self._session.execute(
+            _CONTRADICTED_WORDS,
+            {
+                "qids": sorted(wikidata_qids),
+                "kinds": [CheckKind.TEXT_MATCH.value, CheckKind.SPEAKER_IDENTITY.value],
+                "fail": CheckResult.FAIL.value,
+                "alone": ContributionKind.ADD_STATEMENT.value,
+                "batch": ContributionKind.IMPORT_BATCH.value,
+            },
+        )
+        return [ContradictedWords(row.qid, row.url, row.words) for row in rows]
+
+
+# A proposal's payload is its entry; a batch's holds its entries, each with its line, which the
+# check of a sampled line names in its details.
+_CONTRADICTED_WORDS = text(
+    """
+    SELECT c.payload #>> '{person,wikidata_qid}' AS qid,
+           c.payload #>> '{source,url}' AS url,
+           c.payload ->> 'text' AS words
+    FROM verification_check k JOIN contribution c ON c.id = k.contribution_id
+    WHERE c.kind = :alone AND k.kind = ANY(:kinds) AND k.result = :fail
+      AND c.payload #>> '{person,wikidata_qid}' = ANY(:qids)
+    UNION ALL
+    SELECT e #>> '{entry,person,wikidata_qid}', e #>> '{entry,source,url}', e #>> '{entry,text}'
+    FROM verification_check k JOIN contribution c ON c.id = k.contribution_id
+    CROSS JOIN LATERAL jsonb_array_elements(c.payload -> 'entries') AS e
+    WHERE c.kind = :batch AND k.kind = ANY(:kinds) AND k.result = :fail
+      AND e ->> 'line' = k.details ->> 'line'
+      AND e #>> '{entry,person,wikidata_qid}' = ANY(:qids)
+    """
+)
 
 
 class SqlPipelineStepRepository:
