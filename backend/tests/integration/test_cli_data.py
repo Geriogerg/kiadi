@@ -270,3 +270,82 @@ def test_adapt_an_reports_the_names_that_do_not_match(
     assert "1 sittings, 0 statements written to" in adapted.output
     assert "Speaker names not those of the registry: 1 (1 statements skipped)" in adapted.output
     assert "  PA000003 named 'M. Denis Horsregistre (EX)': 1" in adapted.output
+
+
+# --- S37b: the example adapter, route A of ADR-0031 end to end -------------------------------
+
+EXEMPLE_FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "exemple" / "debats.csv"
+EXEMPLE_PUBLISHERS_YAML = """\
+publishers:
+  - domain: exemple.example
+    name: Assemblée d'Exemple
+    kind: parliament
+    trust_tier: official
+    license: etalab-2.0
+"""
+
+
+def test_adapt_exemple_then_import_as_its_bot_twice(
+    engine: Engine,
+    migrated_url: str,
+    app_url: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    registry = tmp_path / "registry"
+    registry.mkdir()
+    (registry / "publishers.yaml").write_text(EXEMPLE_PUBLISHERS_YAML, encoding="utf-8")
+    monkeypatch.setenv("PAROLES_DATABASE_URL", migrated_url)
+    monkeypatch.setenv("PAROLES_APP_DATABASE_URL", app_url)
+    monkeypatch.setenv("PAROLES_REGISTRY_DIR", str(registry))
+    runner = CliRunner()
+    assert runner.invoke(cli, ["admin", "add-bot", "bot:exemple"]).exit_code == 0
+    _add_person(engine, "Q100000001", None, name="Alice Exemple")
+    _add_person(engine, "Q100000002", None, name="Bruno Exemple")
+    # In the database, but not active: the adapter never gives him words.
+    _add_person(engine, "Q100000009", None, status="proposed", name="Denis Horsregistre")
+    out = tmp_path / "seed" / "exemple.jsonl"
+
+    adapted = runner.invoke(
+        cli,
+        [
+            "adapt",
+            "exemple",
+            "--csv",
+            str(EXEMPLE_FIXTURE),
+            "--out",
+            str(out),
+            "--retrieved-at",
+            "2026-12-23T09:00:00+00:00",
+        ],
+    )
+    first = runner.invoke(cli, ["import", str(out), "--as", "bot:exemple"])
+    second = runner.invoke(cli, ["import", str(out), "--as", "bot:exemple"])
+
+    assert adapted.exit_code == 0, adapted.output
+    assert "8 rows, 4 statements written to" in adapted.output
+    assert "  Q100000001: 2" in adapted.output
+    assert "  Q100000002: 2" in adapted.output
+    assert "Speakers not in the registry: 1 (1 statements skipped)" in adapted.output
+    assert "Speaker names not those of the registry: 1 (1 statements skipped)" in adapted.output
+    assert "  Q100000002 named 'Mme Chloé Autre': 1" in adapted.output
+    assert "Empty texts: 1" in adapted.output
+    assert "Rows that make no valid entry: 1 (lines 10)" in adapted.output
+    assert first.exit_code == 0, first.output
+    assert "4 entries: 4 created" in first.output
+    assert "4 entries: 0 created, 4 unchanged" in second.output
+    with engine.connect() as connection:
+        written = connection.execute(
+            text(
+                "SELECT u.handle, s.layer, s.visibility, s.verification_level,"
+                " bool_and(p.is_searchable) AS searchable"
+                " FROM statement s JOIN app_user u ON u.id = s.contributor_id"
+                " JOIN passage p ON p.statement_id = s.id"
+                " GROUP BY s.id, u.handle, s.layer, s.visibility, s.verification_level"
+            )
+        ).all()
+    assert len(written) == 4
+    # Published under the source's bot, at the level of its publisher in the registry.
+    assert {tuple(row) for row in written} == {
+        ("bot:exemple", "curated", "public", "official", True)
+    }

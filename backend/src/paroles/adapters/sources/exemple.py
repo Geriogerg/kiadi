@@ -74,6 +74,11 @@ class ExempleAdapter:
         self._retrieved_at = retrieved_at
         self.report = ExempleReport()
 
+    @staticmethod
+    def speaker_qids(path: Path) -> set[str]:
+        """The QIDs the table names: the persons its command reads from the registry."""
+        return {row["qid"].strip() for _, row in _rows(path)}
+
     def entries(self, path: Path) -> Iterator[EntryV1]:
         """The entries of the table, in its order; what is left out goes to the report."""
         for line, row in _rows(path):

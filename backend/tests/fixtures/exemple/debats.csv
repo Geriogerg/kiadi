@@ -1,0 +1,10 @@
+seance,intervention,date,qid,orateur,texte,url
+S-2026-001,I-1,2026-03-12,Q100000001,Mme Alice Exemple,Texte inventé : nous proposons d’ouvrir les séances de cette assemblée à tous les habitants qui le souhaitent.,https://exemple.example/debats/S-2026-001
+S-2026-001,I-2,2026-03-12,Q100000002,M. Bruno Exemple,"Texte inventé : je soutiens cette proposition, à condition d’en connaître d’abord le coût.",https://exemple.example/debats/S-2026-001
+S-2026-001,I-3,2026-03-12,Q100000009,M. Denis Horsregistre,Texte inventé : un orateur qui n’est pas une personne active du registre.,https://exemple.example/debats/S-2026-001
+S-2026-001,I-4,2026-03-12,Q100000002,Mme Chloé Autre,Texte inventé : l’identifiant et le nom donnés par la source ne désignent pas la même personne.,https://exemple.example/debats/S-2026-001
+S-2026-001,I-5,2026-03-12,Q100000001,Mme Alice Exemple,   ,https://exemple.example/debats/S-2026-001
+S-2026-002,I-1,2026-03-19,Q100000001,Mme Alice Exemple,"Texte inventé : la séance suivante revient sur le budget de la bibliothèque.
+Un second paragraphe inventé, dans la même cellule.",https://exemple.example/debats/S-2026-002
+S-2026-002,I-2,2026-03-19,Q100000002,M. Bruno Exemple,Texte inventé : le coût annoncé me semble raisonnable ; je voterai pour.,https://exemple.example/debats/S-2026-002
+S-2026-002,I-3,2026-02-30,Q100000002,M. Bruno Exemple,Texte inventé : une ligne dont la date n’existe pas.,https://exemple.example/debats/S-2026-002
