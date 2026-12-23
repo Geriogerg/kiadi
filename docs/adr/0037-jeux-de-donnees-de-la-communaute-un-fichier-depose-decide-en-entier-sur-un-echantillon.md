@@ -102,7 +102,9 @@ Option 3, la voie B seule (S37a). La voie A (adaptateur par *pull request*) est 
     batch`, les signalements ouverts sur eux
     sont fermés et leurs auteurs prévenus) ; un refus ou un retrait se conteste une fois, dans les six mois ; la
     réponse à un recours de retrait rétablit le lot (seuls les propos dont la dernière révision est celle du retrait
-    redeviennent publics) ou maintient le retrait, définitivement.
+    redeviennent publics) ou maintient le retrait, définitivement. Tant que le lot est retiré, aucun de ses propos
+    n'est rétabli seul : la réponse au recours d'un propos masqué à part, ou `moderation restore`, est refusée
+    (`BatchWithdrawnError`, 409 `batch_withdrawn` sur le site) ; le lot rétabli, ce propos se décide de nouveau seul.
 11. **Les CGU du 23 décembre 2026** décrivent le rôle, le dépôt, l'échantillon, le niveau « Vérifiée sur un
     échantillon », le retrait d'un lot et son recours ; elles sont acceptées de nouveau avant un dépôt ou une
     contribution.

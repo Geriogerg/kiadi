@@ -3554,7 +3554,7 @@
           "moderation"
         ],
         "summary": "Decide Statement Appeal",
-        "description": "Answer the open appeal with both reasons: ``reverse`` makes the statement public again,\n``uphold`` keeps it hidden. Final; the contributor is told, and on a restore each notifier\nof the reports the hide answered. A second answer is refused (409 ``closed``); reasons\nthat name a notifier are refused (422 ``names_a_notifier``).",
+        "description": "Answer the open appeal with both reasons: ``reverse`` makes the statement public again,\n``uphold`` keeps it hidden. Final; the contributor is told, and on a restore each notifier\nof the reports the hide answered. A second answer is refused (409 ``closed``), and a restore\nof a line of a withdrawn batch (409 ``batch_withdrawn``: restore the batch first); reasons\nthat name a notifier are refused (422 ``names_a_notifier``).",
         "operationId": "decide_statement_appeal",
         "parameters": [
           {

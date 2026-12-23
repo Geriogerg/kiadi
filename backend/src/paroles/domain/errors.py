@@ -77,6 +77,11 @@ class ConflictError(DomainError):
     """The write contradicts what is already stored (duplicate key, broken reference)."""
 
 
+class BatchWithdrawnError(ConflictError):
+    """A statement of a withdrawn batch is not restored alone: only the restore of its batch
+    makes the batch public again (S37, ADR-0037)."""
+
+
 class MethodChangedError(ConflictError):
     """A search made with another method (models, prompts, settings) than the current one:
     classifying it again would mix two methods in one result. Its stored result stays."""

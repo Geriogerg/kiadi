@@ -69,6 +69,7 @@ from paroles.domain.errors import (
     AccountGoneError,
     AssemblyReferenceTakenError,
     AttestationMissingError,
+    BatchWithdrawnError,
     ChangedSincePreviewError,
     ConflictError,
     CopyMissingError,
@@ -956,6 +957,10 @@ _APPEAL_REFUSALS: tuple[type[Exception], ...] = (
 
 def _appeal_refused(error: Exception) -> Exception:
     """The answer to what a moderator may not do on an appeal now, in fixed words."""
+    if isinstance(error, BatchWithdrawnError):  # before its parent
+        return FieldConflictError(
+            "Its batch is withdrawn: restore the batch.", field="answer", reason="batch_withdrawn"
+        )
     if isinstance(error, ConflictError):
         return FieldConflictError("The appeal is no longer open.", field="answer", reason="closed")
     if isinstance(error, ReasonsNameANotifierError):  # before its parent
@@ -1038,7 +1043,8 @@ async def decide_statement_appeal(
 ) -> AppealDecidedOut:
     """Answer the open appeal with both reasons: ``reverse`` makes the statement public again,
     ``uphold`` keeps it hidden. Final; the contributor is told, and on a restore each notifier
-    of the reports the hide answered. A second answer is refused (409 ``closed``); reasons
+    of the reports the hide answered. A second answer is refused (409 ``closed``), and a restore
+    of a line of a withdrawn batch (409 ``batch_withdrawn``: restore the batch first); reasons
     that name a notifier are refused (422 ``names_a_notifier``)."""
     try:
         decided = await desk.decide(

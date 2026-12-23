@@ -29,6 +29,7 @@ from paroles.application.appeals import close_appeal
 from paroles.domain.appeal import Appeal
 from paroles.domain.entities import AppUser, Statement
 from paroles.domain.enums import (
+    ContributionStatus,
     DataLayer,
     DecisionTarget,
     ModerationActionKind,
@@ -36,6 +37,7 @@ from paroles.domain.enums import (
     UserKind,
 )
 from paroles.domain.errors import (
+    BatchWithdrawnError,
     ConflictError,
     ModerationRefusedError,
     NotFoundError,
@@ -111,6 +113,17 @@ async def hold_author(uow: UnitOfWork, statement: Statement) -> AppUser | None:
     if account is None or account.kind is not UserKind.HUMAN or account.deleted_at is not None:
         return None
     return account
+
+
+async def in_withdrawn_batch(uow: UnitOfWork, statement: Statement) -> bool:
+    """Whether the statement was published by a batch that a moderator withdrew (S37): read as
+    committed now, its importer held first (``hold_author``), as every decision on a batch
+    holds it."""
+    child = await uow.contributions.get(statement.contribution_id)
+    if child is None or child.batch_id is None:
+        return False
+    batch = await uow.contributions.get(child.batch_id)
+    return batch is not None and batch.status is ContributionStatus.HIDDEN_MODERATED
 
 
 def refuse_named_notifiers(
@@ -238,6 +251,7 @@ class ModerateStatement:
                 the report is already closed.
             ConflictError: If the report is about another statement, if the appeal is not the
                 open one of the statement, or if an uphold finds no open appeal.
+            BatchWithdrawnError: If a restore is asked for a statement of a withdrawn batch.
         """
         facts, ground = clean_reasons(facts, ground)
         if not is_moderator(moderator):
@@ -271,6 +285,9 @@ class ModerateStatement:
         if found is None:
             raise NotFoundError(f"no statement {statement_id}")
         author = await hold_author(uow, found)
+        # Only the restore of its batch brings a withdrawn batch back, never one line alone.
+        if action is ModerationActionKind.RESTORE and await in_withdrawn_batch(uow, found):
+            raise BatchWithdrawnError(f"the batch of the statement {statement_id} is withdrawn")
         appeal = await uow.appeals.lock_open(found.contribution_id)
         if appeal_id is not None and (appeal is None or appeal.id != appeal_id):
             raise ConflictError(f"the appeal {appeal_id} is not the open one of the statement")

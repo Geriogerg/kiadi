@@ -31,6 +31,8 @@ const VISIBILITIES: Record<Visibility, string> = moderation.visibilities;
 
 /** The API's word for reasons that name who reported the statement. */
 const NAMES_A_NOTIFIER = "names_a_notifier";
+// S37: a line of a withdrawn batch is restored with its batch, never alone.
+const BATCH_WITHDRAWN = "batch_withdrawn";
 
 type State = { kind: "loading" } | ModerationFailure | { kind: "ready"; file: AppealFile };
 
@@ -82,6 +84,8 @@ export function ModerationStatementAppeal({ appealId }: { appealId: string }) {
       setState({ kind: "signed-out" });
     } else if (caught.status === 403) {
       setState({ kind: "forbidden" });
+    } else if (caught.status === 409 && caught.problem?.errors?.[0]?.type === BATCH_WITHDRAWN) {
+      setError(texts.batchWithdrawn);
     } else if (caught.status === 409 || caught.status === 404) {
       setOutcome({ kind: "closed" });
       setRound((current) => current + 1);

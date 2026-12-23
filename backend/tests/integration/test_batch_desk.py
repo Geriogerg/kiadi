@@ -39,12 +39,14 @@ from paroles.domain.enums import (
     CheckResult,
     ContributionKind,
     ContributionStatus,
+    ModerationActionKind,
     PersonStatus,
     VerificationLevel,
     Visibility,
 )
 from paroles.domain.errors import (
     AppealRefusedError,
+    BatchWithdrawnError,
     ConflictError,
     InvalidTransition,
     ModerationRefusedError,
@@ -657,6 +659,24 @@ async def test_restoring_a_withdrawn_batch_restores_only_what_its_withdrawal_hid
     assert tuple(appeal) == ("reversed", restored.action.id)
     with pytest.raises(AppealRefusedError):
         await desk.appeal(batch_id, restored.action.id)
+
+
+# Review of S37a: a withdrawn batch keeps all its lines out of sight. A line hidden on its own
+# before the withdrawal is not restored alone (the answer to its appeal, or the command line)
+# while its batch stays withdrawn; once the batch is restored, it may be.
+async def test_a_line_of_a_withdrawn_batch_is_not_restored_alone(desk: Desk) -> None:
+    batch_id = await desk.accepted(3)
+    first, *_ = await desk.statements(batch_id)
+    await desk.review.hidden(first.id)
+    await desk.service().withdraw(desk.moderator, batch_id, facts=FACTS, ground=GROUND)
+
+    with pytest.raises(BatchWithdrawnError):
+        await desk.review.hidden(first.id, ModerationActionKind.RESTORE)
+
+    assert (await visibilities(desk, batch_id))[first.id] == "hidden_moderated"
+    await desk.service().restore(desk.moderator, batch_id, facts=FACTS, ground=GROUND)
+    await desk.review.hidden(first.id, ModerationActionKind.RESTORE)
+    assert (await visibilities(desk, batch_id))[first.id] == "public"
 
 
 # --- a57 ---------------------------------------------------------------------------------------

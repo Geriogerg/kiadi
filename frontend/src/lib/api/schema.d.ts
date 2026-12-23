@@ -869,7 +869,8 @@ export interface paths {
          * Decide Statement Appeal
          * @description Answer the open appeal with both reasons: ``reverse`` makes the statement public again,
          *     ``uphold`` keeps it hidden. Final; the contributor is told, and on a restore each notifier
-         *     of the reports the hide answered. A second answer is refused (409 ``closed``); reasons
+         *     of the reports the hide answered. A second answer is refused (409 ``closed``), and a restore
+         *     of a line of a withdrawn batch (409 ``batch_withdrawn``: restore the batch first); reasons
          *     that name a notifier are refused (422 ``names_a_notifier``).
          */
         post: operations["decide_statement_appeal"];

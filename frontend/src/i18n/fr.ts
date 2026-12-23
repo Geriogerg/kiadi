@@ -1517,6 +1517,8 @@ export const fr = {
         "Le masquage est maintenu. La personne contributrice reçoit la décision par courriel, si son compte existe encore.",
       seeStatement: "Voir le propos rétabli",
       closed: "Ce recours a déjà reçu une réponse : il vient d’être relu.",
+      batchWithdrawn:
+        "Ce propos vient d’un lot retiré en entier : il ne redevient public qu’avec son lot. Rétablissez d’abord le lot depuis sa fiche, ou maintenez le masquage.",
       namesANotifier:
         "Les raisons nomment une personne qui a signalé le propos, ou donnent son adresse : écrivez-les sans son nom ni son adresse.",
       refused: "La décision a été refusée : vérifiez les deux raisons.",

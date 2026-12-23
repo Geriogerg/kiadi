@@ -209,6 +209,26 @@ describe("ModerationStatementAppeal", () => {
     );
   });
 
+  // Review of S37a: a line of a withdrawn batch is restored with its batch only; the appeal
+  // stays open, and the reasons stay to be sent again once the batch is restored.
+  it("says a restore waits for the batch when the line's batch is withdrawn", async () => {
+    api(
+      appealFile(),
+      problem(409, {
+        errors: [{ loc: ["body", "answer"], msg: "batch_withdrawn", type: "batch_withdrawn" }],
+      }),
+    );
+    render(<ModerationStatementAppeal appealId={APPEAL_ID} />);
+    await screen.findByRole("region", { name: moderation.item.decide });
+
+    reasons();
+    fireEvent.click(screen.getByRole("button", { name: texts.reverse }));
+
+    expect((await screen.findByRole("alert")).textContent).toBe(texts.batchWithdrawn);
+    expect(screen.queryByText(texts.closed)).toBeNull();
+    expect(screen.getByRole("button", { name: texts.uphold })).toBeTruthy();
+  });
+
   it("shows an answered appeal without a way to answer it again", async () => {
     api(answered);
     render(<ModerationStatementAppeal appealId={APPEAL_ID} />);

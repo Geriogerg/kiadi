@@ -13,12 +13,16 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from tests.conftest import RecordingMailer
 
-from paroles.domain.enums import PersonStatus
-from paroles.domain.ids import ModerationActionId
+from paroles.application.contributions import Contributions
+from paroles.application.moderate_statement import ModerateStatement
+from paroles.domain.enums import ModerationActionKind, PersonStatus
+from paroles.domain.ids import ContributionId, ModerationActionId
 from paroles.ports.repositories import ChangeContext
 
 from .test_api_moderation import (
+    APPEALS,
     BATCHES,
+    MODERATOR_HANDLE,
     NOBODY,
     QUEUE,
     Api,
@@ -28,6 +32,7 @@ from .test_api_moderation import (
     mailer,
     site,
 )
+from .test_appeals import WHY
 from .test_batch_desk import FACTS, GROUND, Desk, an_entry, said
 from .test_review_contributions import Review
 from .test_verify_contributions import NAME, QID, Site
@@ -146,6 +151,60 @@ async def test_the_queue_counts_the_batches_waiting_for_a_decision(
         counts.append((await client.get(QUEUE)).json()["batches"])
 
     assert counts == [2, 0, 0, 2]
+
+
+# Review of S37a: the answer to the appeal of a line hidden on its own is not a restore while its
+# batch stays withdrawn; the site says why, in a fixed word, and the appeal stays open.
+async def test_an_appeal_of_a_line_is_not_answered_by_a_restore_while_its_batch_is_withdrawn(
+    api: Api,
+    mailer: RecordingMailer,
+    desk: Desk,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    site = desk.site
+    batch_id = await desk.sampled(2, sample_size=2)
+    await a_moderator(session_factory)
+    async with api() as client:
+        await as_moderator(client, mailer)
+        accepted = await client.post(f"{BATCHES}/{batch_id}/approval", json=REASONS)
+        assert accepted.status_code == 200, accepted.text
+        first, *_ = await desk.statements(batch_id)
+        await ModerateStatement(site.uow).run(
+            first.id,
+            ModerationActionKind.HIDE,
+            facts=FACTS,
+            ground=GROUND,
+            moderator_handle=MODERATOR_HANDLE,
+        )
+        [hide] = await site.rows(
+            "SELECT id FROM moderation_action WHERE target_id = :id", id=first.id
+        )
+        [child] = await site.rows(
+            "SELECT contribution_id FROM statement WHERE id = :id", id=first.id
+        )
+        site.clock.advance(hours=1)
+        await Contributions(site.uow, max_quote_chars=3000, clock=site.clock).appeal(
+            await desk.importer(),
+            ContributionId(child.contribution_id),
+            decision_id=ModerationActionId(hide.id),
+            explanation=WHY,
+        )
+        withdrawn = await client.post(f"{BATCHES}/{batch_id}/withdrawal", json=REASONS)
+        assert withdrawn.status_code == 200, withdrawn.text
+        [appeal] = await site.rows(
+            "SELECT id FROM appeal WHERE contribution_id = :id", id=child.contribution_id
+        )
+        reversed_ = await client.post(
+            f"{APPEALS}/{appeal.id}/decision", json={"answer": "reverse", **REASONS}
+        )
+        read = await client.get(f"{APPEALS}/{appeal.id}")
+
+    assert (reversed_.status_code, reversed_.json()["errors"][0]["type"]) == (
+        409,
+        "batch_withdrawn",
+    )
+    assert read.json()["status"] == "open"
+    assert (await desk.statements(batch_id))[0].visibility == "hidden_moderated"
 
 
 # Review of S37a: the sheet and the pages of entries name the person each line gives the words
