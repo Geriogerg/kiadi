@@ -214,6 +214,19 @@ def test_a_line_that_titles_or_dates_its_source_is_an_error_of_its_line(
         "https://m.facebook.com/compte.fictif/posts/123456789",
         "https://www.instagram.com/p/Fictif000/",
         "https://bsky.app/profile/fictif.example/post/3fictif",
+        # Review of the S37a fixes: the brands' other names and short links, and the sites of the
+        # recordings of the assemblies and of public television.
+        "https://fb.com/compte.fictif/videos/123456789",
+        "https://fb.me/compte.fictif",
+        "https://www.youtube.fr/watch?v=fictif00000",
+        "https://instagr.am/p/Fictif000/",
+        "https://redd.it/fictif",
+        "https://lnkd.in/fictif",
+        "https://music.apple.com/fr/album/fictif/123456789",
+        "https://spoti.fi/fictif",
+        "https://videos.assemblee-nationale.fr/video.123456.seance-fictive",
+        "https://videos.senat.fr/video.123456.seance-fictive",
+        "https://www.france.tv/france-2/emission-fictive/123456-entretien.html",
     ],
 )
 def test_an_address_of_a_recording_or_a_social_network_is_never_in_a_batch(url: str) -> None:

@@ -52,7 +52,9 @@ Option 3, la voie B seule (S37a). La voie A (adaptateur par *pull request*) est 
 3. **Chaque ligne passe aussi les règles d'une contribution** (ADR-0033 point 4) : une page publique, jamais une
    adresse de X, un message de réseau social, un son ou une vidéo (ils passent par `/contribuer`), que l'on reconnaît
    à la nature déclarée ou à l'adresse d'un hébergeur connu de vidéos, de sons ou de réseaux sociaux (une liste
-   fermée, `MEDIA_AND_SOCIAL_HOSTS`, quelle que soit la nature déclarée) ; la licence de la
+   fermée, `MEDIA_AND_SOCIAL_HOSTS`, avec leurs autres noms et liens courts, et les sites des vidéos des assemblées et
+   de la télévision publique, quelle que soit la nature déclarée ; un site qui mêle articles et enregistrements, comme
+   celui d'une radio, est lu comme tout site : une ligne tirée sur la page d'un enregistrement n'y est pas trouvée) ; la licence de la
    ligne est celle déclarée pour le fichier ; un éditeur nommé est celui du registre pour son adresse ; une source déjà
    connue sous une autre adresse est une erreur, comme un même identifiant de source donné à deux adresses dans le
    fichier (`source_elsewhere_in_file`) ; une ligne ne donne ni `source.title` ni `source.published_at`
