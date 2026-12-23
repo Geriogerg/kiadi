@@ -468,6 +468,25 @@ async def test_a_line_the_base_holds_at_another_address_or_licence_is_never_publ
     assert (decided.statements, decided.left_out) == (1, 2)
 
 
+# Review of the S37a fixes: a batch holds texts only. A source the base already holds as a video
+# (even one only hidden words show) keeps its kind: a text line at its address is left out, never
+# published inside a recording without its moment.
+async def test_a_line_whose_page_the_base_holds_as_a_recording_is_never_published(
+    desk: Desk,
+) -> None:
+    video = EntryV1.model_validate(
+        an_entry(2, "Des mots dits devant la caméra, inventés.", kind="video").to_json_dict()
+        | {"locator": {"start_ms": 1_000, "end_ms": 5_000}}
+    )
+    await desk.imported(video, Visibility.HIDDEN_MODERATED)
+    batch_id = await desk.sampled(entries={2: an_entry(2), 3: an_entry(3)})
+
+    decided = await desk.service().accept(desk.moderator, batch_id, facts=FACTS, ground=GROUND)
+
+    assert [row.text for row in await desk.statements(batch_id)] == [said(3)]
+    assert (decided.statements, decided.left_out) == (1, 1)
+
+
 # Review of S37a (principle 4): words a check found contradicted by their page are never public.
 # A batch publishes none of them, even when its own sample does not draw them: the contradicted
 # line of an earlier batch, or the words of a proposal refused for them.

@@ -412,6 +412,29 @@ async def test_a_line_naming_a_known_source_at_another_address_is_an_error(
     ]
 
 
+# Review of the S37a fixes: a page the site shows as a recording is not a text of a batch (its
+# words go public with their moment only): told, as the site shows that page.
+async def test_a_line_on_a_page_the_site_shows_as_a_recording_is_an_error(
+    session_factory: async_sessionmaker[AsyncSession], site: Site
+) -> None:
+    video = EntryV1.model_validate(
+        an_entry(
+            text="Une phrase dite devant la caméra, inventée.", source={"kind": "video"}
+        ).to_json_dict()
+        | {"locator": {"start_ms": 1_000, "end_ms": 5_000}}
+    )
+    await published(session_factory, video)
+
+    with pytest.raises(BatchRefusedError) as refused:
+        await batches(session_factory).upload(
+            site.importer, licence=Licence.CC_BY_4_0, lines=lines(an_entry())
+        )
+
+    assert [(error.line, error.field, error.code) for error in refused.value.errors] == [
+        (1, "source.kind", C.SOURCE_KIND_DIFFERS)
+    ]
+
+
 # Review of S37a: the acceptance attaches a line to the source its ID names, so a file never
 # gives one ID to two addresses (the later line would go public under the first address).
 async def test_one_source_id_at_two_addresses_of_the_file_is_an_error_of_the_later_line(

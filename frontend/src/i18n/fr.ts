@@ -1300,6 +1300,8 @@ export const fr = {
           "Un fichier ne donne ni le titre ni la date de publication de la source : retirez ce champ.",
         licence_differs: "La licence de cette ligne n’est pas celle déclarée pour le fichier.",
         source_licence_differs: "Le site montre déjà cette source sous une autre licence.",
+        source_kind_differs:
+          "Le site montre déjà cette page comme une source d’une autre nature (une vidéo, un enregistrement, un tweet…).",
         publisher_differs: "Cet éditeur n’est pas celui de l’adresse de la source.",
         source_elsewhere: "Le site connaît déjà cette source à une autre adresse.",
         source_elsewhere_in_file:

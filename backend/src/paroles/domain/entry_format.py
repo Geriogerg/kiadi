@@ -209,6 +209,7 @@ class EntryErrorCode(StrEnum):
     FIELD_NOT_IN_BATCH = "field_not_in_batch"
     LICENCE_DIFFERS = "licence_differs"
     SOURCE_LICENCE_DIFFERS = "source_licence_differs"
+    SOURCE_KIND_DIFFERS = "source_kind_differs"
     PUBLISHER_DIFFERS = "publisher_differs"
     SOURCE_ELSEWHERE = "source_elsewhere"
     SOURCE_ELSEWHERE_IN_FILE = "source_elsewhere_in_file"

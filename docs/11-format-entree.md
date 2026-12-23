@@ -198,7 +198,8 @@ provenance viennent de la contribution qui a écrit l'état actuel de la prise d
   `publisher_domain` absent ou celui du registre pour l'adresse ; ni `source.title` ni `source.published_at`
   (`field_not_in_batch` : un lecteur les verrait, et l'échantillon ne relit que les mots) ; au plus 3 000 caractères sous
   `all-rights-reserved` ; pas deux fois les mêmes mots sur la même page, ni un même `external_id` à deux adresses
-  (`source_elsewhere_in_file`). Une erreur refuse tout le fichier, avec un
+  (`source_elsewhere_in_file`) ; une page que le site montre déjà comme une source d'une autre nature est refusée
+  (`source_kind_differs`). Une erreur refuse tout le fichier, avec un
   rapport (ligne, champ, code d'une liste fermée `EntryErrorCode`). Les entrées validées forment un **lot** : une
   contribution `import_batch` dont le `payload` est un document `paroles.import_batch/1`
   (`{format, licence, entries: [{line, entry}], skipped: [line…]}`, `domain/import_batch.py`) ; le fichier n'est pas

@@ -88,9 +88,10 @@ Option 3, la voie B seule (S37a). La voie A (adaptateur par *pull request*) est 
    Elle publie les lignes non tirées et les lignes tirées trouvées ; jamais une ligne contredite, retenue ou non lue,
    ni une ligne que le contrôle des doublons écarte (déjà là, recouvrement d'un propos masqué, retiré, retenu ou d'une
    autre personne), dont la personne n'est plus active, ou dont la source est devenue publique sous une autre licence.
-   Une source que la base tient déjà, même montrée par des propos masqués seulement, garde son adresse et sa licence :
-   une ligne que son identifiant ou son adresse y mènerait sous une autre adresse ou une autre licence n'est pas
-   publiée. Des mots qu'une vérification a déjà trouvés contredits par leur page (texte ou orateur en échec, sur une
+   Une source que la base tient déjà, même montrée par des propos masqués seulement, garde son adresse, sa nature et
+   sa licence : une ligne que son identifiant ou son adresse y mènerait sous une autre adresse, une autre nature (un
+   texte dans une vidéo, sans son moment) ou une autre licence n'est pas publiée. Au dépôt, une page que le site
+   montre comme une source d'une autre nature est une erreur (`source_kind_differs`). Des mots qu'une vérification a déjà trouvés contredits par leur page (texte ou orateur en échec, sur une
    ligne tirée d'un lot ou une proposition envoyée seule ; la même personne, la même page quel que soit son schéma
    `http`/`https`, les mêmes mots à la typographie près) ne sont jamais publiés par un lot, même non tirés
    (principe 4). Un fichier ne porte pas deux fois les mêmes mots sur une page, en `http` comme en `https`.

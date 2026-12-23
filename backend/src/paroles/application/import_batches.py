@@ -256,7 +256,8 @@ def _source_errors(
     lines: Iterable[BatchLine], shown: Sequence[Source], licence: Licence
 ) -> list[EntryError]:
     """An external ID that names a source of the site at another address; a page the site
-    shows under another licence. Only sources a public statement shows are compared."""
+    shows as another kind of source (a recording, a tweet), or under another licence. Only
+    sources a public statement shows are compared."""
     errors: list[EntryError] = []
     for line in lines:
         entry = line.entry
@@ -268,6 +269,15 @@ def _source_errors(
                     "source.external_id",
                     "this ID names a source of the site at another address",
                     C.SOURCE_ELSEWHERE,
+                )
+            )
+        elif any(source.kind is not entry.source.kind for source in sources):
+            errors.append(
+                EntryError(
+                    line.line,
+                    "source.kind",
+                    "the site shows this page as another kind of source",
+                    C.SOURCE_KIND_DIFFERS,
                 )
             )
         elif any(source.license not in {None, licence.value} for source in sources):

@@ -476,11 +476,13 @@ class ReviewBatches:
                 continue
             if entry_words(entry) in contradicted:
                 continue
-            # A source the base holds keeps its address and its licence, even one only hidden
-            # words show: the line would go public under what no one checked.
+            # A source the base holds keeps its address, its kind and its licence, even one only
+            # hidden words show: the line would go public under what no one checked (a text in a
+            # recording, without its moment).
             source = await self._writer.contributed_source(uow, entry)
             if source is not None and (
                 source.canonical_url != entry.source.url
+                or source.kind is not entry.source.kind
                 or source.license not in {None, payload.licence.value}
             ):
                 continue
