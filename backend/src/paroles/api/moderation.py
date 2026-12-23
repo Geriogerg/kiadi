@@ -959,7 +959,10 @@ def _appeal_refused(error: Exception) -> Exception:
     """The answer to what a moderator may not do on an appeal now, in fixed words."""
     if isinstance(error, BatchWithdrawnError):  # before its parent
         return FieldConflictError(
-            "Its batch is withdrawn: restore the batch.", field="answer", reason="batch_withdrawn"
+            "Its batch is withdrawn: restore the batch.",
+            field="answer",
+            reason="batch_withdrawn",
+            existing_id=error.batch_id,
         )
     if isinstance(error, ConflictError):
         return FieldConflictError("The appeal is no longer open.", field="answer", reason="closed")

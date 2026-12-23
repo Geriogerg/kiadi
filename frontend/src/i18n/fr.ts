@@ -1543,6 +1543,7 @@ export const fr = {
       closed: "Ce recours a déjà reçu une réponse : il vient d’être relu.",
       batchWithdrawn:
         "Ce propos vient d’un lot retiré en entier : il ne redevient public qu’avec son lot. Rétablissez d’abord le lot depuis sa fiche, ou maintenez le masquage.",
+      openBatch: "Ouvrir la fiche du lot",
       namesANotifier:
         "Les raisons nomment une personne qui a signalé le propos, ou donnent son adresse : écrivez-les sans son nom ni son adresse.",
       refused: "La décision a été refusée : vérifiez les deux raisons.",

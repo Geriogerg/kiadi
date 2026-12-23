@@ -44,7 +44,14 @@ from paroles.domain.errors import (
     PiiCipherError,
     ReasonsNameANotifierError,
 )
-from paroles.domain.ids import AppealId, ModerationActionId, ReportId, StatementId, uuid7
+from paroles.domain.ids import (
+    AppealId,
+    ContributionId,
+    ModerationActionId,
+    ReportId,
+    StatementId,
+    uuid7,
+)
 from paroles.domain.moderation import (
     OPEN_STATUSES,
     PUBLIC_REASONS,
@@ -115,15 +122,17 @@ async def hold_author(uow: UnitOfWork, statement: Statement) -> AppUser | None:
     return account
 
 
-async def in_withdrawn_batch(uow: UnitOfWork, statement: Statement) -> bool:
-    """Whether the statement was published by a batch that a moderator withdrew (S37): read as
+async def withdrawn_batch_of(uow: UnitOfWork, statement: Statement) -> ContributionId | None:
+    """The batch that published the statement, if a moderator withdrew it (S37): read as
     committed now, its importer held first (``hold_author``), as every decision on a batch
     holds it."""
     child = await uow.contributions.get(statement.contribution_id)
     if child is None or child.batch_id is None:
-        return False
+        return None
     batch = await uow.contributions.get(child.batch_id)
-    return batch is not None and batch.status is ContributionStatus.HIDDEN_MODERATED
+    if batch is None or batch.status is not ContributionStatus.HIDDEN_MODERATED:
+        return None
+    return batch.id
 
 
 def refuse_named_notifiers(
@@ -286,8 +295,13 @@ class ModerateStatement:
             raise NotFoundError(f"no statement {statement_id}")
         author = await hold_author(uow, found)
         # Only the restore of its batch brings a withdrawn batch back, never one line alone.
-        if action is ModerationActionKind.RESTORE and await in_withdrawn_batch(uow, found):
-            raise BatchWithdrawnError(f"the batch of the statement {statement_id} is withdrawn")
+        withdrawn = (
+            await withdrawn_batch_of(uow, found) if action is ModerationActionKind.RESTORE else None
+        )
+        if withdrawn is not None:
+            raise BatchWithdrawnError(
+                f"the batch of the statement {statement_id} is withdrawn", batch_id=withdrawn
+            )
         appeal = await uow.appeals.lock_open(found.contribution_id)
         if appeal_id is not None and (appeal is None or appeal.id != appeal_id):
             raise ConflictError(f"the appeal {appeal_id} is not the open one of the statement")

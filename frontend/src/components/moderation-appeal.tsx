@@ -50,6 +50,8 @@ export function ModerationStatementAppeal({ appealId }: { appealId: string }) {
   const [ground, setGround] = useState("");
   const [sending, setSending] = useState<Answer | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // S37: the withdrawn batch a restore waits for, to lead to its sheet.
+  const [withdrawnBatch, setWithdrawnBatch] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [stale, setStale] = useState(false);
 
@@ -86,6 +88,7 @@ export function ModerationStatementAppeal({ appealId }: { appealId: string }) {
       setState({ kind: "forbidden" });
     } else if (caught.status === 409 && caught.problem?.errors?.[0]?.type === BATCH_WITHDRAWN) {
       setError(texts.batchWithdrawn);
+      setWithdrawnBatch(caught.existingId);
     } else if (caught.status === 409 || caught.status === 404) {
       setOutcome({ kind: "closed" });
       setRound((current) => current + 1);
@@ -102,6 +105,7 @@ export function ModerationStatementAppeal({ appealId }: { appealId: string }) {
   async function answer(chosen: Answer): Promise<void> {
     if (sending !== null) return;
     setOutcome(null);
+    setWithdrawnBatch(null);
     if (facts.trim() === "" || ground.trim() === "") {
       setError(decision.missingReasons);
       return;
@@ -194,6 +198,14 @@ export function ModerationStatementAppeal({ appealId }: { appealId: string }) {
           {error !== null && (
             <p role="alert" className="font-medium">
               {error}
+              {withdrawnBatch !== null && (
+                <>
+                  {" "}
+                  <Link href={`/moderation/lot/${withdrawnBatch}`} className={link}>
+                    {texts.openBatch}
+                  </Link>
+                </>
+              )}
             </p>
           )}
           <div className="flex flex-wrap gap-4">

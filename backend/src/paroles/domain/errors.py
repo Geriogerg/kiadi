@@ -79,7 +79,11 @@ class ConflictError(DomainError):
 
 class BatchWithdrawnError(ConflictError):
     """A statement of a withdrawn batch is not restored alone: only the restore of its batch
-    makes the batch public again (S37, ADR-0037)."""
+    makes the batch public again (S37, ADR-0037). Carries the batch to restore first."""
+
+    def __init__(self, message: str, *, batch_id: UUID) -> None:
+        super().__init__(message)
+        self.batch_id = batch_id
 
 
 class MethodChangedError(ConflictError):

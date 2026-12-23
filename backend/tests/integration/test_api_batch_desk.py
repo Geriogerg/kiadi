@@ -231,6 +231,7 @@ async def test_an_appeal_of_a_line_is_not_answered_by_a_restore_while_its_batch_
         409,
         "batch_withdrawn",
     )
+    assert reversed_.json()["existing_id"] == str(batch_id)  # the batch to restore first
     assert read.json()["status"] == "open"
     assert (await desk.statements(batch_id))[0].visibility == "hidden_moderated"
 

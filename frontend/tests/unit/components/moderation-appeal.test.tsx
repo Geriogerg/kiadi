@@ -10,6 +10,7 @@ import { forgetSession, useSession } from "@/lib/session";
 import {
   APPEAL_ID,
   appealFile,
+  BATCH_ID,
   HIDDEN_STATEMENT_ID,
   hideDecision,
   json,
@@ -216,6 +217,7 @@ describe("ModerationStatementAppeal", () => {
       appealFile(),
       problem(409, {
         errors: [{ loc: ["body", "answer"], msg: "batch_withdrawn", type: "batch_withdrawn" }],
+        existing_id: BATCH_ID,
       }),
     );
     render(<ModerationStatementAppeal appealId={APPEAL_ID} />);
@@ -224,7 +226,11 @@ describe("ModerationStatementAppeal", () => {
     reasons();
     fireEvent.click(screen.getByRole("button", { name: texts.reverse }));
 
-    expect((await screen.findByRole("alert")).textContent).toBe(texts.batchWithdrawn);
+    expect((await screen.findByRole("alert")).textContent).toContain(texts.batchWithdrawn);
+    // Review of the S37a fixes: the page leads to the batch to restore.
+    expect(screen.getByRole("link", { name: texts.openBatch }).getAttribute("href")).toBe(
+      `/moderation/lot/${BATCH_ID}`,
+    );
     expect(screen.queryByText(texts.closed)).toBeNull();
     expect(screen.getByRole("button", { name: texts.uphold })).toBeTruthy();
   });
