@@ -24,6 +24,7 @@ from paroles.application.accounts import DeleteAccount
 from paroles.application.contributions import Contributions
 from paroles.application.embed_passages import EmbedPassages
 from paroles.application.entry_writer import EntryWriter
+from paroles.application.export_statements import ExportStatements
 from paroles.application.import_batches import ImportBatches
 from paroles.application.import_statements import ImportStatements
 from paroles.application.notify_decisions import DecisionNotifier
@@ -555,10 +556,14 @@ async def test_a_line_longer_than_the_default_text_is_read_again_everywhere(desk
         await desk.importer(), ContributionId(child.id)
     )
 
+    exported: list[dict[str, Any]] = []
+    await ExportStatements(desk.site.uow).run(exported.append)
+
     assert [each.verdict for each in sheet.sample] == [SampleVerdict.FOUND]
     assert decided.statements == 1
     assert view.entry is not None
     assert view.entry.text == long
+    assert [each["text"] for each in exported] == [long]  # the export too (review of the fixes)
 
 
 # --- a52 ---------------------------------------------------------------------------------------

@@ -11,7 +11,7 @@ from collections.abc import Callable
 from typing import Any
 
 from paroles.domain.entities import Statement
-from paroles.domain.entry_format import FORMAT_V1, EntryV1
+from paroles.domain.entry_format import FORMAT_V1, EntryV1, stored_entry
 from paroles.domain.errors import NotFoundError
 from paroles.domain.ids import StatementId
 from paroles.ports.repositories import UnitOfWork
@@ -88,4 +88,5 @@ class ExportStatements:
                 "provenance": written.get("provenance"),
             }
         )
-        return EntryV1.model_validate(data)
+        # A statement the site published passed the longest text of its day.
+        return stored_entry(data)
