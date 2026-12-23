@@ -617,7 +617,27 @@ export function batchEntry(n: number): Schemas["EntryOut"] {
   };
 }
 
-/** A batch as a moderator reads it (S37): line 2 contradicted by its page, line 1 found. */
+/** The person a line of a batch names: "Personne A", or a person the site no longer presents. */
+export const LINE_PERSON: Schemas["LinePersonOut"] = {
+  wikidata_qid: "Q100000001",
+  id: PERSON_ID,
+  name: "Personne A",
+};
+export const GONE_PERSON: Schemas["LinePersonOut"] = {
+  wikidata_qid: "Q100000003",
+  id: null,
+  name: null,
+};
+
+/** A line of a batch, as a page of its entries gives it. */
+export function batchLine(n: number, person = LINE_PERSON): Schemas["BatchLineOut"] {
+  return { line: n, person, entry: batchEntry(n) };
+}
+
+/**
+ * A batch as a moderator reads it (S37): line 2 contradicted by its page, line 1 found; line 1
+ * names a person the site no longer presents.
+ */
 export function batchSheet(
   changes: Partial<Schemas["BatchSheetOut"]> = {},
 ): Schemas["BatchSheetOut"] {
@@ -635,12 +655,14 @@ export function batchSheet(
     sample: [
       {
         line: 2,
+        person: LINE_PERSON,
         entry: batchEntry(2),
         verdict: "contradicted",
         checks: [{ kind: "text_match", result: "fail", code: "not_found", details: { line: "2" } }],
       },
       {
         line: 1,
+        person: GONE_PERSON,
         entry: batchEntry(1),
         verdict: "found",
         checks: [{ kind: "text_match", result: "pass", code: "verbatim", details: { line: "1" } }],

@@ -6063,6 +6063,9 @@
             "type": "integer",
             "title": "Line"
           },
+          "person": {
+            "$ref": "#/components/schemas/LinePersonOut"
+          },
           "entry": {
             "$ref": "#/components/schemas/EntryOut"
           }
@@ -6070,6 +6073,7 @@
         "type": "object",
         "required": [
           "line",
+          "person",
           "entry"
         ],
         "title": "BatchLineOut"
@@ -8223,6 +8227,45 @@
         "title": "Licence",
         "description": "What may be republished. Unknown means the entry is refused (docs/11-format-entree.md)."
       },
+      "LinePersonOut": {
+        "properties": {
+          "wikidata_qid": {
+            "type": "string",
+            "title": "Wikidata Qid"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "wikidata_qid",
+          "id",
+          "name"
+        ],
+        "title": "LinePersonOut",
+        "description": "The person a line gives its words to: the Wikidata ID the file names, with the site's\nperson when it presents one under it (else ``id`` and ``name`` are null, and an acceptance\nleaves the line out)."
+      },
       "LinkSentOut": {
         "properties": {
           "valid_for_s": {
@@ -10368,6 +10411,9 @@
             "type": "integer",
             "title": "Line"
           },
+          "person": {
+            "$ref": "#/components/schemas/LinePersonOut"
+          },
           "entry": {
             "$ref": "#/components/schemas/EntryOut"
           },
@@ -10385,6 +10431,7 @@
         "type": "object",
         "required": [
           "line",
+          "person",
           "entry",
           "verdict",
           "checks"

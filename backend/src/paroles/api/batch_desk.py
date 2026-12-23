@@ -9,6 +9,7 @@ account), a decision only from the site's origin, no answer stored by a cache no
 no refusal repeats what was sent.
 """
 
+from collections.abc import Mapping
 from datetime import datetime
 from http import HTTPStatus
 from typing import Annotated
@@ -39,8 +40,9 @@ from paroles.application.review_batches import (
     BatchSheet,
     ReviewBatches,
 )
+from paroles.domain.entities import Person
 from paroles.domain.entry_format import EntryV1, Licence
-from paroles.domain.enums import ContributionStatus
+from paroles.domain.enums import ContributionStatus, PersonStatus
 from paroles.domain.errors import (
     AccountGoneError,
     ConflictError,
@@ -123,10 +125,21 @@ class BatchesOut(BaseModel):
     next_cursor: str | None
 
 
+class LinePersonOut(BaseModel):
+    """The person a line gives its words to: the Wikidata ID the file names, with the site's
+    person when it presents one under it (else ``id`` and ``name`` are null, and an acceptance
+    leaves the line out)."""
+
+    wikidata_qid: str
+    id: UUID | None
+    name: str | None
+
+
 class SampledLineOut(BaseModel):
     """A sampled line, every check the worker recorded on it, and what they say of it."""
 
     line: int
+    person: LinePersonOut
     entry: EntryOut
     verdict: SampleVerdict
     checks: list[ReviewCheckOut]
@@ -158,6 +171,7 @@ class BatchSheetOut(BaseModel):
 
 class BatchLineOut(BaseModel):
     line: int
+    person: LinePersonOut
     entry: EntryOut
 
 
@@ -187,6 +201,14 @@ def _entry(entry: EntryV1) -> EntryOut:
     )
 
 
+def _person_of(entry: EntryV1, persons: Mapping[str, Person]) -> LinePersonOut:
+    qid = entry.person.wikidata_qid
+    person = persons.get(qid)
+    if person is None or person.status is not PersonStatus.ACTIVE:
+        return LinePersonOut(wikidata_qid=qid, id=None, name=None)
+    return LinePersonOut(wikidata_qid=qid, id=person.id, name=person.display_name)
+
+
 def _sheet(sheet: BatchSheet) -> BatchSheetOut:
     batch = sheet.batch
     return BatchSheetOut(
@@ -203,6 +225,7 @@ def _sheet(sheet: BatchSheet) -> BatchSheetOut:
         sample=[
             SampledLineOut(
                 line=line.line,
+                person=_person_of(line.entry, sheet.persons),
                 entry=_entry(line.entry),
                 verdict=line.verdict,
                 checks=[_check(check) for check in line.checks],
@@ -296,7 +319,14 @@ async def batch_entries(
     except _REFUSALS as error:
         raise _refused(error) from None
     return BatchEntriesOut(
-        lines=[BatchLineOut(line=each.line, entry=_entry(each.entry)) for each in page.lines],
+        lines=[
+            BatchLineOut(
+                line=each.line,
+                person=_person_of(each.entry, page.persons),
+                entry=_entry(each.entry),
+            )
+            for each in page.lines
+        ],
         next_after=page.next_after,
     )
 

@@ -1402,6 +1402,9 @@ export const fr = {
       sampleIntro:
         "Les lignes tirées au hasard que la vérification a relues à leur source, les contredites d’abord. Le lot entier est accepté ou refusé sur elles.",
       line: (line: number) => `Ligne ${line}`,
+      personItem: (qid: string) => `(Wikidata ${qid})`,
+      personGone: (qid: string) =>
+        `${qid} : le site ne présente pas cette personne. Cette ligne ne sera pas publiée.`,
       verdicts: {
         contradicted: "Contredite : les mots ne sont pas sur la page lisible.",
         held: "Retenue : la vérification n’a pas pu confirmer ces mots.",

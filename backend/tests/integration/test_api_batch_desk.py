@@ -5,6 +5,7 @@ the desk counts them. As the application role, through the API; fictional person
 words. The routes' guards (a moderator's session, the site's origin, no cache) are checked with
 every other route of moderation (``test_api_moderation``)."""
 
+from dataclasses import replace
 from typing import Any
 from uuid import UUID
 
@@ -12,7 +13,9 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from tests.conftest import RecordingMailer
 
+from paroles.domain.enums import PersonStatus
 from paroles.domain.ids import ModerationActionId
+from paroles.ports.repositories import ChangeContext
 
 from .test_api_moderation import (
     BATCHES,
@@ -27,7 +30,7 @@ from .test_api_moderation import (
 )
 from .test_batch_desk import FACTS, GROUND, Desk, an_entry, said
 from .test_review_contributions import Review
-from .test_verify_contributions import Site
+from .test_verify_contributions import NAME, QID, Site
 
 __all__ = ["api", "mailer", "site"]  # the fixtures, used by name
 
@@ -143,3 +146,39 @@ async def test_the_queue_counts_the_batches_waiting_for_a_decision(
         counts.append((await client.get(QUEUE)).json()["batches"])
 
     assert counts == [2, 0, 0, 2]
+
+
+# Review of S37a: the sheet and the pages of entries name the person each line gives the words
+# to, as the desk of a held contribution does: a wrong person is the error a batch must show.
+# A line whose person the site no longer presents says so (its acceptance leaves it out).
+async def test_each_line_names_the_person_it_gives_the_words_to(
+    api: Api,
+    mailer: RecordingMailer,
+    desk: Desk,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    site = desk.site
+    gone = await site.add_person("Dominique Fictive", "Q999999902")
+    batch = await desk.sampled(
+        entries={1: an_entry(1), 2: an_entry(2, qid="Q999999902")}, sample_size=2
+    )
+    async with site.uow() as uow:
+        await uow.persons.update(
+            replace(gone, status=PersonStatus.REJECTED),
+            ChangeContext(author_id=site.account.id, reason="test"),
+        )
+        await uow.commit()
+    await a_moderator(session_factory)
+    async with api() as client:
+        await as_moderator(client, mailer)
+        sheet = await client.get(f"{BATCHES}/{batch}")
+        entries = await client.get(f"{BATCHES}/{batch}/entries")
+
+    assert sheet.status_code == 200, sheet.text
+    named = {"wikidata_qid": QID, "id": str(site.person.id), "name": NAME}
+    left_out = {"wikidata_qid": "Q999999902", "id": None, "name": None}
+    assert {line["line"]: line["person"] for line in sheet.json()["sample"]} == {
+        1: named,
+        2: left_out,
+    }
+    assert [line["person"] for line in entries.json()["lines"]] == [named, left_out]

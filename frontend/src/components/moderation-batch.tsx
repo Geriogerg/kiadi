@@ -70,11 +70,30 @@ function said(decision: BatchDecision, decided: BatchDecided): string {
   }
 }
 
-/** A line of the file: the words, their source, and when they were said. */
-function Entry({ line }: { line: Pick<SampledLine, "entry"> }) {
+/**
+ * Who the line gives the words to: the person the site presents under its Wikidata item, or
+ * that the site does not present them (such a line is never published).
+ */
+function LinePerson({ person }: { person: SampledLine["person"] }) {
+  if (person.id === null || person.name === null) {
+    return <>{texts.personGone(person.wikidata_qid)}</>;
+  }
+  return (
+    <>
+      <Link href={`/personne/${person.id}`} className={link}>
+        {person.name}
+      </Link>{" "}
+      {texts.personItem(person.wikidata_qid)}
+    </>
+  );
+}
+
+/** A line of the file: the person, the words, their source, and when they were said. */
+function Entry({ line }: { line: Pick<SampledLine, "entry" | "person"> }) {
   const { rows } = fr.contribution.panel;
   const { entry } = line;
   const shown: [string, ReactNode][] = [
+    [rows.person, <LinePerson key="person" person={line.person} />],
     [
       rows.text,
       <blockquote

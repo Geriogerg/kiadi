@@ -1563,6 +1563,7 @@ export interface components {
         BatchLineOut: {
             /** Line */
             line: number;
+            person: components["schemas"]["LinePersonOut"];
             entry: components["schemas"]["EntryOut"];
         };
         /** BatchSheetOut */
@@ -2433,6 +2434,20 @@ export interface components {
          */
         Licence: "etalab-2.0" | "cc-by-4.0" | "cc-by-sa-4.0" | "cc0-1.0" | "all-rights-reserved";
         /**
+         * LinePersonOut
+         * @description The person a line gives its words to: the Wikidata ID the file names, with the site's
+         *     person when it presents one under it (else ``id`` and ``name`` are null, and an acceptance
+         *     leaves the line out).
+         */
+        LinePersonOut: {
+            /** Wikidata Qid */
+            wikidata_qid: string;
+            /** Id */
+            id: string | null;
+            /** Name */
+            name: string | null;
+        };
+        /**
          * LinkSentOut
          * @description The same answer for every address: how long a link sent stays valid.
          */
@@ -3259,6 +3274,7 @@ export interface components {
         SampledLineOut: {
             /** Line */
             line: number;
+            person: components["schemas"]["LinePersonOut"];
             entry: components["schemas"]["EntryOut"];
             verdict: components["schemas"]["SampleVerdict"];
             /** Checks */

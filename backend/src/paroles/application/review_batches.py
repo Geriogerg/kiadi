@@ -25,7 +25,7 @@ this order: the importer's account, the batch, its open appeal, the gate, the st
 their reports by id.
 """
 
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
@@ -53,7 +53,7 @@ from paroles.domain.contribution import (
     ContributionEvent,
     PublicationDecision,
 )
-from paroles.domain.entities import AppUser, Contribution, VerificationCheck
+from paroles.domain.entities import AppUser, Contribution, Person, VerificationCheck
 from paroles.domain.entry_format import EntryV1, Licence
 from paroles.domain.enums import (
     CheckKind,
@@ -134,6 +134,7 @@ class BatchSheet:
     decisions: tuple[ModerationAction, ...]
     appeal: Appeal | None  # the open appeal that waits for an answer
     statements: int  # the statements its acceptance wrote
+    persons: Mapping[str, Person]  # the persons its sampled lines name, by Wikidata ID
 
     @property
     def contradicted(self) -> bool:
@@ -144,6 +145,7 @@ class BatchSheet:
 class BatchEntries:
     lines: tuple[BatchLine, ...]
     next_after: int | None  # the last line of this page, when there are more
+    persons: Mapping[str, Person]  # the persons its lines name, by Wikidata ID
 
 
 @dataclass(frozen=True, slots=True)
@@ -347,6 +349,9 @@ class ReviewBatches:
                 ),
                 appeal=(await open_appeals(uow, [batch.id])).get(batch.id),
                 statements=len(await uow.statements.of_batch(batch.id)),
+                persons=await uow.persons.by_wikidata_qids(
+                    {line.entry.person.wikidata_qid for line in lines}
+                ),
             )
 
     @staticmethod
@@ -379,14 +384,17 @@ class ReviewBatches:
         async with self._uow_factory() as uow:
             await current_moderator(uow, moderator)
             batch = await _batch(uow, batch_id)
-        lines = [
-            line
-            for line in BatchPayload.read(batch.payload).lines
-            if after is None or line.line > after
-        ]
-        page = tuple(lines[: max(1, limit)])
+            lines = [
+                line
+                for line in BatchPayload.read(batch.payload).lines
+                if after is None or line.line > after
+            ]
+            page = tuple(lines[: max(1, limit)])
+            persons = await uow.persons.by_wikidata_qids(
+                {line.entry.person.wikidata_qid for line in page}
+            )
         more = len(lines) > len(page)
-        return BatchEntries(page, page[-1].line if more and page else None)
+        return BatchEntries(page, page[-1].line if more and page else None, persons)
 
     # --- Deciding ---------------------------------------------------------------------------------
 

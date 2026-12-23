@@ -9,7 +9,10 @@ import {
   APPEAL_ID,
   BATCH_ID,
   batchEntry,
+  batchLine,
   batchSheet,
+  GONE_PERSON,
+  LINE_PERSON,
   CONTRIBUTOR,
   DECISION_ID,
   json,
@@ -85,18 +88,33 @@ describe("ModerationBatch", () => {
     expect(second?.textContent).toContain(texts.verdicts.found);
   });
 
+  // Review of S37a: each line names the person it gives the words to; a wrong person is the
+  // error a batch must show. A person the site no longer presents: the line is left out.
+  it("names the person of each line, or says the site no longer presents them", async () => {
+    api({
+      entries: () => json({ lines: [batchLine(1, GONE_PERSON), batchLine(2)], next_after: null }),
+    });
+    render(<ModerationBatch batchId={BATCH_ID} />);
+
+    const sample = await screen.findByRole("list", { name: texts.sample });
+    const [first, second] = within(sample).getAllByRole("listitem", { name: /Ligne/ });
+    expect(within(first!).getByRole("link", { name: "Personne A" }).getAttribute("href")).toBe(
+      `/personne/${LINE_PERSON.id}`,
+    );
+    expect(first?.textContent).toContain(LINE_PERSON.wikidata_qid);
+    expect(second?.textContent).toContain(texts.personGone(GONE_PERSON.wikidata_qid));
+    const lines = await screen.findByRole("list", { name: texts.entries });
+    await waitFor(() => expect(within(lines).getAllByRole("listitem")).toHaveLength(2));
+    expect(lines.textContent).toContain(texts.personGone(GONE_PERSON.wikidata_qid));
+    expect(within(lines).getByRole("link", { name: "Personne A" })).toBeTruthy();
+  });
+
   it("reads the lines of the batch page by page", async () => {
     const sent = api({
       entries: (request) =>
         request.url.includes("after=")
-          ? json({ lines: [{ line: 3, entry: batchEntry(3) }], next_after: null })
-          : json({
-              lines: [
-                { line: 1, entry: batchEntry(1) },
-                { line: 2, entry: batchEntry(2) },
-              ],
-              next_after: 2,
-            }),
+          ? json({ lines: [batchLine(3)], next_after: null })
+          : json({ lines: [batchLine(1), batchLine(2)], next_after: 2 }),
     });
     render(<ModerationBatch batchId={BATCH_ID} />);
 
