@@ -298,7 +298,16 @@ function Redress({ decision, contested }: { decision: ContributorDecision; conte
 }
 
 /** A moderator's decision on the contribution: what it did, its reasons, who took it and when. */
-function Decision({ decision, contested }: { decision: ContributorDecision; contested: boolean }) {
+function Decision({
+  decision,
+  contested,
+  actions = texts.panel.decision.actions,
+}: {
+  decision: ContributorDecision;
+  contested: boolean;
+  /** How each decision is said: of a proposal, or of a batch (S37). */
+  actions?: Record<ContributorDecision["action"], string>;
+}) {
   const id = useId();
   const words = texts.panel.decision;
   const rows: [string, ReactNode][] = [];
@@ -321,7 +330,7 @@ function Decision({ decision, contested }: { decision: ContributorDecision; cont
       <h2 id={`${id}-title`} className="text-xl font-semibold">
         {words.title}
       </h2>
-      <p className="font-medium">{words.actions[decision.action]}</p>
+      <p className="font-medium">{actions[decision.action]}</p>
       <Rows rows={rows} />
       <p className={muted}>
         {decision.automated ? words.automated : words.byPerson}{" "}
@@ -504,7 +513,11 @@ export function ContributionPanel({
         <Proposal contribution={contribution} />
       </section>
       {contribution.decision !== null && (
-        <Decision decision={contribution.decision} contested={contested} />
+        <Decision
+          decision={contribution.decision}
+          contested={contested}
+          {...(contribution.kind === "import_batch" ? { actions: texts.batch.decisions } : {})}
+        />
       )}
       {open !== null && (
         <AppealForm

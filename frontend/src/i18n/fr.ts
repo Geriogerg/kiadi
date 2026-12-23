@@ -1088,6 +1088,15 @@ export const fr = {
       skippedCount: (count: number) =>
         `${count} lignes ont été laissées de côté à l’envoi : leurs mots sont déjà publiés.`,
       skippedNumbers: "Voir leurs numéros",
+      // The decisions on a batch, said of the batch (it is decided on its sample, never read whole).
+      decisions: {
+        approve: "Lot accepté sur son échantillon.",
+        reject: "Lot refusé par la modération.",
+        hide: "Lot retiré par la modération.",
+        restore: "Lot rétabli par la modération.",
+        remove_legal: "Lot retiré par la modération pour un motif légal.",
+        uphold: "Retrait du lot maintenu après votre recours.",
+      },
       published: (published: number, leftOut: number) =>
         `${published === 1 ? "1 ligne publiée" : `${published} lignes publiées`}, ${leftOut === 1 ? "1 ligne non publiée" : `${leftOut} lignes non publiées`}. Une ligne n’est pas publiée quand sa vérification ou la base l’écartent.`,
       statuses: {

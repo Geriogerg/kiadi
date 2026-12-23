@@ -117,7 +117,9 @@ describe("ContributionPanel", () => {
     expect(screen.getByText(batch.skipped([7, 9]))).toBeTruthy();
     expect(screen.getByText(batch.published(3, 1))).toBeTruthy();
     expect(screen.getByRole("status").textContent).toContain(batch.statuses.published);
-    expect(screen.getByText(contribution.panel.decision.actions.approve)).toBeTruthy();
+    // Review of S37a: a batch is accepted on its sample, never "published after a reading".
+    expect(screen.getByText(batch.decisions.approve)).toBeTruthy();
+    expect(screen.queryByText(contribution.panel.decision.actions.approve)).toBeNull();
     expect(screen.queryByRole("button", { name: contribution.panel.withdraw })).toBeNull();
   });
 
