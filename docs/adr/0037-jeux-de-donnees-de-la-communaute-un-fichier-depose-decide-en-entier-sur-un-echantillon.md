@@ -79,8 +79,9 @@ Option 3, la voie B seule (S37a). La voie A (adaptateur par *pull request*) est 
    d'aucune d'elles. La politique de confidentialité dit qu'un lot ne garde aucune copie de page.
 7. **La fiche du lot** (`/moderation/lot/[id]`) : l'importateur, la licence, les comptes ; les lignes de l'échantillon
    avec leurs vérifications, les contredites en tête sous une alerte, puis les retenues, les non lues, les trouvées ;
-   toutes les lignes du fichier, page par page ; les lots de l'importateur des 90 derniers jours avec leurs lignes
-   contredites ; le recours qui attend et les décisions prises. La file de la modération compte les lots.
+   toutes les lignes du fichier, page par page ; la personne de chaque ligne (son nom sur le site, ou qu'il ne la
+   présente pas) ; les autres lots de l'importateur, envoyés depuis les 90 jours qui précèdent celui-ci, avec leurs
+   lignes contredites ; le recours qui attend et les décisions prises. La file de la modération compte les lots.
 8. **L'acceptation** se fait en une transaction : elle prend seule la clé `decisions-gate` (exclusive), que chaque
    décision de S21 et chaque approbation de S25 prennent partagée avant leurs propres clés ; elle attend les décisions
    en cours et retient les suivantes quelques secondes, sans interblocage (la porte est toujours la première clé).
@@ -126,7 +127,7 @@ Option 3, la voie B seule (S37a). La voie A (adaptateur par *pull request*) est 
   - le dépôt ne laisse rien deviner de ce qui n'est pas public (`test_import_batches.py`).
 - Négatives / dettes :
   - une ligne non tirée n'est pas relue : une erreur rare dans un grand lot peut passer. Le retrait du lot entier, le
-    signalement d'un propos et les lots précédents de l'importateur sur la fiche en sont les recours ;
+    signalement d'un propos et les autres lots de l'importateur sur la fiche en sont les recours ;
   - la page d'un lot et la liste de l'importateur chargent le `payload` entier (jusqu'à environ 4 Mo) ; l'export de
     son compte lit les décisions de chaque enfant une par une (environ 10 000 requêtes pour 5 000 lignes) ⚠️ non
     mesuré : à reprendre si un lot réel le montre lent ;

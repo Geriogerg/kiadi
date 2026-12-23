@@ -135,8 +135,9 @@ règles de la section suivante.
 ## Les propos proposés par les contributeurs {#contributions}
 
 Une personne inscrite peut proposer les mots d’une personnalité suivie, avec leur langue, leur date si elle la
-connaît, et l’adresse de la page où ils se trouvent. Aucun fichier n’est accepté. Avant toute publication, un
-programme vérifie la proposition :
+connaît, et l’adresse de la page où ils se trouvent. Le formulaire n’accepte aucun fichier (un jeu de propos déjà
+préparé passe par un fichier d’entrées, voir [plus bas](#jeux)). Avant toute publication, un programme vérifie la
+proposition :
 
 - il lit la page de la source, en respectant les règles d’accès du site (robots.txt). Une vidéo ou un
   enregistrement sonore n’est jamais téléchargé : une personne l’écoutera. Un tweet est lu autrement (voir

@@ -183,9 +183,12 @@ entry of this format through `paroles import`; a source is an adapter that produ
   `batch_sample` (drawn by the worker), never shown to its importer nor exported. A batch is decided on its sample's
   checks, without a kept copy. Only its acceptance writes statements, in one transaction holding `decisions-gate`
   exclusively (S21 decisions and S25 approvals take it shared, first): one child `add_statement` contribution
-  (`batch_id`) per published line, at `sample_checked`, never a line its sample did not find. Children and batches
-  are left out of the lists, the daily limit and the tier. Lock order: importer account → batch → open appeal →
-  gate → statements → reports.
+  (`batch_id`) per published line, at `sample_checked`, never a line its sample did not find, nor words any check
+  already found contradicted (`contradicted_words`), nor a line whose source the base holds at another address or
+  licence. A line gives no `source.title` nor `source.published_at`. A statement of a withdrawn batch is never
+  restored alone (`BatchWithdrawnError`). Children are left out of the importer's lists; children and batches are
+  left out of the daily limit of proposals and the tier (a batch has its own upload limit). Lock order: importer
+  account → batch → open appeal → gate → statements → reports.
 - Nothing sent to an outside service holds text or personal data (ADR-0028): an error report holds the error and the
   request id, never the request; an LLM trace holds model, prompt version, tokens, duration and cost, never the
   hypothesis, a passage or the answer. Security headers are set by the applications (`api/security.py`,

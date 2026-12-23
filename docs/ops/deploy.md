@@ -106,7 +106,12 @@ efface les preuves des contributions en relecture (`contribution_evidence`) et r
 de 0039 refuse dès qu'un recours, une relecture de retour ou la décision d'un signalement existe (0039 ne se défait
 pas une fois en service). La release précédente fonctionne sur le schéma de 0039 (colonnes facultatives, tables
 nouvelles) ; un recours d'un compte supprimé par l'ancienne release pendant le déploiement reste ouvert jusqu'à sa
-réponse.
+réponse. Celui de 0040 (S37, ADR-0037) refuse dès qu'un lot d'entrées, un tirage d'échantillon, un propos
+« Vérifiée sur un échantillon » ou un compte d'importateur existe : 0040 ne se défait pas une fois en service. La
+release précédente fonctionne sur le schéma de 0040 tant qu'aucun lot n'existe (elle n'a pas la route de dépôt,
+donc aucun lot ne naît pendant le déploiement) ; une fois un lot déposé, elle ne lit plus les contributions
+`import_batch` ni le niveau `sample_checked` : revenir en arrière, c'est restaurer la sauvegarde prise avant la
+migration, jamais relancer l'ancienne image sur la base en service.
 
 Lire un échec : l'onglet *Actions* de GitHub montre la sortie du serveur ; sur le serveur,
 `docker compose --file docker-compose.prod.yml ps` et `... logs api`.

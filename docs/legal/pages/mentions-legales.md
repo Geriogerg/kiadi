@@ -18,8 +18,11 @@ numérique (LCEN).
 ## Ce que le site publie {#publication}
 
 Le site publie des propos tenus en public par des personnalités publiques, mot pour mot, chacun avec sa source.
-Aujourd’hui, tous les propos sont ajoutés par nos propres imports, à partir des comptes rendus des séances
-publiques de l’Assemblée nationale. Il n’est pas possible d’ajouter un propos soi-même.
+Les propos entrent par trois voies : nos propres imports, à partir des comptes rendus des séances publiques de
+l’Assemblée nationale ; les propositions des personnes inscrites, vérifiées avant toute publication ; et les jeux de
+propos qu’un compte d’import envoie en un fichier, acceptés ou refusés en entier par la modération après la
+vérification d’un échantillon. Un propos proposé par une personne inscrite est publié sous son pseudonyme (voir les
+[conditions d’utilisation](/cgu#contribuer)).
 
 Le classement des passages « pour » ou « contre » une hypothèse est produit automatiquement. La page
 [Méthodologie](/methodologie) explique comment, et ce que le site ne peut pas dire.

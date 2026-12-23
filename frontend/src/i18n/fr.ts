@@ -1434,7 +1434,7 @@ export const fr = {
       more: "Afficher les lignes suivantes",
       loadingMore: "Chargement…",
       moreError: "La suite n’a pas pu être chargée. Vérifiez votre connexion, puis réessayez.",
-      earlier: "Lots précédents de ce compte",
+      earlier: "Autres lots de ce compte",
       earlierItem: (day: string, status: string) => `Envoyé le ${day} : ${status}`,
       earlierContradicted: (count: number) =>
         count === 1
