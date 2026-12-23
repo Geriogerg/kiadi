@@ -167,6 +167,7 @@ exclude_also = ["if TYPE_CHECKING:", "raise NotImplementedError"]
 
 [tool.importlinter]
 root_package = "paroles"
+include_external_packages = true  # le contrat des adaptateurs de source nomme sqlalchemy et psycopg
 [[tool.importlinter.contracts]]
 name = "Hexagonal layers"
 type = "layers"
@@ -176,6 +177,11 @@ name = "API never imports ML adapters directly"
 type = "forbidden"
 source_modules = ["paroles.api"]
 forbidden_modules = ["paroles.adapters.ml"]
+[[tool.importlinter.contracts]]
+name = "Source adapters never write to the database"
+type = "forbidden"
+source_modules = ["paroles.adapters.sources"]
+forbidden_modules = ["paroles.adapters.db", "paroles.application", "sqlalchemy", "psycopg"]
 [[tool.importlinter.contracts]]
 name = "Core layers take configuration and logging by injection"
 type = "forbidden"

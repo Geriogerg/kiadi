@@ -117,6 +117,8 @@ Les paquets marqués « pas encore créé » ont été retirés à l'étape R01 
 - `adapters`, `pipelines` → `domain`, `ports`, `application`.
 - `api`, `worker`, `cli` → tout le reste, mais `api` n'importe **jamais** un adaptateur ML directement : il passe par l'injection de dépendances (`api/deps.py`).
 - `domain`, `ports` et `application` n'importent ni `settings` ni `logging` : la configuration leur est passée par injection.
+- `adapters.sources` n'importe ni `adapters.db`, ni `application`, ni `sqlalchemy`, ni `psycopg` : un adaptateur de source
+  produit des entrées et n'écrit jamais en base (S37b, ADR-0038).
 
 Conséquence : changer de transcripteur, d'embedder ou de LLM se fait par un adaptateur, sans toucher au métier. L'embedder et le reranker se choisissent par configuration (`PAROLES_EMBEDDER`, `PAROLES_RERANKER`), comme, depuis S32 (ADR-0030), le moteur de position (`PAROLES_STANCE_ENGINE` : `nli` par défaut, `mistral`, `none`) et celui de la synthèse (`PAROLES_SUMMARY_ENGINE` : `none` par défaut, `mistral`) : `paroles/asgi.py` construit ce que les réglages nomment, et une clé Mistral seule n'allume rien (le modèle Mistral se règle par `PAROLES_STANCE_MODEL`).
 

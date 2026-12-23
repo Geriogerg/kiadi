@@ -43,8 +43,7 @@ _pull request_.
 ## Commits
 
 - **Conventional Commits**, en anglais : `feat(search): …`, `fix(api): …`, `docs: …`. Des commits petits et atomiques.
-- Pas de signature DCO (`git commit -s`) pour l'instant : une contribution de code est publiée sous la licence du
-  projet (AGPL-3.0-or-later). La question sera revue avant d'ouvrir les contributions (V2).
+- Chaque commit d'une _pull request_ est **signé** (`git commit -s`) : voir « Certificat d'origine » plus bas.
 - Le code, les identifiants, les commentaires et les messages de commit sont en **anglais**. Les textes de l'interface
   et la documentation de `docs/` sont en **français**.
 
@@ -57,6 +56,36 @@ _pull request_.
 - Mettre à jour la documentation concernée. Une décision structurante (nouvelle dépendance importante, choix de modèle,
   principe du schéma) demande un ADR dans `docs/adr/`.
 - Toute nouvelle dépendance est justifiée dans la description.
+
+## Certificat d'origine (DCO)
+
+Chaque commit d'une _pull request_ porte la ligne `Signed-off-by: Votre nom <votre adresse>`, avec l'adresse de
+l'auteur du commit : `git commit -s` l'ajoute. Par cette ligne, vous certifiez le
+[Developer Certificate of Origin 1.1](https://developercertificate.org/) : vous avez écrit ce code, ou vous avez le
+droit de le proposer sous la licence du projet, et ce que vous ajoutez à une fixture (un court extrait d'une source)
+peut y être publié sous la licence de sa source. L'adresse du commit est publique, comme tout l'historique.
+
+Le job `dco` de l'intégration continue vérifie chaque commit de la _pull request_ (`scripts/check-dco.sh`) et nomme
+ceux qui n'ont pas la ligne. Pour les signer après coup : `git rebase --signoff main`, puis
+`git push --force-with-lease` sur votre branche. Le mainteneur, qui commite directement sur `main`, n'y est pas soumis
+(décision d'ADR-0038).
+
+## Apporter un jeu de données
+
+Un grand ensemble de prises de parole (les débats d'une assemblée, par exemple) entre par l'une de deux voies, au
+format d'entrée `paroles.statement/1` ([`docs/11-format-entree.md`](docs/11-format-entree.md)), et jamais sans
+vérification ni modération (ADR-0031) :
+
+- **Un fichier déposé sur le site** (voie B, sans écrire de code) : un compte qui a le rôle d'importateur (demandez-le
+  au mainteneur) envoie un fichier JSON Lines depuis `/importer` ; un échantillon est vérifié, puis une personne de
+  la modération accepte ou refuse le lot entier. Les règles d'un fichier :
+  [`docs/contribuer.md`](docs/contribuer.md), « Envoyer un fichier d’entrées ».
+- **Un adaptateur proposé par une _pull request_** (voie A, pour qui sait programmer) : un module qui lit la source
+  d'origine et produit des entrées, sans jamais écrire en base, avec une courte fixture, son README et ses tests ; le
+  mainteneur le relit selon une liste de contrôle, puis le lance sous le compte robot de la source. Le guide, la
+  liste de contrôle et le modèle à copier (l'adaptateur `exemple`) : §11.10 de
+  [`docs/11-format-entree.md`](docs/11-format-entree.md). Ouvrez d'abord une issue pour présenter la source et sa
+  licence.
 
 ## Signaler une erreur sur une source ou une attribution
 

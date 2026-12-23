@@ -634,6 +634,21 @@ voir l'échantillon. Un lot accepté se retire en entier depuis sa fiche ; un re
 | `PAROLES_IMPORT_UPLOAD_LIMIT` / `PAROLES_IMPORT_UPLOAD_WINDOW_S` | Fichiers par compte dans la fenêtre (un lot retiré compte ; au-delà : 429) | 3 par 24 h |
 | `PAROLES_IMPORT_SAMPLE_SIZE` | Lignes d'un lot vérifiées par le worker avant la décision | 20 |
 
+## Adaptateurs proposés par pull request (S37b, ADR-0038)
+
+Un adaptateur d'une nouvelle source (voie A) se relit selon la liste de contrôle de `docs/11-format-entree.md`
+§11.10, puis se lance sous le compte robot de sa source, que le mainteneur crée une fois :
+
+```bash
+cd backend && uv run paroles admin add-bot bot:<source>   # une seconde fois ne change rien
+uv run paroles adapt <source> … --out ../data/seed/<source>.jsonl
+uv run paroles import ../data/seed/<source>.jsonl --as bot:<source> --dry-run   # puis sans --dry-run
+```
+
+Le modèle à copier, `paroles adapt exemple --csv tests/fixtures/exemple/debats.csv --out /tmp/exemple.jsonl`, lit une
+source inventée : ses entrées ne s'importent pas dans une vraie base (ses personnes n'existent pas). Le job `dco` de
+la CI vérifie que chaque commit d'une _pull request_ est signé ; en local : `sh scripts/check-dco.sh main HEAD`.
+
 ## Observabilité, coûts et sécurité (S16, ADR-0028)
 
 Rien de tout cela n'est nécessaire en local : sans réglage, rien ne part vers un service extérieur.

@@ -141,7 +141,9 @@ Option 3, la voie B seule (S37a). La voie A (adaptateur par *pull request*) est 
     est accepté en test (`test_a_batch_of_the_largest_size_on_distinct_sources_is_accepted`) ⚠️ sa durée sur la base
     de dev n'est pas mesurée.
 - Suivi (conditions pour réviser cette décision) :
-  - S37b : la voie A (`CONTRIBUTING.md`, liste de contrôle, adaptateur d'exemple), puis le statut de cette décision ;
+  - S37b, faite le 2026-12-23 : la voie A (`CONTRIBUTING.md`, liste de contrôle, adaptateur d'exemple), décidée par
+    l'[ADR-0038](0038-voie-a-adaptateur-par-pull-request-liste-de-controle-compte-robot-commits-signes.md) ; le statut
+    de cette décision reste au mainteneur ;
   - S35 : les éléments retenus d'un import du mainteneur et la « suite de S20 » ;
   - si un lot accepté doit être retiré pour une erreur que l'échantillon n'a pas vue, revoir la taille de
     l'échantillon (`import_sample_size`) ou un tirage proportionnel à la taille du lot.

@@ -182,7 +182,7 @@ provenance viennent de la contribution qui a écrit l'état actuel de la prise d
 ## 11.9 Qui peut importer
 
 - **Import en masse** (`paroles import`) : réservé au mainteneur, en ligne de commande (ADR-0011) ; la communauté
-  passe par un fichier déposé (ci-dessous) ou, à S37b, par un adaptateur (ADR-0031).
+  passe par un fichier déposé (ci-dessous) ou par un adaptateur proposé par *pull request* (11.10, ADR-0031).
 - **Contribution unitaire** d'un utilisateur : V2 seulement, avec les comptes, la modération et la vérification
   automatique (S19 à S25). Depuis S20 (ADR-0033), `POST /v1/contributions` construit et valide l'entrée au moment
   de la soumission (`domain/contribution_entry.py`) et la garde dans la contribution ; depuis S21, le worker la
@@ -206,14 +206,99 @@ provenance viennent de la contribution qui a écrit l'état actuel de la prise d
   (`{format, licence, entries: [{line, entry}], skipped: [line…]}`, `domain/import_batch.py`) ; le fichier n'est pas
   gardé. Le travailleur vérifie un échantillon ; une personne de la modération accepte ou refuse le lot entier ; les
   lignes publiées le sont au niveau `sample_checked`, chacune par une contribution `add_statement` qui nomme son lot
-  (`batch_id`). La voie A (un adaptateur proposé par *pull request*, lancé par le mainteneur sous `bot:<source>`)
-  est S37b.
+  (`batch_id`).
+- **Adaptateur proposé par une _pull request_** (S37b, voie A d'ADR-0031, ADR-0038) : relu, puis lancé par le
+  mainteneur sous le compte robot de sa source (`paroles admin add-bot bot:<source>`, puis
+  `paroles import FICHIER --as bot:<source>`) ; voir « Proposer un adaptateur » en 11.10.
 
 ## 11.10 Adaptateurs
 
 Un adaptateur lit une source et écrit des entrées ; il n'écrit jamais en base (il peut seulement lire quelles
 personnes existent). Chacun a sa commande `paroles adapt <source>`, ses tests sur des fixtures synthétiques, et un
-test `slow` sur les données réelles locales quand elles existent.
+test `slow` sur les données réelles locales quand elles existent. Depuis S37b, un contrat d'`import-linter` interdit
+à `paroles.adapters.sources` d'importer `paroles.adapters.db`, `paroles.application`, `sqlalchemy` ou `psycopg` :
+seule la commande (`cli/adapt.py`) lit la base, pour savoir quelles personnes sont actives.
+
+### Proposer un adaptateur (voie A, S37b, ADR-0031 et ADR-0038)
+
+Un membre de la communauté qui sait programmer propose par une *pull request* l'adaptateur d'une source (les débats
+du Sénat, du Parlement européen…). Le modèle à copier est l'adaptateur `exemple` (ci-dessous) : un module, une
+commande, une fixture, des tests. La *pull request* contient :
+
+- `backend/src/paroles/adapters/sources/<source>.py` : le module, avec ses constantes `ADAPTER` (le nom écrit dans
+  `provenance.adapter`) et `ADAPTER_VERSION` (changée à chaque changement de ce qu'il écrit), et un rapport de ce
+  qu'il laisse de côté ;
+- sa commande `paroles adapt <source>` dans `backend/src/paroles/cli/adapt.py`, qui affiche ce rapport ;
+- `backend/tests/fixtures/<source>/` : un court extrait (quelques prises de parole), avec un `README.md` qui dit d'où
+  il vient, sous quelle licence, et ce qui y est inventé ;
+- ses tests unitaires (`backend/tests/unit/test_<source>_adapter.py`) et un test d'intégration de bout en bout
+  (`adapt`, puis `import` deux fois sous `bot:<source>`, comme `test_adapt_exemple_then_import_as_its_bot_twice`) ;
+- si la personne doit être retrouvée par un identifiant que le registre n'a pas encore (celui du Sénat…), un nouveau
+  champ du registre se discute d'abord dans une issue : il demande une migration et une relecture du schéma ;
+- les lignes de cette section et de `DATA_LICENSE.md` qui décrivent la source ; chaque commit signé
+  (`git commit -s`, `CONTRIBUTING.md`).
+
+**Liste de contrôle de la relecture** (le mainteneur la suit ; la *pull request* la recopie, voir
+`.github/pull_request_template.md`) :
+
+1. **Licence** : la source se republie (Licence Ouverte, CC BY, CC BY-SA, CC0) et `source.license` est la sienne ;
+   une source tous droits réservés se discute d'abord dans une issue (droit de courte citation, point 16 de la
+   checklist juridique).
+2. **Aucune écriture en base** : le module n'importe ni la base ni le code d'application (`make lint` le vérifie),
+   n'appelle aucun service, ne lit que le fichier que le mainteneur a téléchargé.
+3. **Personne** : trouvée par un identifiant que la source donne (QID, identifiant officiel), jamais par un nom
+   seul, et jamais par les `search_aliases` ; le nom de la source vérifié par `Person.is_named` (les noms
+   d'attribution) ; une personne inactive ou inconnue ne reçoit aucun mot, et elle est comptée.
+4. **Mots** : tels que la source les donne (seuls les espaces autour d'une cellule ou les blancs de mise en page
+   partent) ; une didascalie, une interruption ou les mots d'un autre ne restent jamais dans une prise de parole ;
+   aucune traduction.
+5. **Dates et métadonnées** : aucune date, aucun titre ni aucun moment que la source ne donne pas ; une date connue
+   à l'année ou au mois garde sa précision.
+6. **Adresse** : chaque entrée pointe vers la page d'origine de la source, publique ; `publisher_domain` est le
+   domaine de cette page, et l'éditeur entre dans `data/registry/publishers.yaml` dans la même *pull request*.
+7. **Fixture** : courte, avec son README ; aucun texte complet d'un article ou d'une émission, aucune donnée
+   personnelle, des orateurs fictifs si les tests prêteraient sinon les mots d'une personne réelle à un identifiant
+   inventé.
+8. **Tests** : chaque cas du rapport a son test ; le test de bout en bout passe ; `make lint`, `make test` et
+   `make test-int` passent.
+
+**Ce que fait le mainteneur ensuite**, avec les données réelles téléchargées dans `data/raw/` :
+
+```bash
+cd backend
+uv run paroles admin add-bot bot:<source>      # une fois : le compte robot de la source
+uv run paroles registry sync                   # les personnes de persons.yaml (l'import lit publishers.yaml)
+uv run paroles adapt <source> … --out ../data/seed/<source>.jsonl
+uv run paroles import ../data/seed/<source>.jsonl --as bot:<source> --dry-run
+uv run paroles import ../data/seed/<source>.jsonl --as bot:<source>
+uv run paroles index embed && uv run paroles topics assign
+```
+
+Les prises de parole d'un adaptateur entrent dans la couche `curated`, sous son compte robot, avec les contrôles et
+la décision de publication de tout import (11.4) ; une source qui ne se prête pas à un adaptateur passe par un
+fichier déposé (11.9, voie B).
+
+### `exemple` : le modèle à copier (S37b)
+
+Une source **inventée** : l'« Assemblée d'Exemple » publierait ses débats en un tableau CSV, une ligne par prise de
+parole, sous la Licence Ouverte, à `exemple.example` (un domaine réservé aux exemples). Elle ne sert qu'aux tests et
+au modèle : ses QID n'existent pas dans le registre, un import de ses entrées sur une vraie base s'arrête avant
+d'écrire quoi que ce soit.
+
+```bash
+uv run paroles adapt exemple --csv tests/fixtures/exemple/debats.csv --out /tmp/exemple.jsonl \
+  [--retrieved-at 2026-12-23T09:00:00+00:00]
+```
+
+- Colonnes : `seance`, `intervention`, `date` (`AAAA-MM-JJ`), `qid`, `orateur`, `texte`, `url`. Un fichier qui n'est
+  pas en UTF-8, qui n'est pas un CSV lisible ou qui n'a pas toutes ces colonnes arrête la conversion.
+- L'orateur est la personne **active** du registre de ce QID ; le nom de la colonne `orateur` doit être l'un de ses
+  noms d'attribution, sinon la ligne est laissée de côté et comptée.
+- `text` : la cellule `texte`, sans les espaces qui l'entourent ; `spoken_at` : `date` ; `source` : `url`, nature
+  `parliament_record`, `external_id` = `seance`, éditeur `exemple.example`, licence `etalab-2.0` ;
+  `attribution` : `metadata` (`qid=…`) ; `provenance.source_record_id` = `intervention`.
+- Le rapport : lignes lues, prises de parole par personne, orateurs hors du registre, noms qui ne sont pas ceux du
+  registre, textes vides, lignes qui ne font pas une entrée valide (avec leur numéro de ligne).
 
 ### `an-syceron` : comptes rendus de séance de l'Assemblée nationale (S04)
 
