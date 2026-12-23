@@ -21,7 +21,7 @@ from pydantic import BaseModel
 from paroles.api.accounts import signed_in
 from paroles.api.contributions import CONTRIBUTIONS_PAGE_MAX
 from paroles.api.deps import get_review_batches, no_index, no_store
-from paroles.api.errors import problem_responses
+from paroles.api.errors import FieldRefusedError, problem_responses
 from paroles.api.moderation import (
     NOT_A_MODERATOR,
     EntryOut,
@@ -89,17 +89,17 @@ _REFUSED: tuple[tuple[type[Exception], HTTPStatus, str], ...] = (
     (InvalidTransition, HTTPStatus.CONFLICT, "The batch is not open to this decision."),
     (AccountGoneError, HTTPStatus.CONFLICT, "Its account was deleted."),
     (ConflictError, HTTPStatus.CONFLICT, "No appeal of the withdrawal of this batch waits."),
-    (
-        ReasonsNameANotifierError,
-        HTTPStatus.UNPROCESSABLE_ENTITY,
-        "The reasons may not name who reported a statement, nor give their address.",
-    ),
     (InvariantViolationError, HTTPStatus.UNPROCESSABLE_ENTITY, "Write the facts and the ground."),
 )
-_REFUSALS: tuple[type[Exception], ...] = tuple(kind for kind, _, _ in _REFUSED)
+_REFUSALS: tuple[type[Exception], ...] = (
+    ReasonsNameANotifierError,
+    *(kind for kind, _, _ in _REFUSED),
+)
 
 
-def _refused(error: Exception) -> HTTPException:
+def _refused(error: Exception) -> Exception:
+    if isinstance(error, ReasonsNameANotifierError):  # a fixed word, as the reports' desk says it
+        return FieldRefusedError(field=(), rule=str(error), reason="names_a_notifier")
     for kind, status, detail in _REFUSED:
         if isinstance(error, kind):
             return HTTPException(status, detail=detail)

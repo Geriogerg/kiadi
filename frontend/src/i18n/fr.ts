@@ -1434,6 +1434,12 @@ export const fr = {
         "Accepter publie, au nom du compte d’import et avec la mention « Vérifiée sur un échantillon », chaque ligne que les règles permettent ; une ligne contredite, retenue ou non lue dans l’échantillon, ou déjà sur le site, reste de côté.",
       withdrawHint:
         "Retirer masque chaque propos que ce lot a publié. Le compte d’import peut contester ce retrait une fois.",
+      // A withdrawal closes the open reports on the batch's statements: its ground goes to their
+      // notifiers, its facts to the importer; neither names a notifier.
+      withdrawFactsHint:
+        "Ce que vous avez constaté. Ils sont envoyés à la personne qui a envoyé le lot, jamais aux personnes qui ont signalé ses propos : ne nommez pas une personne qui a signalé et ne donnez pas son adresse.",
+      withdrawGroundHint:
+        "Le point des règles de contribution, des CGU ou de la loi sur lequel le retrait repose. Il est envoyé à la personne qui a envoyé le lot et à chaque personne qui a signalé un de ses propos : ne nommez personne.",
       accept: "Accepter le lot",
       accepting: "Acceptation…",
       refuse: "Refuser le lot",
@@ -1456,6 +1462,8 @@ export const fr = {
       reloadFailed:
         "Le lot n’a pas pu être relu : ce qui est affiché n’est peut-être plus à jour. Rechargez la page.",
       invalid: "La décision a été refusée : vérifiez les deux raisons.",
+      namesANotifier:
+        "Les raisons nomment une personne qui a signalé un propos du lot, ou donnent son adresse : écrivez-les sans son nom ni son adresse.",
       appealAnswer:
         "Votre décision répond à ce recours : rétablir le lot change la décision contestée, maintenir le retrait la garde. Elle sera définitive sur le site et envoyée au compte d’import.",
       back: "Retour à la file",

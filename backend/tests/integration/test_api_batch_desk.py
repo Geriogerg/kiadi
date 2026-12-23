@@ -35,6 +35,7 @@ from .test_api_moderation import (
 from .test_appeals import WHY
 from .test_batch_desk import FACTS, GROUND, Desk, an_entry, said
 from .test_review_contributions import Review
+from .test_statement_decisions import NOTIFIER, reported
 from .test_verify_contributions import NAME, QID, Site
 
 __all__ = ["api", "mailer", "site"]  # the fixtures, used by name
@@ -151,6 +152,33 @@ async def test_the_queue_counts_the_batches_waiting_for_a_decision(
         counts.append((await client.get(QUEUE)).json()["batches"])
 
     assert counts == [2, 0, 0, 2]
+
+
+# Review of S37a: a withdrawal closes the open reports on the batch's statements, so its reasons
+# never name a notifier: the site says so in its fixed word, as the desk of the reports does.
+async def test_a_withdrawal_whose_reasons_name_a_notifier_is_refused_in_a_fixed_word(
+    api: Api,
+    mailer: RecordingMailer,
+    desk: Desk,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    batch_id = await desk.sampled(2, sample_size=2)
+    await a_moderator(session_factory)
+    async with api() as client:
+        await as_moderator(client, mailer)
+        await client.post(f"{BATCHES}/{batch_id}/approval", json=REASONS)
+        first, *_ = await desk.statements(batch_id)
+        await reported(desk.review, first.id, name=NOTIFIER)
+        withdrawn = await client.post(
+            f"{BATCHES}/{batch_id}/withdrawal",
+            json={"facts": f"Signalé par {NOTIFIER}.", "ground": GROUND},
+        )
+
+    assert (withdrawn.status_code, withdrawn.json()["errors"][0]["type"]) == (
+        422,
+        "names_a_notifier",
+    )
+    assert (await desk.statements(batch_id))[0].visibility == "public"
 
 
 # Review of S37a: the answer to the appeal of a line hidden on its own is not a restore while its

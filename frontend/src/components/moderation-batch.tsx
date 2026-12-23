@@ -49,6 +49,9 @@ const VERDICTS: Record<SampleVerdict, string> = texts.verdicts;
 const LICENCES: Record<Licence, string> = fr.contribution.batch.licences;
 const STATUSES: Record<ContributionStatus, string> = fr.contribution.batch.statuses;
 
+// S25c: reasons that name who reported a statement are refused, in this fixed word.
+const NAMES_A_NOTIFIER = "names_a_notifier";
+
 type State = { kind: "loading" } | ModerationFailure | { kind: "ready"; sheet: BatchSheet };
 
 /** What the last decision sent from this page became. */
@@ -334,7 +337,8 @@ export function ModerationBatch({ batchId }: { batchId: string }) {
       setOutcome({ kind: "conflict" });
       setRound((current) => current + 1);
     } else if (caught instanceof ApiError && caught.status === 422) {
-      setError(texts.invalid);
+      const named = caught.problem?.errors?.[0]?.type === NAMES_A_NOTIFIER;
+      setError(named ? texts.namesANotifier : texts.invalid);
     } else {
       setError(item.failed);
     }
@@ -421,7 +425,15 @@ export function ModerationBatch({ batchId }: { batchId: string }) {
         <Section title={texts.decide}>
           {decisions.includes("approval") && <p className={muted}>{texts.acceptHint}</p>}
           {decisions.includes("withdrawal") && <p className={muted}>{texts.withdrawHint}</p>}
-          <ReasonFields facts={facts} ground={ground} onFacts={setFacts} onGround={setGround} />
+          <ReasonFields
+            facts={facts}
+            ground={ground}
+            onFacts={setFacts}
+            onGround={setGround}
+            {...(decisions.includes("withdrawal")
+              ? { hints: { facts: texts.withdrawFactsHint, ground: texts.withdrawGroundHint } }
+              : {})}
+          />
           {error !== null && (
             <p role="alert" className="font-medium">
               {error}

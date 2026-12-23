@@ -208,6 +208,30 @@ describe("ModerationBatch", () => {
     expect(screen.queryByRole("button", { name: texts.refuse })).toBeNull();
   });
 
+  // Review of S37a: a withdrawal closes the open reports on the batch's statements, and its
+  // ground goes to their notifiers: the page says so, and says why reasons naming one are refused.
+  it("says the reasons of a withdrawal name no notifier, and why they were refused", async () => {
+    api({
+      sheet: batchSheet({ status: "published" }),
+      decided: problem(422, {
+        errors: [{ loc: ["body"], msg: "the reasons name who reported", type: "names_a_notifier" }],
+      }),
+    });
+    render(<ModerationBatch batchId={BATCH_ID} />);
+
+    await screen.findByRole("button", { name: texts.withdraw });
+    expect(screen.getByText(texts.withdrawFactsHint)).toBeTruthy();
+    expect(screen.getByText(texts.withdrawGroundHint)).toBeTruthy();
+    write(FACTS, GROUND);
+    fireEvent.click(screen.getByRole("button", { name: texts.withdraw }));
+
+    await waitFor(() =>
+      expect(screen.getAllByRole("alert").map((alert) => alert.textContent)).toContain(
+        texts.namesANotifier,
+      ),
+    );
+  });
+
   it("reads the batch again when it changed meanwhile", async () => {
     const sent = api({ decided: problem(409) });
     render(<ModerationBatch batchId={BATCH_ID} />);
