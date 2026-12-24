@@ -51,6 +51,28 @@ describe("PassageCard", () => {
     expect(screen.getByRole("link", { name: /exemple\.example/ })).toBeDefined();
   });
 
+  // S22 (CLAUDE.md principle 1): a passage heard in a recording gives its moment beside its
+  // source, and opens the recording there; a text's gives none.
+  it("writes the moment of a video beside its source and opens it there", () => {
+    const video = "https://www.youtube.com/watch?v=VideoFictiv1";
+    const item = passage(1, "supports", {
+      source: { kind: "video", url: video, title: null, publisher: null, license: null },
+      moment: { start_ms: 65_000, end_ms: 90_000 },
+    });
+    render(<PassageCard passage={item} queryId={QUERY_ID} />);
+
+    const card = screen.getByRole("article", { name: fr.passage.heading(1) });
+    expect(onPage(card.textContent ?? "")).toContain(
+      onPage(`${fr.recording.moment}${fr.colon}1:05 – 1:30`),
+    );
+    const open = within(card).getByRole("link", { name: fr.recording.openAt("1:05") });
+    expect(open.getAttribute("href")).toBe(`${video}&t=65`);
+
+    cleanup();
+    render(<PassageCard passage={passage(1, "supports")} queryId={QUERY_ID} />);
+    expect(screen.getByRole("article").textContent).not.toContain(fr.recording.moment);
+  });
+
   // ADR-0034 point 14: a published tweet has its day, to the day, and its address on x.com.
   it("names a tweet and X, gives its day and links to the tweet", () => {
     const item = passage(1, "supports", {

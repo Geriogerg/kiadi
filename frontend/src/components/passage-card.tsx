@@ -7,6 +7,7 @@ import type { ClaimPassage } from "@/lib/paroles";
 import { ContributorName } from "@/components/contributor-profile";
 import { FeedbackForm } from "@/components/feedback-form";
 import { PassageContext } from "@/components/passage-context";
+import { RecordingMoment } from "@/components/recording-moment";
 import { link, muted, quietButton } from "@/components/styles";
 import { passageAnchor } from "@/components/summary-block";
 
@@ -14,7 +15,8 @@ const badge = "rounded-full border border-border px-2 py-0.5 text-xs";
 
 /**
  * Where the passage comes from: its title, else its publisher or its site; a tweet is named as
- * one, beside its publisher (X), and links to the tweet.
+ * one, beside its publisher (X), and links to the tweet. Words heard in a recording add their
+ * moment, and a link that opens the recording there (S22).
  */
 function Source({ passage }: { passage: ClaimPassage }) {
   const source = passage.source;
@@ -26,20 +28,30 @@ function Source({ passage }: { passage: ClaimPassage }) {
     name === source.publisher ? null : source.publisher,
     source.license !== null ? fr.passage.sourceLicense(source.license) : null,
   ].filter((item) => item !== null);
+  const { moment } = passage;
   return (
-    <p className={muted}>
-      {fr.passage.source}
-      {fr.colon}
-      <a href={source.url} rel="noopener noreferrer external" className={link}>
-        {name}
-      </a>
-      {details.map((detail) => (
-        <span key={detail}>
-          {fr.separator}
-          {detail}
-        </span>
-      ))}
-    </p>
+    <>
+      <p className={muted}>
+        {fr.passage.source}
+        {fr.colon}
+        <a href={source.url} rel="noopener noreferrer external" className={link}>
+          {name}
+        </a>
+        {details.map((detail) => (
+          <span key={detail}>
+            {fr.separator}
+            {detail}
+          </span>
+        ))}
+      </p>
+      {moment !== null && (
+        <p className={muted}>
+          {fr.recording.moment}
+          {fr.colon}
+          <RecordingMoment url={source.url} startMs={moment.start_ms} endMs={moment.end_ms} />
+        </p>
+      )}
+    </>
   );
 }
 
