@@ -51,6 +51,8 @@ from paroles.domain.topics import Taxonomy, TopicLabel, TopicMethod
 from paroles.ports.repositories import ChangeContext
 from paroles.settings import Settings
 
+from .conftest import as_recording
+
 pytestmark = pytest.mark.integration
 
 TAXONOMY = Taxonomy(load_topics(Path(__file__).parents[1] / "fixtures" / "topics" / "topics.yaml"))
@@ -388,6 +390,7 @@ async def test_timeline_lists_statements_newest_first_with_source_and_topics(
             "title": "Séance fictive du 10 mars 2026",
             "publisher": "Assemblée fictive",
         },
+        "moment": None,
         "topics": [{"slug": "retraites", "label": "Retraites"}],
     }
     long = items[str(profile.statements["long"])]
@@ -410,6 +413,24 @@ async def test_timeline_lists_statements_newest_first_with_source_and_topics(
     ]
     undated = items[str(profile.statements["undated"])]
     assert (undated["spoken_date"], undated["topics"]) == (None, [])
+
+
+# S22 (CLAUDE.md principle 1): an excerpt of a recording is listed with its moment; a text's
+# with none.
+async def test_the_timeline_gives_the_moment_of_a_video(
+    client: httpx.AsyncClient,
+    profile: Profile,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    await as_recording(session_factory, profile.statements["long"], moment=(65_000, 90_000))
+
+    body = await timeline(client, profile.camille)
+
+    items = {item["statement_id"]: item for item in body["items"]}
+    long = items[str(profile.statements["long"])]
+    assert long["source"]["kind"] == "video"
+    assert long["moment"] == {"start_ms": 65_000, "end_ms": 90_000}
+    assert items[str(profile.statements["pensions"])]["moment"] is None
 
 
 # S14-T43

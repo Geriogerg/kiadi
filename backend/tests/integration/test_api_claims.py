@@ -29,6 +29,8 @@ from paroles.domain.segmentation import segment_statement
 from paroles.ports.repositories import ChangeContext
 from paroles.settings import Settings
 
+from .conftest import as_recording
+
 pytestmark = pytest.mark.integration
 
 HYPOTHESIS = "Il faut repousser l'âge de départ à la retraite"
@@ -175,6 +177,8 @@ async def test_the_stream_sends_passages_then_conclusion_summary_and_done(
     assert [item["rank"] for item in passages] == list(range(1, 21))
     first = passages[0]
     assert first["source"]["url"] == "https://exemple.example/seance/1"
+    # A record's span is the moment of the speech in the video of its sitting: not shown (S22).
+    assert first["moment"] is None
     assert first["label"] in {label.value for label in StanceLabel}
     assert first["evidence"] == {"start": 0, "end": len(first["text"])}
     assert (first["cached"], first["unclassified"]) == (False, None)
@@ -191,6 +195,29 @@ async def test_the_stream_sends_passages_then_conclusion_summary_and_done(
     assert await count(session_factory, "SELECT count(*) FROM stance_judgment") == 20
     assert await count(session_factory, "SELECT count(*) FROM claim_summary") == 1
     assert await count(session_factory, "SELECT count(*) FROM llm_usage") == 21
+
+
+# S22 (CLAUDE.md principle 1): a passage of a recording is shown with its moment, in the stream
+# and in the stored result a share link reads.
+async def test_a_passage_of_a_video_gives_its_moment(
+    api: Client, sitting: Any, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    async with session_factory() as session:
+        statement_id = await session.scalar(text("SELECT id FROM statement LIMIT 1"))
+        rows = await session.execute(text("SELECT id, start_ms, end_ms FROM passage"))
+        spans = {str(row.id): {"start_ms": row.start_ms, "end_ms": row.end_ms} for row in rows}
+    await as_recording(session_factory, statement_id)  # the sitting's one source: a video
+
+    async with api() as client:
+        query_id = await searched(client, sitting)
+        stream = await streamed(client, query_id)
+        shared = (await client.get(f"/v1/claims/{query_id}")).json()
+
+    passages = [data for kind, data in stream if kind == "passage_classified"]
+    assert passages
+    assert {item["source"]["kind"] for item in passages} == {"video"}
+    assert [item["moment"] for item in passages] == [spans[item["passage_id"]] for item in passages]
+    assert [item["moment"] for item in shared["passages"]] == [item["moment"] for item in passages]
 
 
 # S11-T48

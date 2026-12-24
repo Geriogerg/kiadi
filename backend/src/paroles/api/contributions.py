@@ -26,6 +26,7 @@ from paroles.api.errors import (
     problem_responses,
 )
 from paroles.api.intake import RAW
+from paroles.api.recordings import MediaSpanOut
 from paroles.api.security import require_trusted_origin
 from paroles.application.contributions import (
     BatchView,
@@ -164,11 +165,6 @@ class ContributionPersonOut(BaseModel):
 class ProposedSourceOut(BaseModel):
     url: str  # as it is kept: the address of the page, without what says who shared it
     kind: SourceKind
-
-
-class MediaSpanOut(BaseModel):
-    start_ms: int
-    end_ms: int
 
 
 class CheckOut(BaseModel):

@@ -11,6 +11,7 @@ from pydantic import BaseModel
 
 from paroles.api.deps import StatementPageQuery, get_statement_history, get_statement_page
 from paroles.api.errors import problem_responses
+from paroles.api.recordings import MediaSpanOut, moment_out
 from paroles.application.moderate_statement import signs_as_moderation
 from paroles.application.statement_history import GetStatementHistory, HistoryEntry
 from paroles.application.statement_page import ContextPassage, StatementPage
@@ -88,6 +89,8 @@ class StatementOut(BaseModel):
     spoken_date: str | None  # only the known parts: 2026, 2026-11 or 2026-11-26
     start_ms: int | None
     end_ms: int | None
+    # The moment of the words in an audio or a video (S22); never a text's, even with a span.
+    moment: MediaSpanOut | None
     source_record_id: str | None
     verification_level: VerificationLevel
     layer: DataLayer
@@ -205,6 +208,7 @@ def _page(page: StatementPage) -> StatementOut:
         spoken_date=statement.spoken_display(),
         start_ms=statement.start_ms,
         end_ms=statement.end_ms,
+        moment=moment_out(source.kind, statement.start_ms, statement.end_ms),
         source_record_id=statement.source_record_id,
         verification_level=statement.verification_level,
         layer=statement.layer,

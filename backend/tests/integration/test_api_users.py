@@ -30,7 +30,7 @@ from paroles.domain.enums import (
 from paroles.domain.ids import ContributionId, SourceId, StatementId, UserId, uuid7
 from paroles.ports.repositories import ChangeContext
 
-from .conftest import AUTH_SECRET, HANDLE, Api, account_api, an_account
+from .conftest import AUTH_SECRET, HANDLE, Api, account_api, an_account, as_recording
 
 pytestmark = pytest.mark.integration
 persons = contributions.persons  # the fictional persons of the contributions' tests (a fixture)
@@ -135,6 +135,27 @@ async def test_a_profile_shows_its_published_statements(
     assert item["excerpt"]["text"] == PUBLISHED.format(n=3)
     assert item["source"]["kind"] == "press_article"
     assert item["source"]["url"].startswith("https://www.journal-exemple.fr/article-")
+    assert item["moment"] is None
+
+
+# S22 (CLAUDE.md principle 1): words a contributor brought from a recording are listed on their
+# profile with their moment.
+async def test_a_profile_gives_the_moment_of_a_video(
+    api: Api, persons: Persons, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    camille = await an_account(session_factory)
+    statement_id = await contributed(
+        session_factory, camille, persons.active, PUBLISHED.format(n=1), day=1
+    )
+    await as_recording(session_factory, statement_id, moment=(65_000, 90_000))
+
+    async with api() as client:
+        response = await client.get(f"/v1/users/{HANDLE}")
+
+    assert response.status_code == 200, response.text
+    [item] = response.json()["statements"]
+    assert item["source"]["kind"] == "video"
+    assert item["moment"] == {"start_ms": 65_000, "end_ms": 90_000}
 
 
 # S24-A5 (ADR-0033 point 10): what waits, was refused or withdrawn is neither listed nor counted;

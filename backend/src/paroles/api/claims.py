@@ -21,6 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field, RootModel, model_validator
 
 from paroles.api.deps import get_client_fingerprint, get_search_claim, get_settings_of, no_index
 from paroles.api.errors import RetryLaterError, problem_responses
+from paroles.api.recordings import MediaSpanOut, moment_out
 from paroles.api.security import ClientSlots
 from paroles.application.search_claim import (
     ClaimDone,
@@ -148,6 +149,8 @@ class ClaimPassageOut(BaseModel):
     contributor: str | None
     contributor_profile: bool  # whether the site shows the contributor's page (S24, S25)
     source: PassageSourceOut
+    # The moment of the words in an audio or a video (S22); never a text's, even with a span.
+    moment: MediaSpanOut | None
     label: StanceLabel | None
     confidence: float | None
     evidence: SpanOut | None
@@ -299,6 +302,7 @@ def _passage(item: PassageClassified) -> ClaimPassageOut:
             publisher=card.publisher,
             license=card.source_license,
         ),
+        moment=moment_out(card.source_kind, passage.start_ms, passage.end_ms),
         label=item.label,
         confidence=None if result is None else result.confidence,
         evidence=(

@@ -6428,6 +6428,16 @@
           "source": {
             "$ref": "#/components/schemas/PassageSourceOut"
           },
+          "moment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MediaSpanOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "label": {
             "anyOf": [
               {
@@ -6512,6 +6522,7 @@
           "contributor",
           "contributor_profile",
           "source",
+          "moment",
           "label",
           "confidence",
           "evidence",
@@ -6728,6 +6739,16 @@
           },
           "source": {
             "$ref": "#/components/schemas/TimelineSourceOut"
+          },
+          "moment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MediaSpanOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -6737,7 +6758,8 @@
           "spoken_date",
           "excerpt",
           "verification_level",
-          "source"
+          "source",
+          "moment"
         ],
         "title": "ContributedStatementOut"
       },
@@ -10970,6 +10992,16 @@
             ],
             "title": "End Ms"
           },
+          "moment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MediaSpanOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "source_record_id": {
             "anyOf": [
               {
@@ -11056,6 +11088,7 @@
           "spoken_date",
           "start_ms",
           "end_ms",
+          "moment",
           "source_record_id",
           "verification_level",
           "layer",
@@ -11224,6 +11257,16 @@
           "source": {
             "$ref": "#/components/schemas/TimelineSourceOut"
           },
+          "moment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MediaSpanOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "topics": {
             "items": {
               "$ref": "#/components/schemas/TopicRefOut"
@@ -11242,6 +11285,7 @@
           "contributor",
           "contributor_profile",
           "source",
+          "moment",
           "topics"
         ],
         "title": "TimelineItemOut"

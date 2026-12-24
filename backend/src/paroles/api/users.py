@@ -14,6 +14,7 @@ from pydantic import BaseModel
 from paroles.api.deps import get_contributor_profile, no_index
 from paroles.api.errors import problem_responses
 from paroles.api.persons import ExcerptOut, TimelineSourceOut
+from paroles.api.recordings import MediaSpanOut, moment_out
 from paroles.application.contributor_profile import (
     PROFILE_PAGE,
     PROFILE_PAGE_MAX,
@@ -43,6 +44,8 @@ class ContributedStatementOut(BaseModel):
     excerpt: ExcerptOut
     verification_level: VerificationLevel
     source: TimelineSourceOut
+    # The moment of the words in an audio or a video (S22); never a text's, even with a span.
+    moment: MediaSpanOut | None
 
 
 class ContributorProfileOut(BaseModel):
@@ -77,6 +80,7 @@ def _item(found: ContributedStatement) -> ContributedStatementOut:
             title=source.title,
             publisher=found.publisher,
         ),
+        moment=moment_out(source.kind, statement.start_ms, statement.end_ms),
     )
 
 

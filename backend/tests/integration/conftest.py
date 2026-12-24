@@ -379,6 +379,32 @@ async def change_statement(
         await uow.commit()
 
 
+async def as_recording(
+    session_factory: async_sessionmaker[AsyncSession],
+    statement_id: Any,
+    *,
+    moment: tuple[int, int] | None = None,
+) -> None:
+    """Make the source of a statement a video (S22), and give the statement ``moment`` (start
+    and end, in milliseconds) if set; as the account of its contribution."""
+    async with SqlUnitOfWork(session_factory) as uow:
+        statement = await uow.statements.get(statement_id)
+        assert statement is not None
+        assert statement.contribution_id is not None
+        contribution = await uow.contributions.get(statement.contribution_id)
+        source = await uow.sources.get(statement.source_id)
+        assert contribution is not None
+        assert source is not None
+        context = ChangeContext(author_id=contribution.contributor_id, reason="test")
+        await uow.sources.update(replace(source, kind=SourceKind.VIDEO), context)
+        if moment is not None:
+            start_ms, end_ms = moment
+            await uow.statements.update(
+                replace(statement, start_ms=start_ms, end_ms=end_ms), context
+            )
+        await uow.commit()
+
+
 @dataclass(frozen=True)
 class Sitting:
     """The fictional persons of the sitting and the fake embedder that filled the index."""

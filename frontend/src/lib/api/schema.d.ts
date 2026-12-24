@@ -1707,6 +1707,7 @@ export interface components {
             /** Contributor Profile */
             contributor_profile: boolean;
             source: components["schemas"]["PassageSourceOut"];
+            moment: components["schemas"]["MediaSpanOut"] | null;
             label: components["schemas"]["StanceLabel"] | null;
             /** Confidence */
             confidence: number | null;
@@ -1812,6 +1813,7 @@ export interface components {
             excerpt: components["schemas"]["ExcerptOut"];
             verification_level: components["schemas"]["VerificationLevel"];
             source: components["schemas"]["TimelineSourceOut"];
+            moment: components["schemas"]["MediaSpanOut"] | null;
         };
         /**
          * ContributionAppealOut
@@ -3468,6 +3470,7 @@ export interface components {
             start_ms: number | null;
             /** End Ms */
             end_ms: number | null;
+            moment: components["schemas"]["MediaSpanOut"] | null;
             /** Source Record Id */
             source_record_id: string | null;
             verification_level: components["schemas"]["VerificationLevel"];
@@ -3542,6 +3545,7 @@ export interface components {
             /** Contributor Profile */
             contributor_profile: boolean;
             source: components["schemas"]["TimelineSourceOut"];
+            moment: components["schemas"]["MediaSpanOut"] | null;
             /** Topics */
             topics: components["schemas"]["TopicRefOut"][];
         };

@@ -18,6 +18,7 @@ from pydantic import BaseModel
 
 from paroles.api.deps import get_find_persons, get_person_profile, no_index
 from paroles.api.errors import problem_responses
+from paroles.api.recordings import MediaSpanOut, moment_out
 from paroles.application.find_persons import FindPersons
 from paroles.application.person_profile import (
     TIMELINE_PAGE,
@@ -121,6 +122,8 @@ class TimelineItemOut(BaseModel):
     contributor: str | None
     contributor_profile: bool  # whether the site shows the contributor's page (S24, S25)
     source: TimelineSourceOut
+    # The moment of the words in an audio or a video (S22); never a text's, even with a span.
+    moment: MediaSpanOut | None
     topics: list[TopicRefOut]
 
 
@@ -253,6 +256,7 @@ def _item(entry: TimelineEntry) -> TimelineItemOut:
             title=source.title,
             publisher=entry.publisher,
         ),
+        moment=moment_out(source.kind, statement.start_ms, statement.end_ms),
         topics=[TopicRefOut(slug=topic.slug, label=topic.label) for topic in entry.topics],
     )
 

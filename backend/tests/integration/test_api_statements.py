@@ -28,7 +28,7 @@ from paroles.domain.ids import uuid7
 from paroles.ports.repositories import ChangeContext
 from paroles.settings import Settings
 
-from .conftest import AN_NOW, load_an_sitting
+from .conftest import AN_NOW, as_recording, load_an_sitting
 
 pytestmark = pytest.mark.integration
 
@@ -93,6 +93,25 @@ async def test_statement_page_end_to_end(client: httpx.AsyncClient, sitting: Any
     assert first["context"]["after"][0]["person"]["display_name"] == "Bruno Exemple"
     assert _context(second, "before") == [str(sitting["9000006"])]
     assert _context(second, "after") == [str(sitting["9000013"]), str(sitting["9000017"])]
+
+
+# S22 (CLAUDE.md principle 1): words heard in a recording are shown with their moment, the
+# reader's link opening there; a record of the Assemblée holds the moment of each speech in the
+# video of its sitting, but its source is the text: none is shown with it.
+async def test_a_statement_of_a_video_gives_its_moment_and_a_record_none(
+    client: httpx.AsyncClient, sitting: Any, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    statement_id = sitting["9000006"]
+    record = (await client.get(f"/v1/statements/{statement_id}")).json()
+
+    await as_recording(session_factory, statement_id, moment=(65_000, 90_000))
+    video = (await client.get(f"/v1/statements/{statement_id}")).json()
+
+    assert record["source"]["kind"] == "parliament_record"
+    assert record["start_ms"] is not None
+    assert record["moment"] is None
+    assert video["source"]["kind"] == "video"
+    assert video["moment"] == {"start_ms": 65_000, "end_ms": 90_000}
 
 
 async def test_a_statement_names_the_kind_of_its_contributor(

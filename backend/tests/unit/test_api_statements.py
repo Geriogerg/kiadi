@@ -212,6 +212,7 @@ async def test_statement_page_shape(client: httpx.AsyncClient) -> None:
         "spoken_date": "2026-11-26",
         "start_ms": 930_500,
         "end_ms": 975_250,
+        "moment": None,  # a record's span is the video's of its sitting (S22)
         "source_record_id": "9000006",
         "verification_level": "official",
         "layer": "curated",
