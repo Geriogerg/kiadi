@@ -5,6 +5,7 @@ import { formatDay, formatSpoken, isTweet, sourceKindLabel } from "@/lib/format"
 import type { Statement } from "@/lib/paroles";
 import { contributorHref } from "@/components/contributor-profile";
 import { Turns } from "@/components/passage-context";
+import { RecordingMoment } from "@/components/recording-moment";
 import { link, muted, panel, quietButton } from "@/components/styles";
 import { passageAnchor } from "@/components/summary-block";
 
@@ -64,8 +65,15 @@ function Context({ statement }: { statement: Statement }) {
 
 function SourceBlock({ statement }: { statement: Statement }) {
   const source = statement.source;
-  const facts: [string, string | null][] = [
+  const { moment } = statement;
+  const facts: [string, ReactNode][] = [
     [fr.statement.source.kind, sourceKindLabel(source)],
+    [
+      fr.recording.moment,
+      moment === null ? null : (
+        <RecordingMoment url={source.url} startMs={moment.start_ms} endMs={moment.end_ms} />
+      ),
+    ],
     [fr.statement.source.publisher, source.publisher],
     [fr.statement.source.title, source.title],
     [

@@ -90,6 +90,31 @@ describe("StatementView", () => {
     }
   });
 
+  // S22 (CLAUDE.md principle 1): words heard in a recording are shown with their moment, and
+  // the recording opens there; a text shows none, even with a span (a record's video).
+  it("shows the moment of a video and opens its source there", () => {
+    const video = "https://www.youtube.com/watch?v=VideoFictiv1";
+    view({
+      source: { ...statement().source, kind: "video", url: video },
+      moment: { start_ms: 65_000, end_ms: 90_000 },
+    });
+
+    const source = section(fr.statement.sourceTitle);
+    const moment = [...source.querySelectorAll("dt")].find(
+      (name) => name.textContent === fr.recording.moment,
+    );
+    expect(moment?.nextElementSibling?.textContent).toContain("1:05 – 1:30");
+    const open = within(source).getByRole("link", { name: fr.recording.openAt("1:05") });
+    expect(open.getAttribute("href")).toBe(`${video}&t=65`);
+    expect(
+      within(source).getByRole("link", { name: fr.statement.sourceLink }).getAttribute("href"),
+    ).toBe(video);
+
+    cleanup();
+    view({ start_ms: 930_500, end_ms: 975_250, moment: null });
+    expect(section(fr.statement.sourceTitle).textContent).not.toContain(fr.recording.moment);
+  });
+
   // ADR-0034 point 14: a published tweet, its day as X wrote it, and its address on x.com.
   it("describes a tweet as such, with X, its day and a link to the tweet", () => {
     const { container } = view({
