@@ -3,6 +3,7 @@ import { useId } from "react";
 import { fr } from "@/i18n/fr";
 import { formatSpoken, sourceHost, sourceKindLabel } from "@/lib/format";
 import type { ContributedStatement, ContributorProfile } from "@/lib/paroles";
+import { MomentLine } from "@/components/recording-moment";
 import { link, muted, panel, quietButton } from "@/components/styles";
 
 const { contributor: texts } = fr;
@@ -45,6 +46,7 @@ function Statement({ item }: { item: ContributedStatement }) {
           {origin !== null && `${fr.separator}${origin}`}
         </a>
       </p>
+      <MomentLine url={source.url} moment={item.moment} />
       <p className={muted}>
         {fr.passage.verification[item.verification_level]}
         {fr.separator}

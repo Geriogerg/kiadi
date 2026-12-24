@@ -61,6 +61,31 @@ describe("the profile of a contributor", () => {
     expect(sent.map((request) => request.url)).toEqual([API]);
   });
 
+  // S22 (CLAUDE.md principle 1): words heard in a recording give their moment, and open there.
+  it("writes the moment of a video a contributor brought, and opens it there", async () => {
+    const video = "https://www.youtube.com/watch?v=VideoFictiv1";
+    const [statement] = contributorProfile().statements;
+    stubFetch(() =>
+      json(
+        contributorProfile({
+          statements: [
+            {
+              ...statement!,
+              source: { kind: "video", url: video, title: null, publisher: null },
+              moment: { start_ms: 65_000, end_ms: 90_000 },
+            },
+          ],
+        }),
+      ),
+    );
+    await show();
+
+    const item = screen.getByRole("article");
+    expect(item.textContent).toContain("1:05 – 1:30");
+    const open = within(item).getByRole("link", { name: fr.recording.openAt("1:05") });
+    expect(open.getAttribute("href")).toBe(`${video}&t=65`);
+  });
+
   it("leads to the next page by an opaque cursor", async () => {
     const sent = stubFetch(() => json(contributorProfile({ next_cursor: "c_2" })));
     await show(CONTRIBUTOR, { curseur: "c_1" });

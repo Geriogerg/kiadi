@@ -92,6 +92,26 @@ describe("Timeline", () => {
   });
 
   // ADR-0034 point 14: a published tweet, named as one beside X, links to the tweet.
+  // S22 (CLAUDE.md principle 1): words heard in a recording give their moment, and open there.
+  it("writes the moment of a video beside its source and opens it there", () => {
+    const video = "https://www.youtube.com/watch?v=VideoFictiv1";
+    show([
+      timelineItem(1, {
+        source: { kind: "video", url: video, title: null, publisher: null },
+        moment: { start_ms: 65_000, end_ms: 90_000 },
+      }),
+      timelineItem(2),
+    ]);
+
+    const [heard, written] = screen.getAllByRole("article");
+    expect(onPage(heard?.textContent ?? "")).toContain(
+      onPage(`${fr.recording.moment}${fr.colon}1:05 – 1:30`),
+    );
+    const open = within(heard!).getByRole("link", { name: fr.recording.openAt("1:05") });
+    expect(open.getAttribute("href")).toBe(`${video}&t=65`);
+    expect(written?.textContent).not.toContain(fr.recording.moment);
+  });
+
   it("names a tweet and X, and links to the tweet", () => {
     show([
       timelineItem(1, {

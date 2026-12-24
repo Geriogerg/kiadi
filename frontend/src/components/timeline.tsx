@@ -5,6 +5,7 @@ import { formatSpoken, sourceHost, sourceKindLabel } from "@/lib/format";
 import type { TimelineItem } from "@/lib/paroles";
 import { isFiltered, profileHref, type ProfileFilters } from "@/lib/profile";
 import { ContributorName } from "@/components/contributor-profile";
+import { MomentLine } from "@/components/recording-moment";
 import { link, muted, panel, quietButton } from "@/components/styles";
 
 const EXTERNAL = "noopener noreferrer external";
@@ -27,12 +28,15 @@ function SourceLine({ item }: { item: TimelineItem }) {
   const name = source.title ?? sourceKindLabel(source);
   const origin = source.publisher ?? host;
   return (
-    <p className={muted}>
-      <a href={source.url} rel={EXTERNAL} className={link}>
-        {name}
-        {origin !== null && `${fr.separator}${origin}`}
-      </a>
-    </p>
+    <>
+      <p className={muted}>
+        <a href={source.url} rel={EXTERNAL} className={link}>
+          {name}
+          {origin !== null && `${fr.separator}${origin}`}
+        </a>
+      </p>
+      <MomentLine url={source.url} moment={item.moment} />
+    </>
   );
 }
 
