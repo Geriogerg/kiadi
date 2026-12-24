@@ -799,6 +799,25 @@ async def test_an_x_address_from_before_s21_is_refused_without_a_request(site: S
     assert await site.statements() == []
 
 
+# S22 (ADR-0031): a recording sent as a text before the form refused it is refused at the
+# decision, and its page is never read: the server never reads a recording.
+async def test_a_recording_address_sent_as_a_text_is_refused_without_reading_it(
+    site: Site,
+) -> None:
+    fetcher = FakeFetcher()
+    contribution_id = await site.sent_before_s21("https://www.youtube.com/watch?v=VideoFictiv1")
+
+    done = await site.worker(fetcher).run_once()
+
+    assert done == [Checked(contribution_id, "auto_rejected")]
+    assert fetcher.calls == []
+    assert ("schema_valid", "fail", "recording_address_not_a_recording") in await site.checks(
+        contribution_id
+    )
+    assert await site.statements() == []
+    assert site.files("kept") == site.files("staging") == []
+
+
 # S21 (ADR-0030, ADR-0034 points 13 and 14): a link of another site that redirects to X (the
 # fetcher stops there) is refused, even from a regular account: a tweet enters by its own
 # address only, never published unverifiable under a shortened link.

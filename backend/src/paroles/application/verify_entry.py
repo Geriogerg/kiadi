@@ -32,6 +32,7 @@ from paroles.domain.enums import CheckKind, CheckResult, PublisherKind, SourceKi
 from paroles.domain.ids import ContributionId, VerificationCheckId, uuid7
 from paroles.domain.publishers import PublisherMatch, RegisteredPublishers
 from paroles.domain.quote_match import METHOD_VERSION, Context, PageText, TextMatch, verify_text
+from paroles.domain.recordings import is_recording_address
 from paroles.domain.x_addresses import (
     is_x_copy,
     is_x_host,
@@ -149,6 +150,9 @@ TweetRead = Tweet | TweetUnavailable | FetchFailure
 
 _VALID = Finding(CheckKind.SCHEMA_VALID, CheckResult.PASS, "valid", {"format": FORMAT_V1})
 _NOT_A_TWEET = Finding(CheckKind.SCHEMA_VALID, CheckResult.FAIL, "x_address_not_a_tweet")
+_NOT_A_RECORDING = Finding(
+    CheckKind.SCHEMA_VALID, CheckResult.FAIL, "recording_address_not_a_recording"
+)
 
 
 def _is_x_address(entry: EntryV1) -> bool:
@@ -163,10 +167,19 @@ def is_media(entry: EntryV1) -> bool:
     return entry.source.kind in MEDIA_KINDS and not _is_x_address(entry)
 
 
+def _is_recording_as_text(entry: EntryV1) -> bool:
+    """The address of a recording sent as a text (S22): never read, whatever its kind says."""
+    return entry.source.kind not in MEDIA_KINDS and is_recording_address(entry.source.url)
+
+
 def needs_page(entry: EntryV1) -> bool:
     """Whether the checks of ``entry`` read its page: never an audio or a video, nor any
-    address of X."""
-    return not _is_x_address(entry) and entry.source.kind not in MEDIA_KINDS
+    address of X, nor the address of a recording."""
+    return (
+        not _is_x_address(entry)
+        and entry.source.kind not in MEDIA_KINDS
+        and not _is_recording_as_text(entry)
+    )
 
 
 def needs_tweet(entry: EntryV1) -> bool:
@@ -211,7 +224,11 @@ def verify_entry(
     if not needs_page(entry):
         if fetched is not None:
             raise ValueError("no page is read for this entry")
-        return _not_a_tweet(entry) if _is_x_address(entry) else _media(entry)
+        if _is_x_address(entry):
+            return _not_a_tweet(entry)
+        if _is_recording_as_text(entry):
+            return EntryChecks((_NOT_A_RECORDING,), TrustTier.UNVERIFIED, entry)
+        return _media(entry)
     if fetched is None or isinstance(fetched, Tweet | TweetUnavailable):
         raise ValueError("the checks of this entry need its page")
     if isinstance(fetched, FetchFailure):

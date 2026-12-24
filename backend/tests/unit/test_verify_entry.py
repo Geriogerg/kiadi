@@ -447,6 +447,31 @@ def test_an_x_address_that_is_not_a_tweet_is_refused_without_a_request(url: str,
     assert decided(checks, ContributorTier.REGULAR)[0] is ContributionStatus.AUTO_REJECTED
 
 
+# S22 (ADR-0031): the server never reads a recording, even one sent as a text before the form
+# refused it (or by any other way): its page holds no words a check could find.
+@pytest.mark.parametrize(
+    ("url", "kind"),
+    [
+        ("https://www.youtube.com/watch?v=VideoFictiv1", "press_article"),
+        ("https://youtu.be/VideoFictiv1", "speech_text"),
+        ("https://videos.assemblee-nationale.fr/video.99999999_fictive", "parliament_record"),
+        ("https://soundcloud.com/emission-fictive/episode-12", "social_post"),
+    ],
+)
+def test_a_recording_address_sent_as_a_text_is_never_read_and_refused(url: str, kind: str) -> None:
+    proposed = entry(source={"url": url, "kind": kind})
+    reader = FakeReader()
+
+    assert needs_page(proposed) is False
+    checks = check(proposed, None, reader=reader, staged=None)
+
+    assert found(checks) == {
+        CheckKind.SCHEMA_VALID: (FAIL, "recording_address_not_a_recording"),
+    }
+    assert reader.read == []
+    assert decided(checks, ContributorTier.REGULAR)[0] is ContributionStatus.AUTO_REJECTED
+
+
 TWEET_ID = "1890000000000000001"  # an invented id: its instant is 2025-02-13 (UTC)
 TWEET_URL = f"https://x.com/compte_fictif/status/{TWEET_ID}"
 EMBED = "<blockquote class='twitter-tweet'><p>les mots</p></blockquote>"

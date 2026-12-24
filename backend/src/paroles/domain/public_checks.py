@@ -63,6 +63,7 @@ class PublicCheckCode(StrEnum):
     # The entry, its publisher, the copy of the page, the person, the same words public.
     VALID = "valid"
     X_ADDRESS_NOT_A_TWEET = "x_address_not_a_tweet"
+    RECORDING_ADDRESS_NOT_A_RECORDING = "recording_address_not_a_recording"  # S22
     REGISTERED = "registered"
     UNKNOWN_PUBLISHER = "unknown_publisher"
     PLAIN_HTTP = "plain_http"

@@ -1206,6 +1206,8 @@ export const fr = {
           "Une page de X n’est jamais lue comme une page web : seul un tweet l’est, par son adresse.",
         valid: "La proposition est bien formée.",
         x_address_not_a_tweet: "L’adresse de X n’est pas celle d’un tweet.",
+        recording_address_not_a_recording:
+          "L’adresse est celle d’une vidéo ou d’un son, proposée comme un texte : elle n’est jamais lue.",
         registered: "La source est publiée par un éditeur connu du site.",
         unknown_publisher: "L’éditeur de la source n’est pas encore connu du site.",
         plain_http: "La page n’est pas servie en https.",
