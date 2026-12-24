@@ -412,6 +412,14 @@ modération les décide sur le site ; aucune commande ne le fait.
    copie absente, recouvrement d'un propos masqué…), il ne reste que le refus.
 6. **Refuser** : les faits et la règle appliquée, puis « Refuser ». La contribution d'un compte supprimé depuis ne
    peut qu'être refusée.
+   **Un son ou une vidéo** (S22, ADR-0039) : aucune transcription n'est branchée et le worker ne lit jamais un
+   enregistrement ; la ligne « Moment » donne le début et la fin, et « Ouvrir l'enregistrement à 1:05 » l'ouvre à
+   ce moment pour YouTube, Vimeo ou un fichier son ou vidéo (ailleurs, Dailymotion compris, aller au moment à la
+   main). Écouter, puis approuver les mots du contributeur avec les deux attestations (lus ou entendus à la
+   source, ce sont les mots de la personne), ou refuser. Pour essayer en local : proposer une vidéo à une adresse
+   YouTube inventée (`https://www.youtube.com/watch?v=Inventee01`, rien n'est téléchargé) avec un moment, puis
+   `make worker` ; la proposition attend dans `/moderation`. Publiée, elle montre son moment sur sa page, dans la
+   recherche, la chronologie de la personne et le profil du contributeur.
 7. Le contributeur reçoit la décision par courriel (en local : imprimé par `make api`) et la lit sur la page de sa
    contribution. Un envoi qui a échoué repart avec `uv run paroles moderation notify-pending` (chaque jour en
    production).

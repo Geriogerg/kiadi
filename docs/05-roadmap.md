@@ -1786,6 +1786,32 @@ Goal: automatic verification of text contributions + archiving.
 - **Tâches** : récupération du segment [début − 20 s ; fin + 20 s] (côté **poste local ou worker selon la source** : les podcasts passent par le serveur, YouTube reste en local ou en file manuelle) ; transcription Voxtral ; alignement de la citation soumise sur la transcription (WER sur la meilleure fenêtre glissante) ; contrôle de liste blanche AV ; seuils ; affichage du diff au relecteur.
 - **Critères d'acceptation** : sur 40 cas (vrais, altérés, mauvais horodatage), WER de seuil calibré, faux positifs ≤ 2 % ; une source YouTube non récupérable côté serveur passe en `needs_review` avec un motif explicite, sans erreur.
 - **Durée** : 8 h.
+- **Résultat (2026-12-24)**, la relecture humaine de l'ADR-0031, sans transcription (ADR-0039, proposé ; aucune
+  migration, aucune dépendance) :
+  - **déjà là avant S22** : le moment demandé à la proposition (S20), rien de téléchargé et la proposition en attente
+    (`transcription_not_connected`, S21), l'approbation des mots du contributeur avec deux attestations (S25) ;
+  - **construit** :
+    - une adresse d'hébergeur de vidéos ou de sons (`domain/recordings.py`) ne se propose qu'en audio ou en vidéo
+      (`recording_kind`) ; enregistrée comme un texte par un autre chemin, elle n'est jamais lue et la contribution
+      est refusée (`recording_address_not_a_recording`) ;
+    - les contrôles d'un audio ou d'une vidéo disent si son éditeur est au registre (la liste blanche) ;
+    - l'API donne `moment` (`{start_ms, end_ms}`, pour un audio ou une vidéo seulement ; jamais celui d'un compte
+      rendu, qui est le moment de la vidéo de sa séance) sur la prise de parole, la recherche, la chronologie et le
+      profil d'un contributeur ;
+    - le site écrit le moment et ouvre l'enregistrement à son début quand l'hébergeur le permet (YouTube `t=`,
+      Vimeo `#t=…s`, fichier son ou vidéo `#t=`), pour le modérateur et sur les quatre pages publiques ;
+  - **critères d'acceptation** :
+    - 40 cas, WER calibré : sans objet sans transcription, ils partent avec elle (suivi de l'ADR-0031) ;
+    - une source YouTube passe en relecture avec un motif explicite, sans erreur :
+      `test_an_audio_or_a_video_is_never_read_and_waits_for_review` et
+      `test_an_audio_or_video_contribution_waits_for_review_without_reading_the_page`, déjà là, et
+      `test_a_recording_address_sent_as_a_text_is_refused_without_reading_it` ; de bout en bout,
+      `a video is heard at its moment by a moderator, then published with it` (`frontend/tests/e2e/recording.spec.ts`) ;
+  - **reste** :
+    - la transcription (Voxtral, ou un modèle local) ;
+    - arrêter le lecteur de pages devant un hébergeur d'enregistrements après une redirection ;
+    - Dailymotion et SoundCloud au lien au moment ;
+  - **en local** : rien à migrer ; `make worker` pour qu'une vidéo proposée passe en relecture.
 
 ### S23 · Assistant d'extraction des citations dans un article
 
@@ -2038,7 +2064,7 @@ Goal: bridging-based validation of contributions.
 - Revue du backend, avant S08b : [x] R09 (base reconstruite le 2026-12-09 : 2 436 prises de parole, 5 083 passages, `docs/ops/dev.md`) · [x] R11 · [x] R12 (22 hypothèses sur 78 sans résultat plein texte au lieu de 60, inchangé après R09 ; le critère se compte sur les 64 attendues dans le corpus : 12, décision du mainteneur du 2026-12-09, ADR-0022) · [x] R13 (pool à 20 : 1 729 candidats au lieu de 936 sur la base reconstruite après R09 ; révision d'ADR-0016)
 - Revue du backend, sous condition : [ ] R08 (si les mesures de R06 montrent une cible de latence manquée) · [ ] R10 (si l'adaptateur change après l'annotation)
 - [x] S15 · [x] R07 · [x] R14 · [x] R15 (`docs/legal/retention.md` à jour le 2026-12-09 ; purge quotidienne en production depuis S17) · [x] S16 (code fait le 2026-12-10 ; restent à vérifier sur le serveur, S17b : l'erreur dans GlitchTip, le compte Langfuse, la note Observatory) · [x] S17a (code fait le 2026-12-15, ADR-0029)
-- Recentrage (ADR-0030, ADR-0031), dans cet ordre : [x] S32 (recherche sans LLM, NLI ; code fait le 2026-12-16) · [x] S19 (comptes par lien envoyé par courriel ; fait le 2026-12-16) · [x] S20 (API de contribution, rien publié avant S21 ; fait le 2026-12-17) · [x] S21 (vérification des textes et des tweets ; fait le 2026-12-18 ; Wayback reportée à S17b ; ADR-0034) · [x] S24 (interface de contribution, absorbe S33 ; fait le 2026-12-18 ; ADR-0035) · [x] S25 (en trois parties, ADR-0036 : S25a, les contributions retenues décidées sur le site, faite le 2026-12-19 ; S25b, personnes proposées et profil public, faite le 2026-12-20 ; S25c, recours, signalements et retours de classement sur le site, faite le 2026-12-22) · [x] S37 (jeux de données de la communauté, en deux parties : S37a, la voie B, un fichier déposé sur le site et décidé en entier, faite le 2026-12-23, ADR-0037 ; S37b, la voie A, un adaptateur proposé par _pull request_ et des commits signés, faite le 2026-12-23, ADR-0038) · [ ] S22 (relecture humaine tant que la transcription n'est pas branchée) · [ ] S35 (autres législatures) · [ ] S36 (refonte, à définir)
+- Recentrage (ADR-0030, ADR-0031), dans cet ordre : [x] S32 (recherche sans LLM, NLI ; code fait le 2026-12-16) · [x] S19 (comptes par lien envoyé par courriel ; fait le 2026-12-16) · [x] S20 (API de contribution, rien publié avant S21 ; fait le 2026-12-17) · [x] S21 (vérification des textes et des tweets ; fait le 2026-12-18 ; Wayback reportée à S17b ; ADR-0034) · [x] S24 (interface de contribution, absorbe S33 ; fait le 2026-12-18 ; ADR-0035) · [x] S25 (en trois parties, ADR-0036 : S25a, les contributions retenues décidées sur le site, faite le 2026-12-19 ; S25b, personnes proposées et profil public, faite le 2026-12-20 ; S25c, recours, signalements et retours de classement sur le site, faite le 2026-12-22) · [x] S37 (jeux de données de la communauté, en deux parties : S37a, la voie B, un fichier déposé sur le site et décidé en entier, faite le 2026-12-23, ADR-0037 ; S37b, la voie A, un adaptateur proposé par _pull request_ et des commits signés, faite le 2026-12-23, ADR-0038) · [x] S22 (relecture humaine tant que la transcription n'est pas branchée ; faite le 2026-12-24, ADR-0039 ; la transcription reste à brancher) · [ ] S35 (autres législatures) · [ ] S36 (refonte, à définir)
 - Puis : [ ] S08b (annotation, puis mesures du NLI, de S09 et de S14) · [ ] S17b (le serveur, avec le mainteneur) · [ ] checklist juridique · [ ] S18 → **Démo MVP**
 - Couche LLM, après un produit qui marche : R06 et R08 (ci-dessus) · [ ] synthèse rallumée · [ ] Mistral comparé au NLI sur le même split · [ ] S23
 - **V2** : S19 à S25 et S37 sont dans la liste du recentrage ci-dessus (ADR-0031) ; S33 et S34 y sont absorbées

@@ -140,7 +140,9 @@ préparé passe par un fichier d’entrées, voir [plus bas](#jeux)). Avant tout
 proposition :
 
 - il lit la page de la source, en respectant les règles d’accès du site (robots.txt). Une vidéo ou un
-  enregistrement sonore n’est jamais téléchargé : une personne l’écoutera. Un tweet est lu autrement (voir
+  enregistrement sonore n’est jamais téléchargé, et aucune transcription automatique n’est encore en service : une
+  personne l’écoutera au moment indiqué. L’adresse d’une vidéo ou d’un son (YouTube, Dailymotion, SoundCloud…)
+  proposée comme un texte est refusée : sa page n’est jamais lue. Un tweet est lu autrement (voir
   [Les tweets](#tweets)) ;
 - il cherche les mots proposés dans l’article : les mêmes mots, dans le même ordre, dans un seul passage entre
   guillemets (dans un texte officiel, où tout est de la personne, les guillemets ne sont pas demandés). Une
@@ -177,7 +179,8 @@ relance ses contrôles sur cette copie et dit ce qu’une publication montrerait
 - les mots tapés par le contributeur seulement quand la copie ne peut pas les montrer (page réservée aux abonnés,
   page lue en partie) ou pour une vidéo ou un enregistrement sonore : la personne atteste alors les avoir lus ou
   entendus tels quels à la source, et que ce sont bien les mots de la personnalité (entre guillemets, ou dits de sa
-  voix) ;
+  voix). Une vidéo ou un son s’ouvre au moment que le contributeur a donné, quand le site qui l’héberge le permet
+  (YouTube, Vimeo, un fichier son ou vidéo) ; publiés, ses mots portent ce moment partout où ils sont montrés ;
 - pour des mots hors des guillemets, des mots qu’un tweet cite, ou le tweet d’un compte que nous n’avons pas
   vérifié, la personne atteste que ce sont bien les mots de la personnalité, pas ceux d’un journaliste ou d’un
   autre compte.

@@ -84,4 +84,5 @@ juridique, y compris ses points [V2] (statut d'hébergeur, licences des contribu
 - Suivi :
   - avant l'ouverture publique : ADR d'authentification, points [V2] de la checklist juridique ;
   - réviser la voie B (taille de l'échantillon, rôle `importer`) avec la réputation de la V3 ;
-  - brancher la transcription automatique de S22 quand un coût sera accepté (Voxtral) ou un modèle local choisi.
+  - brancher la transcription automatique de S22 quand un coût sera accepté (Voxtral) ou un modèle local choisi ;
+    la relecture humaine de S22 est faite le 2026-12-24 (ADR-0039).

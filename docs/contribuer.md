@@ -19,7 +19,9 @@ accepté, comment une proposition est vérifiée et ce qui est publié. Les
 ## Les trois étapes {#etapes}
 
 1. **La source.** Collez l’adresse de la page et dites ce qu’elle est. Pour un tweet, collez l’adresse du tweet
-   lui-même sur x.com : son auteur et sa date sont lus dans le tweet.
+   lui-même sur x.com : son auteur et sa date sont lus dans le tweet. L’adresse d’une vidéo ou d’un son (YouTube,
+   Dailymotion, SoundCloud, un podcast…) se propose comme une vidéo ou un audio, jamais comme un texte : le site ne
+   lit jamais un enregistrement.
 2. **Les mots.** Copiez-les tels qu’ils sont dans la source, et dites leur langue. Indiquez la date des propos
    seulement si la source la donne, avec la même précision : l’année (2026), le mois (2026-12) ou le jour
    (2026-12-01). Pour un audio ou une vidéo, indiquez le moment où les mots sont prononcés : son début et sa fin,
@@ -48,6 +50,11 @@ Un programme lit la page indiquée et cherche les mots. Ensuite :
   source, et que ce sont bien les mots de la personnalité. Vous recevez sa décision par courriel, avec les faits constatés et la règle appliquée, et vous la lisez sur
   la page de la proposition ;
 - **la page lue en entier ne contient pas ces mots** : le propos n’est pas publié, et le site dit pourquoi.
+
+**Un audio ou une vidéo** n’est jamais téléchargé, et aucune transcription automatique n’est encore en service :
+une personne de l’équipe l’ouvre au moment que vous avez indiqué (le lien la mène à ce moment quand le site qui
+l’héberge le permet : YouTube, Vimeo, un fichier son ou vidéo), écoute les mots, puis publie le propos ou le refuse.
+Publié, il porte ce moment : chacun peut réentendre les mots là où ils sont prononcés.
 
 Vous suivez chaque proposition sur la page [Mes contributions](/compte/contributions) : son état se met à jour
 pendant la vérification. Vous pouvez la retirer tant que la vérification n’a pas commencé, puis tant qu’elle

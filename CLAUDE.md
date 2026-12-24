@@ -219,6 +219,9 @@ entry of this format through `paroles import`; a source is an adapter that produ
 
 - Do not modify `evals/datasets/*/test.jsonl` (locked) or tune prompts/thresholds on the test split.
 - Do not download media from YouTube on the server, nor store audio/video files (temp only, deleted after transcription).
+  Until a transcription is connected (S22, ADR-0039), no recording is read at all: an address of a recording host
+  (`domain/recordings.py`) is proposed as audio or video with its moment, a moderator listens at it, and a moment is
+  shown only for audio or video (`recording_moment`; an AN record's span is its sitting's video, never shown).
 - Do not scrape X (Twitter), nor call its paid API without a new ADR: a tweet enters only by its URL and is read only
   through the oEmbed adapter (`adapters/web/x_oembed.py`, `https://publish.x.com/oembed`: the single robots.txt
   exception, ADR-0034 point 14, legal checklist item 25; never a switch of the page fetcher). It is published without
