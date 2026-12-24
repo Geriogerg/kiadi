@@ -203,6 +203,13 @@ export const fr = {
     report: "Signaler",
     reportLabel: (rank: number) => `Signaler le passage n°\u00a0${rank}`,
   },
+  // The moment of words in an audio or a video (S22): written, and a link that opens the
+  // recording there when its host allows it.
+  recording: {
+    moment: "Moment",
+    range: (start: string, end: string) => `${start} – ${end}`,
+    openAt: (start: string) => `Ouvrir l’enregistrement à ${start}`,
+  },
   context: {
     show: "Voir le contexte",
     hide: "Masquer le contexte",

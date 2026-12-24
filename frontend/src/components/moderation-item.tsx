@@ -9,7 +9,6 @@
 import Link from "next/link";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { fr } from "@/i18n/fr";
-import { formatMoment } from "@/lib/contributions";
 import { formatDay, formatSpoken, sourceKindLabel } from "@/lib/format";
 import {
   alsoOf,
@@ -36,6 +35,7 @@ import { Rows, SourceLink } from "@/components/definition-rows";
 import { NoScript, useInBrowser } from "@/components/intake";
 import { ContributorAppeal, Decisions, ReasonFields, Section } from "@/components/moderation-parts";
 import { ModerationRefused } from "@/components/moderation-refused";
+import { RecordingMoment } from "@/components/recording-moment";
 import { button, link, muted, panel, quietButton } from "@/components/styles";
 
 const { moderation } = fr;
@@ -85,7 +85,12 @@ function Proposal({ item }: { item: HeldContribution }) {
   if (entry.start_ms !== null && entry.end_ms !== null) {
     shown.push([
       rows.moment,
-      fr.contribution.wizard.momentRange(formatMoment(entry.start_ms), formatMoment(entry.end_ms)),
+      <RecordingMoment
+        key="moment"
+        url={entry.source_url}
+        startMs={entry.start_ms}
+        endMs={entry.end_ms}
+      />,
     ]);
   }
   return <Rows rows={shown} />;

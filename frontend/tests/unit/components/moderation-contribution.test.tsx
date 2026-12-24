@@ -97,6 +97,30 @@ describe("ModerationItem", () => {
     expect(copy.textContent).toContain(texts.copyRead("18 décembre 2026"));
   });
 
+  // S22: a moderator listens to a recording at the moment the contributor gave.
+  it("opens a held video at its moment, and writes the moment of any other recording", async () => {
+    const video = "https://www.youtube.com/watch?v=VideoFictiv1";
+    const held = (url: string) =>
+      reviewItem({
+        entry: { ...reviewItem().entry, source_url: url, source_kind: "video", spoken_at: null },
+      });
+    const moment = (url: string) => ({ ...held(url).entry, start_ms: 65_000, end_ms: 90_000 });
+    api({ item: { ...held(video), entry: moment(video) } });
+    render(<ModerationItem contributionId={CONTRIBUTION_ID} />);
+
+    const listen = await screen.findByRole("link", { name: fr.recording.openAt("1:05") });
+    expect(listen.getAttribute("href")).toBe(`${video}&t=65`);
+    expect(screen.getByText("1:05 – 1:30")).toBeTruthy();
+
+    cleanup();
+    const elsewhere = "https://www.dailymotion.com/video/x0fictif";
+    api({ item: { ...held(elsewhere), entry: moment(elsewhere) } });
+    render(<ModerationItem contributionId={CONTRIBUTION_ID} />);
+
+    expect(await screen.findByText("1:05 – 1:30")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: fr.recording.openAt("1:05") })).toBeNull();
+  });
+
   it("names every reason the checks held the words for, in the checks and in the reading", async () => {
     const { codes } = fr.contribution.checks;
     const cut = {
