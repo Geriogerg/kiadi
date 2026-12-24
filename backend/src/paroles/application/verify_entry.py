@@ -228,7 +228,7 @@ def verify_entry(
             return _not_a_tweet(entry)
         if _is_recording_as_text(entry):
             return EntryChecks((_NOT_A_RECORDING,), TrustTier.UNVERIFIED, entry)
-        return _media(entry)
+        return _media(entry, publishers)
     if fetched is None or isinstance(fetched, Tweet | TweetUnavailable):
         raise ValueError("the checks of this entry need its page")
     if isinstance(fetched, FetchFailure):
@@ -236,11 +236,12 @@ def verify_entry(
     return _read(entry, fetched, staged=staged, reader=reader, publishers=publishers, names=names)
 
 
-def _media(entry: EntryV1) -> EntryChecks:
+def _media(entry: EntryV1, publishers: RegisteredPublishers) -> EntryChecks:
     """An audio or a video is never downloaded: a moderator listens at its moment until the
-    transcription comes (point 4)."""
+    transcription comes (point 4), knowing whether a site of the registry publishes it (S22)."""
     media = Finding(CheckKind.ASR_MATCH, CheckResult.NEEDS_REVIEW, "transcription_not_connected")
-    return EntryChecks((_VALID, media), TrustTier.UNVERIFIED, entry)
+    publisher = _publisher_finding(publishers.for_url(entry.source.url))
+    return EntryChecks((_VALID, media, publisher), TrustTier.UNVERIFIED, entry)
 
 
 def _not_a_tweet(entry: EntryV1) -> EntryChecks:

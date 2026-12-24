@@ -419,8 +419,35 @@ def test_an_audio_or_a_video_is_never_read_and_waits_for_review(kind: str) -> No
     assert found(checks) == {
         CheckKind.SCHEMA_VALID: (PASS, "valid"),
         CheckKind.ASR_MATCH: (REVIEW, "transcription_not_connected"),
+        CheckKind.PUBLISHER_ALLOWLIST: (FAIL, "unknown_publisher"),
     }
     assert reader.read == []
+    for tier in ContributorTier:
+        assert decided(checks, tier)[0] is ContributionStatus.AWAITING_REVIEW
+
+
+# S22 (the allowlist of recordings): the moderator who listens sees whether the recording is
+# published by a site of the registry; a video host is none, whoever posted the video. It waits
+# for a moderator all the same.
+@pytest.mark.parametrize(
+    ("url", "publisher"),
+    [
+        ("https://www.ministere-fictif.example/videos/discours-3", (PASS, "registered")),
+        ("http://www.ministere-fictif.example/videos/discours-3", (FAIL, "plain_http")),
+        ("https://www.youtube.com/watch?v=VideoFictiv1", (FAIL, "unknown_publisher")),
+    ],
+)
+def test_an_audio_or_a_video_says_whether_its_publisher_is_registered(
+    url: str, publisher: tuple[CheckResult, str]
+) -> None:
+    proposed = entry(
+        source={"kind": "video", "url": url}, locator={"start_ms": 65_000, "end_ms": 90_000}
+    )
+
+    checks = check(proposed, None, staged=None)
+
+    assert found(checks)[CheckKind.PUBLISHER_ALLOWLIST] == publisher
+    assert found(checks)[CheckKind.ASR_MATCH] == (REVIEW, "transcription_not_connected")
     for tier in ContributorTier:
         assert decided(checks, tier)[0] is ContributionStatus.AWAITING_REVIEW
 
