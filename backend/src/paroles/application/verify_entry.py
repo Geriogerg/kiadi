@@ -25,14 +25,13 @@ from urllib.parse import urlsplit
 from pydantic import TypeAdapter, ValidationError
 
 from paroles.domain.contribution import CheckOutcome
-from paroles.domain.contribution_entry import MEDIA_KINDS
 from paroles.domain.entities import VerificationCheck
 from paroles.domain.entry_format import FORMAT_V1, EntryV1, HttpUrlText, stored_entry
 from paroles.domain.enums import CheckKind, CheckResult, PublisherKind, SourceKind, TrustTier
 from paroles.domain.ids import ContributionId, VerificationCheckId, uuid7
 from paroles.domain.publishers import PublisherMatch, RegisteredPublishers
 from paroles.domain.quote_match import METHOD_VERSION, Context, PageText, TextMatch, verify_text
-from paroles.domain.recordings import is_recording_address
+from paroles.domain.recordings import MEDIA_KINDS, is_recording_address
 from paroles.domain.x_addresses import (
     is_x_copy,
     is_x_host,

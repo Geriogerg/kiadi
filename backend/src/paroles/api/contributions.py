@@ -35,7 +35,7 @@ from paroles.application.contributions import (
 )
 from paroles.domain.appeal import EXPLANATION_MAX_CHARS, Appeal
 from paroles.domain.contribution import ContributionCursor
-from paroles.domain.contribution_entry import MediaSpan, StatementProposal
+from paroles.domain.contribution_entry import StatementProposal
 from paroles.domain.entry_format import DEFAULT_MAX_TEXT_CHARS, Licence, PartialDateText
 from paroles.domain.enums import (
     AppealStatus,
@@ -60,6 +60,7 @@ from paroles.domain.errors import (
 from paroles.domain.ids import ContributionId, ModerationActionId, PersonId
 from paroles.domain.person_proposal import NAME_MAX_CHARS, ROLE_MAX_CHARS, PersonProposal
 from paroles.domain.public_checks import PublicCheckCode
+from paroles.domain.recordings import MediaSpan
 from paroles.ports.auth import SignedIn
 
 # The longest values read before the domain checks them: the format bounds a URL at 2,048

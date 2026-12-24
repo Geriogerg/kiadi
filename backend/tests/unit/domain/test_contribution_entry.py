@@ -10,13 +10,13 @@ import pytest
 
 from paroles.domain.contribution_entry import (
     CONTRIBUTION_ADAPTER,
-    MediaSpan,
     StatementProposal,
     proposal_entry,
 )
 from paroles.domain.entry_format import FORMAT_V1, EntryV1, Licence, PartialDate
 from paroles.domain.enums import AttributionMethod, DatePrecision, SourceKind
 from paroles.domain.errors import ProposalRefusal, ProposalRefusedError
+from paroles.domain.recordings import MediaSpan
 
 QID = "Q123456789"
 SUBMITTED = datetime(2026, 12, 17, 10, 30, tzinfo=UTC)

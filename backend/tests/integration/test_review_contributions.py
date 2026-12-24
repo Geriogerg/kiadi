@@ -27,7 +27,6 @@ from paroles.application.entry_writer import EntryWriter
 from paroles.application.moderate_statement import ModerateStatement
 from paroles.application.notify_decisions import DecisionNotifier
 from paroles.application.review_contributions import ReviewContributions
-from paroles.domain.contribution_entry import MediaSpan
 from paroles.domain.entities import AppUser, Contribution
 from paroles.domain.enums import (
     Attestation,
@@ -52,6 +51,7 @@ from paroles.domain.errors import (
 )
 from paroles.domain.ids import ContributionId, StatementId, UserId, uuid7
 from paroles.domain.publishers import RegisteredPublishers
+from paroles.domain.recordings import MediaSpan
 from paroles.domain.review import Approvable, ApprovalRefusal, NotApprovable
 from paroles.domain.verification_queue import ContributionEvidence
 from paroles.ports.fetch import FetchedPage

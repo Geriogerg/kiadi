@@ -41,7 +41,7 @@ from paroles.application.seed import seed_bot_users
 from paroles.application.verify_contributions import Checked, VerifyContributions
 from paroles.cli.main import app as cli
 from paroles.domain.accounts import TERMS_VERSION
-from paroles.domain.contribution_entry import MediaSpan, StatementProposal
+from paroles.domain.contribution_entry import StatementProposal
 from paroles.domain.contributor_tier import TierRule
 from paroles.domain.entities import AppUser, Contribution, Person, Source, Statement
 from paroles.domain.enums import (
@@ -61,6 +61,7 @@ from paroles.domain.enums import (
 from paroles.domain.ids import ContributionId, PersonId, SourceId, StatementId, UserId, uuid7
 from paroles.domain.person_proposal import PersonProposal
 from paroles.domain.publishers import RegisteredPublishers
+from paroles.domain.recordings import MediaSpan
 from paroles.domain.registry import RegistryPublisher
 from paroles.domain.search import SearchFilters
 from paroles.domain.segmentation import segment_statement

@@ -29,12 +29,13 @@ from paroles.application.import_batches import ImportBatches
 from paroles.application.seed import seed_bot_users
 from paroles.cli.main import app as cli
 from paroles.domain.accounts import IMPORTER_ROLE, TERMS_VERSION
-from paroles.domain.contribution_entry import MediaSpan, StatementProposal
+from paroles.domain.contribution_entry import StatementProposal
 from paroles.domain.entities import AppUser, Person
 from paroles.domain.entry_format import EntryV1, Licence
 from paroles.domain.enums import DataLayer, PersonKind, SourceKind, UserKind
 from paroles.domain.ids import PersonId, UserId, uuid7
 from paroles.domain.publishers import RegisteredPublishers
+from paroles.domain.recordings import MediaSpan
 from paroles.ports.fetch import FetchedPage
 from paroles.ports.repositories import ChangeContext
 from paroles.ports.tweets import Tweet, TweetUnavailable

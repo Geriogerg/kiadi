@@ -27,7 +27,7 @@ from paroles.domain.entry_format import (
 )
 from paroles.domain.enums import AttributionMethod, SourceKind
 from paroles.domain.errors import ProposalRefusal, ProposalRefusedError
-from paroles.domain.recordings import is_recording_address
+from paroles.domain.recordings import MEDIA_KINDS, MediaSpan, is_recording_address
 from paroles.domain.x_addresses import is_x_copy, is_x_host, parse_tweet
 
 CONTRIBUTION_ADAPTER = "contribution"  # provenance.adapter of every contributed entry
@@ -162,15 +162,6 @@ def _x_source(url: str, kind: SourceKind, spoken_at: PartialDate | None) -> str 
 # --- The proposal --------------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
-class MediaSpan:
-    """Where the words are in an audio or a video, in milliseconds from its start."""
-
-    start_ms: int
-    end_ms: int
-
-
-MEDIA_KINDS = frozenset({SourceKind.AUDIO, SourceKind.VIDEO})
 MAX_MEDIA_MS = 24 * 60 * 60 * 1_000  # the longest audio or video a moment is taken from: a day
 _TIMESTAMP = ("timestamp",)
 # The server never reads a recording (S22): heard words wait for a moderator at their moment.

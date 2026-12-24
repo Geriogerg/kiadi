@@ -37,7 +37,7 @@ from paroles.application.entry_writer import EntryWriter
 from paroles.application.seed import seed_bot_users
 from paroles.application.verify_contributions import VerifyContributions
 from paroles.domain.accounts import TERMS_VERSION, UserSession
-from paroles.domain.contribution_entry import MediaSpan, StatementProposal, proposal_entry
+from paroles.domain.contribution_entry import StatementProposal, proposal_entry
 from paroles.domain.contributor_tier import TierRule
 from paroles.domain.entities import AppUser, Person
 from paroles.domain.entry_format import EntryV1, PartialDate
@@ -52,6 +52,7 @@ from paroles.domain.enums import (
 from paroles.domain.errors import RateLimitedError
 from paroles.domain.ids import PersonId, SessionId, UserId, uuid7
 from paroles.domain.publishers import RegisteredPublishers
+from paroles.domain.recordings import MediaSpan
 from paroles.domain.verification_queue import RetryPolicy
 from paroles.ports.fetch import FetchFailure, FetchOutcome
 from paroles.ports.repositories import ChangeContext
