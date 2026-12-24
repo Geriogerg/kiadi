@@ -11793,6 +11793,7 @@
           "copy_of_x",
           "tweet_kind",
           "tweet_date",
+          "recording_kind",
           "moment_not_allowed",
           "moment_missing",
           "moment_negative",

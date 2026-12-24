@@ -146,10 +146,6 @@ def test_a_source_that_is_not_the_page_of_a_public_site_is_refused(url: str) -> 
             "https://journal-exemple.fr/a?utm_source=x&id=3&fbclid=abc&UTM_Medium=y",
             "https://journal-exemple.fr/a?id=3",
         ),
-        (
-            "https://www.youtube.com/watch?v=abc123&si=partage",
-            "https://www.youtube.com/watch?v=abc123",
-        ),
         ("https://journal-exemple.fr/a?gclid=1&msclkid=2", "https://journal-exemple.fr/a"),
         ("https://journal-exemple.fr", "https://journal-exemple.fr/"),
         ("https://xn--bcher-kva.de/livre?q=a%20b&r=", "https://xn--bcher-kva.de/livre?q=a%20b&r="),
@@ -157,6 +153,16 @@ def test_a_source_that_is_not_the_page_of_a_public_site_is_refused(url: str) -> 
 )
 def test_the_source_is_kept_as_the_address_of_its_page(sent: str, kept: str) -> None:
     assert entry_of(proposal(source_url=sent)).source.url == kept
+
+
+def test_a_recording_is_kept_without_what_tracks_who_shared_it() -> None:
+    sent = proposal(
+        source_url="https://www.youtube.com/watch?v=abc123&si=partage",
+        source_kind=SourceKind.VIDEO,
+        timestamp=MediaSpan(start_ms=65_000, end_ms=90_000),
+    )
+
+    assert entry_of(sent).source.url == "https://www.youtube.com/watch?v=abc123"
 
 
 # S20-T8: words in an audio or a video are found by their moment in it (CLAUDE.md principle 1: a
@@ -325,6 +331,55 @@ def test_an_x_address_must_be_a_tweet_posted_as_a_social_post_without_a_date(
     assert TWEET_ID not in str(refused.value)
 
 
+RECORDINGS = [
+    "https://www.youtube.com/watch?v=VideoFictiv1",
+    "https://youtu.be/VideoFictiv1",
+    "https://m.youtube.com/watch?v=VideoFictiv1",
+    "https://videos.assemblee-nationale.fr/video.99999999_fictive",
+    "https://soundcloud.com/emission-fictive/episode-12",
+    "https://podcasts.apple.com/fr/podcast/emission-fictive/id100000001",
+]
+
+
+# S22 (ADR-0031): the server never reads a recording, so words heard in one are proposed with
+# their moment, for a moderator to listen to; as a text, its page would be read for words it
+# does not hold.
+@pytest.mark.parametrize("url", RECORDINGS)
+@pytest.mark.parametrize(
+    "kind",
+    [
+        SourceKind.PRESS_ARTICLE,
+        SourceKind.SPEECH_TEXT,
+        SourceKind.PARLIAMENT_RECORD,
+        SourceKind.SOCIAL_POST,
+    ],
+)
+def test_a_recording_address_is_proposed_only_as_an_audio_or_a_video(
+    url: str, kind: SourceKind
+) -> None:
+    with pytest.raises(ProposalRefusedError) as refused:
+        entry_of(proposal(source_url=url, source_kind=kind))
+
+    assert refused.value.field == ("source", "kind")
+    assert refused.value.reason is ProposalRefusal.RECORDING_KIND
+    assert "an audio or a video" in str(refused.value)
+    assert "Fictiv" not in str(refused.value)
+
+
+# A guard of the rule above: the same addresses, as a video with its moment, are proposed.
+@pytest.mark.parametrize("url", RECORDINGS)
+def test_a_recording_address_as_a_video_with_its_moment_is_an_entry(url: str) -> None:
+    entry = entry_of(
+        proposal(
+            source_url=url,
+            source_kind=SourceKind.VIDEO,
+            timestamp=MediaSpan(start_ms=65_000, end_ms=90_000),
+        )
+    )
+
+    assert entry.source.kind is SourceKind.VIDEO
+
+
 @pytest.mark.parametrize(
     "sent",
     [
@@ -368,6 +423,7 @@ REFUSALS = [
         _R.TWEET_DATE,
         id="tweet-date",
     ),
+    pytest.param({"source_url": RECORDINGS[0]}, _R.RECORDING_KIND, id="recording-kind"),
     pytest.param(
         {"timestamp": MediaSpan(start_ms=0, end_ms=5_000)},
         _R.MOMENT_NOT_ALLOWED,

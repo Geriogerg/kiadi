@@ -34,6 +34,7 @@ class ProposalRefusal(StrEnum):
     COPY_OF_X = "copy_of_x"
     TWEET_KIND = "tweet_kind"
     TWEET_DATE = "tweet_date"
+    RECORDING_KIND = "recording_kind"
     MOMENT_NOT_ALLOWED = "moment_not_allowed"
     MOMENT_MISSING = "moment_missing"
     MOMENT_NEGATIVE = "moment_negative"

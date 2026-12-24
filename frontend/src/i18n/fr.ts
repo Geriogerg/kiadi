@@ -1021,6 +1021,8 @@ export const fr = {
       tweet_kind:
         "Un tweet est une publication sur un réseau social : choisissez ce type de source.",
       tweet_date: "La date d’un tweet est lue dans le tweet lui-même : laissez la date vide.",
+      recording_kind:
+        "Cette adresse est celle d’une vidéo ou d’un son : choisissez le type vidéo ou audio, puis indiquez le moment où les mots sont prononcés.",
       moment_not_allowed:
         "Seuls un audio ou une vidéo ont un moment : retirez-le, ou choisissez le type audio ou vidéo.",
       moment_missing:

@@ -27,6 +27,7 @@ from paroles.domain.entry_format import (
 )
 from paroles.domain.enums import AttributionMethod, SourceKind
 from paroles.domain.errors import ProposalRefusal, ProposalRefusedError
+from paroles.domain.recordings import is_recording_address
 from paroles.domain.x_addresses import is_x_copy, is_x_host, parse_tweet
 
 CONTRIBUTION_ADAPTER = "contribution"  # provenance.adapter of every contributed entry
@@ -172,6 +173,8 @@ class MediaSpan:
 MEDIA_KINDS = frozenset({SourceKind.AUDIO, SourceKind.VIDEO})
 MAX_MEDIA_MS = 24 * 60 * 60 * 1_000  # the longest audio or video a moment is taken from: a day
 _TIMESTAMP = ("timestamp",)
+# The server never reads a recording (S22): heard words wait for a moderator at their moment.
+_RECORDING_KIND = "the address of a recording is proposed as an audio or a video, with its moment"
 
 
 def _checked_span(kind: SourceKind, span: MediaSpan | None) -> MediaSpan | None:
@@ -225,6 +228,8 @@ def proposal_entry(
     """
     span = _checked_span(proposal.source_kind, proposal.timestamp)
     url = public_page(proposal.source_url)
+    if proposal.source_kind not in MEDIA_KINDS and is_recording_address(url):
+        raise ProposalRefusedError(("source", "kind"), _RECORDING_KIND, R.RECORDING_KIND)
     url = _x_source(url, proposal.source_kind, proposal.spoken_at) or url
     data: dict[str, object] = {
         "format": FORMAT_V1,

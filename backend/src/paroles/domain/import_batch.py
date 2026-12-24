@@ -33,6 +33,7 @@ from paroles.domain.entry_format import (
 from paroles.domain.enums import CheckKind, CheckResult, SourceKind
 from paroles.domain.errors import InvariantViolationError, ProposalRefusal, ProposalRefusedError
 from paroles.domain.ids import ContributionId
+from paroles.domain.recordings import RECORDING_HOSTS, on_hosts
 from paroles.domain.verification_queue import quote_fingerprint
 from paroles.domain.x_addresses import is_x_copy, is_x_host
 
@@ -42,45 +43,14 @@ BATCH_FORMAT = "paroles.import_batch/1"
 BATCH_KINDS = frozenset(
     {SourceKind.SPEECH_TEXT, SourceKind.PARLIAMENT_RECORD, SourceKind.PRESS_ARTICLE}
 )
-# The hosts of recordings and social networks best known as of December 2026, with their other
-# names and short links, and their subdomains: a line there is refused whatever kind it declares
-# (a page of one of them holds a recording or a post, whose words need their moment or their
-# author). Another one is read as any site, its sample read like any page (a site that mixes
-# articles and recordings, such as a broadcaster's, among them); X has its own rule
-# (``x_addresses``).
-MEDIA_AND_SOCIAL_HOSTS = frozenset(
+# The hosts of recordings (``recordings``) and of social networks best known as of December
+# 2026, with their other names and short links, and their subdomains: a line there is refused
+# whatever kind it declares (a page of one of them holds a recording or a post, whose words need
+# their moment or their author). Another one is read as any site, its sample read like any page
+# (a site that mixes articles and recordings, such as a broadcaster's, among them); X has its
+# own rule (``x_addresses``).
+SOCIAL_HOSTS = frozenset(
     {
-        # Videos.
-        "youtube.com",
-        "youtu.be",
-        "youtube-nocookie.com",
-        "youtube.fr",
-        "youtube.be",
-        "youtube.ch",
-        "youtube.ca",
-        "youtube.de",
-        "youtube.es",
-        "youtube.it",
-        "youtube.co.uk",
-        "videos.assemblee-nationale.fr",
-        "videos.senat.fr",
-        "france.tv",
-        "dailymotion.com",
-        "dai.ly",
-        "vimeo.com",
-        "twitch.tv",
-        "rumble.com",
-        "tiktok.com",
-        # Sounds.
-        "soundcloud.com",
-        "spotify.com",
-        "deezer.com",
-        "podcasts.apple.com",
-        "music.apple.com",
-        "spoti.fi",
-        "ausha.co",
-        "acast.com",
-        # Social networks.
         "facebook.com",
         "fb.com",
         "fb.me",
@@ -100,13 +70,12 @@ MEDIA_AND_SOCIAL_HOSTS = frozenset(
         "mastodon.social",
     }
 )
+MEDIA_AND_SOCIAL_HOSTS = RECORDING_HOSTS | SOCIAL_HOSTS
 C = EntryErrorCode
 
 
 def _is_media_or_social(url: str) -> bool:
-    host = (urlsplit(url).hostname or "").rstrip(".")
-    labels = host.split(".")
-    return any(".".join(labels[at:]) in MEDIA_AND_SOCIAL_HOSTS for at in range(len(labels)))
+    return on_hosts(url, MEDIA_AND_SOCIAL_HOSTS)
 
 
 # --- What a batch keeps --------------------------------------------------------------------------

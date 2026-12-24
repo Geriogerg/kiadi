@@ -3761,7 +3761,7 @@ export interface components {
          *     next to the field it names. Never what was sent.
          * @enum {string}
          */
-        ProposalRefusal: "empty" | "too_long" | "hidden_character" | "malformed" | "not_a_page" | "not_public" | "credentials" | "not_a_tweet" | "copy_of_x" | "tweet_kind" | "tweet_date" | "moment_not_allowed" | "moment_missing" | "moment_negative" | "moment_beyond_a_day" | "moment_reversed" | "unknown_person";
+        ProposalRefusal: "empty" | "too_long" | "hidden_character" | "malformed" | "not_a_page" | "not_public" | "credentials" | "not_a_tweet" | "copy_of_x" | "tweet_kind" | "tweet_date" | "recording_kind" | "moment_not_allowed" | "moment_missing" | "moment_negative" | "moment_beyond_a_day" | "moment_reversed" | "unknown_person";
         /**
          * PersonRefusal
          * @description Why a proposed person cannot be accepted on a Wikidata item under a name (S25), in a
