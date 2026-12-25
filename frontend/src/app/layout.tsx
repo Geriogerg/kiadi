@@ -1,12 +1,21 @@
 import type { Metadata } from "next";
+import localFont from "next/font/local";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { AccountNav, ContributeNav } from "@/components/account-nav";
 import { MethodBanner } from "@/components/method-banner";
 import { SiteFooter } from "@/components/site-footer";
-import { link } from "@/components/styles";
+import { navLink } from "@/components/styles";
 import { fr } from "@/i18n/fr";
 import "./globals.css";
+
+// Served by the site itself (its licence: fonts/OFL.txt).
+const newsreader = localFont({
+  src: "./fonts/newsreader-latin.woff2",
+  weight: "400 700",
+  variable: "--font-newsreader",
+  display: "swap",
+});
 
 export const metadata: Metadata = {
   // Page titles are built here and must never contain a user's hypothesis.
@@ -18,7 +27,7 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="fr" className="h-full antialiased">
+    <html lang="fr" className={`${newsreader.variable} h-full antialiased`}>
       <body className="flex min-h-full flex-col">
         <a
           href="#contenu"
@@ -27,15 +36,18 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           {fr.app.skipToContent}
         </a>
         <header className="border-b border-border px-6 py-3">
-          <nav aria-label={fr.nav.label} className="mx-auto flex max-w-5xl items-baseline gap-6">
-            <Link href="/" className="text-lg font-semibold">
+          <nav
+            aria-label={fr.nav.label}
+            className="mx-auto flex max-w-5xl flex-wrap items-baseline gap-x-6 gap-y-2"
+          >
+            <Link href="/" className="font-serif text-2xl font-semibold">
               {fr.app.name}
             </Link>
-            <Link href="/recherche" className={link}>
+            <Link href="/recherche" className={navLink}>
               {fr.nav.search}
             </Link>
             <ContributeNav />
-            <Link href="/methodologie" className={link}>
+            <Link href="/methodologie" className={navLink}>
               {fr.nav.methodology}
             </Link>
             <AccountNav />

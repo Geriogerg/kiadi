@@ -1,10 +1,14 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { createElement, isValidElement, type ReactNode } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import RootLayout, { metadata } from "@/app/layout";
 import { AccountNav, ContributeNav } from "@/components/account-nav";
+import { MethodBanner } from "@/components/method-banner";
 import { SiteFooter } from "@/components/site-footer";
 import { fr } from "@/i18n/fr";
+
+// Next replaces the call when it builds the site; nothing does in a unit test.
+vi.mock("next/font/local", () => ({ default: () => ({ variable: "font-of-the-site" }) }));
 
 afterEach(cleanup);
 
@@ -67,5 +71,18 @@ describe("the site header", () => {
 
     expect(holds(page, ContributeNav)).toBe(true);
     expect(hrefs(page)).not.toContain("/contribuer");
+  });
+
+  // Roadmap S12: how to read what the site shows, on every page.
+  it("is followed by the notice on the method", () => {
+    expect(holds(RootLayout({ children: null }), MethodBanner)).toBe(true);
+  });
+
+  it("is written with the font of the site", () => {
+    const page = RootLayout({ children: null });
+
+    expect(isValidElement<{ className: string }>(page) && page.props.className).toContain(
+      "font-of-the-site",
+    );
   });
 });

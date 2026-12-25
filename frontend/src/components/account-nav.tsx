@@ -9,7 +9,7 @@ import { useEffect } from "react";
 import { fr } from "@/i18n/fr";
 import { refreshSession, useSession, type SessionState } from "@/lib/session";
 import { IMPORTER_ROLE, MODERATOR_ROLE } from "@/components/account-common";
-import { link } from "@/components/styles";
+import { navLink } from "@/components/styles";
 
 function isModerator(session: SessionState): boolean {
   return session.status === "signed-in" && session.account.roles.includes(MODERATOR_ROLE);
@@ -28,11 +28,11 @@ export function ContributeNav() {
   if (isModerator(session)) return null;
   return (
     <>
-      <Link href="/contribuer" className={link}>
+      <Link href="/contribuer" className={navLink}>
         {fr.nav.contribute}
       </Link>
       {isImporter(session) && (
-        <Link href="/importer" className={link}>
+        <Link href="/importer" className={navLink}>
           {fr.nav.importBatch}
         </Link>
       )}
@@ -50,7 +50,7 @@ export function AccountNav() {
   if (session.status === "unknown") return null;
   if (session.status === "signed-out") {
     return (
-      <Link href="/connexion" className={`${link} ml-auto`}>
+      <Link href="/connexion" className={`${navLink} ml-auto`}>
         {fr.account.nav.signIn}
       </Link>
     );
@@ -59,13 +59,13 @@ export function AccountNav() {
   return (
     <>
       {isModerator(session) && (
-        <Link href="/moderation" className={`${link} ml-auto`}>
+        <Link href="/moderation" className={`${navLink} ml-auto`}>
           {fr.account.nav.moderation}
         </Link>
       )}
       <Link
         href="/compte"
-        className={isModerator(session) ? link : `${link} ml-auto`}
+        className={isModerator(session) ? navLink : `${navLink} ml-auto`}
         aria-label={fr.account.nav.accountLabel(handle)}
       >
         {fr.account.nav.account(handle)}
