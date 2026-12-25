@@ -36,7 +36,7 @@ export function TopicList({
                 <Link
                   href={href(topic.slug)}
                   aria-current={topic.slug === filters.theme ? "true" : undefined}
-                  className="inline-block rounded-md border border-control px-3 py-1.5 text-sm hover:bg-surface aria-[current=true]:bg-foreground aria-[current=true]:text-background"
+                  className="inline-block rounded-sm border border-control px-3 py-1.5 text-sm hover:bg-surface aria-[current=true]:bg-foreground aria-[current=true]:text-background"
                 >
                   <span className="font-medium">{topic.label}</span>{" "}
                   <span>{fr.profile.topics.count(topic.passages)}</span>

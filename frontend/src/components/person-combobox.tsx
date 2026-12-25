@@ -157,7 +157,7 @@ export function PersonCombobox({
           id={listId}
           role="listbox"
           aria-label={fr.search.personLabel}
-          className="absolute z-10 mt-1 max-h-72 w-full list-none overflow-auto rounded-md border border-control bg-background shadow-lg"
+          className="absolute z-10 mt-1 max-h-72 w-full list-none overflow-auto rounded-sm border border-control bg-background shadow-lg"
         >
           {listed.map((person, index) => (
             <li

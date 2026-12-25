@@ -29,7 +29,7 @@ function Words({ statement, target }: { statement: Statement; target: string | n
     <blockquote
       lang={statement.language}
       cite={statement.source.url}
-      className="border-l-4 border-border pl-3 text-lg [overflow-wrap:anywhere]"
+      className="border-l-2 border-accent pl-4 text-xl leading-relaxed [overflow-wrap:anywhere]"
     >
       {passages.length === 0
         ? statement.text
@@ -191,7 +191,8 @@ function Replies({ statement }: { statement: Statement }) {
  * Everything about one statement: the person's own words in their language, what surrounds
  * them, where they come from, the archived copies of the source and how far they were verified
  * (roadmap S13), then the replies published for it (S15). `target` is the passage a link points
- * to; `children` (the history) come before the requests a reader can make.
+ * to; `children` (the history) come before the requests a reader can make. A wide screen puts
+ * the source and its verification beside the words (S36); a narrow one, after their context.
  */
 export function StatementView({
   statement,
@@ -205,7 +206,7 @@ export function StatementView({
   return (
     <article className="flex flex-col gap-8">
       <header className="flex flex-col gap-1">
-        <h1 className="text-3xl font-semibold tracking-tight">
+        <h1 className="text-3xl font-medium tracking-tight sm:text-4xl">
           {fr.statement.headingBefore}
           <Link href={`/personne/${encodeURIComponent(statement.person.id)}`} className={link}>
             {statement.person.display_name}
@@ -221,25 +222,34 @@ export function StatementView({
           )}
         </p>
       </header>
-      <Section title={fr.statement.textTitle}>
-        <Words statement={statement} target={target} />
-      </Section>
-      <Context statement={statement} />
-      <div className={`${panel} flex flex-col gap-6`}>
-        <SourceBlock statement={statement} />
-        <Archives statement={statement} />
-        <Verification statement={statement} />
+      {/* The second row takes the height the source column has left over. */}
+      <div className="grid grid-cols-1 gap-x-12 gap-y-8 lg:grid-cols-[minmax(0,1fr)_20rem] lg:grid-rows-[auto_1fr]">
+        <div className="flex min-w-0 flex-col gap-8">
+          <Section title={fr.statement.textTitle}>
+            <Words statement={statement} target={target} />
+          </Section>
+          <Context statement={statement} />
+        </div>
+        <div
+          className={`${panel} flex min-w-0 flex-col gap-6 self-start lg:col-start-2 lg:row-span-2 lg:row-start-1`}
+        >
+          <SourceBlock statement={statement} />
+          <Archives statement={statement} />
+          <Verification statement={statement} />
+        </div>
+        <div className="flex min-w-0 flex-col gap-8 lg:col-start-1">
+          <Replies statement={statement} />
+          {children}
+          <nav aria-label={fr.statement.actionsLabel} className="flex flex-wrap gap-2">
+            <Link href={`/droit-de-reponse?parole=${statement.id}`} className={quietButton}>
+              {fr.statement.reply}
+            </Link>
+            <Link href={`/signaler?parole=${statement.id}`} className={quietButton}>
+              {fr.statement.report}
+            </Link>
+          </nav>
+        </div>
       </div>
-      <Replies statement={statement} />
-      {children}
-      <nav aria-label={fr.statement.actionsLabel} className="flex flex-wrap gap-2">
-        <Link href={`/droit-de-reponse?parole=${statement.id}`} className={quietButton}>
-          {fr.statement.reply}
-        </Link>
-        <Link href={`/signaler?parole=${statement.id}`} className={quietButton}>
-          {fr.statement.report}
-        </Link>
-      </nav>
     </article>
   );
 }

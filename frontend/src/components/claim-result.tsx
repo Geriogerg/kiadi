@@ -144,7 +144,7 @@ export function ClaimResult({ queryId }: { queryId: string }) {
           {progressText(state)}
         </p>
         {alert !== null && (
-          <p role="alert" className="rounded-lg border border-control p-3 font-medium">
+          <p role="alert" className="rounded-sm border border-control p-3 font-medium">
             {alert}
           </p>
         )}

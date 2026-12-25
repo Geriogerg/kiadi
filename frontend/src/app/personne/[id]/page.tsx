@@ -50,7 +50,7 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
   };
 }
 
-const MAIN = "mx-auto flex w-full max-w-3xl flex-1 flex-col gap-8 px-6 py-10";
+const MAIN = "mx-auto flex w-full max-w-5xl flex-1 flex-col gap-10 px-4 py-10 sm:px-6";
 
 function Unavailable({ missing }: { missing: boolean }) {
   // Written in the page itself: the "not found" page of the framework needs JavaScript.
@@ -107,25 +107,30 @@ export default async function ProfilePage({
   return (
     <main className={MAIN}>
       <PersonHeader person={person} />
-      <TopicList personId={person.id} topics={topics} filters={filters} />
-      <TimelineFilters personId={person.id} filters={filters} />
-      {page === null ? (
-        <div className="flex flex-col gap-3">
-          <p role="alert">{fr.profile.timeline.error}</p>
-          <p>
-            <Link href={profileHref(person.id)} className={quietButton}>
-              {fr.profile.timeline.first}
-            </Link>
-          </p>
+      {/* What narrows the timeline: beside it on a wide screen, before it on a narrow one. */}
+      <div className="grid grid-cols-1 gap-x-12 gap-y-8 lg:grid-cols-[18rem_minmax(0,1fr)]">
+        <div className="flex min-w-0 flex-col gap-8">
+          <TopicList personId={person.id} topics={topics} filters={filters} />
+          <TimelineFilters personId={person.id} filters={filters} />
         </div>
-      ) : (
-        <Timeline
-          personId={person.id}
-          items={page.items}
-          nextCursor={page.next_cursor}
-          filters={filters}
-        />
-      )}
+        {page === null ? (
+          <div className="flex flex-col gap-3">
+            <p role="alert">{fr.profile.timeline.error}</p>
+            <p>
+              <Link href={profileHref(person.id)} className={quietButton}>
+                {fr.profile.timeline.first}
+              </Link>
+            </p>
+          </div>
+        ) : (
+          <Timeline
+            personId={person.id}
+            items={page.items}
+            nextCursor={page.next_cursor}
+            filters={filters}
+          />
+        )}
+      </div>
     </main>
   );
 }

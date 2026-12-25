@@ -60,6 +60,23 @@ test("a result shows one side at a time on a phone, both on a wide screen", asyn
   await expect(other).toBeHidden();
 });
 
+test("the statement and the profile put side by side what a wide screen can hold", async ({
+  page,
+}) => {
+  await page.setViewportSize(WIDE);
+  await search(page, "Personne A");
+  await toStatement(page);
+  const words = (await page.locator("blockquote:visible").boundingBox())!;
+  const source = page.getByRole("region", { name: fr.statement.sourceTitle, exact: true });
+  expect((await source.boundingBox())!.x).toBeGreaterThan(words.x + words.width);
+
+  await toProfile(page);
+  const topics = page.getByRole("region", { name: fr.profile.topics.title });
+  const timeline = page.getByRole("region", { name: fr.profile.timeline.title });
+  const beside = (await topics.boundingBox())!;
+  expect((await timeline.boundingBox())!.x).toBeGreaterThan(beside.x + beside.width);
+});
+
 for (const scheme of ["light", "dark"] as const) {
   test(`the reader pages fit a phone and stay accessible, ${scheme}`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: scheme });

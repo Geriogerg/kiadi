@@ -6,7 +6,7 @@ import type { TimelineItem } from "@/lib/paroles";
 import { isFiltered, profileHref, type ProfileFilters } from "@/lib/profile";
 import { ContributorName } from "@/components/contributor-profile";
 import { MomentLine } from "@/components/recording-moment";
-import { link, muted, panel, quietButton } from "@/components/styles";
+import { link, muted, quietButton } from "@/components/styles";
 
 const EXTERNAL = "noopener noreferrer external";
 
@@ -43,7 +43,7 @@ function SourceLine({ item }: { item: TimelineItem }) {
 function Entry({ item }: { item: TimelineItem }) {
   const { excerpt } = item;
   return (
-    <article className={`${panel} flex flex-col gap-2`}>
+    <article className="flex min-w-0 flex-col gap-2 border-b border-border pb-5">
       <p className="text-sm font-medium">
         {item.spoken_date === null ? (
           fr.passage.dateUnknown
@@ -52,10 +52,7 @@ function Entry({ item }: { item: TimelineItem }) {
         )}
       </p>
       {/* Only the person's own words inside the paragraph; the marks of a cut stay outside. */}
-      <blockquote
-        cite={item.source.url}
-        className="border-l-4 border-border pl-3 [overflow-wrap:anywhere]"
-      >
+      <blockquote cite={item.source.url} className="[overflow-wrap:anywhere]">
         {excerpt.cut_before && <span className="text-muted">{fr.profile.timeline.cut} </span>}
         <p className="inline">{excerpt.text}</p>
         {excerpt.cut_after && <span className="text-muted"> {fr.profile.timeline.cut}</span>}
@@ -73,7 +70,7 @@ function Entry({ item }: { item: TimelineItem }) {
       {item.topics.length > 0 && (
         <ul className="flex list-none flex-wrap gap-2 text-sm">
           {item.topics.map((topic) => (
-            <li key={topic.slug} className="rounded-md border border-border px-2 py-0.5">
+            <li key={topic.slug} className="rounded-sm border border-border px-2 py-0.5">
               {topic.label}
             </li>
           ))}
@@ -106,7 +103,7 @@ export function Timeline({
 }) {
   const titleId = useId();
   return (
-    <section aria-labelledby={titleId} className="flex flex-col gap-4">
+    <section aria-labelledby={titleId} className="flex min-w-0 flex-col gap-6">
       <h2 id={titleId} className="text-xl font-semibold">
         {fr.profile.timeline.title}
       </h2>
@@ -114,8 +111,10 @@ export function Timeline({
         <p>{isFiltered(filters) ? fr.profile.timeline.emptyFiltered : fr.profile.timeline.empty}</p>
       )}
       {byYear(items).map((group) => (
-        <section key={group.year ?? "undated"} className="flex flex-col gap-3">
-          <h3 className="text-lg font-semibold">{group.year ?? fr.profile.timeline.undated}</h3>
+        <section key={group.year ?? "undated"} className="flex flex-col gap-5">
+          <h3 className="border-b-3 border-accent pb-1 text-2xl font-semibold">
+            {group.year ?? fr.profile.timeline.undated}
+          </h3>
           {group.items.map((item) => (
             <Entry key={item.statement_id} item={item} />
           ))}

@@ -55,8 +55,8 @@ export function PersonHeader({ person }: { person: PersonDetail }) {
   const { coverage } = person;
   const date = (value: string | null) => (value === null ? null : formatSpoken(value));
   return (
-    <header className="flex flex-col gap-3">
-      <h1 className="text-3xl font-semibold tracking-tight">{person.display_name}</h1>
+    <header className="flex max-w-3xl flex-col gap-3">
+      <h1 className="text-4xl font-medium tracking-tight sm:text-5xl">{person.display_name}</h1>
       {person.party !== null && <p>{fr.profile.party(person.party.label)}</p>}
       {person.affiliations.length > 0 && (
         <details>
