@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { fr } from "../../src/i18n/fr";
-import { column, onPage, search, WCAG } from "./support";
+import { column, onPage, openMore, search, WCAG } from "./support";
 
 // The traceability pages (roadmap S13). In the test API, the first statement of the sitting
 // was corrected once and its source has an archived copy (backend/tests/e2e_server.py).
@@ -12,6 +12,7 @@ const ARCHIVE = `https://web.archive.org/web/20261207090000/${SOURCE}`;
 async function openFirstStatement(page: Page): Promise<void> {
   await search(page, "Personne A");
   const first = column(page, fr.columns.supports).getByRole("article").first();
+  await openMore(first);
   await first.getByRole("link", { name: fr.passage.statementLink }).click();
   await page.waitForURL(/\/parole\/[0-9a-f-]{36}#passage-[0-9a-f-]{36}$/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(

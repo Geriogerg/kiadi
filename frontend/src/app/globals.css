@@ -132,6 +132,15 @@ del.diff {
   background: var(--deleted);
 }
 
+/* The words of a card: their quotation marks are drawn, never part of the words copied. */
+.quoted::before {
+  content: "«\00a0";
+}
+
+.quoted::after {
+  content: "\00a0»";
+}
+
 /* French quotation marks keep a non-breaking space inside (the browser's own leave none). */
 q {
   quotes: "«\00a0" "\00a0»" "“" "”";

@@ -106,17 +106,22 @@ export function ClaimResult({ queryId }: { queryId: string }) {
   return (
     <div className="flex flex-col gap-6">
       <header className="flex flex-col gap-3">
-        <h1 className="text-3xl font-semibold tracking-tight">{fr.result.title}</h1>
+        <h1 className="font-sans text-sm font-semibold text-muted">{fr.result.title}</h1>
         {shown && (
-          <dl className="flex flex-col gap-2">
+          <dl className="flex flex-col gap-1">
             <div>
-              <dt className={muted}>{fr.result.personLabel}</dt>
-              <dd className="text-lg font-medium">
+              <dt className="sr-only">{fr.result.personLabel}</dt>
+              <dd>
                 {person === undefined && fr.result.personLoading}
                 {person === null && fr.result.personUnknown}
                 {person && (
                   <>
-                    <span>{person.display_name}</span>
+                    <Link
+                      href={`/personne/${encodeURIComponent(person.id)}`}
+                      className={`${link} font-semibold`}
+                    >
+                      {person.display_name}
+                    </Link>
                     {person.party !== null && (
                       <span className={muted}>
                         {fr.separator}
@@ -128,8 +133,8 @@ export function ClaimResult({ queryId }: { queryId: string }) {
               </dd>
             </div>
             <div>
-              <dt className={muted}>{fr.result.hypothesisLabel}</dt>
-              <dd className="text-lg font-medium [overflow-wrap:anywhere]">
+              <dt className="sr-only">{fr.result.hypothesisLabel}</dt>
+              <dd className="font-serif text-3xl font-medium tracking-tight [overflow-wrap:anywhere] sm:text-4xl">
                 {fr.result.hypothesisQuoted(state.hypothesis ?? "")}
               </dd>
             </div>

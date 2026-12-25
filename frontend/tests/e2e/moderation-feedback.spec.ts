@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { fr } from "../../src/i18n/fr";
 import { signIn, WEB } from "./accounts";
 import { accessible } from "./contributions";
-import { breaches, column, HYPOTHESIS, onPage, search } from "./support";
+import { breaches, column, HYPOTHESIS, onPage, openMore, search } from "./support";
 
 // Readers' feedback on stance labels, reviewed on the site (roadmap S25c, Q11): a reader finds a
 // label wrong; the moderator account of the test API reads it with the search's hypothesis and
@@ -19,6 +19,7 @@ test("a reader's feedback is read by a moderator, kept for the evaluation, and l
   const comment = `Retour de test ${Date.now().toString(36)} : ce passage parle d'autre chose.`;
   await search(page, "Personne A");
   const card = column(page, fr.columns.contradicts).getByRole("article").first();
+  await openMore(card);
   await card.getByRole("button", { name: fr.feedback.open }).click();
   await card.getByRole("radio", { name: fr.feedback.labels.off_topic }).check();
   await card.getByRole("textbox", { name: fr.feedback.commentLabel }).fill(comment);

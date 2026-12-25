@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { fr } from "../../src/i18n/fr";
 
 // Shared by the end-to-end tests: they run in a real browser against the API of
@@ -30,6 +30,16 @@ export async function search(page: Page, person: string, hypothesis = HYPOTHESIS
 
 export function column(page: Page, name: string) {
   return page.getByRole("region", { name, exact: true });
+}
+
+/** Press "Plus" on the card of a passage: its actions and its details (S36). */
+export async function openMore(card: Locator): Promise<void> {
+  await card.getByRole("button", { name: /^Plus/ }).click();
+}
+
+/** How much wider than the screen the page is. */
+export async function overflow(page: Page): Promise<number> {
+  return page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
 }
 
 /** Every breach of the content security policy the browser reports, on every page visited. */

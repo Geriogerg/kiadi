@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { fr } from "../../src/i18n/fr";
-import { breaches, column, search } from "./support";
+import { breaches, column, openMore, search } from "./support";
 
 // The security headers of the pages (roadmap S16, ADR-0028), as the built app sends them, and
 // the proof that the app runs under its own content security policy: a policy the pages break
@@ -44,6 +44,7 @@ test("no page breaks its own content security policy", async ({ page }) => {
   // A search and its stream (the browser calls the API), then the page of a statement.
   await search(page, "Personne A");
   const first = column(page, fr.columns.supports).getByRole("article").first();
+  await openMore(first);
   await first.getByRole("link", { name: fr.passage.statementLink }).click();
   await page.waitForURL(/\/parole\/[0-9a-f-]{36}/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(

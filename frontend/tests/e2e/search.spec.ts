@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import { fr } from "../../src/i18n/fr";
-import { column, HYPOTHESIS, onPage, search, WCAG } from "./support";
+import { column, HYPOTHESIS, onPage, openMore, search, WCAG } from "./support";
 
 // The journey of a search (roadmap S12). The API and its fictional data: see ./support.
 
@@ -112,6 +112,7 @@ test("the context of a passage and feedback on its label", async ({ page }) => {
   await search(page, "Personne A");
   const card = column(page, fr.columns.contradicts).getByRole("article").first();
 
+  await openMore(card);
   await card.getByRole("button", { name: fr.context.show }).click();
   await expect(card.getByRole("group", { name: fr.context.before })).toBeVisible();
 
@@ -140,6 +141,7 @@ test("the search and result pages have no accessibility violation", async ({ pag
   await search(page, "Personne A");
   // The first passage of the sitting: nothing was said before it, something after.
   const card = column(page, fr.columns.supports).getByRole("article").first();
+  await openMore(card);
   await card.getByRole("button", { name: fr.context.show }).click();
   await expect(card.getByRole("group", { name: fr.context.after })).toBeVisible();
   await card.getByRole("button", { name: fr.feedback.open }).click();

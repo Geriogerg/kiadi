@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { fr } from "../../src/i18n/fr";
-import { column, onPage, search, WCAG } from "./support";
+import { column, onPage, openMore, search, WCAG } from "./support";
 
 // Reports, right of reply and legal pages (roadmap S15). In the test API
 // (backend/tests/e2e_server.py), addresses are encrypted with a key made at start, the mailer
@@ -17,6 +17,7 @@ const LEGAL_PAGES = ["mentions-legales", "confidentialite", "cgu", "contact-dsa"
 async function openFirstStatement(page: Page): Promise<void> {
   await search(page, "Personne A");
   const first = column(page, fr.columns.supports).getByRole("article").first();
+  await openMore(first);
   await first.getByRole("link", { name: fr.passage.statementLink }).click();
   await page.waitForURL(/\/parole\/[0-9a-f-]{36}#passage-[0-9a-f-]{36}$/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
@@ -33,6 +34,7 @@ async function expectReference(page: Page): Promise<void> {
 test("a reader reports a passage and gets a reference", async ({ page }) => {
   await search(page, "Personne A");
   const first = column(page, fr.columns.supports).getByRole("article").first();
+  await openMore(first);
   await first.getByRole("link", { name: fr.passage.reportLabel(1) }).click();
   await page.waitForURL(/\/signaler\?passage=[0-9a-f-]{36}$/);
 
@@ -76,6 +78,7 @@ test("the report form starts again for another passage of the same visit", async
   /** Follow "Signaler" on the passage at `index` of the column; its identifier. */
   async function open(index: number): Promise<string> {
     const href = (await reportLinks.nth(index).getAttribute("href"))!;
+    await openMore(column(page, fr.columns.supports).getByRole("article").nth(index));
     await reportLinks.nth(index).click();
     await page.waitForURL((url) => `${url.pathname}${url.search}` === href);
     return new URLSearchParams(href.split("?")[1]).get("passage")!;

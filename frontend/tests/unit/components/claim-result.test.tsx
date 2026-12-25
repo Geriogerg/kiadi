@@ -103,6 +103,15 @@ describe("ClaimResult", () => {
     expect(paths(sent)[0]).toBe(`/v1/claims/${QUERY_ID}`); // the stored result comes first
   });
 
+  // S36
+  it("leads to the profile of the person", async () => {
+    api();
+    render(<ClaimResult queryId={QUERY_ID} />);
+
+    const profile = await screen.findByRole("link", { name: "Personne A" });
+    expect(profile.getAttribute("href")).toBe(`/personne/${PERSON_ID}`);
+  });
+
   it("opens no stream for a search with nothing left to do", async () => {
     const stored = claim({
       passages: [passage(1, "supports"), passage(2, "supports"), passage(3, "supports")],

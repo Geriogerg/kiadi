@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { PassageCard } from "@/components/passage-card";
 import { fr } from "@/i18n/fr";
@@ -6,7 +6,73 @@ import { onPage, passage, passageId, QUERY_ID, TWEET_SOURCE, TWEET_URL } from ".
 
 afterEach(cleanup);
 
+/** Press "Plus": the actions and the details of the card. */
+function openMore(rank: number): HTMLElement {
+  const more = screen.getByRole("button", { name: fr.passage.moreLabel(rank) });
+  fireEvent.click(more);
+  return document.getElementById(more.getAttribute("aria-controls")!)!;
+}
+
 describe("PassageCard", () => {
+  // S36: the words come first; what a reader must know to trust them needs no click.
+  it("puts the words first, then what tells how far to trust them, without a click", () => {
+    const item = passage(3, "supports", {
+      layer: "community",
+      verification_level: "unverifiable",
+      contributor: "zoe",
+      contributor_profile: true,
+      flags: ["reported_speech"],
+    });
+    const { container } = render(<PassageCard passage={item} queryId={QUERY_ID} />);
+
+    const quote = container.querySelector("blockquote")!;
+    for (const shown of [
+      container.querySelector("time")!,
+      screen.getByRole("link", { name: /Séance du 26 novembre 2026/ }),
+      screen.getByText(fr.passage.verification.unverifiable),
+      screen.getByRole("link", { name: fr.passage.community("zoe") }),
+      screen.getByText(fr.passage.flags.reported_speech),
+    ]) {
+      expect(quote.compareDocumentPosition(shown) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(shown.closest("[hidden]")).toBeNull();
+    }
+  });
+
+  it("keeps its actions and its details behind one button, open or closed", () => {
+    render(<PassageCard passage={passage(4, "contradicts")} queryId={QUERY_ID} />);
+    const more = screen.getByRole("button", { name: fr.passage.moreLabel(4) });
+
+    expect(more.textContent).toBe(fr.passage.more);
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("link", { name: fr.passage.reportLabel(4) })).toBeNull();
+    expect(screen.queryByRole("button", { name: fr.context.showLabel(4) })).toBeNull();
+
+    const panel = openMore(4);
+    expect(within(panel).getByRole("link", { name: fr.passage.reportLabel(4) })).toBeDefined();
+    const less = screen.getByRole("button", { name: fr.passage.lessLabel(4) });
+    expect(less).toBe(more); // the focus stays on it
+    expect(less.textContent).toBe(fr.passage.less);
+    expect(less.getAttribute("aria-expanded")).toBe("true");
+
+    fireEvent.click(less);
+    expect(screen.queryByRole("link", { name: fr.passage.reportLabel(4) })).toBeNull();
+  });
+
+  it("keeps what was typed in it when it is closed and opened again", () => {
+    render(<PassageCard passage={passage(4, "contradicts")} queryId={QUERY_ID} />);
+    openMore(4);
+    fireEvent.click(screen.getByRole("button", { name: fr.feedback.openLabel(4) }));
+    fireEvent.change(screen.getByRole("textbox", { name: fr.feedback.commentLabel }), {
+      target: { value: "Un autre sujet." },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: fr.passage.lessLabel(4) }));
+    openMore(4);
+
+    const comment = screen.getByRole("textbox", { name: fr.feedback.commentLabel });
+    expect((comment as HTMLTextAreaElement).value).toBe("Un autre sujet.");
+  });
+
   it("shows the excerpt, its evidence, date, publisher, verification, confidence and source", () => {
     const item = passage(3, "supports");
     const { container } = render(<PassageCard passage={item} queryId={QUERY_ID} />);
@@ -23,13 +89,14 @@ describe("PassageCard", () => {
     expect(time?.textContent).toBe("26 novembre 2026");
     expect(time?.getAttribute("datetime")).toBe("2026-11-26");
     expect(within(card).getByText(fr.passage.verification.official)).toBeDefined();
-    expect(within(card).getByText(onPage(fr.passage.confidence("90\u00a0%")))).toBeDefined();
     const source = within(card).getByRole("link", { name: /Séance du 26 novembre 2026/ });
     expect(source.getAttribute("href")).toBe("https://exemple.example/seance/1");
     expect(source.getAttribute("rel")).toContain("noopener");
-    expect(card.textContent).toContain("Assemblée fictive");
-    expect(card.textContent).toContain(fr.passage.sourceKinds.parliament_record);
-    expect(card.textContent).toContain(fr.passage.sourceLicense("etalab-2.0"));
+    const details = openMore(3).textContent ?? "";
+    expect(onPage(details)).toContain(onPage(fr.passage.confidence("90\u00a0%")));
+    expect(details).toContain("Assemblée fictive");
+    expect(details).toContain(fr.passage.sourceKinds.parliament_record);
+    expect(details).toContain(fr.passage.sourceLicense("etalab-2.0"));
   });
 
   it("shows a date with the precision the source stated, or says it is unknown", () => {
@@ -88,9 +155,7 @@ describe("PassageCard", () => {
     const tweet = within(card).getByRole("link", { name: fr.passage.tweet });
     expect(tweet.getAttribute("href")).toBe(TWEET_URL);
     expect(tweet.getAttribute("rel")).toBe("noopener noreferrer external");
-    expect(onPage(tweet.parentElement?.textContent ?? "")).toBe(
-      onPage(`${fr.passage.source}${fr.colon}${fr.passage.tweet}${fr.separator}X`),
-    );
+    expect(openMore(1).textContent).toContain("X");
     const time = container.querySelector("time");
     expect(time?.getAttribute("datetime")).toBe("2025-02-13");
     expect(time?.textContent).toBe("13 février 2025");
@@ -146,6 +211,7 @@ describe("PassageCard", () => {
 
   it("offers the context, feedback on the label and a report", () => {
     render(<PassageCard passage={passage(4, "contradicts")} queryId={QUERY_ID} />);
+    openMore(4);
 
     expect(screen.getByRole("button", { name: fr.context.showLabel(4) })).toBeDefined();
     expect(screen.getByRole("button", { name: fr.feedback.openLabel(4) })).toBeDefined();
@@ -159,6 +225,7 @@ describe("PassageCard", () => {
     const { container } = render(<PassageCard passage={item} queryId={QUERY_ID} />);
 
     expect(screen.getByText(fr.passage.unclassified.unavailable)).toBeDefined();
+    openMore(2);
     expect(screen.queryByRole("button", { name: fr.feedback.openLabel(2) })).toBeNull();
     expect(container.querySelector("mark")).toBeNull();
     expect(screen.getByRole("link", { name: fr.passage.reportLabel(2) })).toBeDefined();
@@ -167,6 +234,7 @@ describe("PassageCard", () => {
   it("links to the page of the statement, at the passage", () => {
     const item = passage(3, "supports");
     render(<PassageCard passage={item} queryId={QUERY_ID} />);
+    openMore(3);
 
     const link = screen.getByRole("link", { name: fr.passage.statementLinkLabel(3) });
     expect(link.textContent).toBe(fr.passage.statementLink);

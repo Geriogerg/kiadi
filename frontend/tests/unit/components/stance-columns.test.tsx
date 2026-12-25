@@ -1,8 +1,8 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { StanceColumns } from "@/components/stance-columns";
 import { fr } from "@/i18n/fr";
-import { passage, QUERY_ID } from "../support/fixtures";
+import { passage, passageId, QUERY_ID } from "../support/fixtures";
 
 afterEach(cleanup);
 
@@ -76,5 +76,46 @@ describe("StanceColumns", () => {
 
     expect(screen.queryByRole("region", { name: fr.columns.nuanced })).toBeNull();
     expect(screen.queryByRole("region", { name: fr.columns.unclassified })).toBeNull();
+  });
+
+  // S36: on a phone, one side at a time (the other is hidden by the style sheet, on a narrow
+  // screen only: tests/e2e/responsive.spec.ts); both are always in the page.
+  describe("the switch of a phone", () => {
+    const BOTH = [passage(1, "supports"), passage(2, "contradicts"), passage(3, "supports")];
+    const shown = () =>
+      [fr.columns.supports, fr.columns.contradicts].map(
+        (name) => column(name).dataset["shown"] === "true",
+      );
+    const choice = (name: string, count: number) =>
+      screen.getByRole("button", { name: fr.columns.side(name, count) });
+
+    it("shows one side and says how many passages each holds", () => {
+      render(<StanceColumns passages={BOTH} queryId={QUERY_ID} />);
+      const [supports, contradicts] = [
+        choice(fr.columns.supports, 2),
+        choice(fr.columns.contradicts, 1),
+      ];
+
+      expect(shown()).toEqual([true, false]);
+      expect(supports.getAttribute("aria-pressed")).toBe("true");
+      expect(contradicts.getAttribute("aria-pressed")).toBe("false");
+
+      fireEvent.click(contradicts);
+
+      expect(shown()).toEqual([false, true]);
+      expect(supports.getAttribute("aria-pressed")).toBe("false");
+      expect(contradicts.getAttribute("aria-pressed")).toBe("true");
+    });
+
+    it("shows the side of the passage a link of the page leads to, and goes to it", () => {
+      render(<StanceColumns passages={BOTH} queryId={QUERY_ID} />);
+      window.history.replaceState(null, "", `#passage-${passageId(2)}`);
+
+      act(() => void window.dispatchEvent(new HashChangeEvent("hashchange")));
+
+      expect(shown()).toEqual([false, true]);
+      expect(document.activeElement?.id).toBe(`passage-${passageId(2)}`);
+      window.history.replaceState(null, "", "/");
+    });
   });
 });

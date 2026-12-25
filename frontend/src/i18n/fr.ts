@@ -167,6 +167,9 @@ export const fr = {
     unclassified: "Non classés",
     empty: "Aucun passage trouvé dans les sources couvertes",
     count: (count: number) => (count === 1 ? "1 passage" : `${count} passages`),
+    // The two buttons of a phone, which shows one side at a time (S36).
+    switchLabel: "Passages affichés",
+    side: (name: string, count: number) => `${name} (${count})`,
     help: {
       supports: "Passages qui vont dans le sens de l’hypothèse.",
       contradicts: "Passages qui vont à l’encontre de l’hypothèse.",
@@ -218,6 +221,11 @@ export const fr = {
       unavailable: "Non classé : le classement automatique n’est pas disponible.",
       pending: "En attente de classement…",
     },
+    // What a card keeps behind one button (S36).
+    more: "Plus",
+    moreLabel: (rank: number) => `Plus d’actions sur le passage n°\u00a0${rank}`,
+    less: "Moins",
+    lessLabel: (rank: number) => `Moins d’actions sur le passage n°\u00a0${rank}`,
     statementLink: "Voir la prise de parole",
     statementLinkLabel: (rank: number) => `Voir la prise de parole du passage n°\u00a0${rank}`,
     report: "Signaler",
@@ -277,8 +285,12 @@ export const fr = {
     },
     tie: (percent: string) => `${percent} : autant de passages pour que contre`,
     share: (count: number, total: number) => `${count} passages sur ${total}`,
-    counts: (supports: number, contradicts: number, nuanced: number) =>
-      `Pour : ${supports} · Contre : ${contradicts} · Nuancé : ${nuanced}`,
+    sides: "Passages de chaque côté",
+    side: (name: string, count: number) => `${name}\u00a0: ${count}`,
+    nuanced: (count: number) =>
+      count === 1
+        ? "Et 1 passage nuancé, qui ne compte pas dans le pourcentage."
+        : `Et ${count} passages nuancés, qui ne comptent pas dans le pourcentage.`,
     computed: "Calculée à partir des étiquettes des passages affichés, sans modèle de langage.",
     formulaLink: "Voir la formule",
   },
