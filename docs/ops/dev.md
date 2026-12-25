@@ -148,6 +148,72 @@ effacer.
 
 `make help` liste toutes les cibles.
 
+## Passer plus tard à un Postgres hébergé (S35)
+
+> **Pas fait, pas essayé.** Rien n'est hébergé avant S17b (ADR-0030), et ADR-0029 prévoit Postgres sur le serveur, dans
+> Docker. Ce guide dit ce qu'il faudrait vérifier et faire pour confier la base à un hébergeur (Supabase, Neon,
+> Scaleway, OVHcloud…). Ce serait un nouvel ADR, car les données des comptes changeraient de sous-traitant.
+
+### 1. Vérifier l'hébergeur avant tout
+
+Sur une base d'essai vide, avec le compte que l'hébergeur donne :
+
+```sql
+SHOW server_version_num;                                                -- 180000 ou plus
+SELECT name, default_version FROM pg_available_extensions
+ WHERE name IN ('vector', 'unaccent', 'pg_trgm');                       -- trois lignes, vector 0.8 ou plus
+SELECT rolcreaterole FROM pg_roles WHERE rolname = current_user;        -- t
+```
+
+| Condition | Pourquoi |
+|---|---|
+| **PostgreSQL 18** | Les identifiants viennent de `uuidv7()`, une fonction de Postgres 18 : sur une version 17, la première migration échoue. ⚠️ À vérifier d'abord : le 25 décembre 2026, rien ne confirmait la version 18 chez Supabase (son journal parlait de la 17) ; Neon l'annonce par défaut pour ses nouveaux projets. |
+| `vector` 0.8 ou plus | `halfvec`, et le parcours itératif de l'index HNSW (`hnsw.iterative_scan`), sans lequel une recherche filtrée par personne perd des résultats. |
+| `unaccent`, `pg_trgm` | La configuration plein texte `paroles_fr` (créée par la migration 0001) et la recherche de noms. Les trois extensions doivent être dans le schéma `public` : ne pas les activer d'avance dans un autre schéma. |
+| Le droit de créer un rôle | La migration 0002 crée `paroles_app`. Sinon, le créer à la main : `CREATE ROLE paroles_app NOLOGIN;`. |
+| Une région de l'Union européenne | Adresses de courriel (chiffrées), sessions, signalements : hébergeur à ajouter à la politique de confidentialité et à la checklist juridique, avec un contrat de sous-traitance. |
+
+**Connexion** : directe, ou par un répartiteur en mode session. L'application refuse un autre utilisateur que
+`paroles_app` ; un répartiteur qui veut un nom comme `paroles_app.projet` (⚠️ celui de Supabase) ne convient donc pas. Le
+mode transaction n'est pas essayé.
+
+**Chez Supabase** ⚠️ : désactiver l'API de données (_Data API_) du projet. Elle publie les tables du schéma `public`, et les
+nôtres n'ont pas de règles par ligne (RLS) : c'est notre API qui filtre ce qui est public.
+
+### 2. Déplacer la base
+
+Sans compte ni contribution à garder, il est plus simple de ne rien déplacer : adresses de la nouvelle base dans `.env`,
+puis `make migrate`, `make seed`, `registry sync`, les imports, `segment` et `index embed` (section « Jeu de départ »).
+
+Sinon, une copie. Elle contient les données des comptes : jamais dans le dépôt (`data/` est ignoré par git), à effacer
+ensuite. Arrêter l'API et le worker, puis :
+
+```bash
+docker compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" --format=custom "$POSTGRES_DB"' > data/paroles.dump
+# Sur la base hébergée, vide, avec le propriétaire (PGPASSWORD dans l'environnement, jamais dans la commande) :
+psql "host=HÔTE dbname=BASE user=PROPRIÉTAIRE sslmode=require" -c 'CREATE ROLE paroles_app NOLOGIN'
+pg_restore --no-owner --no-comments --single-transaction --exit-on-error \
+  --dbname="host=HÔTE dbname=BASE user=PROPRIÉTAIRE sslmode=require" data/paroles.dump
+psql "host=HÔTE dbname=BASE user=PROPRIÉTAIRE sslmode=require" -c ANALYZE
+```
+
+- `pg_dump` et `pg_restore` de la version 18. Tout passe ou rien ne passe (`--single-transaction`).
+- `--no-comments` : le commentaire d'une extension appartient à l'hébergeur, et le restaurer ferait tout échouer. Nos
+  migrations n'en écrivent aucun.
+
+Puis, dans `.env`, les deux adresses avec `?sslmode=require` à la fin, et `make migrate` : il n'applique aucune
+migration, mais donne son mot de passe à `paroles_app`.
+
+### 3. Vérifier après
+
+- `cd backend && uv run alembic current` donne la dernière migration, et les nombres de `person`, `statement` et
+  `passage` sont ceux d'avant.
+- `uv run python ../scripts/explain_search.py` : les deux recherches, et la durée d'une recherche entière. La distance
+  entre l'API et la base s'ajoute à chaque requête : mettre les deux dans la même région.
+- Les sauvegardes : `deploy/backup/backup.sh` lit le nom de la base jusqu'à la fin de l'adresse. Lui donner une adresse
+  **sans** `?sslmode=require`, et `PGSSLMODE=require` dans son environnement. Garder ces sauvegardes, chiffrées et hors
+  de l'hébergeur, même s'il en fait aussi.
+
 ## Signalements, droit de réponse et modération (S15, ADR-0027)
 
 ### Réglages
