@@ -977,13 +977,14 @@ l'adresse `NEXT_PUBLIC_API_URL` : `make web` la fixe à `http://localhost:$(API_
   `frontend/Dockerfile`) : changer `API_PORT` demande de reconstruire l'image `web`. Vide, elle désigne la même
   origine que les pages (production, derrière le proxy).
 
-Pages : `/recherche` (formulaire), `/recherche/<id>` (résultat ; l'adresse se partage, la page n'est pas indexable
+Pages : `/` (le formulaire de recherche et les personnes les plus couvertes ; `/recherche` y redirige, S36), `/personnes`
+(l'annuaire), `/recherche/<id>` (résultat ; l'adresse se partage, la page n'est pas indexable
 et son titre ne contient jamais l'hypothèse), `/parole/<id>` (une prise de parole : texte, contexte, source, copies
 archivées, vérification, historique ; S13), `/personne/<id>` (profil : identité, thèmes, chronologie ; S14), `/methodologie`, `/signaler` et `/droit-de-reponse` (les deux formulaires, S15), `/mentions-legales`, `/confidentialite`,
 `/cgu` et `/contact-dsa` (S15) ; un pied de page mène aux pages légales depuis toutes les pages. Tous les
 textes sont dans `frontend/src/i18n/fr.ts` : eslint refuse un texte écrit dans un composant.
 
-`/personne/<id>` est rendue **par le serveur** du site, qui appelle lui-même l'API : à l'adresse `API_INTERNAL_URL`
+`/personne/<id>` et `/personnes` sont rendues **par le serveur** du site (comme la liste des personnes de l'accueil), qui appelle lui-même l'API : à l'adresse `API_INTERNAL_URL`
 si elle est définie (lue à l'exécution : `http://api:8000` dans `docker-compose.yml`), sinon à l'adresse publique
 (`make web` n'a rien à régler). Les thèmes n'apparaissent qu'après `cd backend && uv run paroles topics assign`, à
 relancer après chaque import (`docs/ops/eval-topics.md`).
@@ -1018,7 +1019,7 @@ Playwright ; il n'est pas une dépendance du projet :
 ```bash
 cd frontend
 CHROME_PATH="$(node -e "console.log(require('@playwright/test').chromium.executablePath())")" \
-  pnpm dlx lighthouse http://127.0.0.1:3010/recherche --only-categories=accessibility --chrome-flags="--headless=new"
+  pnpm dlx lighthouse http://127.0.0.1:3010/ --only-categories=accessibility --chrome-flags="--headless=new"
 ```
 
 Mesure du 9 décembre 2026 (Lighthouse 13.7.0) : 100 sur le formulaire et sur une page de résultat, mobile et bureau.

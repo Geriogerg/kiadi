@@ -30,4 +30,5 @@ Mise en œuvre : fichier `LICENSE` (texte complet), en-têtes SPDX (`# SPDX-Lice
 | Documentation et méthodologie | CC BY-SA 4.0 |
 | Jeu d'évaluation (annotations) | CC BY-SA 4.0 ; extraits de textes sous leur licence d'origine ; dataset publié sur Hugging Face avec une *dataset card* |
 | Prompts | AGPL (ils font partie du code) |
+| Police du site (Newsreader) | SIL OFL 1.1, texte dans `frontend/src/app/fonts/OFL.txt` (ADR-0042) |
 | Modèles tiers | Respect de leurs licences (Apache 2.0, MIT, CC BY 4.0 pour pyannote et Parakeet avec attribution) ; tableau dans `docs/licenses-third-party.md` généré par `pip-licenses` + `license-checker` |

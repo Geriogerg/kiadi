@@ -8,7 +8,7 @@ local NLI model; the LLM summary and Mistral are off until the "LLM layer" after
 (S17b) until the product works on the maintainer's Mac and S08b is measured. **Community first (2026-12-16, ADR-0031)**: V2
 comes right after S32, tested locally with the maintainer as a contributor; community datasets enter by an adapter (pull
 request) or an uploaded entry file (S37). Order: S32 → S19 → S20 → S21 (with tweets) → S24 → S25 → S37 → S22 → S35 → S36
-(redesign, to define) → S08b → S17b, legal checklist, S18 → LLM layer (with S23) → V3 (`docs/05-roadmap.md`).
+(redesign, ADR-0042) → S08b → S17b, legal checklist, S18 → LLM layer (with S23) → V3 (`docs/05-roadmap.md`).
 Project codename: `paroles` (final name TBD).
 
 ## Non-negotiable principles (read before every task)
@@ -202,6 +202,9 @@ entry of this format through `paroles import`; a source is an adapter that produ
   and nothing about a version that was not public (`domain/revisions.py`, ADR-0024).
 - Frontend: every UI string lives in `src/i18n/fr.ts` (eslint `react/jsx-no-literals` refuses text in a component);
   the API is called only through `src/lib/paroles.ts`, typed by the generated schema.
+- Look (S36, ADR-0042): colours only through the tokens of `globals.css` (a test checks the contrast of each pair, light and
+  dark), shared class lists in `components/styles.ts`, the serif for titles and quotes, no `style=` attribute (CSP: draw a
+  measure as SVG). The search form is the home page (`/recherche` redirects to it); `/personnes` lists who is covered.
 - Conventional Commits (`feat(search): …`). Small, atomic commits.
 - **Main only** (since 2026-12-04): one developer, so no feature branches and no PRs. Commit on `main`; push when asked.
 

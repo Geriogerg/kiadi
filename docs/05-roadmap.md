@@ -25,10 +25,10 @@ Décision du mainteneur : **d'abord un produit qui marche, sans LLM, testé en l
   sauvegarde restaurée) ; la base grandit par les imports : autres législatures, saisie à la main, tweets.
 - **X seulement, par adresse collée** : pas de moissonnage (contraire aux conditions de X) ; l'API payante de X reste
   une option pour plus tard (⚠️ environ 0,005 $ par tweet lu, à vérifier, voir ADR-0030).
-- **La refonte du site** se définit plus tard avec le mainteneur.
+- **La refonte du site** (S36) est définie depuis le 25 décembre 2026 (ADR-0042).
 
 Nouvel ordre : **S32** recherche sans LLM → **S33** saisie à la main → **S34** comptes X et tweets par adresse →
-**S35** autres législatures de l'Assemblée nationale → **refonte** (S36, à définir) → **S08b** (annotation, mesure du NLI)
+**S35** autres législatures de l'Assemblée nationale → **refonte** (S36) → **S08b** (annotation, mesure du NLI)
 → **S17b**, checklist juridique, **S18** → **couche LLM** (R06, synthèse, Mistral comparé au NLI ; R08 si la latence manque
 sa cible). Les étapes S32 à S36 sont décrites dans la section « Recentrage », après la phase 4.
 
@@ -48,7 +48,7 @@ les tweets, ex-S34) → **S24** (absorbe S33) → **S25** → **S37** → **S22*
 | Revue du backend (décembre 2026) | R01 à R16 | ~37 h fermes (+ ~6 h sous condition : R08, R10) | +3 environ, réparties avant S12, avant S08b et avant la mise en ligne |
 | 3. Interface | S12 à S14 | ~28 h | 10 à 11 |
 | 4. Mise en ligne du MVP | S15 à S18 | ~20 h | 12 à 13 (+ marge → **démo vers la semaine 16**) |
-| Recentrage : sans LLM, en local (ADR-0030) | S32 à S35 (+ S36, refonte, à définir) | ~26 h (+ la refonte) | +2 environ, avant S08b |
+| Recentrage : sans LLM, en local (ADR-0030) | S32 à S35 (+ S36, refonte) | ~26 h (+ la refonte) | +2 environ, avant S08b |
 | Sources (après le MVP, ADR-0011) | S05 (audio), S31 (vie-publique) | ~24 h | selon les priorités ; S31 attend un accès de la DILA |
 | V2. Contribution et vérification automatique (avancée après S32, ADR-0031) | S19 à S25, S37 | ~78 h (S25 passée de 8 h à 16 h) | +5 |
 | V3. Validation communautaire | S26 à S29 | ~45 h | +3 à 4 |
@@ -1508,13 +1508,36 @@ Goal: a moderator decides on the site the entries a maintainer's import held.
 Tests first. Ask the schema-reviewer. Do not touch my dev database.
 ```
 
-### S36 · Refonte du site (à définir)
+### S36 · Refonte du site
 
-> **À définir avec le mainteneur.** Le contenu (un nouveau style pour les mêmes pages, ou de nouvelles pages et un nouveau
-> parcours de recherche) se décide après S35. Contraintes connues : les colonnes « Pour » et « Contre » avec leurs sources,
-> la conclusion calculée par le code, les citations dans leur langue d'origine ; les textes dans `src/i18n/fr.ts` ; l'API
-> par `src/lib/paroles.ts` ; polices et images servies par le site (CSP) ; tests axe et e2e gardés ; shadcn/ui demanderait
-> un ADR (ADR-0023).
+- **Décidé avec le mainteneur le 2026-12-25**, sur une maquette (ADR-0042) : un style éditorial pour tout le site ; une
+  nouvelle disposition pour les pages de lecture seulement ; la recherche pour accueil ; un résultat en une barre et deux
+  colonnes légères.
+- **Prérequis** : S35. **Aucune migration, aucune dépendance.**
+- **S36a** : couleurs, police, en-tête, accueil, annuaire `/personnes` et `GET /v1/persons/covered`.
+- **S36b** : résultat (barre, cartes légères avec « Plus », choix Pour/Contre sur un téléphone), profil, prise de parole.
+- **Critères d'acceptation** : « Pour » et « Contre » toujours présentes ; la conclusion est celle de l'API ; les mots
+  restent exacts et dans leur langue ; la vérification et le contributeur restent visibles sans clic ; aucune violation axe
+  en clair ni en sombre ; aucun défilement horizontal à 360 px ; aucune page n'enfreint la politique de sécurité.
+- **Résultat de S36a (2026-12-25)** :
+  - `GET /v1/persons/covered` (`test_api_profile.py`, tests `covered`) : personnes actives, compte du profil, limite, total ;
+    11 ms sur la base de développement ;
+  - style : `globals.css`, `styles.ts`, police Newsreader servie par le site ; contraste vérifié par `theme.test.ts` ;
+  - accueil et annuaire : `home.test.tsx`, `person-directory.test.tsx`, `pages.test.tsx`, `search-form.test.tsx` ; dans le
+    navigateur `home.spec.ts` (ancien lien, profil, police, axe clair et sombre, sans JavaScript) et `responsive.spec.ts` ;
+  - `/recherche` redirige vers `/` ; les liens internes y mènent directement.
+
+**Prompt Claude Code (S36) :**
+```
+Read CLAUDE.md, ADR-0010, ADR-0023, ADR-0024, ADR-0028, ADR-0042 and the reader pages in frontend/src.
+Goal: an editorial look for the whole site, and a new layout for the pages readers use.
+S36a: colours, serif font served by the site, header, search as the home page, directory of the people covered.
+S36b: result (bar, two light columns, phone switch), profile, statement.
+Keep: Pour and Contre both always present, conclusion computed by the API, quotes verbatim in their language,
+verification label and contributor always visible, strings in fr.ts, no inline style (CSP), axe and e2e tests.
+Contribution, account and moderation pages take the look, not a new layout. No LLM, no new package.
+Tests first. Do not touch my dev database.
+```
 
 ### Couche LLM (après un produit qui marche)
 
@@ -2104,7 +2127,7 @@ Goal: bridging-based validation of contributions.
 - Revue du backend, avant S08b : [x] R09 (base reconstruite le 2026-12-09 : 2 436 prises de parole, 5 083 passages, `docs/ops/dev.md`) · [x] R11 · [x] R12 (22 hypothèses sur 78 sans résultat plein texte au lieu de 60, inchangé après R09 ; le critère se compte sur les 64 attendues dans le corpus : 12, décision du mainteneur du 2026-12-09, ADR-0022) · [x] R13 (pool à 20 : 1 729 candidats au lieu de 936 sur la base reconstruite après R09 ; révision d'ADR-0016)
 - Revue du backend, sous condition : [ ] R08 (si les mesures de R06 montrent une cible de latence manquée) · [ ] R10 (si l'adaptateur change après l'annotation)
 - [x] S15 · [x] R07 · [x] R14 · [x] R15 (`docs/legal/retention.md` à jour le 2026-12-09 ; purge quotidienne en production depuis S17) · [x] S16 (code fait le 2026-12-10 ; restent à vérifier sur le serveur, S17b : l'erreur dans GlitchTip, le compte Langfuse, la note Observatory) · [x] S17a (code fait le 2026-12-15, ADR-0029)
-- Recentrage (ADR-0030, ADR-0031), dans cet ordre : [x] S32 (recherche sans LLM, NLI ; code fait le 2026-12-16) · [x] S19 (comptes par lien envoyé par courriel ; fait le 2026-12-16) · [x] S20 (API de contribution, rien publié avant S21 ; fait le 2026-12-17) · [x] S21 (vérification des textes et des tweets ; fait le 2026-12-18 ; Wayback reportée à S17b ; ADR-0034) · [x] S24 (interface de contribution, absorbe S33 ; fait le 2026-12-18 ; ADR-0035) · [x] S25 (en trois parties, ADR-0036 : S25a, les contributions retenues décidées sur le site, faite le 2026-12-19 ; S25b, personnes proposées et profil public, faite le 2026-12-20 ; S25c, recours, signalements et retours de classement sur le site, faite le 2026-12-22) · [x] S37 (jeux de données de la communauté, en deux parties : S37a, la voie B, un fichier déposé sur le site et décidé en entier, faite le 2026-12-23, ADR-0037 ; S37b, la voie A, un adaptateur proposé par _pull request_ et des commits signés, faite le 2026-12-23, ADR-0038) · [x] S22 (relecture humaine tant que la transcription n'est pas branchée ; faite le 2026-12-24, ADR-0039 ; la transcription reste à brancher) · [x] S35 (autres législatures, en deux parties : S35a, les données de la 16ᵉ et de la 15ᵉ, faite le 2026-12-25, ADR-0040 ; S35b, les éléments retenus d'un import décidés sur le site, faite le 2026-12-25, ADR-0041) · [ ] S36 (refonte, à définir)
+- Recentrage (ADR-0030, ADR-0031), dans cet ordre : [x] S32 (recherche sans LLM, NLI ; code fait le 2026-12-16) · [x] S19 (comptes par lien envoyé par courriel ; fait le 2026-12-16) · [x] S20 (API de contribution, rien publié avant S21 ; fait le 2026-12-17) · [x] S21 (vérification des textes et des tweets ; fait le 2026-12-18 ; Wayback reportée à S17b ; ADR-0034) · [x] S24 (interface de contribution, absorbe S33 ; fait le 2026-12-18 ; ADR-0035) · [x] S25 (en trois parties, ADR-0036 : S25a, les contributions retenues décidées sur le site, faite le 2026-12-19 ; S25b, personnes proposées et profil public, faite le 2026-12-20 ; S25c, recours, signalements et retours de classement sur le site, faite le 2026-12-22) · [x] S37 (jeux de données de la communauté, en deux parties : S37a, la voie B, un fichier déposé sur le site et décidé en entier, faite le 2026-12-23, ADR-0037 ; S37b, la voie A, un adaptateur proposé par _pull request_ et des commits signés, faite le 2026-12-23, ADR-0038) · [x] S22 (relecture humaine tant que la transcription n'est pas branchée ; faite le 2026-12-24, ADR-0039 ; la transcription reste à brancher) · [x] S35 (autres législatures, en deux parties : S35a, les données de la 16ᵉ et de la 15ᵉ, faite le 2026-12-25, ADR-0040 ; S35b, les éléments retenus d'un import décidés sur le site, faite le 2026-12-25, ADR-0041) · [ ] S36 (refonte, en deux parties, ADR-0042 : [x] S36a, le style, l'accueil et l'annuaire, faite le 2026-12-25 ; [ ] S36b, le résultat, le profil et la prise de parole)
 - Puis : [ ] S08b (annotation, puis mesures du NLI, de S09 et de S14) · [ ] S17b (le serveur, avec le mainteneur) · [ ] checklist juridique · [ ] S18 → **Démo MVP**
 - Couche LLM, après un produit qui marche : R06 et R08 (ci-dessus) · [ ] synthèse rallumée · [ ] Mistral comparé au NLI sur le même split · [ ] S23
 - **V2** : S19 à S25 et S37 sont dans la liste du recentrage ci-dessus (ADR-0031) ; S33 et S34 y sont absorbées
