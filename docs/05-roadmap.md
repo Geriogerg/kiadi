@@ -1457,8 +1457,7 @@ Check first that the oEmbed endpoint still answers without a key, and stop and t
 - **Risques** : format différent ; temps de vectorisation (lot sur GPU possible, `docs/ops/gpu-batch.md`) ; R10 devient
   sans objet tant que S08b n'est pas faite.
 - **Durée** : 8 h.
-- **S35a, faite le 25 décembre 2026** (ADR-0040) ; S35b (éléments d'un import décidés sur le site, « suite de S20 ») reste
-  à faire :
+- **S35a, faite le 25 décembre 2026** (ADR-0040) :
   - **format** : le même XML dans les trois législatures ; la 15ᵉ ne donne l'heure que de 2 % des paragraphes. Il n'y a pas
     d'archive de ce format pour la 14ᵉ ;
   - **adaptateur v7** : une séance datée hors de sa législature ne donne rien (une seule dans les trois archives, que la 15ᵉ
@@ -1480,6 +1479,33 @@ Step 1: find the open data files of both legislatures, show me their format next
 Step 2: let `paroles adapt an` take a legislature; fixtures are short Etalab excerpts; tests first.
 Do not rebuild my dev database without my go-ahead. Then measure the database size and the search latency, and document
 in docs/ops/dev.md how to move later to a hosted Postgres (extensions, FTS config, dump and restore).
+```
+
+- **S35b, faite le 25 décembre 2026** (ADR-0041) : ce qu'un import met en attente se décide sur le site.
+  - **File et fiche** : section « Éléments d'import à décider » de `/moderation`, page `/moderation/import/[id]` (avant,
+    après, propos qui partagent la source), quatre routes `/v1/moderation/imports` ;
+  - **suite de S20** : un changement de la source seule attend une fois pour toute la source, sans attestation ;
+  - **réimport** : la même entrée n'attend jamais deux fois, la plus récente remplace l'ancienne, une entrée refusée ne
+    revient pas ;
+  - **revue du schéma** : trois défauts trouvés et corrigés, chacun avec son test ; le plus grave, une correction refusée
+    était publiée si son éditeur devenait officiel ;
+  - **écart au plan** : pas de migration (l'index prévu existait depuis la 0009) ; deux tests de S20 changés, un changement
+    de source retenu se compte maintenant `held_for_review` et non `unchanged` ;
+  - **limite** : une décision à la fois (voir « Suivi » de l'ADR-0041).
+
+**Prompt Claude Code (S35b) :**
+```
+Read CLAUDE.md, ADR-0033, ADR-0036, ADR-0041, docs/11-format-entree.md §11.5, application/import_statements.py and
+application/review_contributions.py.
+Goal: a moderator decides on the site the entries a maintainer's import held.
+- Import: the same entry waits once, whenever it was downloaded; a newer one replaces it; a change of a source alone waits
+  once for all its statements; a refused entry never comes back nor is published by an import.
+- application/review_imports.py: list, sheet (before, after, what shares the source), approve, refuse. Words need both
+  attestations; a hidden statement stays hidden; words removed for a legal reason are never approved; what changed since it
+  was read is refused. Write through EntryWriter, with a revision, a moderation_action and an audit event; no mail.
+- API: /v1/moderation/imports (list, item, approval, rejection), a moderator's session and the site's origin.
+- Site: a section of /moderation and /moderation/import/[id], strings in fr.ts; one browser test with an invented import.
+Tests first. Ask the schema-reviewer. Do not touch my dev database.
 ```
 
 ### S36 · Refonte du site (à définir)
@@ -1999,7 +2025,7 @@ Goal: automatic verification of text contributions + archiving.
     extérieures (`scripts/check-dco.sh`, job `dco`). Critère couvert : l'adaptateur d'exemple suit la voie A de bout
     en bout (`test_adapt_exemple_then_import_as_its_bot_twice` : `add-bot`, `adapt`, puis `import` deux fois sous
     `bot:exemple`).
-  - Déplacé à S35 : les éléments retenus d'un import du mainteneur et la « suite de S20 » (voir S35).
+  - Déplacé à S35, fait en S35b : les éléments retenus d'un import du mainteneur et la « suite de S20 ».
 
 **Prompt Claude Code :**
 ```
@@ -2078,7 +2104,7 @@ Goal: bridging-based validation of contributions.
 - Revue du backend, avant S08b : [x] R09 (base reconstruite le 2026-12-09 : 2 436 prises de parole, 5 083 passages, `docs/ops/dev.md`) · [x] R11 · [x] R12 (22 hypothèses sur 78 sans résultat plein texte au lieu de 60, inchangé après R09 ; le critère se compte sur les 64 attendues dans le corpus : 12, décision du mainteneur du 2026-12-09, ADR-0022) · [x] R13 (pool à 20 : 1 729 candidats au lieu de 936 sur la base reconstruite après R09 ; révision d'ADR-0016)
 - Revue du backend, sous condition : [ ] R08 (si les mesures de R06 montrent une cible de latence manquée) · [ ] R10 (si l'adaptateur change après l'annotation)
 - [x] S15 · [x] R07 · [x] R14 · [x] R15 (`docs/legal/retention.md` à jour le 2026-12-09 ; purge quotidienne en production depuis S17) · [x] S16 (code fait le 2026-12-10 ; restent à vérifier sur le serveur, S17b : l'erreur dans GlitchTip, le compte Langfuse, la note Observatory) · [x] S17a (code fait le 2026-12-15, ADR-0029)
-- Recentrage (ADR-0030, ADR-0031), dans cet ordre : [x] S32 (recherche sans LLM, NLI ; code fait le 2026-12-16) · [x] S19 (comptes par lien envoyé par courriel ; fait le 2026-12-16) · [x] S20 (API de contribution, rien publié avant S21 ; fait le 2026-12-17) · [x] S21 (vérification des textes et des tweets ; fait le 2026-12-18 ; Wayback reportée à S17b ; ADR-0034) · [x] S24 (interface de contribution, absorbe S33 ; fait le 2026-12-18 ; ADR-0035) · [x] S25 (en trois parties, ADR-0036 : S25a, les contributions retenues décidées sur le site, faite le 2026-12-19 ; S25b, personnes proposées et profil public, faite le 2026-12-20 ; S25c, recours, signalements et retours de classement sur le site, faite le 2026-12-22) · [x] S37 (jeux de données de la communauté, en deux parties : S37a, la voie B, un fichier déposé sur le site et décidé en entier, faite le 2026-12-23, ADR-0037 ; S37b, la voie A, un adaptateur proposé par _pull request_ et des commits signés, faite le 2026-12-23, ADR-0038) · [x] S22 (relecture humaine tant que la transcription n'est pas branchée ; faite le 2026-12-24, ADR-0039 ; la transcription reste à brancher) · [ ] S35 (autres législatures, en deux parties : S35a, les données de la 16ᵉ et de la 15ᵉ, faite le 2026-12-25, ADR-0040 ; reste S35b, les éléments retenus d'un import décidés sur le site) · [ ] S36 (refonte, à définir)
+- Recentrage (ADR-0030, ADR-0031), dans cet ordre : [x] S32 (recherche sans LLM, NLI ; code fait le 2026-12-16) · [x] S19 (comptes par lien envoyé par courriel ; fait le 2026-12-16) · [x] S20 (API de contribution, rien publié avant S21 ; fait le 2026-12-17) · [x] S21 (vérification des textes et des tweets ; fait le 2026-12-18 ; Wayback reportée à S17b ; ADR-0034) · [x] S24 (interface de contribution, absorbe S33 ; fait le 2026-12-18 ; ADR-0035) · [x] S25 (en trois parties, ADR-0036 : S25a, les contributions retenues décidées sur le site, faite le 2026-12-19 ; S25b, personnes proposées et profil public, faite le 2026-12-20 ; S25c, recours, signalements et retours de classement sur le site, faite le 2026-12-22) · [x] S37 (jeux de données de la communauté, en deux parties : S37a, la voie B, un fichier déposé sur le site et décidé en entier, faite le 2026-12-23, ADR-0037 ; S37b, la voie A, un adaptateur proposé par _pull request_ et des commits signés, faite le 2026-12-23, ADR-0038) · [x] S22 (relecture humaine tant que la transcription n'est pas branchée ; faite le 2026-12-24, ADR-0039 ; la transcription reste à brancher) · [x] S35 (autres législatures, en deux parties : S35a, les données de la 16ᵉ et de la 15ᵉ, faite le 2026-12-25, ADR-0040 ; S35b, les éléments retenus d'un import décidés sur le site, faite le 2026-12-25, ADR-0041) · [ ] S36 (refonte, à définir)
 - Puis : [ ] S08b (annotation, puis mesures du NLI, de S09 et de S14) · [ ] S17b (le serveur, avec le mainteneur) · [ ] checklist juridique · [ ] S18 → **Démo MVP**
 - Couche LLM, après un produit qui marche : R06 et R08 (ci-dessus) · [ ] synthèse rallumée · [ ] Mistral comparé au NLI sur le même split · [ ] S23
 - **V2** : S19 à S25 et S37 sont dans la liste du recentrage ci-dessus (ADR-0031) ; S33 et S34 y sont absorbées

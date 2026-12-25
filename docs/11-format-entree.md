@@ -116,8 +116,16 @@ Tout autre champ est refusé (un champ mal orthographié ne doit pas être ignor
   (migration 0008). Sans `source_record_id`, un texte modifié à la source ne peut pas être reconnu : il donne une
   nouvelle prise de parole.
 - Réimporter une entrée identique ne change rien. Une entrée reconnue dont le contenu a changé (correction à la source)
-  crée une **révision** de la prise de parole existante, jamais un doublon. Si cette correction est mise en attente de
-  revue, la réimporter à l'identique ne l'ajoute pas une seconde fois à la file.
+  crée une **révision** de la prise de parole existante, jamais un doublon.
+- Une entrée que ses vérifications retiennent attend un modérateur, qui la décide sur le site (S35b, ADR-0041) :
+  - elle n'attend **qu'une fois** : la réimporter ne l'ajoute pas de nouveau, même téléchargée un autre jour ou produite
+    par une autre version de l'adaptateur (`retrieved_at` et `adapter_version` ne comptent pas) ;
+  - une entrée plus récente de la même prise de parole **remplace** celle qui attendait ;
+  - si seule la source change, ce changement attend une fois pour toutes les prises de parole de la source ;
+  - une entrée **refusée** ne revient pas et n'est jamais publiée par un import, même si son éditeur devient officiel :
+    elle est comptée `withheld`. D'autres mots de la même prise de parole reviennent devant un modérateur ;
+  - une entrée qui attendait seulement que son éditeur soit officiel est publiée par l'import suivant, une fois l'éditeur
+    au registre.
 - Une prise de parole écrite par une contribution (couche `community`, S21) a pour `source_record_id` l'identifiant
   de sa contribution. Un import ne la révise jamais : l'entrée qui la rencontre est comptée `withheld`, et rien n'est
   écrit, ni la prise de parole ni sa source.

@@ -559,7 +559,7 @@ sequenceDiagram
 - **La file** : les contributions `awaiting_review` d'`add_statement` proposées par un compte humain, les plus
   anciennes d'abord (curseur sur `(created_at, id)`, 50 au plus), avec les codes des contrôles qui les ont retenues
   et, depuis S25c, la marque `appealed` d'une contribution rouverte par un recours. Le compte de chaque section, et de
-  ce que le site ne montre pas encore (éléments d'import retenus, S37 ; demandes de droit de réponse, en ligne de
+  ce que le site ne montre pas encore (demandes de droit de réponse, en ligne de
   commande), vient de `GET /v1/moderation/queue` (S25c, ci-dessous). La lecture d'un élément rend l'entrée telle qu'envoyée, chaque contrôle de sa dernière
   décision (avec ses détails : la modération les voit, pas le contributeur), les prises de parole qu'elle recouvre
   (texte et visibilité), la preuve (adresse finale, date, type de contenu) et les décisions déjà prises.
@@ -710,6 +710,19 @@ sequenceDiagram
   ce qui attend dans chaque section (contributions retenues, personnes proposées, recours sur des propos,
   signalements ouverts et prioritaires, retours non relus, éléments d'import retenus, demandes de réponse), sans
   donnée personnelle, sans le registre ni Wikidata. Chaque section de `/moderation` se charge et échoue seule.
+- **Les éléments retenus d'un import** (S35b, ADR-0041 ; `application/review_imports.py`, `domain/held_entries.py`,
+  `api/import_desk.py`, page `/moderation/import/[id]`) : une contribution d'un robot en `awaiting_review`. Trois sortes :
+  une nouvelle prise de parole (écrite `hidden_pending`), une correction, un changement de la source seule. La fiche
+  montre l'avant et l'après, et combien de propos publics partagent la source.
+  - **Approuver** écrit ce que dit l'entrée, par l'`EntryWriter`, au nom du robot : les mots passent en
+    `human_verified` après les deux attestations ; un propos masqué prend sa correction et reste masqué ; un changement
+    de source laisse les propos tels quels, sans attestation. `seen`, l'empreinte de ce qui a été lu, refuse
+    l'approbation si le propos ou sa source a changé (409).
+  - **Refuser** ne publie rien : une prise de parole jamais publique passe au niveau `rejected` et reste
+    `hidden_pending`. L'import suivant (`application/held_entries.py`) laisse de côté la même entrée, quel que soit
+    son éditeur.
+  - **Verrous**, dans cet ordre : compte du robot (que l'import tient aussi, lot par lot), contribution, porte des
+    décisions en partage, verrous de la décision, prise de parole. Ni courriel ni recours.
 - **Réponses 503** : les bureaux des recours, des signalements, des retours et des comptes répondent 503 sans clé
   des adresses (`PAROLES_PII_KEY`) et n'ont besoin ni du registre ni de Wikidata ; la file des contributions retenues
   garde son 503 sans registre.
@@ -1197,6 +1210,10 @@ pipeline_step (id uuid PK, entity_type text, entity_id uuid, step text, status t
 | `POST /v1/moderation/persons/{id}/acceptance` | `{facts, ground, wikidata_qid, display_name, kind, an_actor_ref}` (la référence de l'Assemblée lue, ou null) → `{contribution_id, status, person_id, decision_id}` ; 422 (`PersonRefusal` sur son champ, motifs) ; 409 (`known` avec l'`existing_id` d'une personne active ; `an_reference_taken` : la référence de l'Assemblée de l'élément est celle d'une autre personne, `existing_id` si le site la montre ; `item_changed` sur `an_actor_ref` : Wikidata a changé la référence depuis la lecture ; n'attend plus ; compte supprimé) ; 503 (Wikidata) ; 401, 403, 404 | V2 (fait, S25) |
 | `POST /v1/moderation/persons/{id}/rejection` | `{facts, ground}` → la décision ; rien n'est écrit dans `person` ; 409 si elle n'attend plus ; 422 ; 401, 403, 404, 503 | V2 (fait, S25) |
 | `GET /v1/moderation/queue` | Ce qui attend dans chaque section : `{held, persons, statement_appeals, open_reports, priority_reports, unreviewed_feedback, held_imports, waiting_replies}` ; aucune donnée personnelle ; 401, 403, 503 (clé des adresses) | V2 (fait, S25c) |
+| `GET /v1/moderation/imports?cursor=&limit=` | Les éléments d'import retenus, les plus anciens d'abord (S35b, §3.3.11) : `{items: [{id, created_at, bot_handle, kind, held_for, person, text, source_url}], next_cursor}` (`kind` : `new_statement`, `correction`, `source_change` ; `held_for` : `publisher_unknown`, `publisher_not_official`, `refused_before`) ; 401, 403, 422 (curseur), 503 | V2 (fait, S35b) |
+| `GET /v1/moderation/imports/{id}` | Un élément d'import : `{id, status, created_at, bot_handle, kind, held_for, statement_id, hidden, before, after, changed, shared_by, refusal, needs, seen, decisions}` ; 401, 403, 404, 503 | V2 (fait, S35b) |
+| `POST /v1/moderation/imports/{id}/approval` | `{facts, ground, seen, attestations}` → `{contribution_id, status, statement_id, decision_id}` ; 409 (n'attend plus, propos ou source changés depuis la lecture, refus seul possible) ; 422 (motifs, attestations) ; 401, 403, 404, 503 | V2 (fait, S35b) |
+| `POST /v1/moderation/imports/{id}/rejection` | `{facts, ground}` → la décision ; 409 s'il n'attend plus ; 422 ; 401, 403, 404, 503 | V2 (fait, S35b) |
 | `GET /v1/moderation/appeals?cursor=&limit=` | Les recours ouverts sur des propos masqués, les plus anciens d'abord : `{items: [{id, created_at, statement{id, text, language, visibility}, person_name, contested}], next_cursor}` ; 401, 403, 422, 503 | V2 (fait, S25c) |
 | `GET /v1/moderation/appeals/{id}` | Un recours : `{id, decision_id, status, created_at, decided_at, outcome_id, explanation, statement, person_name, decisions}` ; 404 pour un recours qui ne vise pas un propos ; 401, 403, 503 | V2 (fait, S25c) |
 | `POST /v1/moderation/appeals/{id}/decision` | `{answer: reverse \| uphold, facts, ground}` → `{appeal_id, decision_id, action, visibility}` (`restore` ou `uphold`) ; 409 (recours clos, décision impossible sur la visibilité du propos) ; 422 ; 401, 403, 404, 503 | V2 (fait, S25c) |

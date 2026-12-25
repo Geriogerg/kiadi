@@ -760,6 +760,23 @@ Le modèle à copier, `paroles adapt exemple --csv tests/fixtures/exemple/debats
 source inventée : ses entrées ne s'importent pas dans une vraie base (ses personnes n'existent pas). Le job `dco` de
 la CI vérifie que chaque commit d'une _pull request_ est signé ; en local : `sh scripts/check-dco.sh main HEAD`.
 
+## Éléments retenus d'un import (S35b, ADR-0041)
+
+`paroles import` compte `held_for_review` les entrées qu'il met de côté : celles dont l'éditeur n'est pas dans
+`data/registry/publishers.yaml`, ou n'y est pas comme officiel. Elles se décident dans `/moderation`, section
+« Éléments d'import à décider », une par une. Après une approbation, pour que la recherche trouve les mots :
+
+```bash
+cd backend && uv run paroles index embed && uv run paroles topics assign
+```
+
+**Beaucoup d'éléments du même éditeur ?** S'il est vraiment officiel, l'ajouter à `publishers.yaml`, puis relancer le même
+import : il publie ce qui attendait, sauf ce qu'un modérateur a refusé. L'API lit le registre à son démarrage : relancer
+`make api` ensuite.
+
+Relancer un import n'ajoute jamais deux fois le même élément ; une entrée refusée est comptée `withheld`
+(`docs/11-format-entree.md` §11.5).
+
 ## Observabilité, coûts et sécurité (S16, ADR-0028)
 
 Rien de tout cela n'est nécessaire en local : sans réglage, rien ne part vers un service extérieur.
