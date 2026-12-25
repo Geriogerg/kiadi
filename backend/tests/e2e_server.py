@@ -48,7 +48,10 @@ What the script decides, so that the pages have something of each kind to show:
 - files of entries are uploaded and decided on the site (S37): ``POST /__e2e/importer?handle=…``
   gives an account the importer's role, as ``paroles admin add-importer`` does, and
   ``POST /__e2e/work`` also checks the sample of each batch that waits, on the same pages of the
-  fictional newspaper. That route exists in this script only too.
+  fictional newspaper. That route exists in this script only too;
+- the entries an import held are decided on the site (S35b): ``POST /__e2e/import?words=…``
+  imports one speech of "Personne B" from a publisher the registry does not know, as
+  ``paroles import`` would; the import holds it. That route exists in this script only too.
 """
 
 import argparse
@@ -58,7 +61,7 @@ import secrets
 import sys
 import tempfile
 from collections.abc import Mapping, Sequence
-from dataclasses import replace
+from dataclasses import asdict, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import ModuleType
@@ -87,6 +90,7 @@ from paroles.application.assign_topics import AssignTopics
 from paroles.application.embed_passages import EmbedPassages
 from paroles.application.entry_writer import EntryWriter
 from paroles.application.handle_reply import HandleReply
+from paroles.application.import_statements import ImportStatements
 from paroles.application.importer_role import grant_importer
 from paroles.application.label_topics import LabelTopics
 from paroles.application.request_reply import RequestReply
@@ -94,6 +98,7 @@ from paroles.application.sample_batches import SampleBatches
 from paroles.application.seed import seed_bot_users
 from paroles.application.verify_contributions import VerifyContributions
 from paroles.domain.contributor_tier import TierRule
+from paroles.domain.entry_format import FORMAT_V1, EntryV1
 from paroles.domain.enums import (
     ArchiveProvider,
     ArchiveStatus,
@@ -444,6 +449,54 @@ def add_importers(app: FastAPI, app_url: str) -> None:
     app.add_api_route("/__e2e/importer", importer, methods=["POST"], include_in_schema=False)
 
 
+def add_imports(app: FastAPI, app_url: str) -> None:
+    """``POST /__e2e/import?words=…``: an import of one speech of "Personne B", in a source of
+    its own, whose publisher the registry does not know: held for a moderator (S35b).
+
+    For this test API only: the maintainer imports from the command line.
+    """
+    engine = create_async_engine(app_url)
+    session_factory = async_sessionmaker(engine, expire_on_commit=False)
+    service = ImportStatements(
+        lambda: SqlUnitOfWork(session_factory),
+        publishers={},
+        now=lambda: datetime.now(UTC),
+        engine_version="e2e",
+    )
+
+    async def import_one(words: str) -> dict[str, int]:
+        async with SqlUnitOfWork(session_factory) as uow:
+            [person] = await uow.persons.search("Personne B", 1)
+        record = secrets.token_hex(8)
+        entry = EntryV1.model_validate(
+            {
+                "format": FORMAT_V1,
+                "person": {"wikidata_qid": person.wikidata_qid},
+                "text": words,
+                "language": "fr",
+                "spoken_at": "2026-11-26",
+                "source": {
+                    "url": f"https://conseil-fictif.example/seances/{record}",
+                    "kind": "parliament_record",
+                    "external_id": record,
+                    "title": "Séance fictive du conseil",
+                    "publisher_domain": "conseil-fictif.example",
+                    "license": "etalab-2.0",
+                },
+                "attribution": {"method": "metadata", "evidence": "fictif"},
+                "provenance": {
+                    "adapter": "exemple",
+                    "adapter_version": "1",
+                    "source_record_id": record,
+                    "retrieved_at": "2026-12-02T10:00:00+00:00",
+                },
+            }
+        )
+        return asdict(await service.run([(1, entry)], contributor_handle="bot:exemple"))
+
+    app.add_api_route("/__e2e/import", import_one, methods=["POST"], include_in_schema=False)
+
+
 def add_outbox(app: FastAPI, mailer: Any) -> None:
     """``GET /__e2e/outbox?to=…``: the link of the last mail the server sent to this address.
 
@@ -516,6 +569,7 @@ def main() -> None:
         add_outbox(app, mailer)
         add_work(app, app_url, Path(snapshots))
         add_importers(app, app_url)
+        add_imports(app, app_url)
         uvicorn.run(app, host="127.0.0.1", port=arguments.port, access_log=False)
 
 
