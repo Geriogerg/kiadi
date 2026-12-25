@@ -16,3 +16,11 @@ def test_the_test_server_has_room_for_parallel_queries(postgres_server: Postgres
     config = postgres_server.get_wrapped_container().attrs["HostConfig"]
 
     assert config["ShmSize"] == 256 * MIB
+
+
+def test_docker_has_five_minutes_to_answer_for_the_test_server(
+    postgres_server: PostgresContainer,
+) -> None:
+    # Removing the server after the last test took a busy CI machine more than the client's default
+    # of 60 seconds, twice: every test had passed, and the run failed (2026-12-24 and 2026-12-25).
+    assert postgres_server.get_docker_client().client.api.timeout == 300

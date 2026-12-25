@@ -99,11 +99,16 @@ def create_app_role(server: PostgresContainer, password: str = APP_PASSWORD) -> 
 # Docker's default shared memory for a container is 64 MiB on a CI machine; Postgres asks for 32 MiB
 # segments for a parallel query (a CI run ran out of it, 2026-12-19).
 TEST_SERVER_SHARED_MEMORY = "256m"
+# Docker's client gives up after 60 seconds: a busy CI machine took longer to remove the server.
+DOCKER_TIMEOUT_SECONDS = 300
 
 
 def postgres_container(image: str = POSTGRES_IMAGE, **kwargs: Any) -> PostgresContainer:
-    """A test Postgres server with room for parallel queries."""
-    return PostgresContainer(image, **kwargs).with_kwargs(shm_size=TEST_SERVER_SHARED_MEMORY)
+    """A test Postgres server with room for parallel queries, and time to be removed."""
+    container = PostgresContainer(
+        image, docker_client_kw={"timeout": DOCKER_TIMEOUT_SECONDS}, **kwargs
+    )
+    return container.with_kwargs(shm_size=TEST_SERVER_SHARED_MEMORY)
 
 
 def as_app_role(owner_url: str, password: str = APP_PASSWORD) -> str:
