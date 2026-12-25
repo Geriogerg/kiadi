@@ -104,6 +104,13 @@ export type SampledLine = Schemas["SampledLineOut"];
 export type SampleVerdict = Schemas["SampleVerdict"];
 export type BatchEntries = Schemas["BatchEntriesOut"];
 export type BatchDecided = Schemas["BatchDecidedOut"];
+export type ImportQueue = Schemas["ImportItemsOut"];
+export type ImportItem = Schemas["ImportItemOut"];
+export type ImportSheet = Schemas["ImportSheetOut"];
+export type ImportSide = Schemas["ImportSideOut"];
+export type ImportApproval = Schemas["ImportApprovalIn"];
+export type ImportDecided = Schemas["ImportDecidedOut"];
+export type Compared = Schemas["Compared"];
 /** What a moderator decides of a batch (S37): each is a route of its own. */
 export type BatchDecision = "approval" | "refusal" | "withdrawal" | "restoration" | "upholding";
 
@@ -677,6 +684,42 @@ export async function decideBatch(
 ): Promise<BatchDecided> {
   const path = `${BATCHES}/${encodeURIComponent(batchId)}/${decision}`;
   return (await (await post(path, reasons, "include")).json()) as BatchDecided;
+}
+
+// S35b: the entries an import held wait on the moderators' desk, each decided on its own.
+const IMPORTS = "/v1/moderation/imports";
+
+/** A page of the entries of the imports that wait for a decision, oldest first. */
+export async function listHeldImports(cursor?: string | null): Promise<ImportQueue> {
+  const suffix = cursor ? `?${new URLSearchParams({ cursor })}` : "";
+  return (await (await request(`${IMPORTS}${suffix}`, {}, "include")).json()) as ImportQueue;
+}
+
+/** An entry of an import as a moderator reads it: what is there, and what it says. */
+export async function getImportSheet(
+  contributionId: string,
+  signal?: AbortSignal,
+): Promise<ImportSheet> {
+  const path = `${IMPORTS}/${encodeURIComponent(contributionId)}`;
+  return (await (await request(path, signal ? { signal } : {}, "include")).json()) as ImportSheet;
+}
+
+/** Write what the entry says: a 409 if the statement or its source changed since it was read. */
+export async function approveImport(
+  contributionId: string,
+  approval: ImportApproval,
+): Promise<ImportDecided> {
+  const path = `${IMPORTS}/${encodeURIComponent(contributionId)}/approval`;
+  return (await (await post(path, approval, "include")).json()) as ImportDecided;
+}
+
+/** Refuse the entry: what is public stays as it is. */
+export async function rejectImport(
+  contributionId: string,
+  rejection: Rejection,
+): Promise<ImportDecided> {
+  const path = `${IMPORTS}/${encodeURIComponent(contributionId)}/rejection`;
+  return (await (await post(path, rejection, "include")).json()) as ImportDecided;
 }
 
 const FEEDBACK = "/v1/moderation/feedback";

@@ -10,6 +10,8 @@ import {
   batchItem,
   CONTRIBUTION_ID,
   CONTRIBUTOR,
+  IMPORT_ID,
+  importItem,
   json,
   PERSON_ID,
   problem,
@@ -22,7 +24,7 @@ import {
 import { stubFetch, type Sent } from "../support/fetch";
 
 const { moderation } = fr;
-const { queue, persons, summary, batches } = moderation;
+const { queue, persons, summary, batches, imports } = moderation;
 const OTHER_ID = "77777777-7777-4777-8777-777777777777";
 
 afterEach(() => {
@@ -60,6 +62,7 @@ const PERSONS = "/v1/moderation/persons";
 const APPEALS = "/v1/moderation/appeals";
 const QUEUE = "/v1/moderation/queue";
 const BATCHES = "/v1/moderation/batches";
+const IMPORTS = "/v1/moderation/imports";
 
 /**
  * Each list answers by its path: the held contributions `held`, the proposed persons `proposed`
@@ -72,10 +75,12 @@ function lists(
   appeals: (request: Sent) => Response = () => appealsPage([]),
   counted: (request: Sent) => Response = () => json(NOTHING),
   lots: (request: Sent) => Response = () => json({ items: [], next_cursor: null }),
+  imported: (request: Sent) => Response = () => json({ items: [], next_cursor: null }),
 ) {
   return stubFetch((request) => {
     if (request.url.includes(QUEUE)) return counted(request);
     if (request.url.includes(BATCHES)) return lots(request);
+    if (request.url.includes(IMPORTS)) return imported(request);
     if (request.url.includes(PERSONS)) return proposed(request);
     if (request.url.includes(APPEALS)) return appeals(request);
     if (request.url.includes(HELD)) return held(request);
@@ -165,6 +170,38 @@ describe("ModerationQueue", () => {
     expect(second!.textContent).toContain(queue.accountDeleted);
   });
 
+  // S35b: what an approval of each entry would do, and why the import held it.
+  it("lists the entries of the imports that wait, each leading to its own page", async () => {
+    lists(
+      () => page([]),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      () =>
+        json({
+          items: [
+            importItem(),
+            importItem({ id: OTHER_ID, kind: "new_statement", held_for: "refused_before" }),
+          ],
+          next_cursor: null,
+        }),
+    );
+    render(<ModerationQueue />);
+
+    const list = await screen.findByRole("list", { name: imports.title });
+    const [first, second] = within(list).getAllByRole("listitem");
+    const link = within(first!).getByRole("link", {
+      name: imports.item("correction", "Personne A"),
+    });
+    expect(link.getAttribute("href")).toBe(`/moderation/import/${IMPORT_ID}`);
+    expect(first!.textContent).toContain(imports.heldBy("bot:exemple", "20 décembre 2026"));
+    expect(first!.textContent).toContain(imports.heldFor.publisher_unknown);
+    expect(first!.textContent).toContain(importItem().text);
+    expect(second!.textContent).toContain(imports.item("new_statement", "Personne A"));
+    expect(second!.textContent).toContain(imports.heldFor.refused_before);
+  });
+
   it("counts what waits in each section, and leads to the reports and the feedback", async () => {
     const counts = {
       held: 3,
@@ -194,21 +231,21 @@ describe("ModerationQueue", () => {
     expect(reports.getAttribute("href")).toBe("/moderation/signalements");
     const feedback = within(waiting).getByRole("link", { name: summary.feedback(5) });
     expect(feedback.getAttribute("href")).toBe("/moderation/retours");
-    expect(waiting.textContent).toContain(queue.heldImports(2));
+    expect(waiting.textContent).toContain(summary.imports(2));
     expect(waiting.textContent).toContain(queue.waitingReplies(1));
     expect(sent.filter((request) => request.url.includes(QUEUE)).map((r) => r.url)).toEqual([
       "http://api.test/v1/moderation/queue",
     ]);
   });
 
-  it("leads to the reports and the feedback even when nothing waits; no import nor reply", async () => {
+  it("leads to the reports and the feedback even when nothing waits; no reply", async () => {
     lists(() => page([]));
     render(<ModerationQueue />);
 
     const waiting = await screen.findByRole("list", { name: summary.title });
     expect(within(waiting).getByRole("link", { name: summary.reports(0, 0) })).toBeTruthy();
     expect(within(waiting).getByRole("link", { name: summary.feedback(0) })).toBeTruthy();
-    expect(waiting.textContent).not.toContain(queue.heldImports(0));
+    expect(waiting.textContent).toContain(summary.imports(0));
     expect(screen.queryByText(queue.waitingReplies(0))).toBeNull();
   });
 
@@ -380,7 +417,7 @@ describe("ModerationQueue", () => {
     stubFetch(() => problem(503));
     render(<ModerationQueue />);
 
-    await waitFor(() => expect(screen.getAllByText(moderation.unavailable)).toHaveLength(4));
+    await waitFor(() => expect(screen.getAllByText(moderation.unavailable)).toHaveLength(5));
   });
 
   // S25c (Q7): each list loads and fails on its own; the others still show.

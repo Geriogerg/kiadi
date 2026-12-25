@@ -608,6 +608,71 @@ export function batchItem(changes: Partial<Schemas["BatchItemOut"]> = {}): Schem
   };
 }
 
+export const IMPORT_ID = "88888888-8888-4888-8888-888888888888";
+
+/** An entry of an import that waits (S35b): the correction of a statement of "Personne A". */
+export function importItem(
+  changes: Partial<Schemas["ImportItemOut"]> = {},
+): Schemas["ImportItemOut"] {
+  return {
+    id: IMPORT_ID,
+    created_at: "2026-12-20T10:00:00Z",
+    bot_handle: "bot:exemple",
+    kind: "correction",
+    held_for: "publisher_unknown",
+    person: { id: PERSON_ID, name: "Personne A" },
+    text: "Nous ouvrirons deux classes dans le canton.",
+    source_url: PAGE_URL,
+    ...changes,
+  };
+}
+
+export function importSide(
+  changes: Partial<Schemas["ImportSideOut"]> = {},
+): Schemas["ImportSideOut"] {
+  return {
+    person: { id: PERSON_ID, name: "Personne A" },
+    text: "Nous ouvrirons une classe dans le canton.",
+    language: "fr",
+    spoken_at: "2026-11",
+    start_ms: null,
+    end_ms: null,
+    source_url: PAGE_URL,
+    source_title: "Conseil de canton",
+    source_published_at: "2026-11-26",
+    source_publisher: "Éditeur Exemple",
+    source_licence: "etalab-2.0",
+    ...changes,
+  };
+}
+
+export function importSheet(
+  changes: Partial<Schemas["ImportSheetOut"]> = {},
+): Schemas["ImportSheetOut"] {
+  return {
+    id: IMPORT_ID,
+    status: "awaiting_review",
+    created_at: "2026-12-20T10:00:00Z",
+    bot_handle: "bot:exemple",
+    kind: "correction",
+    held_for: "publisher_unknown",
+    statement_id: STATEMENT_ID,
+    hidden: false,
+    before: importSide(),
+    after: importSide({
+      text: "Nous ouvrirons deux classes dans le canton.",
+      source_publisher: null,
+    }),
+    changed: ["text", "source_publisher"],
+    shared_by: 12,
+    refusal: null,
+    needs: ["persons_words", "read_at_source"],
+    seen: "a".repeat(64),
+    decisions: [],
+    ...changes,
+  };
+}
+
 /** A line of a batch: invented words of a fictional person, on a page of a fictional site. */
 export function batchEntry(n: number): Schemas["EntryOut"] {
   return {

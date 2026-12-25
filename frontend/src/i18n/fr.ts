@@ -1362,6 +1362,12 @@ export const fr = {
           : count === 1
             ? "1 lot d’entrées à décider"
             : `${count} lots d’entrées à décider`,
+      imports: (count: number) =>
+        count === 0
+          ? "Aucun élément d’import à décider"
+          : count === 1
+            ? "1 élément d’import à décider"
+            : `${count} éléments d’import à décider`,
       reports: (count: number, priority: number) =>
         (count === 0
           ? "Aucun signalement ouvert"
@@ -1394,10 +1400,6 @@ export const fr = {
       accountDeleted: "Compte supprimé depuis : la proposition ne peut qu’être refusée.",
       appealed: "Recours du contributeur : la décision prise est à examiner de nouveau.",
       heldFor: "Retenu parce que :",
-      heldImports: (count: number) =>
-        count === 1
-          ? "1 élément d’import attend aussi une décision (S35, pas encore sur le site)."
-          : `${count} éléments d’import attendent aussi une décision (S35, pas encore sur le site).`,
       waitingReplies: (count: number) =>
         count === 1
           ? "1 demande de droit de réponse attend (en ligne de commande : moderation reply)."
@@ -1494,6 +1496,92 @@ export const fr = {
       appealAnswer:
         "Votre décision répond à ce recours : rétablir le lot change la décision contestée, maintenir le retrait la garde. Elle sera définitive sur le site et envoyée au compte d’import.",
       back: "Retour à la file",
+    },
+    // S35b: the entries an import held, each decided on its own page.
+    imports: {
+      title: "Éléments d’import à décider",
+      intro:
+        "Ce que les imports ont mis de côté, les plus anciens d’abord. Rien n’en est écrit sur le site avant une décision. Si beaucoup viennent du même éditeur officiel, ajoutez-le au registre des éditeurs puis relancez l’import : il les publiera sans décision une par une.",
+      loading: "Chargement des éléments d’import…",
+      error:
+        "Les éléments d’import n’ont pas pu être chargés. Vérifiez votre connexion, puis rechargez la page.",
+      empty: "Aucun élément d’import n’attend de décision.",
+      item: (kind: "new_statement" | "correction" | "source_change", name: string) =>
+        ({
+          new_statement: `Nouveau propos de ${name}`,
+          correction: `Correction d’un propos de ${name}`,
+          source_change: `Changement de la source d’un propos de ${name}`,
+        })[kind],
+      heldBy: (handle: string, day: string) => `Mis de côté par l’import de ${handle} le ${day}.`,
+      heldFor: {
+        refused_before:
+          "La modération a déjà refusé ce propos : l’import en apporte une autre version.",
+        publisher_unknown: "L’éditeur de la source n’est pas dans le registre des éditeurs.",
+        publisher_not_official:
+          "L’éditeur de la source est dans le registre, mais pas comme éditeur officiel.",
+      },
+    },
+    import: {
+      title: "Élément d’import à décider",
+      loading: "Chargement de l’élément…",
+      error: "L’élément n’a pas pu être chargé. Vérifiez votre connexion, puis rechargez la page.",
+      kinds: {
+        new_statement:
+          "Nouveau propos : il n’est pas public. L’approuver le publie, avec la mention « Vérifiée par une personne ».",
+        correction:
+          "Correction d’un propos du site : l’approuver l’applique, la refuser laisse le propos tel qu’il est.",
+        source_change:
+          "Seule la source change : les mots du propos restent les mêmes, et il n’y a rien à attester.",
+      },
+      hidden:
+        "Ce propos est masqué par la modération : approuver la correction ne le rend pas public.",
+      changes: "Ce qui change",
+      sourceChanges: "Ce qui change sur la source déjà connue",
+      before: "Aujourd’hui",
+      after: "Selon l’import",
+      none: "Aucun",
+      notShown: "La position dans la source change.",
+      unchanged: "Plus rien ne change : le site dit déjà ce que dit cet élément.",
+      sharedBy: (count: number) =>
+        count === 1
+          ? "1 propos public montre cette source : ce qui change sur elle y changera."
+          : `${count} propos publics montrent cette source : ce qui change sur elle changera pour tous.`,
+      proposal: "Le propos selon l’import",
+      compared: {
+        person: "Personne",
+        text: "Texte",
+        language: "Langue",
+        spoken_at: "Date",
+        moment: "Moment dans l’enregistrement",
+        record: "Position dans la source",
+        source_title: "Titre de la source",
+        source_url: "Adresse de la source",
+        source_published_at: "Date de publication de la source",
+        source_publisher: "Éditeur",
+        source_licence: "Licence",
+        source_record: "Référence de la source",
+      },
+      refusals: {
+        removed_legal:
+          "Ces mots ont été retirés pour une raison légale : rien ne peut les publier. L’élément ne peut qu’être refusé.",
+        person_not_active:
+          "Le site ne présente plus cette personne : l’élément ne peut qu’être refusé.",
+      },
+      factsHint: "Ce que vous avez constaté. Ils restent dans le journal de la modération.",
+      groundHint: "Le point des règles de contribution ou des CGU sur lequel la décision repose.",
+      published:
+        "Approuvé : le propos est public sur la page de la personne. La recherche le trouvera après « paroles index embed » puis « paroles topics assign ».",
+      stillHidden: "Approuvé : la correction est appliquée, et le propos reste masqué.",
+      sourceUpdated: "Approuvé : la source est à jour.",
+      refusedNew:
+        "Refusé : le propos ne sera pas publié, et le même élément ne reviendra pas au prochain import.",
+      refusedChange:
+        "Refusé : rien ne change sur le site, et le même élément ne reviendra pas au prochain import.",
+      notWaiting: "Cet élément n’attend plus de décision.",
+      conflict:
+        "Le propos ou sa source a changé, ou une autre décision a été prise : l’élément vient d’être relu.",
+      reloadFailed:
+        "L’élément n’a pas pu être relu : ce qui est affiché n’est peut-être plus à jour. Rechargez la page.",
     },
     // S25c: a contributor's appeal of a refusal; the next decision answers it, once and for all.
     appeal: {

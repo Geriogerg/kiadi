@@ -24,6 +24,7 @@ import PersonProposalPage, * as personProposalPage from "@/app/contribuer/person
 import ImportPage, * as importPage from "@/app/importer/page";
 import ModerationPage, * as moderationPage from "@/app/moderation/page";
 import * as moderationItemPage from "@/app/moderation/contribution/[id]/page";
+import * as moderationImportPage from "@/app/moderation/import/[id]/page";
 import * as moderationBatchPage from "@/app/moderation/lot/[id]/page";
 import * as moderationPersonPage from "@/app/moderation/personne/[id]/page";
 import * as moderationAppealPage from "@/app/moderation/recours/[id]/page";
@@ -305,6 +306,7 @@ describe("the moderation pages", () => {
   it.each([
     ["/moderation", moderationPage, fr.moderation.title],
     ["/moderation/contribution/[id]", moderationItemPage, fr.moderation.item.title],
+    ["/moderation/import/[id]", moderationImportPage, fr.moderation.import.title],
     ["/moderation/lot/[id]", moderationBatchPage, fr.moderation.batch.title],
     ["/moderation/personne/[id]", moderationPersonPage, fr.moderation.person.title],
     ["/moderation/recours/[id]", moderationAppealPage, fr.moderation.statementAppeal.title],
@@ -341,6 +343,7 @@ describe("the moderation pages", () => {
       "http://api.test/v1/moderation/appeals",
       "http://api.test/v1/moderation/batches",
       "http://api.test/v1/moderation/contributions",
+      "http://api.test/v1/moderation/imports",
       "http://api.test/v1/moderation/persons",
       "http://api.test/v1/moderation/queue",
     ]);

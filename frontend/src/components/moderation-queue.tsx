@@ -3,7 +3,8 @@
 // The moderation queue (S25): what waits in each section, counted, with the pages of the reports
 // and the feedback (S25c); the contributions the checks held for a person, oldest first, each
 // with the codes of the checks that held it; then the batches of entries that wait (S37), each
-// with how many of its sampled lines their pages contradicted; then the persons contributors
+// with how many of its sampled lines their pages contradicted; then the entries the imports held
+// (S35b), each with what an approval would do; then the persons contributors
 // proposed, each with the Wikidata item it names; then the appeals of hidden statements (S25c). The counts and each
 // list load and fail on their own (Q7); only a session that ended, or an account no longer a
 // moderator's, takes the place of the whole queue. Read with the session cookie of a moderator:
@@ -16,6 +17,7 @@ import { codeInWords, moderationFailure, type ModerationFailure } from "@/lib/mo
 import {
   listBatches,
   listHeldContributions,
+  listHeldImports,
   listProposedPersons,
   listStatementAppeals,
   moderationCounts,
@@ -23,6 +25,7 @@ import {
   type DeskCounts,
   type HeldItem,
   type HeldQueue,
+  type ImportItem,
   type ProposedPerson,
   type StatementAppeal,
 } from "@/lib/paroles";
@@ -32,7 +35,7 @@ import { excerpt, ModerationList } from "@/components/moderation-lists";
 import { ModerationRefused } from "@/components/moderation-refused";
 import { link, muted, panel } from "@/components/styles";
 
-const { queue, persons, appeals, summary, batches } = fr.moderation;
+const { queue, persons, appeals, summary, batches, imports } = fr.moderation;
 
 function Proposed({ handle, createdAt }: { handle: string; createdAt: string }) {
   return (
@@ -82,6 +85,21 @@ function BatchEntry({ item }: { item: BatchItem }) {
   );
 }
 
+function ImportEntry({ item }: { item: ImportItem }) {
+  return (
+    <li className={`${panel} flex flex-col gap-2`}>
+      <Link href={`/moderation/import/${item.id}`} className={`${link} font-medium`}>
+        {imports.item(item.kind, item.person.name)}
+      </Link>
+      <p className={muted}>{imports.heldBy(item.bot_handle, formatDay(item.created_at))}</p>
+      <blockquote className="border-l-4 border-border pl-3 [overflow-wrap:anywhere]">
+        {excerpt(item.text)}
+      </blockquote>
+      <p>{imports.heldFor[item.held_for]}</p>
+    </li>
+  );
+}
+
 function PersonItem({ item }: { item: ProposedPerson }) {
   const { proposed_person: proposal } = item;
   return (
@@ -127,8 +145,8 @@ type CountsState =
 
 /**
  * What waits in each section, counted, with the pages of the reports and the feedback (always
- * linked: they are reached from here only). The held items of the imports and the requests for a
- * right of reply are not decided on the site yet: said only when some wait.
+ * linked: they are reached from here only). The requests for a right of reply are not decided on
+ * the site yet: said only when some wait.
  */
 function Summary({ onRefused }: { onRefused: (failure: ModerationFailure) => void }) {
   const [state, setState] = useState<CountsState>({ kind: "loading" });
@@ -161,6 +179,7 @@ function Summary({ onRefused }: { onRefused: (failure: ModerationFailure) => voi
       <li>{summary.persons(counts.persons)}</li>
       <li>{summary.appeals(counts.statement_appeals)}</li>
       <li>{summary.batches(counts.batches)}</li>
+      <li>{summary.imports(counts.held_imports)}</li>
       <li>
         <Link href="/moderation/signalements" className={link}>
           {summary.reports(counts.open_reports, counts.priority_reports)}
@@ -171,9 +190,6 @@ function Summary({ onRefused }: { onRefused: (failure: ModerationFailure) => voi
           {summary.feedback(counts.unreviewed_feedback)}
         </Link>
       </li>
-      {counts.held_imports > 0 && (
-        <li className={muted}>{queue.heldImports(counts.held_imports)}</li>
-      )}
       {counts.waiting_replies > 0 && (
         <li className={muted}>{queue.waitingReplies(counts.waiting_replies)}</li>
       )}
@@ -214,6 +230,16 @@ export function ModerationQueue() {
         load={listBatches}
         onRefused={refused}
         render={(item: BatchItem) => <BatchEntry item={item} />}
+      />
+      <ModerationList
+        title={imports.title}
+        intro={imports.intro}
+        loading={imports.loading}
+        error={imports.error}
+        empty={imports.empty}
+        load={listHeldImports}
+        onRefused={refused}
+        render={(item: ImportItem) => <ImportEntry item={item} />}
       />
       <ModerationList
         title={persons.title}
