@@ -13,6 +13,7 @@ from uuid import UUID
 
 from sqlalchemy import (
     ColumnElement,
+    Select,
     SQLColumnExpression,
     Text,
     and_,
@@ -96,6 +97,7 @@ from paroles.domain.errors import (
     InvariantViolationError,
     NotFoundError,
 )
+from paroles.domain.held_entries import HeldEntry
 from paroles.domain.ids import (
     ContributionId,
     PassageId,
@@ -948,22 +950,50 @@ class SqlContributionRepository:
         row = await self._session.get(ContributionRow, contribution_id)
         return None if row is None else mappers.contribution_to_domain(row)
 
-    async def pending_correction(
-        self, statement_id: StatementId, payload: Mapping[str, object]
-    ) -> Contribution | None:
-        row = await self._session.scalar(
-            select(ContributionRow)
-            .where(
-                ContributionRow.kind == ContributionKind.CORRECT_STATEMENT,
-                ContributionRow.target_type == "statement",
-                ContributionRow.target_id == statement_id,
-                ContributionRow.status == ContributionStatus.AWAITING_REVIEW,
-                # jsonb equality: the same keys and values, whatever their order.
-                ContributionRow.payload == dict(payload),
-            )
-            .limit(1)
+    @staticmethod
+    def _entries_of(
+        contributor_id: UserId, status: ContributionStatus
+    ) -> Select[ContributionRow, UUID, UUID]:
+        """The items of an import bot in ``status``, with the statement each would publish (the
+        one it created) or correct (its target): one statement each."""
+        target = and_(
+            ContributionRow.target_type == "statement", StatementRow.id == ContributionRow.target_id
         )
-        return None if row is None else mappers.contribution_to_domain(row)
+        created = and_(
+            ContributionRow.target_id.is_(None),
+            StatementRow.contribution_id == ContributionRow.id,
+        )
+        return (
+            select(ContributionRow, StatementRow.id, StatementRow.source_id)
+            .join(StatementRow, or_(target, created))
+            .where(
+                ContributionRow.contributor_id == contributor_id, ContributionRow.status == status
+            )
+        )
+
+    async def held_entries(self, contributor_id: UserId) -> Sequence[HeldEntry]:
+        rows = await self._session.execute(
+            self._entries_of(contributor_id, ContributionStatus.AWAITING_REVIEW)
+            .with_only_columns(ContributionRow.id, StatementRow.id, StatementRow.source_id)
+            .order_by(ContributionRow.created_at, ContributionRow.id)
+        )
+        return [
+            HeldEntry(ContributionId(item), StatementId(statement), SourceId(source))
+            for item, statement, source in rows
+        ]
+
+    async def refused_entries(
+        self, contributor_id: UserId, source_id: SourceId
+    ) -> Sequence[tuple[StatementId, Contribution]]:
+        rows = await self._session.execute(
+            self._entries_of(contributor_id, ContributionStatus.REJECTED)
+            .where(StatementRow.source_id == source_id)
+            .order_by(ContributionRow.created_at, ContributionRow.id)
+        )
+        return [
+            (StatementId(statement), mappers.contribution_to_domain(item))
+            for item, statement, _ in rows
+        ]
 
     async def current_for_statement(
         self, statement_id: StatementId, created_by: ContributionId

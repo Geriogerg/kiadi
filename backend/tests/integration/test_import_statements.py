@@ -4,6 +4,7 @@
 Synthetic data only: a fictional person and a fictional publisher.
 """
 
+import asyncio
 from datetime import UTC, datetime
 from typing import Any
 
@@ -290,7 +291,7 @@ async def test_an_unchanged_held_statement_leaves_its_source_unchanged(
         contributor_handle="bot:an",
     )
 
-    assert report.unchanged == 1
+    assert report.held_for_review == 1  # a newer entry, in place of the one that waited (S35b)
     assert await _source_title(session_factory) == [("Compte rendu de la séance n° 42", 1)]
 
 
@@ -376,10 +377,15 @@ async def test_an_unchanged_entry_its_checks_would_hold_leaves_its_source_unchan
         contributor_handle="bot:an",
     )
 
-    assert report.unchanged == 1
+    assert (report.unchanged, report.held_for_review) == (0, 1)  # it waits for a moderator (S35b)
     assert await _source_title(session_factory) == [("Compte rendu de la séance n° 42", 1)]
     [statement] = await _rows(session_factory, StatementRow)
     assert statement.visibility is visibility
+    [correction] = await _waiting(session_factory)
+    assert (correction.kind, correction.target_id) == (
+        ContributionKind.CORRECT_STATEMENT,
+        statement.id,
+    )
 
 
 # --- Re-import --------------------------------------------------------------------------------
@@ -812,3 +818,229 @@ async def test_rerunning_a_held_correction_adds_nothing(
     assert report.held_for_review == 1
     assert await _count(session_factory, "contribution") == contributions == 2
     assert await _count(session_factory, "verification_check") == checks
+
+
+# --- What waits for a moderator (S35b) ----------------------------------------------------------
+
+UNKNOWN = {"publisher_domain": "inconnu.example"}  # a publisher the registry does not know
+
+
+async def _waiting(session_factory: async_sessionmaker[AsyncSession]) -> list[ContributionRow]:
+    """The items of the imports that wait for a moderator."""
+    return [
+        row
+        for row in await _rows(session_factory, ContributionRow)
+        if row.status is ContributionStatus.AWAITING_REVIEW
+    ]
+
+
+async def _refuse(session_factory: async_sessionmaker[AsyncSession]) -> None:
+    """What a moderator's refusal leaves: the item refused, and a statement never public marked
+    as refused (``ReviewImports.reject``)."""
+    [item] = await _waiting(session_factory)
+    async with session_factory() as session, session.begin():
+        await session.execute(
+            text("UPDATE contribution SET status = 'rejected' WHERE id = :id"), {"id": item.id}
+        )
+        await session.execute(
+            text(
+                "UPDATE statement SET verification_level = 'rejected'"
+                " WHERE visibility = 'hidden_pending'"
+            )
+        )
+
+
+# S35b-2: a source is shared by every statement of its sitting: its change waits once.
+async def test_a_held_change_of_a_source_waits_once_for_all_its_statements(
+    importer: ImportStatements, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    def sitting(**source: str) -> list[tuple[int, EntryV1]]:
+        return numbered(
+            *(
+                entry(
+                    text=f"Prise de parole inventée n° {n}.",
+                    provenance={"source_record_id": str(n)},
+                    source=source,
+                )
+                for n in range(10)
+            )
+        )
+
+    await importer.run(sitting(), contributor_handle="bot:an")
+
+    report = await importer.run(
+        sitting(**UNKNOWN, title="Titre à relire"), contributor_handle="bot:an"
+    )
+    newer = await importer.run(
+        sitting(**UNKNOWN, title="Autre titre à relire"), contributor_handle="bot:an"
+    )
+
+    assert report.held_for_review == newer.held_for_review == 10
+    [item] = await _waiting(session_factory)  # the newer change, in place of the first
+    assert item.payload["source"]["title"] == "Autre titre à relire"
+    assert await _source_title(session_factory) == [("Compte rendu de la séance n° 42", 1)]
+
+
+# S35b-3: a newer download, or a newer adapter, is not another entry.
+@pytest.mark.parametrize("words", [None, "Texte corrigé, en attente de relecture."])
+async def test_the_same_entry_downloaded_again_does_not_wait_twice(
+    importer: ImportStatements,
+    session_factory: async_sessionmaker[AsyncSession],
+    words: str | None,
+) -> None:
+    await importer.run(numbered(entry()), contributor_handle="bot:an")
+    held: dict[str, Any] = {"source": UNKNOWN} | ({} if words is None else {"text": words})
+    await importer.run(numbered(entry(**held)), contributor_handle="bot:an")
+    [item] = await _waiting(session_factory)
+
+    again = await importer.run(
+        numbered(
+            entry(
+                **held,
+                provenance={"retrieved_at": "2026-12-20T10:00:00+00:00", "adapter_version": "2"},
+            )
+        ),
+        contributor_handle="bot:an",
+    )
+
+    assert again.held_for_review == 1
+    assert [row.id for row in await _waiting(session_factory)] == [item.id]
+    assert await _count(session_factory, "contribution") == 2
+
+
+# S35b-4: one item waits per statement: the newest entry.
+async def test_a_newer_entry_replaces_the_one_that_waited(
+    importer: ImportStatements, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    await importer.run(numbered(entry(source=UNKNOWN)), contributor_handle="bot:an")
+    [first] = await _waiting(session_factory)
+
+    for words in ("Première correction.", "Seconde correction."):
+        await importer.run(numbered(entry(source=UNKNOWN, text=words)), contributor_handle="bot:an")
+
+    [item] = await _waiting(session_factory)
+    assert item.payload["text"] == "Seconde correction."
+    replaced = [row for row in await _rows(session_factory, ContributionRow) if row.id != item.id]
+    assert first.id in {row.id for row in replaced}
+    assert {(row.status, row.decision_reason) for row in replaced} == {
+        (ContributionStatus.WITHDRAWN, "replaced by a newer entry")
+    }
+    [statement] = await _rows(session_factory, StatementRow)
+    assert statement.text == entry().text  # nothing is written before a decision
+    assert statement.visibility is Visibility.HIDDEN_PENDING
+
+
+# S35b-4: a source that takes its change back leaves nothing to decide.
+async def test_an_entry_as_the_site_shows_it_closes_the_correction_that_waited(
+    importer: ImportStatements, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    await importer.run(numbered(entry()), contributor_handle="bot:an")
+    await importer.run(
+        numbered(entry(source=UNKNOWN, text="À relire.")), contributor_handle="bot:an"
+    )
+    assert len(await _waiting(session_factory)) == 1
+
+    report = await importer.run(numbered(entry()), contributor_handle="bot:an")
+
+    assert report.unchanged == 1
+    assert await _waiting(session_factory) == []
+
+
+# S35b-5: a refused entry does not come back at each import.
+@pytest.mark.parametrize("known", ["never public", "public, words", "public, source"])
+async def test_a_refused_entry_is_withheld_at_the_next_import(
+    importer: ImportStatements, session_factory: async_sessionmaker[AsyncSession], known: str
+) -> None:
+    if known != "never public":
+        await importer.run(numbered(entry()), contributor_handle="bot:an")
+    words = {"text": "Texte à relire."} if known == "public, words" else {}
+    held = {"source": UNKNOWN, **words}
+    await importer.run(numbered(entry(**held)), contributor_handle="bot:an")
+    await _refuse(session_factory)
+    contributions = await _count(session_factory, "contribution")
+
+    report = await importer.run(
+        numbered(entry(**held, provenance={"retrieved_at": "2026-12-20T10:00:00+00:00"})),
+        contributor_handle="bot:an",
+    )
+
+    assert (report.entries, report.withheld) == (1, 1)
+    assert await _waiting(session_factory) == []
+    assert await _count(session_factory, "contribution") == contributions
+
+
+# S35b-6: nothing an import does lifts a refusal: other words of a refused statement wait for a
+# moderator, even from a publisher that is official now; the same words stay refused.
+async def test_other_words_of_a_refused_statement_wait_whatever_the_checks_say(
+    importer: ImportStatements, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    await importer.run(numbered(entry(source=UNKNOWN)), contributor_handle="bot:an")
+    await _refuse(session_factory)
+
+    changed = entry(text="Texte corrigé à la source.")
+    report = await importer.run(numbered(changed), contributor_handle="bot:an")
+    again = await importer.run(numbered(changed), contributor_handle="bot:an")
+
+    assert report.held_for_review == again.held_for_review == 1
+    [item] = await _waiting(session_factory)
+    assert item.payload["text"] == "Texte corrigé à la source."
+    [statement] = await _rows(session_factory, StatementRow)
+    assert (statement.text, statement.visibility) == (entry().text, Visibility.HIDDEN_PENDING)
+
+
+# S35b-7: what waited only for its publisher is published once the registry says it is official.
+@pytest.mark.parametrize("words", [None, "Texte corrigé à la source."])
+async def test_an_entry_its_checks_publish_now_is_published_and_no_longer_waits(
+    importer: ImportStatements,
+    session_factory: async_sessionmaker[AsyncSession],
+    words: str | None,
+) -> None:
+    await importer.run(numbered(entry(source=UNKNOWN)), contributor_handle="bot:an")
+    official = ImportStatements(
+        lambda: SqlUnitOfWork(session_factory),
+        publishers=PUBLISHERS
+        | {
+            "inconnu.example": RegistryPublisher(
+                domain="inconnu.example",
+                name="Éditeur Inconnu",
+                kind=PublisherKind.PARLIAMENT,
+                trust_tier=TrustTier.OFFICIAL,
+                license="etalab-2.0",
+            )
+        },
+        now=lambda: NOW,
+        engine_version="test",
+    )
+    changed = {} if words is None else {"text": words}
+
+    report = await official.run(
+        numbered(entry(source=UNKNOWN, **changed)), contributor_handle="bot:an"
+    )
+
+    assert report.revised == 1
+    assert await _waiting(session_factory) == []
+    [statement] = await _rows(session_factory, StatementRow)
+    assert statement.text == (words or entry().text)
+    assert (statement.visibility, statement.verification_level) == (
+        Visibility.PUBLIC,
+        VerificationLevel.OFFICIAL,
+    )
+    assert {row.visibility for row in await _rows(session_factory, PassageRow)} == {
+        Visibility.PUBLIC
+    }
+
+
+# S35b-8: a moderator's decision and an import that writes the same bot's entries never cross.
+async def test_an_import_waits_for_a_decision_that_holds_its_bot(
+    importer: ImportStatements, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    async with SqlUnitOfWork(session_factory) as deciding:
+        bot = await deciding.users.get_by_handle("bot:an")
+        assert bot is not None
+        await deciding.users.hold(bot.id)
+        running = asyncio.create_task(importer.run(numbered(entry()), contributor_handle="bot:an"))
+        done, _ = await asyncio.wait({running}, timeout=0.5)
+        assert not done
+        assert await _count(session_factory, "statement") == 0
+
+    assert (await running).created == 1

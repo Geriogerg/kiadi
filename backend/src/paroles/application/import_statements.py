@@ -28,11 +28,19 @@ from enum import StrEnum
 from itertools import batched
 
 from paroles.application.entry_writer import EntryWriter, described, text_sha256
-from paroles.domain.contribution import CheckOutcome, ContributionEvent, decide_publication
+from paroles.application.held_entries import HeldEntries
+from paroles.domain.contribution import (
+    HELD_FOR_REVIEW,
+    CheckOutcome,
+    ContributionEvent,
+    PublicationDecision,
+    decide_publication,
+)
 from paroles.domain.entities import (
     AppUser,
     Contribution,
     Person,
+    Source,
     Statement,
     VerificationCheck,
 )
@@ -46,6 +54,7 @@ from paroles.domain.enums import (
     PersonStatus,
     TrustTier,
     UserKind,
+    VerificationLevel,
     Visibility,
 )
 from paroles.domain.errors import ImportRefusedError
@@ -86,6 +95,29 @@ class ImportReport:
     def count(self, outcome: Outcome) -> None:
         self.entries += 1
         setattr(self, outcome.value, getattr(self, outcome.value) + 1)
+
+
+@dataclass(frozen=True, slots=True)
+class _Known:
+    """An entry of a statement the base holds: the statement and its source as they are
+    (``existing``, ``found``), as the entry says they are (``statement``, ``source``), and
+    whether its checks would publish it."""
+
+    existing: Statement
+    entry: EntryV1
+    statement: Statement
+    source: Source
+    found: Source | None
+    published: bool
+
+    @property
+    def same_words(self) -> bool:
+        return self.statement == self.existing
+
+
+def _refused(statement: Statement) -> bool:
+    """A statement of an import that a moderator refused before it was ever public (S35b)."""
+    return statement.verification_level is VerificationLevel.REJECTED
 
 
 class ImportStatements:
@@ -152,13 +184,15 @@ class ImportStatements:
         report = ImportReport()
         for batch in batched(entries, self._batch_size, strict=False):
             async with self._uow_factory() as uow:
+                await uow.users.hold(bot.id)  # no decision on its items meanwhile (S35b)
+                held = await HeldEntries.of(uow, bot)
                 for line, entry in batch:
-                    report.count(await self._import_one(uow, bot, line, entry))
+                    report.count(await self._import_one(uow, bot, held, line, entry))
                 await uow.commit()
         return report
 
     async def _import_one(
-        self, uow: UnitOfWork, bot: AppUser, line: int, entry: EntryV1
+        self, uow: UnitOfWork, bot: AppUser, held: HeldEntries, line: int, entry: EntryV1
     ) -> Outcome:
         person = await uow.persons.get_by_wikidata_qid(entry.person.wikidata_qid)
         problem = self._person_problem(entry.person.wikidata_qid, person)
@@ -183,18 +217,16 @@ class ImportStatements:
             )
         )
         if existing is not None:
-            settled = await self._nothing_to_write(
-                uow, existing, described(existing, entry, person, source), entry
+            known = _Known(
+                existing,
+                entry,
+                described(existing, entry, person, source),
+                source,
+                found,
+                published=self._published(entry, publisher_id, trust_tier),
             )
+            settled = await self._settled(uow, held, known, context)
             if settled is not None:
-                # Unchanged words: the source is written as a published entry's would be (checked
-                # as one), and never under a statement that waits for review.
-                if (
-                    settled is Outcome.UNCHANGED
-                    and existing.visibility is not Visibility.HIDDEN_PENDING
-                    and self._published(entry, publisher_id, trust_tier)
-                ):
-                    await writer.write_source(uow, source, found, context)
                 return settled
         # The removal is about the words, not about one record of one file: the same words of
         # the person stay out under another record ID or from another source.
@@ -205,6 +237,8 @@ class ImportStatements:
         decision = decide_publication(
             DataLayer.CURATED, trust_tier, [check.outcome for check in checks]
         )
+        if existing is not None and _refused(existing):
+            decision = HELD_FOR_REVIEW  # only a moderator lifts a refusal, whatever the checks say
         now = self._now()
         contribution = replace(
             contribution.apply(decision.event),
@@ -220,6 +254,8 @@ class ImportStatements:
 
         if decision.status is ContributionStatus.AUTO_REJECTED:
             return Outcome.REJECTED
+        if existing is not None:
+            await held.replace(uow, existing, at=now)  # the newest entry is the one that counts
         published = decision.status is ContributionStatus.PUBLISHED
         # What the entry says of its source is written only if the entry is published (its
         # statement may stay hidden by a moderator): a source shared with public statements never
@@ -227,46 +263,93 @@ class ImportStatements:
         # points at it), and only that hidden statement points at it.
         if published or found is None:
             source = await writer.write_source(uow, source, found, context)
-        if existing is None:
-            new = Statement(
-                id=StatementId(uuid7()),
-                source_id=source.id,
-                person_id=person.id,
-                text=entry.text,
-                language=entry.language,
-                layer=DataLayer.CURATED,
-                verification_level=decision.verification_level,
-                visibility=decision.visibility,
-                contribution_id=contribution.id,
-                contributor_id=bot.id,
-            )
-            await writer.add_statement(uow, described(new, entry, person, source), written)
-            return Outcome.CREATED if published else Outcome.HELD_FOR_REVIEW
-        if not published:
-            return Outcome.HELD_FOR_REVIEW  # the correction waits; the statement is unchanged
-        moderated = existing.visibility is Visibility.HIDDEN_MODERATED
-        corrected = replace(
-            described(existing, entry, person, source),
-            verification_level=decision.verification_level,
-            # Only a moderator restores what a moderator hid.
-            visibility=existing.visibility if moderated else decision.visibility,
+        stated = described(
+            existing if existing is not None else self._new(contribution, person, source, decision),
+            entry,
+            person,
+            source,
         )
-        await writer.revise_statement(uow, corrected, written)
-        return Outcome.REVISED
+        if existing is None:
+            await writer.add_statement(uow, stated, written)
+        elif published:
+            # Only a moderator restores what a moderator hid.
+            moderated = existing.visibility is Visibility.HIDDEN_MODERATED
+            await writer.revise_statement(
+                uow,
+                replace(
+                    stated,
+                    verification_level=decision.verification_level,
+                    visibility=existing.visibility if moderated else decision.visibility,
+                ),
+                written,
+            )
+        if not published:  # a correction waits, its statement unchanged
+            held.add(contribution, stated)
+            return Outcome.HELD_FOR_REVIEW
+        return Outcome.CREATED if existing is None else Outcome.REVISED
 
     @staticmethod
-    async def _nothing_to_write(
-        uow: UnitOfWork, existing: Statement, described: Statement, entry: EntryV1
+    def _new(
+        contribution: Contribution, person: Person, source: Source, decision: PublicationDecision
+    ) -> Statement:
+        entry = EntryV1.model_validate(contribution.payload)
+        return Statement(
+            id=StatementId(uuid7()),
+            source_id=source.id,
+            person_id=person.id,
+            text=entry.text,
+            language=entry.language,
+            layer=DataLayer.CURATED,
+            verification_level=decision.verification_level,
+            visibility=decision.visibility,
+            contribution_id=contribution.id,
+            contributor_id=contribution.contributor_id,
+        )
+
+    async def _settled(
+        self, uow: UnitOfWork, held: HeldEntries, known: _Known, context: ChangeContext
     ) -> Outcome | None:
-        """The outcome of an entry that changes nothing of its statement; None if it does."""
-        if existing.visibility is Visibility.REMOVED_LEGAL:
-            return Outcome.WITHHELD  # whatever the entry says now
-        if existing.layer is DataLayer.COMMUNITY:
-            return Outcome.WITHHELD  # what a contribution wrote is never revised by an import
-        if described == existing:
-            return Outcome.UNCHANGED
-        if await uow.contributions.pending_correction(existing.id, entry.to_json_dict()):
+        """The outcome of an entry of a known statement that needs no contribution: nothing
+        changes, only its source does, or the same entry waits or was refused; else None."""
+        existing = known.existing
+        # Whatever the entry says now; nor is what a contribution wrote revised by an import.
+        if existing.visibility is Visibility.REMOVED_LEGAL or existing.layer is DataLayer.COMMUNITY:
+            return Outcome.WITHHELD
+        if _refused(existing):
+            return await self._decided_by_a_moderator(uow, held, known)
+        if existing.visibility is Visibility.HIDDEN_PENDING:
+            if known.published or not await held.waits(uow, existing, known.entry):
+                return None  # published now, or a newer entry
+            return Outcome.UNCHANGED if known.same_words else Outcome.HELD_FOR_REVIEW
+        if known.same_words:
+            return await self._its_source_only(uow, held, known, context)
+        return None if known.published else await self._decided_by_a_moderator(uow, held, known)
+
+    async def _decided_by_a_moderator(
+        self, uow: UnitOfWork, held: HeldEntries, known: _Known
+    ) -> Outcome | None:
+        """An entry a moderator decides: it waits already, it was refused, or None."""
+        if await held.waits(uow, known.existing, known.entry):
             return Outcome.HELD_FOR_REVIEW  # already in the review queue: not queued twice
+        if await held.refused(uow, known.existing, known.entry):
+            await held.replace(uow, known.existing, at=self._now())
+            return Outcome.WITHHELD
+        return None
+
+    async def _its_source_only(
+        self, uow: UnitOfWork, held: HeldEntries, known: _Known, context: ChangeContext
+    ) -> Outcome | None:
+        """Unchanged words: their source is written as a published entry's would be. A change of
+        it that the checks would hold waits once for all the statements of the source (S35b)."""
+        if known.published or known.source == known.found:
+            await held.replace(uow, known.existing, at=self._now())  # nothing left to decide
+            await self._writer.write_source(uow, known.source, known.found, context)
+            return Outcome.UNCHANGED
+        if await held.source_waits(uow, known.source, known.entry):
+            return Outcome.HELD_FOR_REVIEW
+        if await held.source_refused(uow, known.source, known.entry):
+            return Outcome.WITHHELD
+        await held.replace_source(uow, known.source, at=self._now())
         return None
 
     def _contribution(

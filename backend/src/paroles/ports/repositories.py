@@ -29,6 +29,7 @@ from paroles.domain.entities import (
 )
 from paroles.domain.enums import ContributionStatus, SourceKind
 from paroles.domain.errors import ChangeContextError
+from paroles.domain.held_entries import HeldEntry
 from paroles.domain.ids import (
     ContributionId,
     PassageId,
@@ -328,10 +329,16 @@ class SpeakerAttributionRepository(Protocol):
 
 class ContributionRepository(Protocol):
     async def get(self, contribution_id: ContributionId) -> Contribution | None: ...
-    async def pending_correction(
-        self, statement_id: StatementId, payload: Mapping[str, object]
-    ) -> Contribution | None:
-        """A correction of the statement with this payload that still awaits review."""
+    async def held_entries(self, contributor_id: UserId) -> Sequence[HeldEntry]:
+        """The items of an import bot that wait for a moderator, each with the statement it
+        would publish or correct (S35b)."""
+        ...
+
+    async def refused_entries(
+        self, contributor_id: UserId, source_id: SourceId
+    ) -> Sequence[tuple[StatementId, Contribution]]:
+        """The items of an import bot that a moderator refused, among the statements of this
+        source, each with its statement (S35b)."""
         ...
 
     async def current_for_statement(

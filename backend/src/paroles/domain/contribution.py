@@ -190,7 +190,7 @@ _EVENT_FOR_STATUS: Mapping[ContributionStatus, ContributionEvent] = MappingProxy
 _REFUSED = PublicationDecision(
     _S.AUTO_REJECTED, VerificationLevel.REJECTED, Visibility.HIDDEN_PENDING
 )
-_HELD_FOR_REVIEW = PublicationDecision(
+HELD_FOR_REVIEW = PublicationDecision(
     _S.AWAITING_REVIEW, VerificationLevel.PENDING, Visibility.HIDDEN_PENDING
 )
 
@@ -263,7 +263,7 @@ def decide_publication(
         return _REFUSED
     needs_review = any(outcome.result is CheckResult.NEEDS_REVIEW for outcome in outcomes)
     if failed & _CONTRADICTION_CHECKS or needs_review or CheckKind.SCHEMA_VALID not in passed:
-        return _HELD_FOR_REVIEW
+        return HELD_FOR_REVIEW
     if layer is DataLayer.CURATED:
         all_passed = all(outcome.result is CheckResult.PASS for outcome in outcomes)
         return _decide_curated(trust_tier, all_passed=all_passed)
@@ -273,7 +273,7 @@ def decide_publication(
 def _decide_curated(trust_tier: TrustTier, *, all_passed: bool) -> PublicationDecision:
     if trust_tier is TrustTier.OFFICIAL and all_passed:
         return _published(VerificationLevel.OFFICIAL)
-    return _HELD_FOR_REVIEW
+    return HELD_FOR_REVIEW
 
 
 def _decide_community(
@@ -281,7 +281,7 @@ def _decide_community(
 ) -> PublicationDecision:
     if not passed & _QUOTE_MATCH_CHECKS:
         if contributor_tier is ContributorTier.NEW:
-            return _HELD_FOR_REVIEW  # no reliable history yet (ADR-0009)
+            return HELD_FOR_REVIEW  # no reliable history yet (ADR-0009)
         return _published(VerificationLevel.UNVERIFIABLE)
     known_publisher = trust_tier is not TrustTier.UNVERIFIED
     if known_publisher and CheckKind.ARCHIVE_CREATED in passed:
