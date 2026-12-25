@@ -270,6 +270,7 @@ async def _get(client: httpx.AsyncClient, path: str) -> Any:
 PUBLIC_READS: dict[tuple[str, str], View] = {
     ("GET", "/healthz"): lambda client, ids: _get(client, "/healthz"),
     ("GET", "/v1/persons"): lambda client, ids: _get(client, "/v1/persons?q=Exemple"),
+    ("GET", "/v1/persons/covered"): lambda client, ids: _get(client, "/v1/persons/covered"),
     ("GET", "/v1/persons/{person_id}"): lambda client, ids: _get(
         client, f"/v1/persons/{ids.person}"
     ),

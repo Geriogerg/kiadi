@@ -187,6 +187,52 @@
         }
       }
     },
+    "/v1/persons/covered": {
+      "get": {
+        "tags": [
+          "persons"
+        ],
+        "summary": "Covered Persons",
+        "description": "The directory of the site: the active persons with a statement a default search finds.",
+        "operationId": "covered_persons",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 200,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoveredPersonsOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/persons/{person_id}": {
       "get": {
         "tags": [
@@ -7511,6 +7557,74 @@
         ],
         "title": "CoverageOut",
         "description": "How much of the person the corpus holds: what a profile and a search rest on."
+      },
+      "CoveredPersonOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "display_name": {
+            "type": "string",
+            "title": "Display Name"
+          },
+          "wikidata_qid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wikidata Qid"
+          },
+          "party": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AffiliationOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "statements": {
+            "type": "integer",
+            "title": "Statements"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "display_name",
+          "wikidata_qid",
+          "party",
+          "statements"
+        ],
+        "title": "CoveredPersonOut"
+      },
+      "CoveredPersonsOut": {
+        "properties": {
+          "persons": {
+            "items": {
+              "$ref": "#/components/schemas/CoveredPersonOut"
+            },
+            "type": "array",
+            "title": "Persons"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "persons",
+          "total"
+        ],
+        "title": "CoveredPersonsOut"
       },
       "DataLayer": {
         "type": "string",

@@ -35,6 +35,7 @@ from paroles.domain.profile import (
     ContributedStatement,
     ContributorCounts,
     Coverage,
+    CoveredPerson,
     Excerpt,
     SpokenDate,
     TimelineCursor,
@@ -134,6 +135,26 @@ def spoken_bound_query(
     )
 
 
+def covered_query(limit: int) -> Select[PersonRow, int, int]:
+    """The persons with a listed statement, how many each has, and how many persons in all."""
+    counts = (
+        select(StatementRow.person_id, func.count().label("statements"))
+        .where(*_LISTED)
+        .group_by(StatementRow.person_id)
+        .subquery()
+    )
+    return (
+        select(PersonRow, counts.c.statements, func.count().over())
+        .join(counts, counts.c.person_id == PersonRow.id)
+        .order_by(
+            counts.c.statements.desc(),
+            func.unaccent(func.lower(PersonRow.display_name)),
+            PersonRow.id,
+        )
+        .limit(limit)
+    )
+
+
 class SqlProfileReader:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
@@ -158,6 +179,13 @@ class SqlProfileReader:
         if row is None or row[0] is None or row[1] is None:
             return None
         return SpokenDate(row[0], row[1])
+
+    async def covered(self, *, limit: int) -> tuple[Sequence[CoveredPerson], int]:
+        rows = (await self._session.execute(covered_query(limit))).all()
+        persons = [
+            CoveredPerson(mappers.person_to_domain(row), statements) for row, statements, _ in rows
+        ]
+        return persons, rows[0][2] if rows else 0
 
     async def topic_counts(self, person_id: PersonId) -> Sequence[TopicCount]:
         rows = await self._session.execute(

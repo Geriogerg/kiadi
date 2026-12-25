@@ -295,6 +295,80 @@ def listed(body: dict[str, Any]) -> list[str]:
     return [item["statement_id"] for item in body["items"]]
 
 
+# S36-1: the directory of the site. Camille has six statements a reader finds (one more is
+# hidden, one is unverifiable), David one; Sacha has none and Paule is only proposed.
+async def test_the_covered_persons_are_listed_with_what_a_search_finds_of_them(
+    client: httpx.AsyncClient, profile: Profile
+) -> None:
+    response = await client.get("/v1/persons/covered")
+
+    assert response.status_code == 200, response.text
+    assert response.headers["x-robots-tag"] == "noindex"
+    body = response.json()
+    assert [(item["display_name"], item["statements"]) for item in body["persons"]] == [
+        ("Camille Exemple", 6),
+        ("David Exemple", 1),
+    ]
+    assert body["total"] == 2
+    assert body["persons"][0] == {
+        "id": str(profile.camille.id),
+        "display_name": "Camille Exemple",
+        "wikidata_qid": "Q900010",
+        "party": None,
+        "statements": 6,
+    }
+    # The same count as on their profile.
+    card = (await client.get(f"/v1/persons/{profile.camille.id}")).json()
+    assert card["coverage"]["statements"] == 6
+
+
+# S36-1
+async def test_the_covered_persons_are_cut_at_the_limit_and_the_total_says_so(
+    client: httpx.AsyncClient, profile: Profile
+) -> None:
+    body = (await client.get("/v1/persons/covered", params={"limit": 1})).json()
+
+    assert [item["display_name"] for item in body["persons"]] == ["Camille Exemple"]
+    assert body["total"] == 2
+
+
+# S36-1
+async def test_a_person_whose_last_statement_is_hidden_is_no_longer_covered(
+    client: httpx.AsyncClient, profile: Profile, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    uow = SqlUnitOfWork(session_factory)
+    async with uow:
+        bot = await uow.users.get_by_handle("bot:exemple")
+        only = await uow.statements.get(profile.statements["david"])
+        assert bot is not None
+        assert only is not None
+        await uow.statements.update(
+            replace(only, visibility=Visibility.HIDDEN_MODERATED),
+            ChangeContext(author_id=bot.id, reason="test"),
+        )
+        await uow.commit()
+
+    body = (await client.get("/v1/persons/covered")).json()
+
+    assert [item["display_name"] for item in body["persons"]] == ["Camille Exemple"]
+    assert body["total"] == 1
+
+
+# S36-1
+async def test_no_statement_at_all_covers_nobody(client: httpx.AsyncClient) -> None:
+    assert (await client.get("/v1/persons/covered")).json() == {"persons": [], "total": 0}
+
+
+# S36-2: "covered" is no person's ID, and a limit out of bounds is refused.
+@pytest.mark.parametrize("limit", ["0", "201", "beaucoup"])
+async def test_a_limit_out_of_bounds_is_refused(client: httpx.AsyncClient, limit: str) -> None:
+    response = await client.get("/v1/persons/covered", params={"limit": limit})
+
+    assert response.status_code == 422
+    assert response.headers["content-type"] == "application/problem+json"
+    assert "limit" in response.text
+
+
 # S14-T39, T40
 async def test_topics_of_a_person_with_their_passage_counts(
     client: httpx.AsyncClient, profile: Profile

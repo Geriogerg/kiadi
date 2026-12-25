@@ -50,6 +50,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/persons/covered": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Covered Persons
+         * @description The directory of the site: the active persons with a statement a default search finds.
+         */
+        get: operations["covered_persons"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/persons/{person_id}": {
         parameters: {
             query?: never;
@@ -2030,6 +2050,28 @@ export interface components {
             first_date: string | null;
             /** Last Date */
             last_date: string | null;
+        };
+        /** CoveredPersonOut */
+        CoveredPersonOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Display Name */
+            display_name: string;
+            /** Wikidata Qid */
+            wikidata_qid: string | null;
+            party: components["schemas"]["AffiliationOut"] | null;
+            /** Statements */
+            statements: number;
+        };
+        /** CoveredPersonsOut */
+        CoveredPersonsOut: {
+            /** Persons */
+            persons: components["schemas"]["CoveredPersonOut"][];
+            /** Total */
+            total: number;
         };
         /**
          * DataLayer
@@ -4168,6 +4210,37 @@ export interface operations {
             };
             /** @description Service Unavailable */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    covered_persons: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CoveredPersonsOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

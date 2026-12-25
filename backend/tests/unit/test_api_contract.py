@@ -207,6 +207,7 @@ def test_every_operation_has_a_short_id(document: dict[str, Any]) -> None:
     assert set(operations(document)) == {
         "healthz",
         "search_persons",
+        "covered_persons",
         "get_person",
         "get_person_topics",
         "get_person_timeline",
@@ -278,6 +279,7 @@ ERRORS = {
     "stream_claim": {"404", "409", "422", "429", "503"},
     "get_claim": {"404", "422", "503"},
     "search_persons": {"422"},
+    "covered_persons": {"422"},
     "get_person": {"404", "422"},
     "get_person_topics": {"404", "422"},
     "get_person_timeline": {"404", "422"},

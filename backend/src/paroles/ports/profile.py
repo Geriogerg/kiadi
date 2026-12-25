@@ -12,6 +12,7 @@ from paroles.domain.profile import (
     ContributedStatement,
     ContributorCounts,
     Coverage,
+    CoveredPerson,
     TimelineCursor,
     TimelineEntry,
     TimelineFilters,
@@ -22,6 +23,11 @@ from paroles.domain.profile import (
 class ProfileReader(Protocol):
     async def coverage(self, person_id: PersonId) -> Coverage:
         """How many statements and passages of the person, and between which dates."""
+        ...
+
+    async def covered(self, *, limit: int) -> tuple[Sequence[CoveredPerson], int]:
+        """At most ``limit`` active persons with a statement, the most statements first (the
+        same count, by name), and how many such persons there are in all."""
         ...
 
     async def topic_counts(self, person_id: PersonId) -> Sequence[TopicCount]:

@@ -14,6 +14,7 @@ from paroles.domain.errors import UnknownTopicError
 from paroles.domain.ids import PersonId
 from paroles.domain.profile import (
     Coverage,
+    CoveredPerson,
     TimelineCursor,
     TimelineEntry,
     TimelineFilters,
@@ -25,6 +26,8 @@ from paroles.ports.repositories import UnitOfWork
 # The statements of one page of the timeline, and the most a client may ask for.
 TIMELINE_PAGE = 20
 TIMELINE_PAGE_MAX = 50
+# The most persons the directory lists at once (S36).
+COVERED_MAX = 200
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,6 +42,12 @@ class TimelinePage:
     next_cursor: TimelineCursor | None  # None: this page is the last one
 
 
+@dataclass(frozen=True, slots=True)
+class Directory:
+    persons: Sequence[CoveredPerson]
+    total: int  # how many persons are covered, listed or not
+
+
 class GetPersonProfile:
     def __init__(self, uow_factory: Callable[[], UnitOfWork]) -> None:
         self._uow_factory = uow_factory
@@ -50,6 +59,12 @@ class GetPersonProfile:
             if person is None:
                 return None
             return PersonProfile(person, await uow.profiles.coverage(person_id))
+
+    async def covered(self, limit: int = COVERED_MAX) -> Directory:
+        """The persons of whom a default search finds something, the most covered first."""
+        async with self._uow_factory() as uow:
+            persons, total = await uow.profiles.covered(limit=max(1, min(limit, COVERED_MAX)))
+        return Directory(persons, total)
 
     async def topics(self, person_id: PersonId) -> Sequence[TopicCount] | None:
         """The themes of the person, the most present first; None unless the person is active."""

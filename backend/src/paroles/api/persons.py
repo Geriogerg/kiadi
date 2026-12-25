@@ -21,6 +21,7 @@ from paroles.api.errors import problem_responses
 from paroles.api.recordings import MediaSpanOut, moment_out
 from paroles.application.find_persons import FindPersons
 from paroles.application.person_profile import (
+    COVERED_MAX,
     TIMELINE_PAGE,
     TIMELINE_PAGE_MAX,
     GetPersonProfile,
@@ -60,6 +61,15 @@ class PersonCardOut(BaseModel):
     display_name: str
     wikidata_qid: str | None
     party: AffiliationOut | None  # the current party, if one is stored
+
+
+class CoveredPersonOut(PersonCardOut):
+    statements: int  # how many of their statements a default search finds
+
+
+class CoveredPersonsOut(BaseModel):
+    persons: list[CoveredPersonOut]  # the most statements first
+    total: int  # how many persons are covered, listed here or not
 
 
 class CoverageOut(BaseModel):
@@ -184,6 +194,23 @@ async def search_persons(
             detail=f"The query must hold {QUERY_MIN_CHARS} to {QUERY_MAX_CHARS} characters.",
         )
     return PersonListOut(persons=[_card(person) for person in await persons.search(query)])
+
+
+# Before the routes of one person: "covered" is not an ID.
+@router.get("/covered", responses=problem_responses(HTTPStatus.UNPROCESSABLE_ENTITY))
+async def covered_persons(
+    profiles: Annotated[GetPersonProfile, Depends(get_person_profile)],
+    limit: Annotated[int, Query(ge=1, le=COVERED_MAX)] = COVERED_MAX,
+) -> CoveredPersonsOut:
+    """The directory of the site: the active persons with a statement a default search finds."""
+    directory = await profiles.covered(limit)
+    return CoveredPersonsOut(
+        persons=[
+            CoveredPersonOut(**_card(item.person).model_dump(), statements=item.statements)
+            for item in directory.persons
+        ],
+        total=directory.total,
+    )
 
 
 @router.get(

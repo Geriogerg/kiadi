@@ -100,6 +100,14 @@ class Coverage:
 
 
 @dataclass(frozen=True, slots=True)
+class CoveredPerson:
+    """An active person with at least one statement that a default search finds (S36)."""
+
+    person: Person
+    statements: int
+
+
+@dataclass(frozen=True, slots=True)
 class TopicRef:
     slug: str
     label: str
