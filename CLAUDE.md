@@ -205,6 +205,8 @@ entry of this format through `paroles import`; a source is an adapter that produ
 - Look (S36, ADR-0042): colours only through the tokens of `globals.css` (a test checks the contrast of each pair, light and
   dark), shared class lists in `components/styles.ts`, the serif for titles and quotes, no `style=` attribute (CSP: draw a
   measure as SVG). The search form is the home page (`/recherche` redirects to it); `/personnes` lists who is covered.
+  On a passage card, the date, source, moment, verification, contributor and flags stay visible without a click; only the
+  actions and details go under "Plus".
 - Conventional Commits (`feat(search): …`). Small, atomic commits.
 - **Main only** (since 2026-12-04): one developer, so no feature branches and no PRs. Commit on `main`; push when asked.
 

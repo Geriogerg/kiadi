@@ -51,6 +51,17 @@ D1.1, D2.1, D3.1, D4.1 et D5.1.
   personne (`?personne=`) ; un résultat garde son adresse.
 - **Annuaire** : `/personnes`, rendu par le serveur, lisible sans JavaScript ; 200 personnes au plus, et la page dit combien
   il en manque. Le compte est celui du profil (même règle, `_LISTED`).
+- **Résultat** : l'hypothèse, puis la conclusion et sa barre. La barre dessine le pourcentage de l'API, « pour » à gauche ; elle
+  est en SVG (la politique de sécurité refuse une largeur dans un attribut `style`) et cachée aux lecteurs d'écran, qui ont
+  les mêmes chiffres en toutes lettres.
+- **Carte d'un passage** : les mots d'abord ; toujours visibles, sans clic : la date, la source, le moment d'un enregistrement,
+  la vérification, le contributeur et les réserves (« Propos rapportés »…). Derrière « Plus » : le contexte, la prise de
+  parole, le retour sur le classement, le signalement, puis le type, l'éditeur et la licence de la source et la confiance du
+  classement. Le panneau reste dans la page une fois fermé : rien de saisi n'est perdu.
+- **Téléphone** (moins de 768 px) : deux boutons montrent un côté à la fois, chacun avec son compte ; les deux colonnes
+  restent dans la page, et un lien vers un passage du côté caché montre ce côté.
+- **Prise de parole et profil** : la source et la vérification à côté des mots ; les thèmes et la période à côté de la
+  chronologie (à partir de 1 024 px).
 - **Méthode** : l'avis sur la méthode reste en haut de chaque page (S12).
 - **Aucune dépendance** ni migration ; shadcn/ui reste écarté (ADR-0023).
 
@@ -61,5 +72,6 @@ D1.1, D2.1, D3.1, D4.1 et D5.1.
 - Négatives / dettes : la route compte les prises de parole à chaque visite de l'accueil. Mesure du 25 décembre 2026 sur la
   base de développement (14 152 prises de parole, 20 personnes) : 11 ms, par un index seul ; ⚠️ non mesuré à plus grande
   échelle. Une lettre hors du sous-ensemble latin (« ć ») s'affiche dans une police du système. L'annuaire n'a pas de pages.
+  Le contexte d'un passage est à deux clics au lieu d'un.
 - Suivi (conditions pour réviser cette décision) : garder le compte en mémoire quelques minutes si la requête dépasse
   50 ms ; paginer l'annuaire au-delà de 200 personnes.
