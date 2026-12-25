@@ -209,7 +209,10 @@ test("the reply form starts again for another statement of the same visit", asyn
   /** From the results to the reply form of the statement at `index`. */
   async function open(index: number): Promise<void> {
     const statement = statements[index]!;
-    await page.getByRole("main").locator(`a[href^="${statement}#"]`).first().click();
+    const link = page.locator(`a[href^="${statement}#"]`);
+    const card = page.getByRole("main").getByRole("article").filter({ has: link }).first();
+    await openMore(card);
+    await card.locator(link).click();
     await page.waitForURL((url) => url.pathname === statement);
     await page
       .getByRole("navigation", { name: fr.statement.actionsLabel })
