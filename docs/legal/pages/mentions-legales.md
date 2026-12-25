@@ -29,7 +29,7 @@ Le classement des passages « pour » ou « contre » une hypothèse est produit
 
 ## Signaler un contenu, demander un droit de réponse {#demandes}
 
-- Pour signaler un contenu : le lien « Signaler » d’un passage ou d’une prise de parole. La page
+- Pour signaler un contenu : le lien « Signaler » d’un passage (sous « Plus ») ou d’une prise de parole. La page
   [Signalements et point de contact](/contact-dsa) décrit ce qui se passe ensuite.
 - Vous êtes la personne à qui des propos sont attribués, ou vous la représentez : le lien « Droit de réponse » de
   la page de la prise de parole.

@@ -13,7 +13,8 @@ Les autorités comme les utilisateurs peuvent écrire, en français, à : {{SITE
 
 ## Signaler un contenu {#signaler}
 
-Chaque passage d’un résultat de recherche et chaque page de prise de parole portent un lien « Signaler ». Il ouvre
+Chaque passage d’un résultat de recherche et chaque page de prise de parole portent un lien « Signaler » (sous « Plus » pour un
+passage). Il ouvre
 le [formulaire de signalement](/signaler), déjà rempli avec le contenu concerné.
 
 Le formulaire demande :

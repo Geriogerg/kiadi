@@ -42,7 +42,10 @@ function Column({
   const headingId = useId();
   return (
     <section aria-labelledby={headingId} className={column} data-shown={shown}>
-      <div className={`flex items-baseline justify-between gap-3 border-b-3 pb-2 ${TITLES[name]}`}>
+      {/* On a phone, the switch above already says the side and its count. */}
+      <div
+        className={`flex items-baseline justify-between gap-3 border-b-3 pb-2 ${TITLES[name]} ${shown === undefined ? "" : "max-md:sr-only"}`}
+      >
         <h2 id={headingId} className="text-2xl font-semibold">
           {fr.columns[name]}
         </h2>
