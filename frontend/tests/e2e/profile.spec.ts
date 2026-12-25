@@ -193,7 +193,7 @@ test("the profile opens a search about its person", async ({ page, request }) =>
 
   await page.getByRole("link", { name: fr.profile.search }).click();
 
-  await page.waitForURL(`**/recherche?personne=${id}`);
+  await page.waitForURL(`**/?personne=${id}`);
   await expect(page.getByRole("combobox", { name: fr.search.personLabel })).toHaveValue(
     "Personne B",
   );

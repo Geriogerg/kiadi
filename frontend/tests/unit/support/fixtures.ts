@@ -97,6 +97,24 @@ export const PERSON: Schemas["PersonDetailOut"] = {
   x_accounts: [],
 };
 
+export function covered(
+  id: string,
+  display_name: string,
+  statements: number,
+  party: string | null = null,
+): Schemas["CoveredPersonOut"] {
+  return {
+    id,
+    display_name,
+    wikidata_qid: null,
+    party:
+      party === null
+        ? null
+        : { label: party, wikidata_qid: null, role: "member", start: null, end: null },
+    statements,
+  };
+}
+
 export function conclusion(
   supports: number,
   contradicts: number,

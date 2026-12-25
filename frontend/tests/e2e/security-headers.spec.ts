@@ -8,7 +8,7 @@ import { breaches, column, search } from "./support";
 const API = "http://127.0.0.1:8010";
 const PAGES = [
   "/",
-  "/recherche",
+  "/personnes",
   "/methodologie",
   "/confidentialite",
   "/signaler",

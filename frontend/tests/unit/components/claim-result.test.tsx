@@ -185,9 +185,7 @@ describe("ClaimResult", () => {
     render(<ClaimResult queryId={QUERY_ID} />);
 
     expect((await screen.findByRole("alert")).textContent).toBe(fr.result.notFound);
-    expect(screen.getByRole("link", { name: fr.result.newSearch }).getAttribute("href")).toBe(
-      "/recherche",
-    );
+    expect(screen.getByRole("link", { name: fr.result.newSearch }).getAttribute("href")).toBe("/");
     expect(paths(sent)).toEqual([`/v1/claims/${QUERY_ID}`]);
   });
 

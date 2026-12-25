@@ -73,6 +73,17 @@ describe("the site header", () => {
     expect(hrefs(page)).not.toContain("/contribuer");
   });
 
+  // S36: the search is the home page, behind the name of the site; the directory has its link.
+  it("links to the home page, the persons and the methodology", () => {
+    const page = RootLayout({ children: null });
+
+    expect(hrefs(page).filter((href) => href.startsWith("/"))).toEqual([
+      "/",
+      "/personnes",
+      "/methodologie",
+    ]);
+  });
+
   // Roadmap S12: how to read what the site shows, on every page.
   it("is followed by the notice on the method", () => {
     expect(holds(RootLayout({ children: null }), MethodBanner)).toBe(true);

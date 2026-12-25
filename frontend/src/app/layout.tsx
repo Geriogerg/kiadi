@@ -35,16 +35,16 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         >
           {fr.app.skipToContent}
         </a>
-        <header className="border-b border-border px-6 py-3">
+        <header className="border-b border-border py-3">
           <nav
             aria-label={fr.nav.label}
-            className="mx-auto flex max-w-5xl flex-wrap items-baseline gap-x-6 gap-y-2"
+            className="mx-auto flex max-w-5xl flex-wrap px-4 sm:px-6 items-baseline gap-x-6 gap-y-2"
           >
             <Link href="/" className="font-serif text-2xl font-semibold">
               {fr.app.name}
             </Link>
-            <Link href="/recherche" className={navLink}>
-              {fr.nav.search}
+            <Link href="/personnes" className={navLink}>
+              {fr.nav.persons}
             </Link>
             <ContributeNav />
             <Link href="/methodologie" className={navLink}>

@@ -10,7 +10,7 @@ test("a search fills both columns and concludes", async ({ page }) => {
 
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(fr.result.title);
   await expect(page.getByText(onPage(fr.result.hypothesisQuoted(HYPOTHESIS)))).toBeVisible();
-  await expect(page.getByText("Personne A", { exact: true })).toBeVisible();
+  await expect(page.getByRole("main").getByText("Personne A", { exact: true })).toBeVisible();
   await expect(column(page, fr.columns.supports).getByRole("article")).toHaveCount(9);
   await expect(column(page, fr.columns.contradicts).getByRole("article")).toHaveCount(3);
   await expect(column(page, fr.columns.nuanced).getByRole("article")).toHaveCount(3);
@@ -31,14 +31,14 @@ test("a search fills both columns and concludes", async ({ page }) => {
 });
 
 // The page of the form stays in the browser, hidden, while the result is read.
-test("after a search, the form of the header link is ready for another one", async ({ page }) => {
+test("after a search, the form of the home page is ready for another one", async ({ page }) => {
   await search(page, "Personne A");
 
   await page
     .getByRole("navigation", { name: fr.nav.label })
-    .getByRole("link", { name: fr.nav.search })
+    .getByRole("link", { name: fr.app.name })
     .click();
-  await page.waitForURL(/\/recherche$/);
+  await page.waitForURL(/:\d+\/$/);
 
   const submit = page.getByRole("button", { name: fr.search.submit });
   await expect(submit).toBeVisible();
@@ -52,7 +52,7 @@ test("a name typed while the page loads brings the list of persons", async ({ pa
     await new Promise((resolve) => setTimeout(resolve, 3000));
     await route.continue();
   });
-  await page.goto("/recherche", { waitUntil: "commit" });
+  await page.goto("/", { waitUntil: "commit" });
 
   await page.getByRole("combobox", { name: fr.search.personLabel }).fill("personne");
 
@@ -127,7 +127,7 @@ test("the context of a passage and feedback on its label", async ({ page }) => {
 });
 
 test("the search and result pages have no accessibility violation", async ({ page }) => {
-  await page.goto("/recherche");
+  await page.goto("/");
   const form = await new AxeBuilder({ page }).withTags(WCAG).analyze();
   expect(form.violations.map((violation) => violation.id)).toEqual([]);
 
@@ -149,7 +149,7 @@ test("the search and result pages have no accessibility violation", async ({ pag
 });
 
 test("the form is usable from the keyboard alone", async ({ page }) => {
-  await page.goto("/recherche");
+  await page.goto("/");
 
   await page.getByRole("combobox", { name: fr.search.personLabel }).focus();
   await page.keyboard.type("personne");

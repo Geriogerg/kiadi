@@ -12,7 +12,7 @@ import {
 import { fr } from "@/i18n/fr";
 import { ApiError, getPerson, searchClaim, type PersonCard } from "@/lib/paroles";
 import { PersonCombobox } from "@/components/person-combobox";
-import { button, control, muted } from "@/components/styles";
+import { button, control, muted, panel, quietButton } from "@/components/styles";
 
 // The bounds of a hypothesis in the API (PAROLES_HYPOTHESIS_MAX_CHARS); the API has the last word.
 const HYPOTHESIS_MIN_CHARS = 3;
@@ -109,7 +109,7 @@ export function SearchForm() {
   const describes = (field: Field, hintId: string) =>
     error?.field === field ? `${hintId} ${errorId}` : hintId;
   return (
-    <form onSubmit={submit} noValidate>
+    <form onSubmit={submit} noValidate className={`${panel} sm:p-6`}>
       {/* Disabled until the form reads its fields: nothing typed is lost. */}
       <fieldset disabled={!inBrowser} className="flex min-w-0 flex-col gap-6">
         <div className="flex flex-col gap-1">
@@ -138,8 +138,8 @@ export function SearchForm() {
           </p>
           <textarea
             id={`${id}-hypothesis`}
-            className={control}
-            rows={3}
+            className={`${control} font-serif text-lg`}
+            rows={2}
             maxLength={HYPOTHESIS_MAX_CHARS}
             aria-describedby={describes("hypothesis", `${id}-hypothesis-hint`)}
             aria-invalid={error?.field === "hypothesis" || undefined}
@@ -174,6 +174,23 @@ export function SearchForm() {
           <button type="submit" className={button} aria-disabled={submitting}>
             {submitting ? fr.search.submitting : fr.search.submit}
           </button>
+        </div>
+        <div role="group" aria-labelledby={`${id}-examples`} className="flex flex-col gap-2">
+          <p id={`${id}-examples`} className={muted}>
+            {fr.search.examplesLabel}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {fr.search.examples.map((example) => (
+              <button
+                key={example}
+                type="button"
+                className={`${quietButton} text-left`}
+                onClick={() => setHypothesis(example)}
+              >
+                {example}
+              </button>
+            ))}
+          </div>
         </div>
       </fieldset>
     </form>

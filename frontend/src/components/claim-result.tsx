@@ -144,7 +144,7 @@ export function ClaimResult({ queryId }: { queryId: string }) {
           </p>
         )}
         <p>
-          <Link href="/recherche" className={link}>
+          <Link href="/" className={link}>
             {fr.result.newSearch}
           </Link>
         </p>

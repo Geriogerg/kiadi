@@ -59,7 +59,7 @@ function Unavailable({ missing }: { missing: boolean }) {
       <h1 className="text-3xl font-semibold tracking-tight">{fr.profile.fallbackTitle}</h1>
       <p role="alert">{missing ? fr.profile.notFound : fr.profile.error}</p>
       <p>
-        <Link href="/recherche" className={link}>
+        <Link href="/" className={link}>
           {fr.profile.backToSearch}
         </Link>
       </p>

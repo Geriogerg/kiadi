@@ -100,7 +100,7 @@ export function PersonHeader({ person }: { person: PersonDetail }) {
         </div>
       )}
       <p>
-        <Link href={`/recherche?personne=${encodeURIComponent(person.id)}`} className={button}>
+        <Link href={`/?personne=${encodeURIComponent(person.id)}`} className={button}>
           {fr.profile.search}
         </Link>
       </p>

@@ -9,10 +9,10 @@ import { LEGAL_PAGES } from "@/lib/legal";
  */
 export function SiteFooter() {
   return (
-    <footer className="border-t border-border px-6 py-4">
+    <footer className="border-t border-border py-4">
       <nav
         aria-label={fr.footer.label}
-        className="mx-auto flex max-w-5xl flex-wrap gap-x-6 gap-y-2 text-sm"
+        className="mx-auto flex max-w-5xl flex-wrap px-4 sm:px-6 gap-x-6 gap-y-2 text-sm"
       >
         <Link href="/methodologie" className={link}>
           {fr.footer.methodology}

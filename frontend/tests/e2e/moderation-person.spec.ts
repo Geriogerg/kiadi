@@ -86,7 +86,7 @@ test("a moderator adds a proposed person, who is then found by the search box", 
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(name);
 
   // Anyone finds them by the search box.
-  await page.goto("/recherche");
+  await page.goto("/");
   await page.getByRole("combobox", { name: fr.search.personLabel }).fill(qid.toLowerCase());
   await expect(page.getByRole("option", { name: new RegExp(`^${name}`) })).toBeVisible();
   await accessible(page);

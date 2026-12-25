@@ -7,6 +7,8 @@ import { readSse } from "@/lib/sse";
 type Schemas = components["schemas"];
 export type PersonCard = Schemas["PersonCardOut"];
 export type PersonDetail = Schemas["PersonDetailOut"];
+export type CoveredPerson = Schemas["CoveredPersonOut"];
+export type CoveredPersons = Schemas["CoveredPersonsOut"];
 export type PersonTopic = Schemas["PersonTopicOut"];
 export type Timeline = Schemas["TimelineOut"];
 export type TimelineItem = Schemas["TimelineItemOut"];
@@ -213,6 +215,12 @@ export async function searchPersons(query: string, signal?: AbortSignal): Promis
     signal,
   );
   return found.persons;
+}
+
+/** The persons a default search finds something of, the most covered first (S36). */
+export function getCoveredPersons(options: { limit?: number } = {}): Promise<CoveredPersons> {
+  const suffix = options.limit === undefined ? "" : `?limit=${options.limit}`;
+  return read(`/v1/persons/covered${suffix}`);
 }
 
 export function getPerson(personId: string, signal?: AbortSignal): Promise<PersonDetail> {

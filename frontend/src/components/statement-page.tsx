@@ -89,7 +89,7 @@ export function StatementPage({ statementId }: { statementId: string }) {
         <h1 className="text-3xl font-semibold tracking-tight">{fr.statement.title}</h1>
         <p role="alert">{state.kind === "missing" ? fr.statement.notFound : fr.statement.error}</p>
         <p>
-          <Link href="/recherche" className={link}>
+          <Link href="/" className={link}>
             {fr.statement.backToSearch}
           </Link>
         </p>

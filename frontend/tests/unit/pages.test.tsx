@@ -2,7 +2,6 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as resultPage from "@/app/recherche/[id]/page";
-import SearchPage, * as searchPage from "@/app/recherche/page";
 import ReportPage, * as reportPage from "@/app/signaler/page";
 import TermsPage, * as termsPage from "@/app/cgu/page";
 import PrivacyPage, * as privacyPage from "@/app/confidentialite/page";
@@ -11,6 +10,7 @@ import LegalNoticePage, * as legalNoticePage from "@/app/mentions-legales/page";
 import MethodologyPage, * as methodologyPage from "@/app/methodologie/page";
 import * as statementPage from "@/app/parole/[id]/page";
 import ProfilePage, * as profilePage from "@/app/personne/[id]/page";
+import PersonsPage, * as personsPage from "@/app/personnes/page";
 import ReplyPage, * as replyPage from "@/app/droit-de-reponse/page";
 import SignUpPage, * as signUpPage from "@/app/inscription/page";
 import LoginPage, * as loginPage from "@/app/connexion/page";
@@ -36,6 +36,7 @@ import { ImportForm } from "@/components/import-form";
 import { PersonProposalForm } from "@/components/person-proposal-form";
 import { fr } from "@/i18n/fr";
 import {
+  covered,
   json,
   METHODOLOGY,
   passageId,
@@ -49,6 +50,7 @@ import {
 } from "./support/fixtures";
 import { stubFetch, type Sent } from "./support/fetch";
 
+vi.mock("next/server", () => ({ connection: () => Promise.resolve() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
 afterEach(() => {
@@ -58,21 +60,50 @@ afterEach(() => {
   window.history.replaceState(null, "", "/");
 });
 
-describe("the search pages", () => {
+describe("the result page", () => {
   // A page title ends up in the history, in bookmarks and in shared previews.
-  it("never put the hypothesis in their title", () => {
-    expect(searchPage.metadata.title).toBe(fr.search.title);
+  it("never puts the hypothesis in its title", () => {
     expect(resultPage.metadata.title).toBe(fr.result.title);
     expect("generateMetadata" in resultPage).toBe(false);
-    expect("generateMetadata" in searchPage).toBe(false);
+  });
+});
+
+// S36: who the site covers.
+describe("the directory of persons", () => {
+  const show = async () => render(await PersonsPage());
+
+  it("lists every person covered, and leads to the form that proposes one", async () => {
+    const sent = stubFetch(() =>
+      json({ persons: [covered(PERSON_ID, "Personne A", 12)], total: 1 }),
+    );
+    await show();
+
+    expect(personsPage.metadata.title).toBe(fr.persons.title);
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(fr.persons.title);
+    expect(screen.getByRole("link", { name: "Personne A" })).toBeDefined();
+    expect(screen.getByRole("link", { name: fr.persons.propose }).getAttribute("href")).toBe(
+      "/contribuer/personne",
+    );
+    expect(screen.queryByText(fr.persons.cut(1, 1))).toBeNull();
+    expect(sent.map((request) => request.url)).toEqual(["http://api.test/v1/persons/covered"]);
   });
 
-  it("the search page shows the form under one heading", () => {
-    render(<SearchPage />);
+  it("says how many persons it leaves out", async () => {
+    stubFetch(() => json({ persons: [covered(PERSON_ID, "Personne A", 12)], total: 240 }));
+    await show();
 
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(fr.search.title);
-    expect(screen.getByRole("combobox", { name: fr.search.personLabel })).toBeDefined();
-    expect(screen.getByRole("textbox", { name: fr.search.hypothesisLabel })).toBeDefined();
+    expect(screen.getByText(fr.persons.cut(1, 240))).toBeDefined();
+  });
+
+  it("says so when nobody is covered yet, or when the API cannot be reached", async () => {
+    stubFetch(() => json({ persons: [], total: 0 }));
+    await show();
+    expect(screen.getByText(fr.persons.empty)).toBeDefined();
+
+    cleanup();
+    stubFetch(() => problem(503));
+    await show();
+    expect(screen.getByRole("alert").textContent).toBe(fr.persons.error);
   });
 });
 
@@ -406,7 +437,7 @@ describe("the profile page", () => {
 
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Personne A");
     expect(screen.getByRole("link", { name: fr.profile.search }).getAttribute("href")).toBe(
-      `/recherche?personne=${PERSON_ID}`,
+      `/?personne=${PERSON_ID}`,
     );
     const topics = screen.getByRole("region", { name: fr.profile.topics.title });
     expect(within(topics).getAllByRole("listitem")).toHaveLength(2);
@@ -460,7 +491,7 @@ describe("the profile page", () => {
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(fr.profile.fallbackTitle);
     expect(screen.getByRole("alert").textContent).toBe(fr.profile.notFound);
     expect(screen.getByRole("link", { name: fr.profile.backToSearch }).getAttribute("href")).toBe(
-      "/recherche",
+      "/",
     );
     // Nothing else is asked about a person who is not shown.
     expect(sent).toHaveLength(1);

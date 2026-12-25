@@ -133,7 +133,7 @@ describe("PersonHeader", () => {
     render(<PersonHeader person={FULL} />);
 
     expect(screen.getByRole("link", { name: fr.profile.search }).getAttribute("href")).toBe(
-      `/recherche?personne=${PERSON_ID}`,
+      `/?personne=${PERSON_ID}`,
     );
   });
 });

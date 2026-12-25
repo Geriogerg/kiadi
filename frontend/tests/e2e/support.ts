@@ -15,7 +15,7 @@ export function onPage(text: string): RegExp {
 }
 
 export async function search(page: Page, person: string, hypothesis = HYPOTHESIS): Promise<void> {
-  await page.goto("/recherche");
+  await page.goto("/");
   const field = page.getByRole("combobox", { name: fr.search.personLabel });
   await field.fill("personne");
   await page.getByRole("option", { name: person }).click();

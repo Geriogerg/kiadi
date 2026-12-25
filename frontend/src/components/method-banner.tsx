@@ -8,9 +8,9 @@ export function MethodBanner() {
     <aside
       role="note"
       aria-label={fr.banner.label}
-      className="border-b border-border bg-surface px-6 py-2 text-sm"
+      className="border-b border-border bg-surface py-2 text-sm"
     >
-      <p className="mx-auto max-w-5xl">
+      <p className="mx-auto max-w-5xl px-4 sm:px-6">
         {fr.banner.text}{" "}
         <Link href="/methodologie" className={link}>
           {fr.banner.link}

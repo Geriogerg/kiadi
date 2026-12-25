@@ -79,7 +79,7 @@ describe("StatementPage", () => {
 
     expect((await screen.findByRole("alert")).textContent).toBe(fr.statement.notFound);
     expect(screen.getByRole("link", { name: fr.statement.backToSearch }).getAttribute("href")).toBe(
-      "/recherche",
+      "/",
     );
     expect(sent.length).toBe(1);
   });

@@ -116,6 +116,23 @@ describe("SearchForm", () => {
     expect(screen.getByText(fr.search.hypothesisCount(13, 300))).toBeDefined();
   });
 
+  // S36: an example shows what a hypothesis is; the reader still chooses when to search.
+  it("an example fills the hypothesis and sends nothing", () => {
+    const sent = api();
+    render(<SearchForm />);
+    const examples = within(screen.getByRole("group", { name: fr.search.examplesLabel }));
+
+    expect(examples.getAllByRole("button").map((button) => button.textContent)).toEqual(
+      fr.search.examples,
+    );
+    fireEvent.click(examples.getByRole("button", { name: fr.search.examples[1] }));
+
+    const field = screen.getByRole("textbox", { name: fr.search.hypothesisLabel });
+    expect((field as HTMLTextAreaElement).value).toBe(fr.search.examples[1]);
+    expect(sent).toEqual([]);
+    expect(push).not.toHaveBeenCalled();
+  });
+
   it("a search goes to its result page", async () => {
     const sent = api();
     render(<SearchForm />);
@@ -231,7 +248,7 @@ describe("a search opened from a profile", () => {
     screen.getByRole("combobox", { name: fr.search.personLabel }) as HTMLInputElement;
 
   it("starts with the person of the address chosen", async () => {
-    window.history.replaceState({}, "", `/recherche?personne=${PERSON_ID}`);
+    window.history.replaceState({}, "", `/?personne=${PERSON_ID}`);
     const sent = stubFetch((request) =>
       request.url.endsWith(`/v1/persons/${PERSON_ID}`) ? json(PERSON) : json(SEARCHED, 202),
     );
@@ -248,7 +265,7 @@ describe("a search opened from a profile", () => {
   });
 
   it("leaves the field empty for a person the API does not know", async () => {
-    window.history.replaceState({}, "", "/recherche?personne=inconnue");
+    window.history.replaceState({}, "", "/?personne=inconnue");
     const sent = stubFetch(() => problem(404));
     render(<SearchForm />);
 

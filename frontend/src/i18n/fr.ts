@@ -26,7 +26,7 @@ export const fr = {
   separator: " · ",
   nav: {
     label: "Navigation principale",
-    search: "Tester une hypothèse",
+    persons: "Personnes",
     contribute: "Contribuer",
     importBatch: "Importer un jeu",
     methodology: "Méthodologie",
@@ -36,8 +36,25 @@ export const fr = {
     methodology: "Méthodologie",
   },
   home: {
-    searchLink: "Tester une hypothèse",
-    methodologyLink: "Méthodologie",
+    title: "Qu’ont-ils vraiment dit\u00a0?",
+    intro:
+      "Choisissez une personne, écrivez une hypothèse, puis lisez ses propos pour et contre, chacun avec sa source.",
+    persons: "Personnes couvertes",
+    allPersons: (total: number) =>
+      total === 1 ? "Voir la personne couverte" : `Voir les ${total} personnes`,
+  },
+  // The directory (S36).
+  persons: {
+    title: "Personnes couvertes",
+    intro:
+      "Les personnes dont le site contient au moins une prise de parole, en commençant par celles qui en ont le plus.",
+    statements: (count: number) =>
+      count === 1 ? "1 prise de parole" : `${count.toLocaleString("fr-FR")} prises de parole`,
+    cut: (listed: number, total: number) =>
+      `Les ${listed} premières sur ${total}. Pour une autre, cherchez son nom depuis l’accueil.`,
+    empty: "Aucune prise de parole n’est publiée pour le moment.",
+    error: "La liste n’a pas pu être chargée. Vérifiez votre connexion, puis rechargez la page.",
+    propose: "Proposer une personne",
   },
   banner: {
     label: "Méthode",
@@ -74,9 +91,6 @@ export const fr = {
     },
   },
   search: {
-    title: "Tester une hypothèse",
-    intro:
-      "Choisissez une personne, écrivez une hypothèse sur ce qu’elle soutient, puis lisez les passages de ses prises de parole qui vont dans ce sens ou à l’encontre.",
     personLabel: "Personne",
     personHint: "Tapez au moins deux lettres de son nom.",
     personPlaceholder: "Nom de la personne",
@@ -88,8 +102,14 @@ export const fr = {
       count === 1 ? "1 personne trouvée." : `${count} personnes trouvées.`,
     hypothesisLabel: "Hypothèse",
     hypothesisHint: (min: number, max: number) =>
-      `Une phrase affirmative, de ${min} à ${max} caractères. Par exemple : « Il faut repousser l’âge de départ à la retraite. »`,
+      `Une phrase affirmative, de ${min} à ${max} caractères.`,
     hypothesisCount: (count: number, max: number) => `${count} / ${max} caractères`,
+    examplesLabel: "Exemples d’hypothèses",
+    examples: [
+      "Il faut repousser l’âge de départ à la retraite.",
+      "Il faut construire de nouveaux réacteurs nucléaires.",
+      "Il faut augmenter le salaire minimum.",
+    ],
     includeUnverifiable: "Inclure les contributions non vérifiées",
     includeUnverifiableHint:
       "Des propos ajoutés par des contributeurs dont la source n’a pas pu être vérifiée automatiquement. Chacun est signalé comme non vérifiable.",

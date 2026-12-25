@@ -191,9 +191,7 @@ describe("ReplyForm", () => {
       show(query);
 
       expect(screen.getByText(fr.reply.noTarget)).toBeDefined();
-      expect(screen.getByRole("link", { name: fr.reply.start }).getAttribute("href")).toBe(
-        "/recherche",
-      );
+      expect(screen.getByRole("link", { name: fr.reply.start }).getAttribute("href")).toBe("/");
       expect(screen.queryByRole("button", { name: fr.reply.submit })).toBeNull();
       expect(sent).toEqual([]);
     },

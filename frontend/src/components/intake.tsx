@@ -124,7 +124,7 @@ export function NoTarget({ text, start }: { text: string; start: string }) {
     <>
       <p>{text}</p>
       <p>
-        <Link href="/recherche" className={link}>
+        <Link href="/" className={link}>
           {start}
         </Link>
       </p>

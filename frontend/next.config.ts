@@ -15,6 +15,11 @@ const nextConfig: NextConfig = {
       },
     },
   },
+  // The search is the home page since S36: a link to its former page still works, with the person
+  // it names (`?personne=`). A result keeps its address (/recherche/<id>).
+  async redirects() {
+    return [{ source: "/recherche", destination: "/", permanent: false }];
+  },
   // The security headers of every page and file (roadmap S16, ADR-0028). Fixed when the app is
   // built, like the address of the API the policy lets the browser call.
   async headers() {

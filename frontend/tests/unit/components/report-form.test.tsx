@@ -321,9 +321,7 @@ describe("ReportForm", () => {
       show(query);
 
       expect(screen.getByText(fr.report.noTarget)).toBeDefined();
-      expect(screen.getByRole("link", { name: fr.report.start }).getAttribute("href")).toBe(
-        "/recherche",
-      );
+      expect(screen.getByRole("link", { name: fr.report.start }).getAttribute("href")).toBe("/");
       expect(screen.queryByRole("button", { name: fr.report.submit })).toBeNull();
       expect(sent).toEqual([]);
     },
