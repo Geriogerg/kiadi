@@ -1,0 +1,22 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<compteRendu xmlns="http://schemas.assemblee-nationale.fr/referentiel">
+  <uid>CRSANR5L15S2021O1N999</uid>
+  <metadonnees>
+    <dateSeance>20210201160000000</dateSeance>
+    <dateSeanceJour>lundi 01 février 2021</dateSeanceJour>
+    <numSeanceJour>1</numSeanceJour>
+    <numSeance>999</numSeance>
+    <typeAssemblee>AN</typeAssemblee>
+    <legislature>15</legislature>
+    <session>Session ordinaire 2020-2021</session>
+    <horaireGmt>Date: Mon, 01 Feb 2021 20:00:00 GMT</horaireGmt>
+  </metadonnees>
+  <contenu>
+    <point nivpoint="1" valeur_ptsodj="1" ordinal_prise="1" code_grammaire="TITRE_TEXTE_DISCUSSION" id_syceron="9150901" valeur="">
+      <paragraphe valeur_ptsodj="1" ordinal_prise="1" id_acteur="PA000001" code_grammaire="DISC_GENERALE_2_3" id_syceron="9150902" valeur="">
+        <orateurs><orateur><nom>Mme Alice Exemple</nom><id>1</id><qualite/></orateur></orateurs>
+        <texte>Des mots inventés, dits pendant la quinzième législature et rangés par erreur dans la seizième.</texte>
+      </paragraphe>
+    </point>
+  </contenu>
+</compteRendu>

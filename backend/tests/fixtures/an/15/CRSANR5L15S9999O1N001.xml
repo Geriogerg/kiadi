@@ -1,0 +1,40 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<compteRendu xmlns="http://schemas.assemblee-nationale.fr/referentiel">
+  <uid>CRSANR5L15S9999O1N001</uid>
+  <metadonnees>
+    <dateSeance>20190514150000000</dateSeance>
+    <dateSeanceJour>mardi 14 mai 2019</dateSeanceJour>
+    <numSeanceJour>1</numSeanceJour>
+    <numSeance>1</numSeance>
+    <typeAssemblee>AN</typeAssemblee>
+    <legislature>15</legislature>
+    <session>Session ordinaire 2018-2019</session>
+    <horaireGmt>Date: Tue, 14 May 2019 20:00:00 GMT</horaireGmt>
+  </metadonnees>
+  <contenu>
+    <point nivpoint="1" valeur_ptsodj="1" ordinal_prise="1" code_grammaire="TITRE_QG" id_syceron="9150001" valeur="">
+      <paragraphe valeur_ptsodj="1" ordinal_prise="1" id_acteur="PA000009" code_grammaire="QG_2_1" id_syceron="9150002" valeur="" roledebat="president">
+        <orateurs><orateur><nom>M. le président</nom><id>9</id><qualite/></orateur></orateurs>
+        <texte>La parole est à M. Bruno Exemple, pour le groupe Exemple.</texte>
+      </paragraphe>
+      <paragraphe valeur_ptsodj="1" ordinal_prise="1" id_acteur="PA000002" code_grammaire="QG_2_5" id_syceron="9150003" valeur="">
+        <orateurs><orateur><nom>M. Bruno Exemple</nom><id>2</id><qualite/></orateur></orateurs>
+        <texte>Ma question, inventée pour le test, s’adresse à Mme la ministre de l’exemple.</texte>
+      </paragraphe>
+      <paragraphe valeur_ptsodj="1" ordinal_prise="1" id_acteur="PA000009" code_grammaire="QG_2_1" id_syceron="9150004" valeur="" roledebat="president">
+        <orateurs><orateur><nom>M. le président</nom><id>9</id><qualite/></orateur></orateurs>
+        <texte>La parole est à Mme la ministre de l’exemple.</texte>
+      </paragraphe>
+      <paragraphe valeur_ptsodj="1" ordinal_prise="1" id_acteur="PA000001" code_grammaire="QG_2_5" id_syceron="9150005" valeur="">
+        <orateurs><orateur><nom>Mme Alice Exemple, ministre de l’exemple</nom><id>1</id><qualite/></orateur></orateurs>
+        <texte>Ma réponse est inventée, elle aussi.</texte>
+      </paragraphe>
+    </point>
+    <point nivpoint="1" valeur_ptsodj="2" ordinal_prise="2" code_grammaire="TITRE_TEXTE_DISCUSSION" id_syceron="9150006" valeur="">
+      <paragraphe valeur_ptsodj="2" ordinal_prise="2" id_acteur="PA000002" code_grammaire="DISC_GENERALE_2_3" id_syceron="9150007" valeur="">
+        <orateurs><orateur><nom>M. Bruno Exemple</nom><id>2</id><qualite/></orateur></orateurs>
+        <texte>Dans la discussion générale, Bruno Exemple dit d’autres mots inventés.</texte>
+      </paragraphe>
+    </point>
+  </contenu>
+</compteRendu>

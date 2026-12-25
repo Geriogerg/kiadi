@@ -1,0 +1,41 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<compteRendu xmlns="http://schemas.assemblee-nationale.fr/referentiel">
+  <uid>CRSANR5L16S9999O1N001</uid>
+  <seanceRef>RUANR5L16S9999IDS00001</seanceRef>
+  <sessionRef>SCR5A9999O1</sessionRef>
+  <metadonnees>
+    <dateSeance>20230315150000000</dateSeance>
+    <dateSeanceJour>mercredi 15 mars 2023</dateSeanceJour>
+    <numSeanceJour>1</numSeanceJour>
+    <numSeance>1</numSeance>
+    <typeAssemblee>AN</typeAssemblee>
+    <legislature>16</legislature>
+    <session>Session ordinaire 2022-2023</session>
+  </metadonnees>
+  <contenu>
+    <point nivpoint="1" valeur_ptsodj="1" ordinal_prise="1" code_grammaire="TITRE_TEXTE_DISCUSSION" id_syceron="9160001" valeur="">
+      <paragraphe valeur_ptsodj="1" ordinal_prise="1" id_acteur="PA000009" code_grammaire="PAROLE_GENERIQUE" id_syceron="9160002" valeur="" roledebat="president">
+        <orateurs><orateur><nom>Mme la présidente</nom><id>9</id><qualite/></orateur></orateurs>
+        <texte stime="100.00">La parole est à Mme Alice Exemple.</texte>
+      </paragraphe>
+      <paragraphe valeur_ptsodj="1" ordinal_prise="1" id_acteur="PA000001" code_grammaire="PAROLE_GENERIQUE" id_syceron="9160003" valeur="">
+        <orateurs><orateur><nom>Mme Alice Exemple (EX)</nom><id>1</id><qualite/></orateur></orateurs>
+        <texte stime="110.00">Des mots inventés pour la seizième législature. <italique>(Applaudissements sur les bancs du groupe EX.)</italique></texte>
+      </paragraphe>
+      <paragraphe valeur_ptsodj="1" ordinal_prise="1" id_acteur="PA000009" code_grammaire="PAROLE_GENERIQUE" id_syceron="9160004" valeur="" roledebat="president">
+        <orateurs><orateur><nom>Mme la présidente</nom><id>9</id><qualite/></orateur></orateurs>
+        <texte stime="120.50">La parole est à M. Bruno Exemple.</texte>
+      </paragraphe>
+      <paragraphe valeur_ptsodj="1" ordinal_prise="1" id_acteur="PA000002" code_grammaire="PAROLE_GENERIQUE" id_syceron="9160005" valeur="">
+        <orateurs><orateur><nom>M. Bruno Exemple (EX)</nom><id>2</id><qualite/></orateur></orateurs>
+        <texte stime="130.00">Bruno Exemple répond, toujours avec des mots inventés.</texte>
+      </paragraphe>
+    </point>
+    <finSeance nivpoint="1" valeur_ptsodj="2" code_grammaire="FIN_SEAN_1_1" id_syceron="9160006" valeur="">
+      <paragraphe valeur_ptsodj="2" ordinal_prise="2" id_acteur="PA000009" code_grammaire="FIN_SEAN_2_1" id_syceron="9160007" valeur="" roledebat="president">
+        <orateurs><orateur><nom>Mme la présidente</nom><id>9</id><qualite/></orateur></orateurs>
+        <texte stime="140.00">La séance est levée.</texte>
+      </paragraphe>
+    </finSeance>
+  </contenu>
+</compteRendu>

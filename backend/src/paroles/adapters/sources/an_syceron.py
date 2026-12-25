@@ -18,9 +18,9 @@ The XML is parsed with defusedxml: external entities and entity expansion are re
 import re
 import zipfile
 from collections import Counter
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Protocol
 from xml.etree.ElementTree import Element, ParseError
@@ -32,13 +32,14 @@ from paroles.domain.entry_format import FORMAT_V1, EntryV1
 from paroles.domain.errors import SourceReadError
 
 ADAPTER = "an-syceron"
-ADAPTER_VERSION = "6"  # 2 (S06): stage directions spread around the italics are removed;
+ADAPTER_VERSION = "7"  # 2 (S06): stage directions spread around the italics are removed;
 # 3 (S06): the spaces on both sides of a removed stage direction become one; 4 (S06 review):
 # reactions without their ")", the record's formulas, stage directions later in an italic run;
 # 5 (second review): the formulas only where italics are, "L’orateur…", "Madame…", reactions
 # without their "("; 6 (R09): every speech of a named deputy, whatever its code (amendments,
 # questions, points of order), not only PAROLE_GENERIQUE; italics opened inside the first word
-# of a stage direction
+# of a stage direction; 7 (S35): a sitting dated outside its legislature gives no entry, and the
+# shapes of the 15th legislature's stage directions
 _NS = "{http://schemas.assemblee-nationale.fr/referentiel}"
 _INTERRUPTION = "INTERRUPTION"
 _CHAIR = "president"
@@ -46,6 +47,15 @@ _CHAIR = "president"
 # paragraphs of the 17th legislature): "Mme la présidente", "M. le président".
 _CHAIR_TITLE = re.compile(r"^(M\.|Mme)\s+(le|la)\s+président(e)?$", re.IGNORECASE)
 _RECORD_URL = "https://www.assemblee-nationale.fr/dyn/{legislature}/comptes-rendus/seance/{uid}"
+# The dates of each legislature: the Assemblée's own statistics for the 16th (which ended with the
+# dissolution), the eve of the 16th for the end of the 15th, and the opening of the 17th. The 16th's
+# archive holds a sitting of 1 February 2021 filed under its own number: its page does not exist,
+# and the 15th's archive holds the same words under their true one. To add with each legislature.
+_TERMS: Mapping[str, tuple[date, date | None]] = {
+    "15": (date(2017, 6, 21), date(2022, 6, 21)),
+    "16": (date(2022, 6, 22), date(2024, 6, 9)),
+    "17": (date(2024, 7, 18), None),
+}
 _ORDINALS = {1: "première", 2: "deuxième", 3: "troisième", 4: "quatrième"}
 # Layout whitespace of the XML (never the non-breaking spaces of French typography).
 _LAYOUT = re.compile(r"[ \t\r\n]+")
@@ -68,18 +78,42 @@ _CHAMBER = (
     "Applaudissements|Vifs applaudissements|Exclamations|Vives exclamations|Protestations"
     "|Vives protestations|Mêmes mouvements|Mouvements divers|Sourires|Rires|Murmures|Huées"
     "|Brouhaha|Dénégations|Le temps de parole"
+    "|Nouvelles (?:exclamations|protestations)|Nouveaux (?:applaudissements|rires|sourires)"
 )
 _CHAMBER_REACTION = re.compile(rf"\s*(?:{_CHAMBER})\b")
 # Formulas of the record, stage directions when the parenthesis is inside an italic run or
 # holds italics, wherever they fall: an interjection "« Oh ! » sur les bancs du groupe…", named
-# deputies who applaud, exclaim, protest or stand, and the speaker's gestures ("L’orateur
-# montre…"). In roman type, the parenthesis is the speaker's.
+# deputies who applaud, exclaim, protest, stand or show something, and the speaker's gestures
+# ("L’orateur montre…"). In roman type, the parenthesis is the speaker's.
 _FORMULA = re.compile(
     r"\s*(?:«[^«»()]{1,100}»\s*,?\s*sur\s+(?:les|des|plusieurs|quelques|divers|de nombreux)\s+bancs"
     r"|(?:MM?\.|Mmes?)\s[^()]{0,120}?"
-    r"\b(?:applaudi(?:t|ssent)|s’exclam(?:e|ent)|protest(?:e|ent)|se lèv(?:e|ent))\b"
+    r"\b(?:applaudi(?:t|ssent)|s’exclam(?:e|ent)|protest(?:e|ent)|se lèv(?:e|ent)"
+    r"|montre(?:nt)?\s+(?:un|une|des))\b"
     r"|L’orat(?:eur|rice)\s)"
 )
+# The record's words even all in roman type (the 15th legislature): a reaction, or an interjection
+# that opens the parenthesis, on the benches of a political group...
+_GROUP_BENCHES = (
+    r"\s*sur\s+(?:les|plusieurs|quelques|divers|de nombreux|certains)\s+bancs\s+"
+    r"(?:du\s+groupe|des\s+groupes)\b"
+)
+_GROUP_REACTION = re.compile(
+    r"\b(?:applaudissements|exclamations|protestations|rires|sourires|murmures|huées)\b"
+    rf"[^()]{{0,60}}?{_GROUP_BENCHES}",
+    re.IGNORECASE,
+)
+_GROUP_INTERJECTION = re.compile(rf"\s*«[^«»()]{{1,100}}»\s*,?{_GROUP_BENCHES}")
+# ... or named deputies who applaud, when that is its whole sentence, full stop included. The only
+# role they are given is that of rapporteur.
+_NAMED_APPLAUSE = re.compile(
+    r"\s*(?:MM?\.|Mmes?)(?:\s+(?:(?:d’)?[A-ZÀ-Ý][^\s(),;:]*|et|de|du|des|la|le"
+    r"|rapporteure?s?|d’information),?){1,40}"
+    r"\s+applaudi(?:t|ssent)\.\s*$"
+)
+# The record's note that the chamber does the same again. Its full stop ends it when the record left
+# out the ")", even in roman type.
+_SAME_AGAIN = re.compile(r"\(Mêmes mouvements\.")
 # Words that open a stage direction whose two parentheses are outside the italics. Without one of
 # them, "(<italique>European Currency Unit</italique>)" is the speaker's own words.
 _REACTION = re.compile(
@@ -114,6 +148,8 @@ _SHORT_WORDS = 10
 @dataclass(slots=True)
 class AdapterReport:
     sittings: int = 0
+    # The uid of the sittings dated outside their legislature, or of an unknown one: no entry (S35).
+    misfiled_sittings: list[str] = field(default_factory=list)
     entries_by_person: Counter[str] = field(default_factory=Counter)
     skipped_speakers: Counter[str] = field(default_factory=Counter)
     # (id_acteur, the record's label): speeches left out, the name not one of the person's.
@@ -165,7 +201,7 @@ def _collect(element: Element, out: list[str]) -> None:
         out.append(_flat(child.tail))
 
 
-def _skip_spaces(text: str, index: int, step: int, extra: str = "") -> int:
+def _skip_spaces(text: Sequence[str], index: int, step: int, extra: str = "") -> int:
     while 0 <= index < len(text) and (text[index].isspace() or text[index] in extra):
         index += step
     return index
@@ -191,13 +227,13 @@ def _stage_direction_end(
 ) -> int | None:
     """End (exclusive) of the stage direction opened by the parenthesis at ``start``, if it is one.
 
-    A parenthesis that opens with a reaction of the chamber is one, and so is one of the record's
-    formulas (``_FORMULA``) inside an italic run or holding italics; a reaction whose ``)`` the
-    record left out ends with its italics. Otherwise the opening parenthesis starts an italic
-    run (just inside it, or after nothing but spaces, punctuation or other stage directions:
-    ``starts_italics``) and the closing one is in the italics or just after them; when both
-    parentheses are outside the italics, the words in between must open like a stage direction
-    (a reaction, a civility).
+    A parenthesis that opens with a reaction of the chamber, holds one of a political group or says
+    only that named deputies applaud is one, and so is one of the record's formulas (``_FORMULA``)
+    inside an italic run or holding italics; a reaction or a formula whose ``)`` the record left out
+    ends with its italics. Otherwise the opening parenthesis starts an italic run (just inside it,
+    or after nothing but spaces, punctuation or other stage directions: ``starts_italics``) and the
+    closing one is in the italics or just after them; when both parentheses are outside the italics,
+    the words in between must open like a stage direction (a reaction, a civility).
     """
     close = _closing(marked, start)
     after = _skip_spaces(marked, start + 1, 1)
@@ -207,7 +243,13 @@ def _stage_direction_end(
     content = marked[start + 1 : close].translate(_MARKS)
     inside = marked[start:close]
     italics = in_italics or _ITALIC_START in inside or _ITALIC_END in inside
-    if _CHAMBER_REACTION.match(content) or (italics and _FORMULA.match(content)):
+    if (
+        _CHAMBER_REACTION.match(content)
+        or _GROUP_REACTION.search(content)
+        or _GROUP_INTERJECTION.match(content)
+        or _NAMED_APPLAUSE.match(content)
+        or (italics and _FORMULA.match(content))
+    ):
         return close + 1
     if not (opens_italics or starts_italics):
         return None
@@ -224,11 +266,16 @@ def _stage_direction_end(
 
 
 def _unclosed_end(marked: str, start: int, *, in_italics: bool, opens_italics: bool) -> int | None:
-    """A reaction of the chamber in italics whose ``)`` the record left out ends with them."""
+    """A reaction of the chamber in italics whose ``)`` the record left out ends with them, and so
+    does a formula all in italics (S35). "(Mêmes mouvements." ends with its full stop."""
+    if same_again := _SAME_AGAIN.match(marked, start):
+        return same_again.end()
+    if not (in_italics or opens_italics):
+        return None
+    end = _end_of_italics(marked, start, in_italics=in_italics)
     line = marked[start + 1 :].split("\n", 1)[0].translate(_MARKS)
-    if (in_italics or opens_italics) and _CHAMBER_REACTION.match(line):
-        return _end_of_italics(marked, start, in_italics=in_italics)
-    return None
+    in_them = marked[start + 1 : end].translate(_MARKS)
+    return end if _CHAMBER_REACTION.match(line) or _FORMULA.match(in_them) else None
 
 
 def _end_of_italics(marked: str, start: int, *, in_italics: bool) -> int:
@@ -298,13 +345,18 @@ def _without_stage_directions(marked: str) -> str:
 def _orphan_reaction_start(out: list[str]) -> int | None:
     """Where the reaction closed by a ``)`` whose ``(`` the record left out starts: just inside
     its italic run, when the run holds nothing but that reaction, after removed stage directions,
-    spaces or dashes ("<italique> – Exclamations sur les bancs du groupe EX.)")."""
+    spaces, dashes or full stops ("<italique> – Exclamations sur les bancs du groupe EX.)"). A
+    reaction may be split over italic runs that follow one another (S35)."""
     for index in range(len(out) - 1, -1, -1):
         if out[index] in "()\n":
             return None
         if out[index] == _ITALIC_START:
-            words = "".join(out[index + 1 :]).translate(_MARKS).lstrip(" \t\xa0\u202f–-")
-            return index + 1 if _CHAMBER_REACTION.match(words) else None
+            words = "".join(out[index + 1 :]).translate(_MARKS).lstrip(" \t\xa0\u202f–-.")
+            if _CHAMBER_REACTION.match(words):
+                return index + 1
+            before = _skip_spaces(out, index - 1, -1)
+            if before < 0 or out[before] != _ITALIC_END:
+                return None
     return None
 
 
@@ -323,6 +375,16 @@ def _spoken(element: Element) -> str:
     out: list[str] = []
     _collect(element, out)
     return _without_stage_directions("".join(out))
+
+
+def _within_legislature(legislature: str, day: str) -> bool:
+    """Whether a sitting of ``day`` (YYYYMMDD) is of ``legislature``, whose dates are known."""
+    term = _TERMS.get(legislature)
+    if term is None:
+        return False
+    first, last = term
+    held = date(int(day[:4]), int(day[4:6]), int(day[6:]))
+    return first <= held and (last is None or held <= last)
 
 
 def _clean_lines(raw: str) -> str:
@@ -365,6 +427,9 @@ class SyceronAdapter:
             "legislature": self._text(meta, "legislature"),
             "title": self._title(meta),
         }
+        if not _within_legislature(context["legislature"], context["day"]):
+            self.report.misfiled_sittings.append(uid)
+            return []
         entries: list[EntryV1] = []
         current: _Speech | None = None
         for paragraph in root.iter(f"{_NS}paragraphe"):

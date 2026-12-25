@@ -7,6 +7,7 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pytest
+from _pytest.mark import ParameterSet
 
 from paroles.adapters.sources.an_syceron import Speaker, SyceronAdapter
 from paroles.domain.entities import Person
@@ -75,12 +76,15 @@ def para(
     return f"<paragraphe {attrs}>{speakers}<texte{timed}>{text}</texte></paragraphe>"
 
 
-def sitting(*paragraphs: str, number: str = "1") -> bytes:
+def sitting(
+    *paragraphs: str, number: str = "1", legislature: str = "17", day: str = "20261126"
+) -> bytes:
     return (
         f'<?xml version="1.0" encoding="UTF-8"?><compteRendu xmlns="{NS}"><uid>{UID}</uid>'
-        "<metadonnees><dateSeance>20261126090000000</dateSeance>"
+        f"<metadonnees><dateSeance>{day}090000000</dateSeance>"
         "<dateSeanceJour>jeudi 26 novembre 2026</dateSeanceJour>"
-        f"<numSeanceJour>{number}</numSeanceJour><legislature>17</legislature></metadonnees>"
+        f"<numSeanceJour>{number}</numSeanceJour><legislature>{legislature}</legislature>"
+        "</metadonnees>"
         f'<contenu><point valeur_ptsodj="1">{"".join(paragraphs)}</point></contenu></compteRendu>'
     ).encode()
 
@@ -457,6 +461,147 @@ def test_a_stage_direction_whose_first_letter_is_outside_the_italics_is_left_out
     assert texts(sitting(para(1, text))) == [("Q100000001", "Nous demandons des excuses.")]
 
 
+# 4o (S35, the 15th legislature). A reaction whose "(" the record left out may be split over several
+# italics, as the others are.
+def test_a_reaction_without_its_opening_parenthesis_over_several_italics_is_left_out() -> None:
+    text = (
+        "Vous vous trompez. <italique>Applaudissements sur les bancs du groupe EX</italique>"
+        "<italique> et sur quelques bancs du groupe EY</italique><italique>.)</italique>"
+        "<br/>Je poursuis."
+    )
+
+    assert texts(sitting(para(1, text))) == [("Q100000001", "Vous vous trompez.\nJe poursuis.")]
+
+
+# 4p (S35, the 15th legislature). Named deputies who applaud, without the ")": the stage direction
+# ends with its italics, as an unclosed reaction does. In roman type, it stays the speaker's.
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            "Une reprise pour tous. <italique>(MM.</italique><italique> </italique><italique>"
+            "Bruno Exemple et Denis Exemple applaudissent.</italique>",
+            "Une reprise pour tous.",
+        ),
+        (
+            "Une reprise pour tous. <italique>(Mme Chloé Exemple applaudit.</italique> Voilà.",
+            "Une reprise pour tous. Voilà.",
+        ),
+        (
+            "Je cite (<italique>M. Exemple</italique> dit qu’il applaudit, puis se tait.",
+            "Je cite (M. Exemple dit qu’il applaudit, puis se tait.",
+        ),
+    ],
+)
+def test_unclosed_named_deputies_end_with_their_italics(text: str, expected: str) -> None:
+    assert texts(sitting(para(1, text))) == [("Q100000001", expected)]
+
+
+# 4q (S35, the 15th legislature). All in roman type, a parenthesis is still the record's when it
+# holds a reaction or an interjection on the benches of a political group, or when named deputies
+# who applaud are its whole sentence.
+@pytest.mark.parametrize(
+    "direction",
+    [
+        "(« Ah ! » et applaudissements sur les bancs du groupe EX.)",
+        "(Mmes et MM. les députés du groupe EX se lèvent et applaudissent longuement."
+        " – Applaudissements sur les bancs des groupes EY et EZ.)",
+        "(« Oui, des mots ! » sur les bancs du groupe EX)",
+        "(«\xa0Ah\xa0!\xa0»sur quelques bancs des groupes EX et EY.)",
+        "(Mme Chloé Exemple applaudit.)",
+        "(MM. Bruno Exemple, Denis d’Exemple et Mme Chloé Exemple-Essai applaudissent.)",
+    ],
+)
+def test_the_record_s_reactions_in_roman_type_are_left_out(direction: str) -> None:
+    text = f"Je conclus. {direction}<br/>Je vous remercie."
+
+    assert texts(sitting(para(1, text))) == [("Q100000001", "Je conclus.\nJe vous remercie.")]
+
+
+# 4r (S35, the 15th legislature). "Mêmes mouvements." is the record's fixed note: in roman type and
+# without its ")", it ends with its full stop, and the speaker's words go on after it.
+def test_the_record_s_same_movements_note_without_its_closing_parenthesis_is_left_out() -> None:
+    text = "Vous vous trompez ! (Mêmes mouvements. Notre but est simple."
+
+    assert texts(sitting(para(1, text))) == [
+        ("Q100000001", "Vous vous trompez ! Notre but est simple.")
+    ]
+
+
+# Guard of 4r: the same words in a sentence of the speaker.
+def test_a_speaker_s_unclosed_parenthesis_about_the_same_movements_is_kept() -> None:
+    text = "Les mêmes causes (Mêmes mouvements de fond, mêmes effets."
+
+    assert texts(sitting(para(1, text))) == [("Q100000001", text)]
+
+
+# 4s (S35, the whole archive of the 15th legislature): four slips of the record.
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        pytest.param(
+            "Une heure au minimum… <italique>(Nouvelles exclamations sur les bancs du groupe EX."
+            "</italique><br/>Je poursuis.",
+            "Une heure au minimum…\nJe poursuis.",
+            id="a new reaction without its closing parenthesis",
+        ),
+        pytest.param(
+            "C’est ma première. <italique>(Applaudissements sur les bancs du groupe EX.). –"
+            " Exclamations sur les bancs du groupe EY.)</italique><br/>Je poursuis.",
+            "C’est ma première.\nJe poursuis.",
+            id="a full stop and a parenthesis too many between two reactions",
+        ),
+        pytest.param(
+            "Je cite. (M. Bruno Exemple, rapporteur d’information, et Mme Chloé Exemple"
+            " applaudissent.) Je poursuis.",
+            "Je cite. Je poursuis.",
+            id="a deputy named with a role, in roman type",
+        ),
+        pytest.param(
+            "Je vous offre <italique>Les Trains d’exemple. (M.</italique><italique> </italique>"
+            "<italique>Bruno Exemple montre un livre et le tend au ministre.) </italique>Voilà.",
+            "Je vous offre Les Trains d’exemple. Voilà.",
+            id="a gesture in the italics of a title",
+        ),
+    ],
+)
+def test_the_slips_of_the_15th_legislature_s_record_are_left_out(text: str, expected: str) -> None:
+    assert texts(sitting(para(1, text))) == [("Q100000001", expected)]
+
+
+# Guard of 4s: a role in the speaker's parenthesis, and "montre" in words they quote in italics.
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            "Un collègue (M. Exemple, rapporteur d’information, applaudit) me soutient.",
+            "Un collègue (M. Exemple, rapporteur d’information, applaudit) me soutient.",
+        ),
+        (
+            "Je lis : <italique>le débat (M. Exemple montre que c’est faux) continue</italique>.",
+            "Je lis : le débat (M. Exemple montre que c’est faux) continue.",
+        ),
+    ],
+)
+def test_a_role_or_a_demonstration_in_the_speaker_s_words_is_kept(text: str, expected: str) -> None:
+    assert texts(sitting(para(1, text))) == [("Q100000001", expected)]
+
+
+# Guard of 4q, with 4l: a speaker who talks of applause or of the benches in a parenthesis.
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Votre succès (quelques applaudissements, tout au plus) ne trompe personne.",
+        "Le vote (contesté sur les bancs du groupe EX comme ailleurs) est acquis.",
+        "Le stade (des applaudissements sur les bancs des remplaçants) était plein.",
+        "Un seul collègue (M. Exemple applaudit) me soutient.",
+        "Un collègue (M. Exemple, que cela amuse, applaudit.) me soutient.",
+    ],
+)
+def test_a_speaker_s_parenthesis_about_applause_or_benches_is_kept(text: str) -> None:
+    assert texts(sitting(para(1, text))) == [("Q100000001", text)]
+
+
 # 4k (review). A quotation in italic parentheses is the speaker's words.
 def test_a_quotation_in_italic_parentheses_is_kept() -> None:
     text = "le roman (<italique>« Les Années Exemple »</italique>) est au programme."
@@ -528,7 +673,7 @@ def test_an_entry_carries_its_sitting() -> None:
     assert entry.attribution.method is AttributionMethod.METADATA
     assert entry.attribution.evidence == "id_acteur=PA000001"
     assert entry.provenance.adapter == "an-syceron"
-    assert entry.provenance.adapter_version == "6"  # 6: every speech of a deputy (R09)
+    assert entry.provenance.adapter_version == "7"  # 7: misfiled sittings (S35)
     assert entry.provenance.source_record_id == "4239899"
     assert entry.provenance.retrieved_at == RETRIEVED
 
@@ -721,9 +866,112 @@ def test_an_oral_question_gives_an_entry() -> None:
     assert len(entries) == 4  # nothing of the chair, nor the suspension
 
 
-REAL_ARCHIVE = (
-    Path(__file__).resolve().parents[3] / "data" / "raw" / "an" / "17" / "syseron.xml.zip"
+# S35: the 16th legislature's archive holds a sitting of 1 February 2021 (the 15th's) under its own
+# number, whose page does not exist; the 15th's archive holds the same words under their true one.
+@pytest.mark.parametrize(
+    ("legislature", "day"),
+    [
+        ("16", "20210201"),
+        ("15", "20170620"),  # the eve of the 15th
+        ("15", "20220622"),  # the first day of the 16th
+        ("16", "20240610"),  # the day after the dissolution
+        ("17", "20240717"),  # the eve of the 17th's opening
+        ("14", "20160601"),  # a legislature whose dates the adapter does not know
+    ],
 )
+def test_a_sitting_dated_outside_its_legislature_gives_no_entry_and_is_counted(
+    legislature: str, day: str
+) -> None:
+    reader = adapter()
+
+    entries = reader.sitting(sitting(para(1, "Des mots."), legislature=legislature, day=day))
+
+    assert entries == []
+    assert reader.report.misfiled_sittings == [UID]
+
+
+# Guard of the test above: the first and the last days of a legislature are within it.
+@pytest.mark.parametrize(
+    ("legislature", "day"),
+    [
+        ("15", "20170621"),
+        ("15", "20220621"),
+        ("16", "20220622"),
+        ("16", "20240609"),
+        ("17", "20240718"),
+        ("17", "20261126"),
+    ],
+)
+def test_a_sitting_dated_within_its_legislature_gives_its_entries(
+    legislature: str, day: str
+) -> None:
+    reader = adapter()
+
+    entries = reader.sitting(sitting(para(1, "Des mots."), legislature=legislature, day=day))
+
+    assert [entry.text for entry in entries] == ["Des mots."]
+    assert reader.report.misfiled_sittings == []
+
+
+# S35: the 16th legislature's records have the 17th's shape, under their own address.
+def test_a_16th_legislature_sitting_gives_its_record_address() -> None:
+    reader = adapter()
+
+    entries = reader.sitting((FIXTURES / "16" / "CRSANR5L16S9999O1N001.xml").read_bytes())
+
+    assert [(entry.person.wikidata_qid, entry.text) for entry in entries] == [
+        ("Q100000001", "Des mots inventés pour la seizième législature."),
+        ("Q100000002", "Bruno Exemple répond, toujours avec des mots inventés."),
+    ]
+    assert {entry.source.url for entry in entries} == {
+        "https://www.assemblee-nationale.fr/dyn/16/comptes-rendus/seance/CRSANR5L16S9999O1N001"
+    }
+    assert [entry.spoken_at for entry in entries] == [
+        PartialDate(date(2023, 3, 15), DatePrecision.DAY)
+    ] * 2
+    assert [
+        None if entry.locator is None else (entry.locator.start_ms, entry.locator.end_ms)
+        for entry in entries
+    ] == [(110_000, 120_500), (130_000, 140_000)]
+
+
+# S35: most paragraphs of the 15th legislature carry no time (98 %), and a question
+# to the Government has its own code; a minister's function after the name does not hide the name.
+def test_a_15th_legislature_sitting_without_times_gives_entries_without_a_span() -> None:
+    reader = adapter()
+
+    entries = reader.sitting((FIXTURES / "15" / "CRSANR5L15S9999O1N001.xml").read_bytes())
+
+    assert [(entry.person.wikidata_qid, entry.text) for entry in entries] == [
+        (
+            "Q100000002",
+            "Ma question, inventée pour le test, s’adresse à Mme la ministre de l’exemple.",
+        ),
+        ("Q100000001", "Ma réponse est inventée, elle aussi."),
+        ("Q100000002", "Dans la discussion générale, Bruno Exemple dit d’autres mots inventés."),
+    ]
+    assert [entry.locator for entry in entries] == [None] * 3
+    assert {entry.source.url for entry in entries} == {
+        "https://www.assemblee-nationale.fr/dyn/15/comptes-rendus/seance/CRSANR5L15S9999O1N001"
+    }
+    assert reader.report.name_mismatches == {}
+
+
+RAW = Path(__file__).resolve().parents[3] / "data" / "raw" / "an"
+REAL_ARCHIVE = RAW / "17" / "syseron.xml.zip"
+
+
+def real_archive(legislature: str, *values: object) -> ParameterSet:
+    """A case on the local archive of a legislature, skipped when it is not downloaded."""
+    path = RAW / legislature / "syseron.xml.zip"
+    return pytest.param(
+        path,
+        *values,
+        id=legislature,
+        marks=pytest.mark.skipif(
+            not path.exists(), reason=f"local archive data/raw/an/{legislature} not downloaded"
+        ),
+    )
 
 
 class _Anyone:
@@ -742,16 +990,24 @@ class _EverySpeaker(dict[str, Speaker]):
         return _Anyone()
 
 
-# 16
+# 16 (S35: the 16th and the 15th legislatures too)
 @pytest.mark.slow
-@pytest.mark.skipif(not REAL_ARCHIVE.exists(), reason="local archive data/raw/an/17 not downloaded")
-def test_the_real_17th_legislature_archive_converts() -> None:
+@pytest.mark.parametrize(
+    ("archive", "sittings", "misfiled"),
+    [
+        real_archive("17", 600, []),
+        real_archive("16", 600, ["CRSANR5L16S2021O1N144"]),  # a sitting of the 15th
+        real_archive("15", 214, []),  # those of the part read on 2026-12-24
+    ],
+)
+def test_a_real_archive_converts(archive: Path, sittings: int, misfiled: list[str]) -> None:
     reader = SyceronAdapter(_EverySpeaker(), retrieved_at=RETRIEVED)
 
-    count = sum(1 for _ in reader.archive(REAL_ARCHIVE))  # each entry is validated when built
+    count = sum(1 for _ in reader.archive(archive))  # each entry is validated when built
 
-    assert reader.report.sittings > 600
+    assert reader.report.sittings >= sittings
     assert count > 10_000
+    assert reader.report.misfiled_sittings == misfiled
 
 
 # Reactions of the chamber, as the record writes them: never words of the speaker.
@@ -767,7 +1023,7 @@ _LEFTOVER = re.compile(
     rf"\((?:\s*{_CHAMBER_WORDS}"
     r"|[^()]*\bsur (?:les|des|plusieurs|quelques|divers|de nombreux|mêmes) bancs\b"
     r"|\s*(?:MM?\.|Mmes?|Madame|Monsieur)\s[^()]*\b(?:applaudi\w*|s’exclam\w*|protest\w*"
-    r"|se lèv\w*)\b"
+    r"|se lèv\w*|montre(?:nt)? (?:un|une|des))\b"
     r"|\s*(?:L’orat(?:eur|rice)|Madame|Monsieur)\s)"
     rf"|(?:[.!?…]\s+|–\s*){_CHAMBER_WORDS}[^()\n]*\)"
 )
@@ -775,13 +1031,13 @@ _LEFTOVER = re.compile(
 
 # 17
 @pytest.mark.slow
-@pytest.mark.skipif(not REAL_ARCHIVE.exists(), reason="local archive data/raw/an/17 not downloaded")
-def test_the_real_archive_leaves_no_stage_direction_in_a_statement() -> None:
+@pytest.mark.parametrize("archive", [real_archive("17"), real_archive("16"), real_archive("15")])
+def test_a_real_archive_leaves_no_stage_direction_in_a_statement(archive: Path) -> None:
     reader = SyceronAdapter(_EverySpeaker(), retrieved_at=RETRIEVED)
 
     leftovers = [
         match.group()
-        for entry in reader.archive(REAL_ARCHIVE)
+        for entry in reader.archive(archive)
         for match in _LEFTOVER.finditer(entry.text)
     ]
 
