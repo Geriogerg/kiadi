@@ -44,6 +44,7 @@ from paroles.application.report_desk import ReportDesk
 from paroles.application.request_reply import RequestReply
 from paroles.application.review_batches import ReviewBatches
 from paroles.application.review_contributions import ReviewContributions
+from paroles.application.review_imports import ReviewImports
 from paroles.application.search_claim import SearchClaim
 from paroles.application.search_passages import SearchPassages
 from paroles.application.send_report import SendReport
@@ -627,6 +628,40 @@ def get_review_batches(request: Request) -> ReviewBatches:
                 HTTPStatus.SERVICE_UNAVAILABLE, detail="Moderation is not available on this server."
             )
         state.review_batches = desk
+    return desk
+
+
+def build_review_imports(engine: AsyncEngine, settings: Settings) -> ReviewImports | None:
+    """The desk of the entries of an import (S35b): it writes them with the registry of
+    publishers, and tells no one. None while the registry cannot be read."""
+    try:
+        publishers = load_publishers(settings.registry_dir / PUBLISHERS_FILE)
+    except RegistryError:
+        return None
+    session_factory = create_session_factory(engine)
+    return ReviewImports(
+        lambda: SqlUnitOfWork(session_factory),
+        writer=EntryWriter(publishers={publisher.domain: publisher for publisher in publishers}),
+        clock=lambda: datetime.now(UTC),
+        log=_log,
+    )
+
+
+def get_review_imports(request: Request) -> ReviewImports:
+    """The desk of the entries of an import, made at its first use.
+
+    Raises:
+        HTTPException: 503 while it cannot be made.
+    """
+    state = request.app.state
+    desk: ReviewImports | None = state.review_imports
+    if desk is None:
+        desk = build_review_imports(state.engine, state.settings)
+        if desk is None:
+            raise HTTPException(
+                HTTPStatus.SERVICE_UNAVAILABLE, detail="Moderation is not available on this server."
+            )
+        state.review_imports = desk
     return desk
 
 

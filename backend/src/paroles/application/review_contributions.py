@@ -2,9 +2,9 @@
 """A moderator decides on the contributions the checks held (roadmap S25, ADR-0036).
 
 The queue lists the proposals of statements by persons' accounts that wait for a moderator,
-oldest first; it counts what it does not show (the held items of an import, reviewed with their
-batch in S37; the reply requests, decided from the command line). Every call re-reads the
-moderator's account: one demoted or deleted since its session opened decides nothing.
+oldest first (the entries an import held have a desk of their own: ``ReviewImports``, S35b).
+Every call re-reads the moderator's account: one demoted or deleted since its session opened
+decides nothing.
 """
 
 import asyncio
@@ -283,7 +283,7 @@ class ReviewContributions:
             _, contribution, appeal = await held_for_decision(uow, found, ContributionEvent.APPROVE)
             checked = entry if checks is None else checks.entry
             await uow.locks.hold_shared((DECISIONS_GATE,))  # no batch accepted meanwhile (S37)
-            await uow.locks.hold(_decision_locks(entry, checked))
+            await uow.locks.hold(entry_locks(entry, checked))
             # Read once the contribution is locked: the copy its checks read is still its own.
             evidence = await uow.evidence.get(contribution.id)
             if evidence != pre_read.evidence:
@@ -584,7 +584,7 @@ async def held_for_decision(
     return account, locked, await uow.appeals.lock_open(locked.id)
 
 
-def _decision_locks(entry: EntryV1, checked: EntryV1) -> tuple[str, ...]:
+def entry_locks(entry: EntryV1, checked: EntryV1) -> tuple[str, ...]:
     """The worker's locks of a decision (``decision_locks``): what a check decides on is read
     under them."""
     ref = checked.source

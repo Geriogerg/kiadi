@@ -638,9 +638,8 @@ _NOT_A_CURSOR = "the cursor is not one of this server"
 @dataclass(frozen=True, slots=True)
 class DeskCounts:
     """What waits in each section of the moderators' desk (S25c): counts only, never a word,
-    a name nor an address. ``priority_reports`` are among ``open_reports``; the held items of
-    the maintainer's imports (S35) and the requests for a right of reply (command line) are
-    decided elsewhere."""
+    a name nor an address. ``priority_reports`` are among ``open_reports``; the requests
+    for a right of reply are decided from the command line."""
 
     held: int
     persons: int

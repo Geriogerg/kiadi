@@ -263,6 +263,10 @@ def test_every_operation_has_a_short_id(document: dict[str, Any]) -> None:
         "withdraw_batch",
         "restore_batch",
         "uphold_batch",
+        "held_imports",
+        "held_import",
+        "approve_import",
+        "reject_import",
         "set_public_profile",
         "get_contributor",
     }

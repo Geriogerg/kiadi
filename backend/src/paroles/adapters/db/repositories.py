@@ -544,6 +544,20 @@ class SqlStatementRepository(_VersionedRepository[Statement, StatementRow]):
         )
         return bool(found)
 
+    async def created_by(self, contribution_id: ContributionId) -> Statement | None:
+        row = await self._session.scalar(
+            select(StatementRow).where(StatementRow.contribution_id == contribution_id)
+        )
+        return None if row is None else mappers.statement_to_domain(row)
+
+    async def count_public_in_source(self, source_id: SourceId) -> int:
+        counted = await self._session.scalar(
+            select(func.count())
+            .select_from(StatementRow)
+            .where(StatementRow.source_id == source_id, *PUBLIC_STATEMENT)
+        )
+        return int(counted or 0)
+
     async def any_public_in_source(self, source_id: SourceId) -> bool:
         found = await self._session.scalar(
             select(
@@ -1289,15 +1303,33 @@ class SqlContributionRepository:
         )
         return int(counted or 0)
 
+    @staticmethod
+    def _imports_for_review() -> ColumnElement[bool]:
+        bots = select(AppUserRow.id).where(AppUserRow.kind == UserKind.BOT)
+        return and_(
+            ContributionRow.status == ContributionStatus.AWAITING_REVIEW,
+            ContributionRow.contributor_id.in_(bots),
+        )
+
+    async def imports_for_review(
+        self, *, after: ContributionCursor | None, limit: int
+    ) -> Sequence[Contribution]:
+        query = select(ContributionRow).where(self._imports_for_review())
+        if after is not None:
+            query = query.where(
+                tuple_(ContributionRow.created_at, ContributionRow.id)
+                > tuple_(literal(after.created_at), literal(after.contribution_id))
+            )
+        rows = await self._session.scalars(
+            query.order_by(ContributionRow.created_at, ContributionRow.id).limit(
+                max(1, min(limit, MAX_PAGE_SIZE))
+            )
+        )
+        return [mappers.contribution_to_domain(row) for row in rows]
+
     async def held_imports(self) -> int:
         counted = await self._session.scalar(
-            select(func.count())
-            .select_from(ContributionRow)
-            .join(AppUserRow, AppUserRow.id == ContributionRow.contributor_id)
-            .where(
-                ContributionRow.status == ContributionStatus.AWAITING_REVIEW,
-                AppUserRow.kind == UserKind.BOT,
-            )
+            select(func.count()).select_from(ContributionRow).where(self._imports_for_review())
         )
         return int(counted or 0)
 

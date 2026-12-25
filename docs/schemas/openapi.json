@@ -5162,6 +5162,401 @@
         }
       }
     },
+    "/v1/moderation/imports": {
+      "get": {
+        "tags": [
+          "moderation"
+        ],
+        "summary": "Held Imports",
+        "description": "The entries of the imports that wait for a moderator, oldest first; ``cursor`` is the\n``next_cursor`` of the page before.",
+        "operationId": "held_imports",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportItemsOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/moderation/imports/{contribution_id}": {
+      "get": {
+        "tags": [
+          "moderation"
+        ],
+        "summary": "Held Import",
+        "description": "An entry of an import as a moderator reads it: the statement and its source as they are\nand as the entry says, and the decisions already taken.",
+        "operationId": "held_import",
+        "parameters": [
+          {
+            "name": "contribution_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Contribution Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportSheetOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/moderation/imports/{contribution_id}/approval": {
+      "post": {
+        "tags": [
+          "moderation"
+        ],
+        "summary": "Approve Import",
+        "description": "Write what the entry says, human verified, once the moderator attests what its words\nneed (422 otherwise); 409 if the statement or its source changed since it was read.",
+        "operationId": "approve_import",
+        "parameters": [
+          {
+            "name": "contribution_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Contribution Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportApprovalIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportDecidedOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/moderation/imports/{contribution_id}/rejection": {
+      "post": {
+        "tags": [
+          "moderation"
+        ],
+        "summary": "Reject Import",
+        "description": "Refuse the entry with both reasons: what is public stays as it is, and the same entry\nnever waits again.",
+        "operationId": "reject_import",
+        "parameters": [
+          {
+            "name": "contribution_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Contribution Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RejectionIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportDecidedOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/methodology": {
       "get": {
         "tags": [
@@ -6591,6 +6986,25 @@
           "method_version"
         ],
         "title": "ClaimSearchOut"
+      },
+      "Compared": {
+        "type": "string",
+        "enum": [
+          "person",
+          "text",
+          "language",
+          "spoken_at",
+          "moment",
+          "record",
+          "source_title",
+          "source_url",
+          "source_published_at",
+          "source_publisher",
+          "source_licence",
+          "source_record"
+        ],
+        "title": "Compared",
+        "description": "What a moderator compares, before and after."
       },
       "ConclusionOut": {
         "properties": {
@@ -8237,6 +8651,394 @@
         "title": "Health",
         "description": "Service status and the result of a real database round trip."
       },
+      "HeldFor": {
+        "type": "string",
+        "enum": [
+          "refused_before",
+          "publisher_unknown",
+          "publisher_not_official"
+        ],
+        "title": "HeldFor",
+        "description": "Why the item waits, in a fixed word."
+      },
+      "HeldKind": {
+        "type": "string",
+        "enum": [
+          "new_statement",
+          "correction",
+          "source_change"
+        ],
+        "title": "HeldKind",
+        "description": "What an approval of the item does."
+      },
+      "HeldRefusal": {
+        "type": "string",
+        "enum": [
+          "removed_legal",
+          "person_not_active"
+        ],
+        "title": "HeldRefusal",
+        "description": "Why the item cannot be approved, in a fixed word."
+      },
+      "ImportApprovalIn": {
+        "properties": {
+          "facts": {
+            "type": "string",
+            "maxLength": 20000,
+            "title": "Facts"
+          },
+          "ground": {
+            "type": "string",
+            "maxLength": 20000,
+            "title": "Ground"
+          },
+          "seen": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Seen"
+          },
+          "attestations": {
+            "items": {
+              "$ref": "#/components/schemas/Attestation"
+            },
+            "type": "array",
+            "maxItems": 2,
+            "title": "Attestations"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "facts",
+          "ground",
+          "seen",
+          "attestations"
+        ],
+        "title": "ImportApprovalIn",
+        "description": "An approval: both reasons, the ``seen`` of the sheet, and what the moderator attests."
+      },
+      "ImportDecidedOut": {
+        "properties": {
+          "contribution_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Contribution Id"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ContributionStatus"
+          },
+          "statement_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Statement Id"
+          },
+          "decision_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Decision Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "contribution_id",
+          "status",
+          "statement_id",
+          "decision_id"
+        ],
+        "title": "ImportDecidedOut"
+      },
+      "ImportItemOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "bot_handle": {
+            "type": "string",
+            "title": "Bot Handle"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/HeldKind"
+          },
+          "held_for": {
+            "$ref": "#/components/schemas/HeldFor"
+          },
+          "person": {
+            "$ref": "#/components/schemas/ReviewedPersonOut"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "source_url": {
+            "type": "string",
+            "title": "Source Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "created_at",
+          "bot_handle",
+          "kind",
+          "held_for",
+          "person",
+          "text",
+          "source_url"
+        ],
+        "title": "ImportItemOut",
+        "description": "An entry that waits: what an approval would do, why the import held it, and its words."
+      },
+      "ImportItemsOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ImportItemOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "ImportItemsOut",
+        "description": "A page of the entries that wait, oldest first."
+      },
+      "ImportSheetOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ContributionStatus"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "bot_handle": {
+            "type": "string",
+            "title": "Bot Handle"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/HeldKind"
+          },
+          "held_for": {
+            "$ref": "#/components/schemas/HeldFor"
+          },
+          "statement_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Statement Id"
+          },
+          "hidden": {
+            "type": "boolean",
+            "title": "Hidden"
+          },
+          "before": {
+            "$ref": "#/components/schemas/ImportSideOut"
+          },
+          "after": {
+            "$ref": "#/components/schemas/ImportSideOut"
+          },
+          "changed": {
+            "items": {
+              "$ref": "#/components/schemas/Compared"
+            },
+            "type": "array",
+            "title": "Changed"
+          },
+          "shared_by": {
+            "type": "integer",
+            "title": "Shared By"
+          },
+          "refusal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HeldRefusal"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "needs": {
+            "items": {
+              "$ref": "#/components/schemas/Attestation"
+            },
+            "type": "array",
+            "title": "Needs"
+          },
+          "seen": {
+            "type": "string",
+            "title": "Seen"
+          },
+          "decisions": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewDecisionOut"
+            },
+            "type": "array",
+            "title": "Decisions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "created_at",
+          "bot_handle",
+          "kind",
+          "held_for",
+          "statement_id",
+          "hidden",
+          "before",
+          "after",
+          "changed",
+          "shared_by",
+          "refusal",
+          "needs",
+          "seen",
+          "decisions"
+        ],
+        "title": "ImportSheetOut",
+        "description": "An entry of an import as a moderator reads it. ``changed`` names what differs between\n``before`` and ``after``: for a statement that was never public, only of its source."
+      },
+      "ImportSideOut": {
+        "properties": {
+          "person": {
+            "$ref": "#/components/schemas/ReviewedPersonOut"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "language": {
+            "type": "string",
+            "title": "Language"
+          },
+          "spoken_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spoken At"
+          },
+          "start_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Ms"
+          },
+          "end_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Ms"
+          },
+          "source_url": {
+            "type": "string",
+            "title": "Source Url"
+          },
+          "source_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Title"
+          },
+          "source_published_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Published At"
+          },
+          "source_publisher": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Publisher"
+          },
+          "source_licence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Licence"
+          }
+        },
+        "type": "object",
+        "required": [
+          "person",
+          "text",
+          "language",
+          "spoken_at",
+          "start_ms",
+          "end_ms",
+          "source_url",
+          "source_title",
+          "source_published_at",
+          "source_publisher",
+          "source_licence"
+        ],
+        "title": "ImportSideOut",
+        "description": "A statement and its source, as the site has them or as the entry says; a date is as\nprecise as it is known."
+      },
       "Licence": {
         "type": "string",
         "enum": [
@@ -9544,7 +10346,7 @@
           "batches"
         ],
         "title": "QueueCountsOut",
-        "description": "What waits in each section of the desk: counts only. ``priority_reports`` are among\n``open_reports``; ``batches`` wait for a decision on the site (S37); the held items of the\nmaintainer's imports (S35) and the requests for a right of reply (command line) are not\ndecided on the site yet."
+        "description": "What waits in each section of the desk: counts only. ``priority_reports`` are among\n``open_reports``; ``batches`` wait for a decision on the site (S37); so do\nthe entries the imports held (``held_imports``, S35b); the requests for a right of reply are\ndecided from the command line."
       },
       "QueueItemOut": {
         "properties": {

@@ -212,6 +212,20 @@ def batch_routes(batch_id: str) -> list[tuple[str, str, Any]]:
     ]
 
 
+IMPORTS = "/v1/moderation/imports"
+
+
+def import_routes(contribution_id: str) -> list[tuple[str, str, Any]]:
+    """The routes of the desk of the entries of an import (S35b)."""
+    item = f"{IMPORTS}/{contribution_id}"
+    return [
+        ("GET", IMPORTS, None),
+        ("GET", item, None),
+        ("POST", f"{item}/approval", REJECTION | {"seen": "0" * 64, "attestations": []}),
+        ("POST", f"{item}/rejection", REJECTION),
+    ]
+
+
 def person_routes(contribution_id: str) -> list[tuple[str, str, Any]]:
     item = f"{PERSONS}/{contribution_id}"
     return [
@@ -867,6 +881,7 @@ async def test_moderation_routes_need_a_moderator_session(
         + report_routes(NOBODY)
         + feedback_routes(NOBODY)
         + batch_routes(NOBODY)
+        + import_routes(NOBODY)
         + [("GET", QUEUE, None)]
     )
     async with api() as client:
@@ -924,6 +939,9 @@ async def test_unsafe_moderation_routes_refuse_another_origin_even_for_a_moderat
             await client.post(p, json=b) for m, p, b in feedback_routes(NOBODY) if m == "POST"
         ]
         answers += [await client.post(p, json=b) for m, p, b in batch_routes(NOBODY) if m == "POST"]
+        answers += [
+            await client.post(p, json=b) for m, p, b in import_routes(NOBODY) if m == "POST"
+        ]
 
     assert {answer.status_code for answer in answers} == {403}
     assert (await site.contribution(part)).status == "awaiting_review"
@@ -962,11 +980,15 @@ async def test_moderation_answers_and_errors_are_never_stored_nor_indexed(
             await client.get(BATCHES),
             await client.get(f"{BATCHES}/{NOBODY}"),
             await client.post(f"{BATCHES}/{NOBODY}/refusal", json=REJECTION),
+            await client.get(IMPORTS),
+            await client.get(f"{IMPORTS}/{NOBODY}"),
+            await client.post(f"{IMPORTS}/{NOBODY}/rejection", json=REJECTION),
         ]
 
     assert [answer.status_code for answer in answers] == [
         *(401, 200, 200, 200, 404, 200, 409),
         *(200, 200, 200, 404, 200, 409),
+        *(200, 404, 404),
         *(200, 404, 404),
     ]
     for answer in answers:

@@ -19,6 +19,7 @@ from paroles.api import (
     batch_desk,
     feedback,
     health,
+    import_desk,
     imports,
     methodology,
     metrics,
@@ -121,6 +122,7 @@ def create_app(
     app.state.review = None
     app.state.import_batches = None  # made at its first use: it reads the registry (S37)
     app.state.review_batches = None  # the desk of the batches, as the review (S37)
+    app.state.review_imports = None  # the desk of the entries of an import, as well (S35b)
     app.state.directory = directory
     app.state.directory_client = None  # the client of a Wikidata the app made, which it closes
     app.state.decide_persons = None
@@ -172,6 +174,7 @@ def create_app(
         users.router,
         moderation.router,
         batch_desk.router,
+        import_desk.router,
         methodology.router,
         metrics.router,
     ):

@@ -209,6 +209,14 @@ class StatementRepository(Protocol):
         """Whether these words of the person were removed for a legal reason, in any source."""
         ...
 
+    async def created_by(self, contribution_id: ContributionId) -> Statement | None:
+        """The statement a contribution created, whatever its visibility (S35b)."""
+        ...
+
+    async def count_public_in_source(self, source_id: SourceId) -> int:
+        """How many public statements show this source (S35b)."""
+        ...
+
     async def any_public_in_source(self, source_id: SourceId) -> bool:
         """Whether a public statement shows the source."""
         ...
@@ -451,9 +459,15 @@ class ContributionRepository(Protocol):
         first, from just after ``after`` (S25)."""
         ...
 
+    async def imports_for_review(
+        self, *, after: ContributionCursor | None, limit: int
+    ) -> Sequence[Contribution]:
+        """The entries of the import bots that wait for a moderator, oldest first, from just
+        after ``after`` (S35b)."""
+        ...
+
     async def held_imports(self) -> int:
-        """How many contributions of the import bots wait for a moderator (decided on the site
-        from S35)."""
+        """How many entries ``imports_for_review`` lists, in all."""
         ...
 
     async def count_held(self) -> int:

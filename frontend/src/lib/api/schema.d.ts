@@ -1199,6 +1199,90 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/moderation/imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Held Imports
+         * @description The entries of the imports that wait for a moderator, oldest first; ``cursor`` is the
+         *     ``next_cursor`` of the page before.
+         */
+        get: operations["held_imports"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/moderation/imports/{contribution_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Held Import
+         * @description An entry of an import as a moderator reads it: the statement and its source as they are
+         *     and as the entry says, and the decisions already taken.
+         */
+        get: operations["held_import"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/moderation/imports/{contribution_id}/approval": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve Import
+         * @description Write what the entry says, human verified, once the moderator attests what its words
+         *     need (422 otherwise); 409 if the statement or its source changed since it was read.
+         */
+        post: operations["approve_import"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/moderation/imports/{contribution_id}/rejection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reject Import
+         * @description Refuse the entry with both reasons: what is public stays as it is, and the same entry
+         *     never waits again.
+         */
+        post: operations["reject_import"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/methodology": {
         parameters: {
             query?: never;
@@ -1753,6 +1837,12 @@ export interface components {
             /** Method Version */
             method_version: string;
         };
+        /**
+         * Compared
+         * @description What a moderator compares, before and after.
+         * @enum {string}
+         */
+        Compared: "person" | "text" | "language" | "spoken_at" | "moment" | "record" | "source_title" | "source_url" | "source_published_at" | "source_publisher" | "source_licence" | "source_record";
         /**
          * ConclusionOut
          * @description Computed by code from the labels shown, never written by a model (ADR-0010).
@@ -2431,6 +2521,162 @@ export interface components {
             db: "ok" | "error";
         };
         /**
+         * HeldFor
+         * @description Why the item waits, in a fixed word.
+         * @enum {string}
+         */
+        HeldFor: "refused_before" | "publisher_unknown" | "publisher_not_official";
+        /**
+         * HeldKind
+         * @description What an approval of the item does.
+         * @enum {string}
+         */
+        HeldKind: "new_statement" | "correction" | "source_change";
+        /**
+         * HeldRefusal
+         * @description Why the item cannot be approved, in a fixed word.
+         * @enum {string}
+         */
+        HeldRefusal: "removed_legal" | "person_not_active";
+        /**
+         * ImportApprovalIn
+         * @description An approval: both reasons, the ``seen`` of the sheet, and what the moderator attests.
+         */
+        ImportApprovalIn: {
+            /** Facts */
+            facts: string;
+            /** Ground */
+            ground: string;
+            /** Seen */
+            seen: string;
+            /** Attestations */
+            attestations: components["schemas"]["Attestation"][];
+        };
+        /** ImportDecidedOut */
+        ImportDecidedOut: {
+            /**
+             * Contribution Id
+             * Format: uuid
+             */
+            contribution_id: string;
+            status: components["schemas"]["ContributionStatus"];
+            /**
+             * Statement Id
+             * Format: uuid
+             */
+            statement_id: string;
+            /**
+             * Decision Id
+             * Format: uuid
+             */
+            decision_id: string;
+        };
+        /**
+         * ImportItemOut
+         * @description An entry that waits: what an approval would do, why the import held it, and its words.
+         */
+        ImportItemOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Bot Handle */
+            bot_handle: string;
+            kind: components["schemas"]["HeldKind"];
+            held_for: components["schemas"]["HeldFor"];
+            person: components["schemas"]["ReviewedPersonOut"];
+            /** Text */
+            text: string;
+            /** Source Url */
+            source_url: string;
+        };
+        /**
+         * ImportItemsOut
+         * @description A page of the entries that wait, oldest first.
+         */
+        ImportItemsOut: {
+            /** Items */
+            items: components["schemas"]["ImportItemOut"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
+        /**
+         * ImportSheetOut
+         * @description An entry of an import as a moderator reads it. ``changed`` names what differs between
+         *     ``before`` and ``after``: for a statement that was never public, only of its source.
+         */
+        ImportSheetOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            status: components["schemas"]["ContributionStatus"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Bot Handle */
+            bot_handle: string;
+            kind: components["schemas"]["HeldKind"];
+            held_for: components["schemas"]["HeldFor"];
+            /**
+             * Statement Id
+             * Format: uuid
+             */
+            statement_id: string;
+            /** Hidden */
+            hidden: boolean;
+            before: components["schemas"]["ImportSideOut"];
+            after: components["schemas"]["ImportSideOut"];
+            /** Changed */
+            changed: components["schemas"]["Compared"][];
+            /** Shared By */
+            shared_by: number;
+            refusal: components["schemas"]["HeldRefusal"] | null;
+            /** Needs */
+            needs: components["schemas"]["Attestation"][];
+            /** Seen */
+            seen: string;
+            /** Decisions */
+            decisions: components["schemas"]["ReviewDecisionOut"][];
+        };
+        /**
+         * ImportSideOut
+         * @description A statement and its source, as the site has them or as the entry says; a date is as
+         *     precise as it is known.
+         */
+        ImportSideOut: {
+            person: components["schemas"]["ReviewedPersonOut"];
+            /** Text */
+            text: string;
+            /** Language */
+            language: string;
+            /** Spoken At */
+            spoken_at: string | null;
+            /** Start Ms */
+            start_ms: number | null;
+            /** End Ms */
+            end_ms: number | null;
+            /** Source Url */
+            source_url: string;
+            /** Source Title */
+            source_title: string | null;
+            /** Source Published At */
+            source_published_at: string | null;
+            /** Source Publisher */
+            source_publisher: string | null;
+            /** Source Licence */
+            source_licence: string | null;
+        };
+        /**
          * Licence
          * @description What may be republished. Unknown means the entry is refused (docs/11-format-entree.md).
          * @enum {string}
@@ -2891,9 +3137,9 @@ export interface components {
         /**
          * QueueCountsOut
          * @description What waits in each section of the desk: counts only. ``priority_reports`` are among
-         *     ``open_reports``; ``batches`` wait for a decision on the site (S37); the held items of the
-         *     maintainer's imports (S35) and the requests for a right of reply (command line) are not
-         *     decided on the site yet.
+         *     ``open_reports``; ``batches`` wait for a decision on the site (S37); so do
+         *     the entries the imports held (``held_imports``, S35b); the requests for a right of reply are
+         *     decided from the command line.
          */
         QueueCountsOut: {
             /** Held */
@@ -7526,6 +7772,301 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BatchDecidedOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    held_imports: {
+        parameters: {
+            query?: {
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportItemsOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    held_import: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contribution_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportSheetOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    approve_import: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contribution_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportApprovalIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportDecidedOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    reject_import: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contribution_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RejectionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportDecidedOut"];
                 };
             };
             /** @description Unauthorized */

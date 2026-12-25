@@ -82,12 +82,26 @@ class EntryWriter:
         self, uow: UnitOfWork, entry: EntryV1, context: ChangeContext
     ) -> tuple[PublisherId | None, TrustTier]:
         """The publisher and its trust tier come from the registry only (§11.3)."""
+        existing, wanted = await self.wanted_publisher(uow, entry)
+        if wanted is None:
+            return None, TrustTier.UNVERIFIED
+        if existing is None:
+            await uow.publishers.add(wanted, context)
+        elif wanted != existing:
+            await uow.publishers.update(wanted, context)
+        return wanted.id, wanted.trust_tier
+
+    async def wanted_publisher(
+        self, uow: UnitOfWork, entry: EntryV1
+    ) -> tuple[Publisher | None, Publisher | None]:
+        """The publisher as the base has it, and as the registry describes it (None: the
+        registry does not know it); nothing is written."""
         domain = entry.source.publisher_domain
         registered = None if domain is None else self._publishers.get(domain)
         if domain is None or registered is None:
-            return None, TrustTier.UNVERIFIED
+            return None, None
         existing = await uow.publishers.get_by_domain(domain)
-        wanted = Publisher(
+        return existing, Publisher(
             id=existing.id if existing is not None else PublisherId(uuid7()),
             name=registered.name,
             domain=domain,
@@ -96,11 +110,6 @@ class EntryWriter:
             wikidata_qid=None if existing is None else existing.wikidata_qid,
             allowlisted_for_av=registered.allowlisted_for_av,
         )
-        if existing is None:
-            await uow.publishers.add(wanted, context)
-        elif wanted != existing:
-            await uow.publishers.update(wanted, context)
-        return wanted.id, registered.trust_tier
 
     # --- The import's source ----------------------------------------------------------------------
 
