@@ -1,7 +1,10 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """The test database server itself: what the integration tests need of it."""
 
+import pytest
 from testcontainers.community.postgres import PostgresContainer
+
+pytestmark = pytest.mark.integration
 
 MIB = 1024 * 1024
 
