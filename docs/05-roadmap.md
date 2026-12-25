@@ -1457,6 +1457,20 @@ Check first that the oEmbed endpoint still answers without a key, and stop and t
 - **Risques** : format différent ; temps de vectorisation (lot sur GPU possible, `docs/ops/gpu-batch.md`) ; R10 devient
   sans objet tant que S08b n'est pas faite.
 - **Durée** : 8 h.
+- **S35a, faite le 25 décembre 2026** (ADR-0040) ; S35b (éléments d'un import décidés sur le site, « suite de S20 ») reste
+  à faire :
+  - **format** : le même XML dans les trois législatures ; la 15ᵉ ne donne l'heure que de 2 % des paragraphes. Il n'y a pas
+    d'archive de ce format pour la 14ᵉ ;
+  - **adaptateur v7** : une séance datée hors de sa législature ne donne rien (une seule dans les trois archives, que la 15ᵉ
+    a sous son vrai numéro), et seize didascalies de plus sont retirées de la 15ᵉ ; la 17ᵉ et la 16ᵉ ne changent pas
+    (`docs/11-format-entree.md` §11.10) ;
+  - **base de dev** : 11 716 prises de parole de plus (14 152 en tout, 30 228 passages, 395 Mo), dont 606 de Jean-Luc
+    Mélenchon dans la 15ᵉ ; un second import n'a rien créé ;
+  - **latence sur le Mac**, par l'API : premier passage en 0,67 s et tout en 2,2 s, modèles chargés ; 3,4 s et 5,0 s à
+    froid. Cibles de S11 tenues (mesures dans `docs/ops/dev.md`, « Jeu de départ ») ;
+  - **Postgres hébergé** : un guide dans `docs/ops/dev.md`, pas essayé ;
+  - les fixtures sont synthétiques, dans la forme de chaque législature (décision du mainteneur), et non des extraits
+    réels ; les archives entières sont lues par les tests `slow`.
 
 **Prompt Claude Code :**
 ```
@@ -2064,7 +2078,7 @@ Goal: bridging-based validation of contributions.
 - Revue du backend, avant S08b : [x] R09 (base reconstruite le 2026-12-09 : 2 436 prises de parole, 5 083 passages, `docs/ops/dev.md`) · [x] R11 · [x] R12 (22 hypothèses sur 78 sans résultat plein texte au lieu de 60, inchangé après R09 ; le critère se compte sur les 64 attendues dans le corpus : 12, décision du mainteneur du 2026-12-09, ADR-0022) · [x] R13 (pool à 20 : 1 729 candidats au lieu de 936 sur la base reconstruite après R09 ; révision d'ADR-0016)
 - Revue du backend, sous condition : [ ] R08 (si les mesures de R06 montrent une cible de latence manquée) · [ ] R10 (si l'adaptateur change après l'annotation)
 - [x] S15 · [x] R07 · [x] R14 · [x] R15 (`docs/legal/retention.md` à jour le 2026-12-09 ; purge quotidienne en production depuis S17) · [x] S16 (code fait le 2026-12-10 ; restent à vérifier sur le serveur, S17b : l'erreur dans GlitchTip, le compte Langfuse, la note Observatory) · [x] S17a (code fait le 2026-12-15, ADR-0029)
-- Recentrage (ADR-0030, ADR-0031), dans cet ordre : [x] S32 (recherche sans LLM, NLI ; code fait le 2026-12-16) · [x] S19 (comptes par lien envoyé par courriel ; fait le 2026-12-16) · [x] S20 (API de contribution, rien publié avant S21 ; fait le 2026-12-17) · [x] S21 (vérification des textes et des tweets ; fait le 2026-12-18 ; Wayback reportée à S17b ; ADR-0034) · [x] S24 (interface de contribution, absorbe S33 ; fait le 2026-12-18 ; ADR-0035) · [x] S25 (en trois parties, ADR-0036 : S25a, les contributions retenues décidées sur le site, faite le 2026-12-19 ; S25b, personnes proposées et profil public, faite le 2026-12-20 ; S25c, recours, signalements et retours de classement sur le site, faite le 2026-12-22) · [x] S37 (jeux de données de la communauté, en deux parties : S37a, la voie B, un fichier déposé sur le site et décidé en entier, faite le 2026-12-23, ADR-0037 ; S37b, la voie A, un adaptateur proposé par _pull request_ et des commits signés, faite le 2026-12-23, ADR-0038) · [x] S22 (relecture humaine tant que la transcription n'est pas branchée ; faite le 2026-12-24, ADR-0039 ; la transcription reste à brancher) · [ ] S35 (autres législatures) · [ ] S36 (refonte, à définir)
+- Recentrage (ADR-0030, ADR-0031), dans cet ordre : [x] S32 (recherche sans LLM, NLI ; code fait le 2026-12-16) · [x] S19 (comptes par lien envoyé par courriel ; fait le 2026-12-16) · [x] S20 (API de contribution, rien publié avant S21 ; fait le 2026-12-17) · [x] S21 (vérification des textes et des tweets ; fait le 2026-12-18 ; Wayback reportée à S17b ; ADR-0034) · [x] S24 (interface de contribution, absorbe S33 ; fait le 2026-12-18 ; ADR-0035) · [x] S25 (en trois parties, ADR-0036 : S25a, les contributions retenues décidées sur le site, faite le 2026-12-19 ; S25b, personnes proposées et profil public, faite le 2026-12-20 ; S25c, recours, signalements et retours de classement sur le site, faite le 2026-12-22) · [x] S37 (jeux de données de la communauté, en deux parties : S37a, la voie B, un fichier déposé sur le site et décidé en entier, faite le 2026-12-23, ADR-0037 ; S37b, la voie A, un adaptateur proposé par _pull request_ et des commits signés, faite le 2026-12-23, ADR-0038) · [x] S22 (relecture humaine tant que la transcription n'est pas branchée ; faite le 2026-12-24, ADR-0039 ; la transcription reste à brancher) · [ ] S35 (autres législatures, en deux parties : S35a, les données de la 16ᵉ et de la 15ᵉ, faite le 2026-12-25, ADR-0040 ; reste S35b, les éléments retenus d'un import décidés sur le site) · [ ] S36 (refonte, à définir)
 - Puis : [ ] S08b (annotation, puis mesures du NLI, de S09 et de S14) · [ ] S17b (le serveur, avec le mainteneur) · [ ] checklist juridique · [ ] S18 → **Démo MVP**
 - Couche LLM, après un produit qui marche : R06 et R08 (ci-dessus) · [ ] synthèse rallumée · [ ] Mistral comparé au NLI sur le même split · [ ] S23
 - **V2** : S19 à S25 et S37 sont dans la liste du recentrage ci-dessus (ADR-0031) ; S33 et S34 y sont absorbées

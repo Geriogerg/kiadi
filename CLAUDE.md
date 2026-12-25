@@ -72,7 +72,7 @@ seed dataset), `data/cache/` (Wikidata responses).
   turns nothing on; training-data licence to settle before going public); Mistral Small (stance and summary,
   structured output) kept in the code but off until the LLM layer; after the MVP: Voxtral (ASR + diarization, Mistral API)
   for audio sources (ADR-0011)
-- Data sources: MVP = Assemblée nationale plenary records (17th legislature; 16th and 15th at S35), statements added by
+- Data sources: MVP = Assemblée nationale plenary records (17th, 16th and 15th legislatures; ADR-0040), statements added by
   hand by the maintainer (S33), tweets added by their URL and read through oEmbed since S21 (X only, ADR-0030,
   ADR-0034 point 14) and files of entries an importer uploads (S37, ADR-0037); vie-publique and audio after the MVP
 - Frontend: Next.js 16 (App Router), React 19, TypeScript strict, Tailwind (shadcn/ui planned, not installed: ADR-0023),

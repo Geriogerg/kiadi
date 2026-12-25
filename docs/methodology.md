@@ -21,9 +21,9 @@ Le site ne dit pas ce qu’une personne pense. Il montre ce qu’elle a dit, où
 ## D’où viennent les propos {#sources}
 
 Aujourd’hui, une seule source est couverte : les comptes rendus des séances publiques de l’Assemblée nationale
-(17ᵉ législature), publiés en données ouvertes par l’Assemblée. Seules les personnes que le site présente sont
-suivies : celles de notre registre, et celles qu’une personne de la modération a ajoutées (voir « Les personnes
-proposées »).
+depuis juin 2017 (15ᵉ, 16ᵉ et 17ᵉ législatures), publiés en données ouvertes par l’Assemblée. Seules les personnes que
+le site présente sont suivies : celles de notre registre, et celles qu’une personne de la modération a ajoutées
+(voir « Les personnes proposées »).
 
 Dans un compte rendu, une prise de parole est la suite des paragraphes d’un même orateur sur un même point. Nous
 retirons les indications du compte rendu qui ne sont pas des paroles (applaudissements, mouvements de séance). Les

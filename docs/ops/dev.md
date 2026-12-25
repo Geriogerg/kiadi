@@ -28,7 +28,7 @@ Postgres tourne dans Docker ; l'API et le site tournent en natif pour un recharg
    `curl -s 127.0.0.1:8000/healthz`.
 5. Charger les personnes : `cd backend && uv run paroles registry sync`.
 
-## Jeu de départ : Assemblée nationale, 17ᵉ législature (ADR-0011)
+## Jeu de départ : Assemblée nationale (ADR-0011, ADR-0040)
 
 Les données réelles restent hors du dépôt (`data/raw/`, `data/seed/` et `data/cache/` sont ignorés par git). Pour
 reconstruire le jeu de départ (adresse de l'archive relevée le 2 décembre 2026) :
@@ -44,7 +44,44 @@ uv run paroles import ../data/seed/an-17.jsonl --as bot:an
 uv run paroles segment
 ```
 
-Le 3 décembre 2026, cela donnait 681 séances et 1 936 prises de parole pour 17 personnes. La législature continue :
+**Les 16ᵉ et 15ᵉ législatures (S35, ADR-0040)** s'ajoutent de la même façon, une archive et un fichier par législature :
+
+```bash
+mkdir -p data/raw/an/16 data/raw/an/15
+for l in 16 15; do
+  curl -fL -o data/raw/an/$l/syseron.xml.zip \
+    https://data.assemblee-nationale.fr/static/openData/repository/$l/vp/syceronbrut/syseron.xml.zip
+done
+cd backend
+for l in 16 15; do
+  uv run paroles adapt an --zip ../data/raw/an/$l/syseron.xml.zip --out ../data/seed/an-$l.jsonl
+  uv run paroles import ../data/seed/an-$l.jsonl --as bot:an
+done
+uv sync --all-groups --extra ml              # si torch manque : un `uv sync` sans `--extra ml` l'enlève
+uv run paroles index embed --device auto     # long : garder le Mac éveillé (macOS : `caffeinate -i` devant)
+uv run paroles topics assign
+```
+
+Le serveur de l'Assemblée coupe souvent l'archive de la 15ᵉ (149 Mo) : la reprendre par morceaux espacés, ou par le
+navigateur, puis la vérifier (`unzip -tq`). Le 25 décembre 2026, sur une base qui avait déjà la 17ᵉ :
+
+| Législature | Séances lues | Prises de parole | Personnes | Mots |
+|---|---|---|---|---|
+| 17ᵉ | 688 | 2 436 | 17 | 0,73 M |
+| 16ᵉ | 605 (dont 1 mal rangée, sans entrée) | 3 655 | 14 | 1,00 M |
+| 15ᵉ | 1 562 | 8 061 | 12 | 2,52 M |
+
+- L'import a pris 22 s pour la 16ᵉ et 47 s pour la 15ᵉ ; un second import n'a rien créé ni révisé.
+- 25 145 passages de plus (30 228 en tout). Leurs vecteurs ont pris 2 h sur le GPU du Mac. Les thèmes
+  prennent environ une minute, Mac éveillé : 9 695 des nouveaux passages en ont au moins un.
+- La base passe de 86 à 395 Mo, dont 270 Mo pour les passages (80 Mo pour l'index des vecteurs).
+- Recherche (`scripts/explain_search.py`, les quatre personnes qui ont le plus de passages, jusqu'à 5 215) : plein texte
+  7 ms et vecteurs 9 ms dans la base (médianes ; au plus 46 et 20 ms), une recherche entière 0,11 s, sans le classement.
+- Par l'API, classement compris (sept recherches, modèles chargés) : premier passage en 0,67 s et tout en 2,2 s
+  (médianes ; au plus 0,68 et 2,3 s) ; à froid 3,4 s et 5,0 s ; la même recherche relancée 0,2 s. Cibles de S11 : 4 s et
+  15 s.
+
+Le 3 décembre 2026, la 17ᵉ seule donnait 681 séances et 1 936 prises de parole pour 17 personnes. La législature continue :
 une archive plus récente en donne un peu plus. Les tests `slow` sur l'archive réelle et sur le jeu de départ sont
 sautés tant que les fichiers sont absents. Détails de l'adaptateur : `docs/11-format-entree.md` §11.10.
 

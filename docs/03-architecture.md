@@ -1318,7 +1318,7 @@ Recherche multilingue :
 
 | Pays ou zone | Source candidate | Remarques |
 |---|---|---|
-| France | MVP : Assemblée nationale (17ᵉ législature, puis 16ᵉ et 15ᵉ). Après le MVP : vie-publique (DILA, sous réserve d'un accès aux textes), (Sénat) | Licence Ouverte |
+| France | MVP : Assemblée nationale (17ᵉ, 16ᵉ et 15ᵉ législatures). Après le MVP : vie-publique (DILA, sous réserve d'un accès aux textes), (Sénat) | Licence Ouverte |
 | 29 parlements européens | **ParlaMint** (CLARIN, TEI, métadonnées des orateurs) | ⚠️ couverture et dates à vérifier par pays ; utile pour l'historique |
 | Union européenne | Comptes rendus in extenso du Parlement européen | ⚠️ conditions de réutilisation à vérifier |
 | Royaume-Uni | Hansard (API officielle) | ⚠️ licence (Open Parliament Licence) à vérifier |
