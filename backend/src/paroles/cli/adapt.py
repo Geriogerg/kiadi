@@ -101,6 +101,10 @@ def assemblee_nationale(
     typer.echo(f"{report.sittings} sittings, {count} statements written to {out}")
     for qid, statements in sorted(report.entries_by_person.items()):
         typer.echo(f"  {qid}: {statements}")
+    misfiled = f" ({', '.join(report.misfiled_sittings)})" if report.misfiled_sittings else ""
+    typer.echo(
+        f"Sittings dated outside their legislature: {len(report.misfiled_sittings)}{misfiled}"
+    )
     skipped = sum(report.skipped_speakers.values())
     typer.echo(
         f"Speakers not in the registry: {len(report.skipped_speakers)} "

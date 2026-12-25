@@ -246,6 +246,66 @@ def test_adapt_an_then_import_twice(
     assert _count(engine, "statement") == 8
 
 
+# S35: the archives of three legislatures. The 16th's holds a sitting of 2021 filed under its own
+# number, which the 15th's holds under its true one: its words are imported once.
+def test_adapt_three_legislatures_then_import_twice_creates_no_duplicate(
+    engine: Engine,
+    migrated_url: str,
+    app_url: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    registry = tmp_path / "registry"
+    registry.mkdir()
+    (registry / "publishers.yaml").write_text(AN_PUBLISHERS_YAML, encoding="utf-8")
+    monkeypatch.setenv("PAROLES_DATABASE_URL", migrated_url)
+    monkeypatch.setenv("PAROLES_APP_DATABASE_URL", app_url)
+    monkeypatch.setenv("PAROLES_REGISTRY_DIR", str(registry))
+    runner = CliRunner()
+    assert runner.invoke(cli, ["admin", "seed"]).exit_code == 0
+    _add_person(engine, "Q100000001", "PA000001", name="Alice Exemple")
+    _add_person(engine, "Q100000002", "PA000002", name="Bruno Exemple")
+
+    adapted: dict[str, str] = {}
+    for legislature, folder in (("17", "."), ("16", "16"), ("15", "15")):
+        archive = tmp_path / legislature / "syseron.xml.zip"
+        archive.parent.mkdir()
+        with zipfile.ZipFile(archive, "w") as written:
+            for fixture in sorted((AN_FIXTURES / folder).glob("*.xml")):
+                written.write(fixture, arcname=f"xml/compteRendu/{fixture.name}")
+        out = tmp_path / f"an-{legislature}.jsonl"
+        result = runner.invoke(cli, ["adapt", "an", "--zip", str(archive), "--out", str(out)])
+        assert result.exit_code == 0, result.output
+        adapted[legislature] = result.output
+    imports = [
+        runner.invoke(cli, ["import", str(tmp_path / f"an-{legislature}.jsonl"), "--as", "bot:an"])
+        for legislature in ("17", "16", "15", "17", "16", "15")
+    ]
+
+    assert "2 sittings, 2 statements written to" in adapted["16"]
+    assert "Sittings dated outside their legislature: 1 (CRSANR5L16S2021O1N999)" in adapted["16"]
+    assert "2 sittings, 4 statements written to" in adapted["15"]
+    assert "Sittings dated outside their legislature: 0" in adapted["15"]
+    assert all(result.exit_code == 0 for result in imports), [r.output for r in imports]
+    assert "8 entries: 8 created" in imports[0].output
+    assert "2 entries: 2 created" in imports[1].output
+    assert "4 entries: 4 created" in imports[2].output
+    assert "8 entries: 0 created, 8 unchanged" in imports[3].output
+    assert "2 entries: 0 created, 2 unchanged" in imports[4].output
+    assert "4 entries: 0 created, 4 unchanged" in imports[5].output
+    assert _count(engine, "statement") == 14
+    with engine.connect() as connection:
+        misfiled = connection.execute(
+            text(
+                "SELECT s.canonical_url FROM statement st JOIN source s ON s.id = st.source_id"
+                " WHERE st.text LIKE '%rangés par erreur dans la seizième.'"
+            )
+        ).scalars()
+        assert list(misfiled) == [
+            "https://www.assemblee-nationale.fr/dyn/15/comptes-rendus/seance/CRSANR5L15S2021O1N999"
+        ]
+
+
 # R09 (review m-07)
 def test_adapt_an_reports_the_names_that_do_not_match(
     engine: Engine,

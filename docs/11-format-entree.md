@@ -305,6 +305,16 @@ uv run paroles adapt exemple --csv tests/fixtures/exemple/debats.csv --out /tmp/
 `paroles adapt an --zip syseron.xml.zip --out ../data/seed/an-17.jsonl [--retrieved-at DATE]`, depuis `backend/`
 (archive par législature sur `data.assemblee-nationale.fr`, Licence Ouverte).
 
+- **Législatures lues** (version 7, S35) : la 17ᵉ, la 16ᵉ et la 15ᵉ, une archive chacune, le même XML. La 15ᵉ ne donne
+  presque jamais l'heure d'un paragraphe (`stime` sur 2 % d'entre eux, contre environ 90 % ensuite) : ses prises de
+  parole n'ont le plus souvent pas de repère. Il n'y a pas d'archive de ce format pour la 14ᵉ.
+- **Séance mal rangée** : une séance datée hors des dates de sa législature (15ᵉ : du 21 juin 2017 au 21 juin 2022 ;
+  16ᵉ : du 22 juin 2022 au 9 juin 2024 ; 17ᵉ : depuis le 18 juillet 2024) ne donne aucune entrée ; `paroles adapt an`
+  la compte et la nomme. L'archive de la 16ᵉ en contient une, `CRSANR5L16S2021O1N144` : une séance du 1er février 2021,
+  dont la page n'existe pas sous ce numéro, et que l'archive de la 15ᵉ contient sous le sien (`CRSANR5L15S2021O1N144`,
+  les mêmes 224 paragraphes à un mot et cinq espaces près ; aucune autre dans les trois archives).
+  Sans cette règle, les mêmes mots entreraient deux fois, sous deux sources. **À la prochaine législature**, ajouter ses
+  dates à `_TERMS` (`adapters/sources/an_syceron.py`) : d'ici là, toutes ses séances sont comptées comme mal rangées.
 - **Une prise de parole** = les paragraphes consécutifs d'un même orateur, sur un même point de l'ordre du jour
   (`valeur_ptsodj`), **quel que soit leur code** (version 6, R09) : discours (`PAROLE_GENERIQUE`), défense d'un
   amendement et réponse du rapporteur (`DISC_ARTICLES_*`), question orale (`QOSD_*`), rappel au règlement
@@ -325,17 +335,23 @@ uv run paroles adapt exemple --csv tests/fixtures/exemple/debats.csv --out /tmp/
   pas l'attribut `roledebat`.
 - **Didascalies** (réactions de la salle) : retirées, jamais prises pour des mots de l'orateur. Le compte rendu les
   écrit entre parenthèses en italique, mais souvent de travers : italique coupée en plusieurs morceaux, parenthèses
-  hors de l'italique, italique qui déborde sur le mot suivant, parenthèse oubliée. Règles (adaptateur v5) :
+  hors de l'italique, italique qui déborde sur le mot suivant, parenthèse oubliée. Règles (adaptateur v7) :
   - une parenthèse est une didascalie où que soit l'italique si elle commence par une réaction de la salle
     (« Applaudissements », « Exclamations », « Rires », « Dénégations », « Le temps de parole »…) ;
   - elle l'est aussi, dans une italique ou si elle contient de l'italique, si elle suit l'une des formules du compte
     rendu : une interjection « sur les bancs » (« (« Oh ! » sur les bancs du groupe…) »), des députés nommés qui
-    applaudissent, s'exclament, protestent ou se lèvent (« (M. X applaudit.) »), ou un geste de l'orateur
+    applaudissent, s'exclament, protestent, se lèvent ou montrent un objet (« (M. X applaudit.) »), ou un geste de l'orateur
     (« (L'orateur montre le magazine.) »). Entièrement en romain, une telle parenthèse est à l'orateur
-    (« (M. X, qui proteste toujours, a tort) ») : dans l'archive, aucune formule n'est entièrement en romain ;
-  - une réaction dont le compte rendu a oublié la parenthèse fermante finit avec son italique ; une réaction dont il
-    a oublié la parenthèse ouvrante est retirée quand son italique ne contient qu'elle (après d'autres didascalies,
-    des espaces ou des tirets) et se termine par « ) » ;
+    (« (M. X, qui proteste toujours, a tort) ») ;
+  - elle l'est enfin, même entièrement en romain, dans trois formes de la 15ᵉ législature (version 7) : elle contient la
+    réaction d'un groupe (« (… applaudissements sur les bancs du groupe X.) »), elle commence par une interjection venue
+    d'un groupe (« (« Ah ! » sur les bancs du groupe X) »), ou toute sa phrase dit que des députés nommés applaudissent
+    (« (Mme X applaudit.) », point compris ; un rapporteur peut y être nommé comme tel) ;
+  - une réaction, ou une formule tout en italique (version 7), dont le compte rendu a oublié la parenthèse fermante
+    finit avec son italique ; une réaction dont il a oublié la parenthèse ouvrante est retirée quand son italique, en
+    un ou plusieurs morceaux qui se suivent (version 7), ne contient qu'elle (après d'autres didascalies, des espaces
+    des tirets ou des points) et se termine par « ) » ; « (Mêmes mouvements. », sans parenthèse fermante et même en romain, finit
+    à son point (version 7) ;
   - une parenthèse ne se ferme jamais sur une autre ligne : un « a) » de l'orateur plus loin reste à l'orateur ;
   - sinon, la parenthèse ouvrante doit commencer une italique (seuls des espaces, de la ponctuation ou une autre
     didascalie peuvent la précéder dans l'italique), et la fermante être dans l'italique ou juste après ;
@@ -359,6 +375,11 @@ uv run paroles adapt exemple --csv tests/fixtures/exemple/debats.csv --out /tmp/
     « (*Vacarme.*) » ; c'est une limite connue ;
   - un titre en italique entre parenthèses qui commencerait par une civilité (« M. », « Mme », « Madame »…) ou par
     « L'orateur » serait retiré aussi (aucun cas dans l'archive).
+
+  Mesures de la version 7, tous orateurs confondus (25 décembre 2026) : sur les 83 959 prises de parole de la 17ᵉ et
+  les 71 468 de la 16ᵉ, le texte est exactement celui de la version 6 ; sur les 1 562 séances de la 15ᵉ
+  (210 372 prises de parole), seize didascalies de plus sont retirées, et il n'en reste aucune que le test sache
+  reconnaître.
 
   Dans le jeu de départ, par rapport à la v1 : 477 des 1 948 prises de parole perdent une didascalie, 54 autres ne
   changent que d'espaces, et 8 changent d'horodatage. Un paragraphe fait seulement de didascalies ne termine plus
