@@ -351,6 +351,11 @@ MODERATION_ROUTES = frozenset(
         ("POST", "/v1/moderation/batches/{batch_id}/withdrawal"),
         ("POST", "/v1/moderation/batches/{batch_id}/restoration"),
         ("POST", "/v1/moderation/batches/{batch_id}/upholding"),
+        # The entries an import held (S35b), decided one by one.
+        ("GET", "/v1/moderation/imports"),
+        ("GET", "/v1/moderation/imports/{contribution_id}"),
+        ("POST", "/v1/moderation/imports/{contribution_id}/approval"),
+        ("POST", "/v1/moderation/imports/{contribution_id}/rejection"),
     }
 )
 # No content: the API's own documentation, and the metrics (refused without their token).
