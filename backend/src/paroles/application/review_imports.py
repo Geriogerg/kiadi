@@ -444,12 +444,14 @@ async def _why(uow: UnitOfWork, item: Contribution, statement: Statement) -> Hel
 async def _refusal(uow: UnitOfWork, read: _Read) -> HeldRefusal | None:
     """Why the entry cannot be approved; None if it can."""
     asked = read.asked
-    if asked.statement.visibility is Visibility.REMOVED_LEGAL:
-        return HeldRefusal.REMOVED_LEGAL
+    if asked.kind is HeldKind.SOURCE_CHANGE:  # it says nothing of the words, nor of the person
+        return None
     if read.wanted_person.status is not PersonStatus.ACTIVE:
         return HeldRefusal.PERSON_NOT_ACTIVE
-    if asked.kind is not HeldKind.SOURCE_CHANGE and await uow.statements.has_removed_text(
-        asked.wanted.person_id, text_sha256(asked.wanted.text)
+    if asked.statement.visibility is Visibility.REMOVED_LEGAL or (
+        await uow.statements.has_removed_text(
+            asked.wanted.person_id, text_sha256(asked.wanted.text)
+        )
     ):
         return HeldRefusal.REMOVED_LEGAL
     return None

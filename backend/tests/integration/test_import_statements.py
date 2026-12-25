@@ -850,6 +850,23 @@ async def _refuse(session_factory: async_sessionmaker[AsyncSession]) -> None:
         )
 
 
+def _now_official(session_factory: async_sessionmaker[AsyncSession]) -> ImportStatements:
+    """The import once the registry knows the publisher of ``UNKNOWN`` as an official one."""
+    known = RegistryPublisher(
+        domain=UNKNOWN["publisher_domain"],
+        name="Éditeur Inconnu",
+        kind=PublisherKind.PARLIAMENT,
+        trust_tier=TrustTier.OFFICIAL,
+        license="etalab-2.0",
+    )
+    return ImportStatements(
+        lambda: SqlUnitOfWork(session_factory),
+        publishers=PUBLISHERS | {known.domain: known},
+        now=lambda: NOW,
+        engine_version="test",
+    )
+
+
 # S35b-2: a source is shared by every statement of its sitting: its change waits once.
 async def test_a_held_change_of_a_source_waits_once_for_all_its_statements(
     importer: ImportStatements, session_factory: async_sessionmaker[AsyncSession]
@@ -988,6 +1005,55 @@ async def test_other_words_of_a_refused_statement_wait_whatever_the_checks_say(
     assert (statement.text, statement.visibility) == (entry().text, Visibility.HIDDEN_PENDING)
 
 
+# Review of S35b: nor does the registry lift it: a refused correction, or a refused change of a
+# source, stays refused once its publisher is official, for every statement of the source.
+@pytest.mark.parametrize("text_", ["Texte à relire.", entry().text], ids=["words", "source"])
+async def test_a_refused_correction_stays_refused_once_its_publisher_is_official(
+    importer: ImportStatements, session_factory: async_sessionmaker[AsyncSession], text_: str
+) -> None:
+    other = {"text": "Autre propos.", "provenance": {"source_record_id": "2"}}
+    refused = UNKNOWN | {"title": "Titre refusé"}
+    await importer.run(numbered(entry(), entry(**other)), contributor_handle="bot:an")
+    await importer.run(numbered(entry(text=text_, source=refused)), contributor_handle="bot:an")
+    await _refuse(session_factory)
+
+    entries = [entry(text=text_, source=refused)]
+    if text_ == entry().text:
+        entries.append(entry(**other, source=refused))
+    report = await _now_official(session_factory).run(
+        numbered(*entries), contributor_handle="bot:an"
+    )
+
+    assert report.withheld == len(entries)
+    assert {row.text for row in await _rows(session_factory, StatementRow)} == {
+        entry().text,
+        "Autre propos.",
+    }
+    async with session_factory() as session:
+        assert await session.scalar(text("SELECT title FROM source")) == entry().source.title
+
+
+# Review of S35b: words the newest entry no longer says cannot be approved any more, though its
+# source still changes.
+async def test_a_correction_the_source_took_back_no_longer_waits(
+    importer: ImportStatements, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    changed = UNKNOWN | {"title": "Titre à relire"}
+    await importer.run(numbered(entry()), contributor_handle="bot:an")
+    await importer.run(
+        numbered(entry(text="Texte à relire.", source=changed)), contributor_handle="bot:an"
+    )
+
+    report = await importer.run(numbered(entry(source=changed)), contributor_handle="bot:an")
+
+    assert report.held_for_review == 1
+    [item] = await _waiting(session_factory)
+    assert (item.payload["text"], item.payload["source"]["title"]) == (
+        entry().text,
+        "Titre à relire",
+    )
+
+
 # S35b-7: what waited only for its publisher is published once the registry says it is official.
 @pytest.mark.parametrize("words", [None, "Texte corrigé à la source."])
 async def test_an_entry_its_checks_publish_now_is_published_and_no_longer_waits(
@@ -996,24 +1062,9 @@ async def test_an_entry_its_checks_publish_now_is_published_and_no_longer_waits(
     words: str | None,
 ) -> None:
     await importer.run(numbered(entry(source=UNKNOWN)), contributor_handle="bot:an")
-    official = ImportStatements(
-        lambda: SqlUnitOfWork(session_factory),
-        publishers=PUBLISHERS
-        | {
-            "inconnu.example": RegistryPublisher(
-                domain="inconnu.example",
-                name="Éditeur Inconnu",
-                kind=PublisherKind.PARLIAMENT,
-                trust_tier=TrustTier.OFFICIAL,
-                license="etalab-2.0",
-            )
-        },
-        now=lambda: NOW,
-        engine_version="test",
-    )
     changed = {} if words is None else {"text": words}
 
-    report = await official.run(
+    report = await _now_official(session_factory).run(
         numbered(entry(source=UNKNOWN, **changed)), contributor_handle="bot:an"
     )
 

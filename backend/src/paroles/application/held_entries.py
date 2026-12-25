@@ -106,6 +106,14 @@ class HeldEntries:
         await uow.contributions.set_status(withdrawn)
         await audit_transition(uow, item, withdrawn, by=self._bot.id)
 
+    async def replace_words(
+        self, uow: UnitOfWork, statement: Statement, source: Source, *, at: datetime
+    ) -> None:
+        """Withdraw what waited on the statement if it asked for other words than its own."""
+        item = await self._item(uow, self._waiting.get(statement.id))
+        if item is not None and not await self._source_only(uow, statement.id, item, source):
+            await self.replace(uow, statement, at=at)
+
     async def replace_source(self, uow: UnitOfWork, source: Source, *, at: datetime) -> None:
         """Withdraw the items that asked only for another change of the source."""
         for held in self._in(source):

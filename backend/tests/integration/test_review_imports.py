@@ -337,6 +337,24 @@ async def test_words_removed_for_a_legal_reason_are_never_approved(desk: Desk) -
     assert (await desk.statement(sheet)).visibility is Visibility.HIDDEN_PENDING
 
 
+# Review of S35b: others show the source; its change says nothing of the words removed.
+async def test_a_change_of_a_source_is_approved_though_its_statement_was_removed(
+    desk: Desk,
+) -> None:
+    await desk.imports(record(1), record(2))
+    await desk.imports(record(1, source=UNKNOWN | {"title": "Titre corrigé"}))
+    [item] = await desk.waiting()
+    before = await desk.service.sheet(desk.moderator, item)
+    await ModerateStatement(desk.uow).decide(
+        desk.moderator, before.asked.statement.id, ModerationActionKind.REMOVE_LEGAL, **REASONS
+    )
+
+    statement = await desk.approve(await desk.only(), attests=())
+
+    assert statement.visibility is Visibility.REMOVED_LEGAL
+    assert await desk.rows("SELECT title FROM source") == [("Titre corrigé",)]
+
+
 # --- 15 and 16: a refusal, and who decides ----------------------------------------------------
 
 

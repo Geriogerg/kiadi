@@ -323,32 +323,39 @@ class ImportStatements:
             return Outcome.UNCHANGED if known.same_words else Outcome.HELD_FOR_REVIEW
         if known.same_words:
             return await self._its_source_only(uow, held, known, context)
-        return None if known.published else await self._decided_by_a_moderator(uow, held, known)
+        return await self._decided_by_a_moderator(uow, held, known)
 
     async def _decided_by_a_moderator(
         self, uow: UnitOfWork, held: HeldEntries, known: _Known
     ) -> Outcome | None:
-        """An entry a moderator decides: it waits already, it was refused, or None."""
-        if await held.waits(uow, known.existing, known.entry):
-            return Outcome.HELD_FOR_REVIEW  # already in the review queue: not queued twice
+        """An entry a moderator refused, whatever the checks say now, or that waits already;
+        else None."""
         if await held.refused(uow, known.existing, known.entry):
             await held.replace(uow, known.existing, at=self._now())
             return Outcome.WITHHELD
+        publishable = known.published and not _refused(known.existing)
+        if not publishable and await held.waits(uow, known.existing, known.entry):
+            return Outcome.HELD_FOR_REVIEW  # already in the review queue: not queued twice
         return None
 
     async def _its_source_only(
         self, uow: UnitOfWork, held: HeldEntries, known: _Known, context: ChangeContext
     ) -> Outcome | None:
         """Unchanged words: their source is written as a published entry's would be. A change of
-        it that the checks would hold waits once for all the statements of the source (S35b)."""
-        if known.published or known.source == known.found:
+        it that the checks would hold waits once for all the statements of the source (S35b);
+        one a moderator refused is never written, whatever the checks say now."""
+        changes = known.source != known.found
+        if changes and await held.source_refused(uow, known.source, known.entry):
+            await held.replace(uow, known.existing, at=self._now())
+            return Outcome.WITHHELD
+        if known.published or not changes:
             await held.replace(uow, known.existing, at=self._now())  # nothing left to decide
             await self._writer.write_source(uow, known.source, known.found, context)
             return Outcome.UNCHANGED
+        # Other words of the statement that waited: the newest entry no longer says them.
+        await held.replace_words(uow, known.existing, known.source, at=self._now())
         if await held.source_waits(uow, known.source, known.entry):
             return Outcome.HELD_FOR_REVIEW
-        if await held.source_refused(uow, known.source, known.entry):
-            return Outcome.WITHHELD
         await held.replace_source(uow, known.source, at=self._now())
         return None
 
